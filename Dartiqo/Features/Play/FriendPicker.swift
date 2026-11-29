@@ -738,7 +738,7 @@ private nonisolated func fetchedAvatar(path: String, server: String) async -> Da
     guard let absolute else { return nil }
     var request = URLRequest(url: absolute)
     request.timeoutInterval = 12
-    guard let (data, response) = try? await URLSession.shared.data(for: request),
+    guard let (data, response) = try? await APIConnection.shared.data(for: request),
           (response as? HTTPURLResponse)?.statusCode == 200,
           !data.isEmpty else { return nil }
     return data

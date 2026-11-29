@@ -50,18 +50,27 @@ public struct CheckoutStats: Equatable {
     public var isComparisonReliable: Bool { doubles.values.contains { $0.attempts >= Self.comparableAttempts } }
     public var bestDouble: DoubleStat? {
         comparableDoubles.max { lhs, rhs in
-            lhs.percentage == rhs.percentage ? lhs.attempts < rhs.attempts : lhs.percentage < rhs.percentage
+            let left = lhs.hits * rhs.attempts
+            let right = rhs.hits * lhs.attempts
+            if left != right { return left < right }
+            if lhs.attempts != rhs.attempts { return lhs.attempts < rhs.attempts }
+            return lhs.segment < rhs.segment
         }
     }
-    /// Nejslabší double oproti nejlepšímu. `nil`, pokud je jen jeden kandidát nebo mají všichni stejné %.
+    /// Nejslabší double oproti nejlepšímu. Při stejných procentech rozhoduje víc pokusů,
+    /// takže 0/10 je horší než 0/5. `nil`, pokud je jen jeden kandidát nebo mají všichni stejné %.
     public var worstDouble: DoubleStat? {
         guard let best = bestDouble else { return nil }
         let worst = comparableDoubles
             .filter { $0.segment != best.segment }
             .min { lhs, rhs in
-                lhs.percentage == rhs.percentage ? lhs.attempts > rhs.attempts : lhs.percentage < rhs.percentage
+                let left = lhs.hits * rhs.attempts
+                let right = rhs.hits * lhs.attempts
+                if left != right { return left < right }
+                if lhs.attempts != rhs.attempts { return lhs.attempts > rhs.attempts }
+                return lhs.segment > rhs.segment
             }
-        guard let worst, worst.percentage < best.percentage else { return nil }
+        guard let worst, worst.hits * best.attempts < best.hits * worst.attempts else { return nil }
         return worst
     }
     /// Kolik zavření spadá do pásem 2–40, 41–100 a 101–170.

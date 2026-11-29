@@ -4,8 +4,8 @@ import Security
 /// Adresa webu Dartiqo. Uživatel ji může změnit v Nastavení → Dartiqo účet.
 enum ServerConfig {
 #if DEBUG
-    /// Simulátor vidí XAMPP na stejném Macu. Fyzický iPhone potřebuje IP adresu Macu.
-    static let defaultURL = "http://localhost/dartiqo"
+    /// Simulátor z toho udělá 127.0.0.1. Telefon tuhle adresu nepoužije, najde Mac přes Bonjour.
+    static let defaultURL = "http://127.0.0.1/dartiqo"
 #else
     static let defaultURL = "https://dartiqo.cz"
 #endif
@@ -17,6 +17,42 @@ enum ServerConfig {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return nil }
         return text
+    }
+
+    /// Místní XAMPP. Veřejný server, třeba dartiqo.cz, se sám nepřepisuje.
+    static func isLocal(_ raw: String) -> Bool {
+        guard let host = URL(string: raw)?.host?.lowercased() else { return false }
+        if host == "localhost" || host.hasSuffix(".local") { return true }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
+        if parts[0] == 10 || parts[0] == 127 { return true }
+        if parts[0] == 192 && parts[1] == 168 { return true }
+        if parts[0] == 172 && (16...31).contains(parts[1]) { return true }
+        return false
+    }
+
+    /// localhost a 127.0.0.1 na telefonu nejsou Mac. Na simulátoru jo.
+    static func isLoopback(_ raw: String) -> Bool {
+        guard let host = host(of: raw) else { return false }
+        return host == "localhost" || host == "127.0.0.1" || host == "::1"
+    }
+
+    /// Link-local IPv6 (`fe80::…%en0`) URLSession nedovolí a požadavek na ní vždy vyprší.
+    static func isUnusable(_ raw: String) -> Bool {
+        let host = host(of: raw) ?? raw.lowercased()
+        if host.contains("fe80") || host.contains("%") { return true }
+        if host.contains(":") { return true }
+        return false
+    }
+
+    /// Adresa, na kterou se telefon na místní síti opravdu dovolá.
+    static func isUsableLocal(_ raw: String) -> Bool {
+        guard let clean = normalized(raw), isLocal(clean), !isLoopback(clean), !isUnusable(clean) else { return false }
+        return true
+    }
+
+    private static func host(of raw: String) -> String? {
+        URL(string: raw)?.host?.lowercased()
     }
 }
 
@@ -171,6 +207,70 @@ enum SocialProvider: String {
     case apple, google
 
     var title: String { self == .apple ? "Apple" : "Google" }
+}
+
+/// Vlastní relace pro API. Sdílená URLSession si po tisících požadavků na localhost
+/// nechá mrtvé spojení a další požadavek na něm čeká, dokud nevyprší čas.
+final class APIConnection: @unchecked Sendable {
+    static let shared = APIConnection()
+
+    private let lock = NSLock()
+    private var session: URLSession
+
+    private init() {
+        session = Self.make()
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let local = ServerConfig.isLocal(request.url?.absoluteString ?? "")
+        do {
+            return try await current().data(for: Self.prepared(request, local: local))
+        } catch let error as URLError where local && Self.resets(error) {
+            replace()
+            return try await current().data(for: Self.prepared(request, local: true))
+        }
+    }
+
+    private func current() -> URLSession {
+        lock.lock()
+        defer { lock.unlock() }
+        return session
+    }
+
+    private func replace() {
+        lock.lock()
+        let old = session
+        session = Self.make()
+        lock.unlock()
+        old.invalidateAndCancel()
+    }
+
+    private static func make() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.waitsForConnectivity = false
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 20
+        config.httpMaximumConnectionsPerHost = 8
+        config.httpShouldSetCookies = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }
+
+    private static func prepared(_ request: URLRequest, local: Bool) -> URLRequest {
+        var copy = request
+        if local { copy.setValue("close", forHTTPHeaderField: "Connection") }
+        return copy
+    }
+
+    private static func resets(_ error: URLError) -> Bool {
+        switch error.code {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 struct DartiqoAPI {
@@ -328,7 +428,7 @@ struct DartiqoAPI {
         var request = URLRequest(url: absolute)
         request.timeoutInterval = 12
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await APIConnection.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { return nil }
             return data
         } catch {
@@ -357,7 +457,7 @@ struct DartiqoAPI {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await APIConnection.shared.data(for: request)
         } catch {
             throw APIError.network(error.localizedDescription)
         }
@@ -468,7 +568,7 @@ struct DartiqoAPI {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await APIConnection.shared.data(for: request)
         } catch {
             throw APIError.network(error.localizedDescription)
         }

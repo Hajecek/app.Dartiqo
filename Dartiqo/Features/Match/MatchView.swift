@@ -56,6 +56,8 @@ struct MatchView: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    /// Skutečné popředí. `scenePhase` v dlouhém `.task` po návratu z pozadí zůstane staré a web by dál hlásil pauzu.
+    @State private var inForeground = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var surface = ScoringSurface.grid
     /// `onAppear` může proběhnout vícenásobně — výchozí režim nastavíme jen jednou.
@@ -500,7 +502,7 @@ struct MatchView: View {
     private var botTaskKey: String {
         guard let g = activeMatch else { return "none" }
         // isHoldingVisit / legCeremony intentionally omitted — must not cancel mid-throw.
-        return "\(g.id)-\(g.active)-\(g.leg)-\(g.visits.last?.id.uuidString ?? "start")-\(g.currentDarts.map(\.label).joined())-\(paused)-\(showSettings)-\(showLog)-\(showProgress)-\(showLeave)-\(statsPlayer != nil)-\(scenePhase == .active)-\(g.finished)-\(g.legWinner ?? -1)-\(g.needsDecidingStarter)-\(showDecidingStarter)-\(revision)"
+        return "\(g.id)-\(g.active)-\(g.leg)-\(g.visits.last?.id.uuidString ?? "start")-\(g.currentDarts.map(\.label).joined())-\(paused)-\(showSettings)-\(showLog)-\(showProgress)-\(showLeave)-\(statsPlayer != nil)-\(inForeground)-\(g.finished)-\(g.legWinner ?? -1)-\(g.needsDecidingStarter)-\(showDecidingStarter)-\(revision)"
     }
     private var botIsThrowing: Bool {
         guard let game = activeMatch, !isHoldingVisit else { return false }
@@ -3401,17 +3403,31 @@ struct MatchView: View {
                 }
             }
             .task(id: shouldWatchIdle) { await pauseWhenIdle() }
+            .onAppear { noteForeground() }
             .onChange(of: playActivity) { _, _ in lastActivity = Date() }
-            .onChange(of: scenePhase) { _, phase in syncClock(phase) }
+            .onChange(of: scenePhase) { _, _ in noteForeground() }
             .onChange(of: paused) { _, isPaused in
                 syncClock()
                 if !isPaused { lastActivity = Date() }
             }
             .onChange(of: activeMatch?.finished ?? true) { _, _ in syncClock() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                noteForeground()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                noteForeground()
+            }
+    }
+    /// Popředí bere UIKit. `scenePhase` v dlouhém `.task` po návratu zůstane na pozadí a web by dál hlásil pauzu.
+    private func noteForeground() {
+        let active = UIApplication.shared.applicationState == .active
+        if inForeground != active { inForeground = active }
+        DartiqoAccount.shared.setLiveAway(!active)
+        syncClock()
     }
     /// Živá hra v popředí. Ceremonie a hotový zápas se samy nepauzují.
     private var shouldWatchIdle: Bool {
-        !link.isOnline && scenePhase == .active && !paused && !leavingHome && legCeremony == nil && activeMatch.map { !$0.finished } == true
+        !link.isOnline && inForeground && !paused && !leavingHome && legCeremony == nil && activeMatch.map { !$0.finished } == true
     }
     /// Cokoli, čím hra postupuje: šipka, kolo, hráč, leg, rozepsaný součet nebo přepnutí zápisu.
     private var playActivity: String {
@@ -3429,45 +3445,49 @@ struct MatchView: View {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
     }
-    private var clockRuns: Bool {
-        scenePhase == .active && !paused && activeMatch.map { !$0.finished } == true
+    /// Skutečný stav aplikace. Nesmí záviset na `scenePhase` ani na hodnotě zachycené ve `.task`.
+    private var appIsActive: Bool {
+        UIApplication.shared.applicationState == .active
     }
-    private func syncClock(_ phase: ScenePhase? = nil) {
-        let phase = phase ?? scenePhase
-        let runs = phase == .active && !paused && activeMatch?.finished != true
+    private var clockRuns: Bool {
+        appIsActive && !paused && activeMatch.map { !$0.finished } == true
+    }
+    private func syncClock() {
+        let runs = appIsActive && !paused && activeMatch?.finished != true
         if runs {
             if clockStart == nil { clockStart = Date() }
-            publishLiveClock(activeMatch, phase: phase)
+            publishLiveClock(activeMatch)
         } else if clockStart != nil {
-            flushClock(for: phase)
+            flushClock()
         } else {
-            publishLiveClock(activeMatch, phase: phase)
+            publishLiveClock(activeMatch)
         }
     }
     /// Připíše uběhlý úsek do zápasu. Průběžně, aby se čas neztratil ani při pádu appky.
-    private func flushClock(keepRunning: Bool = false, for phase: ScenePhase? = nil) {
+    private func flushClock(keepRunning: Bool = false) {
         guard let start = clockStart else { return }
         let now = Date()
         let running = keepRunning && clockRuns
         clockStart = running ? now : nil
         guard var game = activeMatch else { return }
         game.addPlayTime(from: start, to: now)
-        publishLiveClock(game, phase: phase)
+        publishLiveClock(game)
         activeMatch = game
     }
     /// Web dostane stejný čas jako tabule. Pauza na telefonu i odchod z aplikace ten čas zastaví, web ukáže pauzu.
-    private func publishLiveClock(_ game: Match?, phase: ScenePhase? = nil) {
+    private func publishLiveClock(_ game: Match?) {
         // Online zápas na web posílá server, ne tahle tabule.
         guard !link.isOnline else { return }
         guard let game else {
             DartiqoAccount.shared.noteLiveClock(paused: false, played: 0, running: false, match: nil, store: store)
             return
         }
-        let leftApp = (phase ?? scenePhase) != .active
-        let hold = !game.finished && (paused || leftApp)
-        let running = clockStart != nil && !hold
+        let manualPause = !game.finished && paused
+        let running = clockStart != nil && !manualPause && appIsActive
+        // Každou sekundu znovu podle UIKit. Starý `scenePhase` ve `.task` tak po návratu už pauzu nevrátí.
+        DartiqoAccount.shared.setLiveAway(!game.finished && !appIsActive)
         DartiqoAccount.shared.noteLiveClock(
-            paused: hold,
+            paused: manualPause,
             played: frozenBoardSeconds(game),
             running: running,
             match: game,

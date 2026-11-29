@@ -61,9 +61,11 @@ struct LoginView: View {
         } message: {
             Text("Hry a statistiky zůstanou jen v tomto telefonu. Přátelé, web a živý přenos fungují jen s účtem. Přihlásit se můžeš kdykoli v Nastavení.")
         }
-        .onAppear {
+        .task {
             if server.isEmpty { server = account.serverURL }
             appeared = true
+            let found = await account.adoptLocalServer(preferred: server)
+            if !showServer { server = found }
         }
     }
 
@@ -381,7 +383,7 @@ private struct ServerSheet: View {
                         .stroke(focused ? Theme.brand.opacity(0.7) : .white.opacity(0.08), lineWidth: 1)
                 )
                 Label {
-                    Text("Simulátor: http://localhost/dartiqo. iPhone ve stejné Wi-Fi jako Mac s XAMPPem: IP adresa Macu, třeba http://192.168.1.20/dartiqo.")
+                    Text("Telefon ve stejné Wi-Fi najde Mac s XAMPPem sám. Adresu měň jen když chceš jiný server, třeba https://dartiqo.cz.")
                 } icon: {
                     Image(systemName: "info.circle")
                 }

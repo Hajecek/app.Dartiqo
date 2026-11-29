@@ -33,6 +33,13 @@ final class CheckoutStatsTests: XCTestCase {
         equalRate.doubles[16] = DoubleStat(segment: 16, attempts: 6, hits: 3)
         XCTAssertEqual(equalRate.bestDouble?.segment, 16)
         XCTAssertNil(equalRate.worstDouble)
+
+        var missed = CheckoutStats()
+        missed.doubles[16] = DoubleStat(segment: 16, attempts: 5, hits: 0)
+        missed.doubles[20] = DoubleStat(segment: 20, attempts: 10, hits: 0)
+        missed.doubles[18] = DoubleStat(segment: 18, attempts: 4, hits: 3)
+        XCTAssertEqual(missed.bestDouble?.segment, 18)
+        XCTAssertEqual(missed.worstDouble?.segment, 20)
     }
 
     func testCountsDartsAtDoubleAndHits() throws {

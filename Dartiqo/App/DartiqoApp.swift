@@ -48,17 +48,21 @@ import SwiftUI
                     account.syncLive(data.selectedProfile.flatMap { data.activeMatches[$0.uuidString] }, store: store)
                 }
                 .onChange(of: account.user) { _, _ in account.syncLive(store.activeMatch, store: store) }
-                // Ne .task(id:): zrušení by přerušilo rozběhnuté odesílání
+                // Nee .task(id:): zrušení by přerušilo rozběhnuté odesílání
                 .onChange(of: "\(account.user?.id ?? 0)|\(store.matchSyncKey)", initial: true) { _, _ in
                     Task { await account.syncMatches(store) }
                 }
                 .onChange(of: account.liveSharing) { _, _ in account.syncLive(store.activeMatch, store: store) }
                 .onChange(of: scenePhase) { _, phase in
+                    // Odchod z aplikace web pauzne hned. Návrat pauzu zruší, i když tabule ještě drží starý snímek.
+                    account.setLiveAway(phase != .active)
+                    if phase == .active || store.activeMatch != nil {
+                        account.syncLive(store.activeMatch, store: store)
+                    }
                     if phase == .active {
                         if let type = PushRegistrar.pendingRoute {
                             handlePush(type, open: true)
                         }
-                        account.syncLive(store.activeMatch, store: store)
                         account.startWatching(store: store)
                         store.noteReturned()
                         Task {

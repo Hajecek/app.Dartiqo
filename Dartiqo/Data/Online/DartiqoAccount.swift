@@ -8,6 +8,7 @@ import Combine
 
     private enum Keys {
         static let server = "dartiqo.server"
+        static let discovered = "dartiqo.discoveredServer"
         static let user = "dartiqo.user"
         static let liveSharing = "dartiqo.liveSharing"
         static let guest = "dartiqo.guest"
@@ -31,7 +32,9 @@ import Combine
     private var uploadedPushToken: String?
     /// Poslední známý čas zápasu. Mezi šipkami web dopočítává od tohoto snímku.
     private var liveClockMatch: UUID?
-    private var liveClockPaused = false
+    /// Ruční pauza na tabuli. Odchod z aplikace je zvlášť, ať ho návrat do hry smaže i když tabule ještě posílá starý snímek.
+    private var liveClockManualPause = false
+    private var liveClockAway = false
     private var liveClockPlayed: TimeInterval = 0
     private var liveClockRunning = false
     private var liveClockNotedAt = Date()
@@ -40,7 +43,13 @@ import Combine
     private var boardPump: Task<Void, Never>?
 
     private init() {
-        serverURL = defaults.string(forKey: Keys.server).flatMap(ServerConfig.normalized) ?? ServerConfig.defaultURL
+        let stored = defaults.string(forKey: Keys.server).flatMap(ServerConfig.normalized) ?? ServerConfig.defaultURL
+        #if targetEnvironment(simulator)
+        let resolved = ServerConfig.isLocal(stored) ? "http://127.0.0.1/dartiqo" : stored
+        #else
+        let resolved = stored
+        #endif
+        serverURL = resolved
         liveSharing = defaults.object(forKey: Keys.liveSharing) as? Bool ?? true
         token = TokenStore.read()
         if token != nil, let data = defaults.data(forKey: Keys.user) {
@@ -48,6 +57,7 @@ import Combine
             appliedRevision = user?.profileRevision ?? 0
         }
         isGuest = user == nil && defaults.bool(forKey: Keys.guest)
+        if resolved != stored { defaults.set(resolved, forKey: Keys.server) }
     }
 
     var isSignedIn: Bool { token != nil && user != nil }
@@ -69,17 +79,21 @@ import Combine
     }
 
     func login(server: String, identity: String, password: String) async throws {
-        guard let server = ServerConfig.normalized(server), let base = URL(string: server) else { throw APIError.badServer }
-        let result = try await DartiqoAPI(baseURL: base, token: nil)
-            .login(identity: identity, password: password, device: UIDevice.current.name)
-        signIn(server: server, token: result.token, user: result.user)
+        let server = await adoptLocalServer(preferred: server)
+        let device = UIDevice.current.name
+        let (used, result) = try await retryingOnLocalNetwork(server: server) { base, address in
+            (address, try await DartiqoAPI(baseURL: base, token: nil).login(identity: identity, password: password, device: device))
+        }
+        signIn(server: used, token: result.token, user: result.user)
     }
 
     func login(server: String, provider: SocialProvider, idToken: String, name: String) async throws {
-        guard let server = ServerConfig.normalized(server), let base = URL(string: server) else { throw APIError.badServer }
-        let result = try await DartiqoAPI(baseURL: base, token: nil)
-            .login(with: provider, idToken: idToken, name: name, device: UIDevice.current.name)
-        signIn(server: server, token: result.token, user: result.user)
+        let server = await adoptLocalServer(preferred: server)
+        let device = UIDevice.current.name
+        let (used, result) = try await retryingOnLocalNetwork(server: server) { base, address in
+            (address, try await DartiqoAPI(baseURL: base, token: nil).login(with: provider, idToken: idToken, name: name, device: device))
+        }
+        signIn(server: used, token: result.token, user: result.user)
     }
 
     private func signIn(server: String, token: String, user: AccountUser) {
@@ -117,8 +131,79 @@ import Combine
         } catch {}
     }
 
+    /// Na místní síti vymění uloženou adresu za tu, která právě funguje. Veřejný server nechá být.
+    func adoptLocalServer(preferred: String? = nil) async -> String {
+        let raw = preferred ?? serverURL
+        let current = ServerConfig.normalized(raw) ?? raw
+        guard ServerConfig.isLocal(current) || ServerConfig.isUnusable(current) else { return current }
+        #if targetEnvironment(simulator)
+        return pin("http://127.0.0.1/dartiqo")
+        #else
+        // Adresa, která už odpovídá, platí. Hledá se jen když je stará, špatná nebo na telefonu k ničemu (127.0.0.1).
+        if ServerConfig.isUsableLocal(current), await LocalServerDiscovery.responds(current) {
+            return current
+        }
+        if let found = await discoverLocalServer(bonjourWait: ServerConfig.isUsableLocal(current) ? 2.5 : 5) {
+            return pin(found)
+        }
+        return current
+        #endif
+    }
+
+    #if !targetEnvironment(simulator)
+    /// Bonjour, pak projití Wi-Fi, nakonec naposledy nalezená adresa, pokud pořád odpovídá.
+    private func discoverLocalServer(bonjourWait: TimeInterval) async -> String? {
+        if let found = await LocalServerDiscovery.find(timeout: bonjourWait), ServerConfig.isUsableLocal(found) {
+            defaults.set(found, forKey: Keys.discovered)
+            return found
+        }
+        if let found = await LocalServerDiscovery.scan(), ServerConfig.isUsableLocal(found) {
+            defaults.set(found, forKey: Keys.discovered)
+            return found
+        }
+        if let cached = defaults.string(forKey: Keys.discovered), ServerConfig.isUsableLocal(cached),
+           await LocalServerDiscovery.responds(cached) {
+            return cached
+        }
+        return nil
+    }
+    #endif
+
+    /// Když přihlášení na místní adrese selže sítí, adresu najde znovu a zkusí to ještě jednou.
+    private func retryingOnLocalNetwork<T>(server: String, _ attempt: (URL, String) async throws -> T) async throws -> T {
+        guard let base = URL(string: server) else { throw APIError.badServer }
+        do {
+            return try await attempt(base, server)
+        } catch APIError.network(let message) {
+            #if targetEnvironment(simulator)
+            throw APIError.network(message)
+            #else
+            guard ServerConfig.isLocal(server) || ServerConfig.isUnusable(server),
+                  let found = await discoverLocalServer(bonjourWait: 4),
+                  found != server, let retryBase = URL(string: found) else {
+                throw APIError.network(message + Self.localHint(for: server))
+            }
+            return try await attempt(retryBase, found)
+            #endif
+        }
+    }
+
+    private static func localHint(for server: String) -> String {
+        guard ServerConfig.isLocal(server) || ServerConfig.isUnusable(server) else { return "" }
+        return "\nTelefon musí být ve stejné Wi-Fi jako Mac, v Nastavení musí mít Dartiqo povolenou místní síť a na Macu musí běžet XAMPP (Apache)."
+    }
+
+    private func pin(_ url: String) -> String {
+        if url != serverURL {
+            serverURL = url
+            defaults.set(url, forKey: Keys.server)
+        }
+        return url
+    }
+
     /// Ověří token a stáhne profil včetně fotky z webu.
     func refresh(into appStore: AppStore? = nil) async {
+        _ = await adoptLocalServer()
         guard let api else { return }
         do {
             let remote = try await api.me()
@@ -241,7 +326,7 @@ import Combine
         var request = URLRequest(url: absolute)
         request.timeoutInterval = 12
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await APIConnection.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { return nil }
             return data
         } catch {
@@ -282,14 +367,20 @@ import Combine
         live.update(match, photos: photos, ownerID: store.profile?.id, paused: clock.paused, played: clock.played, running: clock.running)
     }
 
-    /// Zápas právě oznámil, jestli čas běží. Volá se při startu, pauze, pozadí i průběžném uložení.
+    /// Zápas právě oznámil ruční pauzu a čas. Odchod z aplikace sem nepatří, ten drží `setLiveAway`.
     func noteLiveClock(paused: Bool, played: TimeInterval, running: Bool, match: Match?, store: AppStore) {
         liveClockMatch = match?.id
-        liveClockPaused = paused
+        liveClockManualPause = paused
         liveClockPlayed = max(0, played.isFinite ? played : 0)
-        liveClockRunning = running && !paused
+        liveClockRunning = running && !paused && !liveClockAway
         liveClockNotedAt = Date()
         syncLive(match, store: store)
+    }
+
+    /// Aplikace odešla do pozadí, nebo se do ní hráč vrátil. Návrat zruší pauzu na webu hned, i mezi šipkami.
+    func setLiveAway(_ away: Bool) {
+        liveClockAway = away
+        if away { liveClockRunning = false }
     }
 
     private func liveClockSnapshot(_ match: Match?) -> (paused: Bool, played: Int, running: Bool) {
@@ -302,10 +393,11 @@ import Combine
         }
         let played = Int(max(0, seconds).rounded())
         if match.finished { return (false, played, false) }
-        return (liveClockPaused, played, liveClockRunning)
+        let paused = liveClockManualPause || liveClockAway
+        return (paused, played, liveClockRunning && !paused)
     }
 
-    /// Stejné portréty jako na hřišti. Bot zůstane bez fotky, ghost bere portrét profilu.
+    /// Stejné portréty jako na hřišti. Bot bere fotku úrovně až na webu, ghost bere portrét profilu.
     private func livePhotos(_ match: Match, store: AppStore) -> [Data?] {
         match.players.indices.map { index in
             let player = match.players[index]

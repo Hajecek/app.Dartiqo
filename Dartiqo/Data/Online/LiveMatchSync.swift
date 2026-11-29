@@ -17,7 +17,9 @@ struct LiveMatchState: Encodable, Equatable {
         var setupLeave: String
         var out: String
         var marks: [String: Int]
-        /// Malý JPEG jako data URL. Bot ho nemá.
+        /// Úroveň bota. Web podle ní vezme stejný portrét jako aplikace.
+        var level: Int?
+        /// Malý JPEG jako data URL. Bot ho nemá, web použije `level`.
         var photo: String?
     }
 
@@ -119,6 +121,7 @@ struct LiveMatchState: Encodable, Equatable {
                 setupLeave: setupLeave,
                 out: config.mode == .x01 ? config.outRule(for: index).rawValue : "",
                 marks: config.mode == .cricket ? Dictionary(uniqueKeysWithValues: state.marks.map { (String($0.key), $0.value) }) : [:],
+                level: match.players[index].botLevel,
                 photo: photo?.isEmpty == false ? photo : nil
             )
         }
