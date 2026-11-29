@@ -19,6 +19,20 @@ nonisolated struct BoardDetection: Sendable, Equatable {
     /// Průměrná odchylka bodů od mapy jako zlomek poloměru.
     var error: Double
     var boundaries: Int
+    /// Podíl paprsků, na kterých se našel double i triple (0…1).
+    var coverage: Double = 0
+    /// Body na drátech (double a triple na každé hranici segmentu), ze kterých je mapa. Snímek 0…1.
+    var points: [SIMD2<Double>] = []
+    /// Bod sedí na mapě (odchylka pod 1,5 % poloměru).
+    var pointsFit: [Bool] = []
+
+    /// Jak dobře terč rozpoznal (0…1): okraj, hranice segmentů a přesnost mapy.
+    var score: Double {
+        let edge = min(1, coverage / 0.85)
+        let segments = boundaries == 20 ? 1 : max(0, 1 - Double(abs(boundaries - 20)) / 10) * 0.6
+        let fit = homography == nil ? 0 : max(0, min(1, 1 - (error - 0.004) / 0.026))
+        return 0.25 * edge + 0.3 * segments + 0.45 * fit
+    }
 }
 
 /// Terč pozná podle barev: červeno-zelený double a triple. Střídání barev na doublu dá hranice 20 segmentů
@@ -331,7 +345,8 @@ nonisolated enum BoardDetector {
             rim: rim,
             homography: nil,
             error: 1,
-            boundaries: 0
+            boundaries: 0,
+            coverage: min(1, Double(scan.rays.count) / Double(rayCount))
         )
 
         let rays = scan.rays
@@ -354,18 +369,36 @@ nonisolated enum BoardDetector {
             let unit = 2 * Double.pi / Double(rayCount)
             edges.append(Edge(angle: wrap((from + to) / 2 * unit), gap: (to - from) * unit))
         }
+        edges.sort { $0.angle < $1.angle }
+        // Odlesk nebo šipka na doublu udělá krátký falešný úsek barvy: dvě hranice těsně u sebe. Segment má 18°.
+        while edges.count > 20 {
+            let spans = edges.indices.map { span(edges[$0].angle, edges[($0 + 1) % edges.count].angle) }
+            guard let shortest = spans.indices.min(by: { spans[$0] < spans[$1] }), spans[shortest] < 7 * .pi / 180 else { break }
+            let next = (shortest + 1) % edges.count
+            edges.remove(at: max(shortest, next))
+            edges.remove(at: min(shortest, next))
+        }
         detection.boundaries = edges.count
         guard edges.count == 20 else { return detection }
-        edges.sort { $0.angle < $1.angle }
 
         let widths = (0..<20).map { span(edges[$0].angle, edges[($0 + 1) % 20].angle) }
         guard widths.allSatisfy({ (6.0 * .pi / 180...34.0 * .pi / 180).contains($0) }) else { return detection }
         let middles = (0..<20).map { wrap(edges[$0].angle + widths[$0] / 2) }
-        let sectorRed = middles.map { middle -> Bool in
-            let nearest = rays.indices.min { lhs, rhs in
-                abs(angleDelta(angle(rays[lhs].index), middle)) < abs(angleDelta(angle(rays[rhs].index), middle))
-            } ?? 0
-            return red[nearest]
+        // Barva segmentu podle většiny paprsků v něm, ne podle jednoho uprostřed (odlesk, šipka).
+        let sectorRed = (0..<20).map { sector -> Bool in
+            var votes = 0
+            var total = 0
+            for (offset, ray) in rays.enumerated() where span(edges[sector].angle, angle(ray.index)) < widths[sector] {
+                total += 1
+                if red[offset] { votes += 1 }
+            }
+            if total == 0 {
+                let nearest = rays.indices.min { lhs, rhs in
+                    abs(angleDelta(angle(rays[lhs].index), middles[sector])) < abs(angleDelta(angle(rays[rhs].index), middles[sector]))
+                } ?? 0
+                return red[nearest]
+            }
+            return votes * 2 > total
         }
         let candidates = (0..<20).filter { sectorRed[$0] }
         guard candidates.count == 10 else { return detection }
@@ -418,6 +451,11 @@ nonisolated enum BoardDetector {
         }
         let rms = (errors.reduce(0) { $0 + $1 * $1 } / Double(errors.count)).squareRoot()
         detection.error = rms / max(scan.radius, 1)
+        let wires = board.count - 4
+        detection.points = image.prefix(wires).map { SIMD2($0.x / width, $0.y / height) }
+        detection.pointsFit = zip(board.prefix(wires), image.prefix(wires)).map {
+            PlaneFit.distance(matrix, $0, $1) <= scan.radius * 0.015
+        }
         guard detection.error < 0.03 else { return detection }
         let scale: [Double] = [1 / width, 0, 0, 0, 1 / height, 0, 0, 0, 1]
         detection.homography = PlaneFit.multiply(scale, matrix)

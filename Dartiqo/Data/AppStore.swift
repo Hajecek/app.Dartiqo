@@ -1331,6 +1331,11 @@ enum InactivityLock {
         save()
     }
     var learnedCorrections: Int { data.boardCalibration?.samples?.filter(\.corrected).count ?? 0 }
+    /// Podíl hodů z kamery, které hráč nemusel opravit (od poslední kalibrace, nejvýš posledních 80).
+    var cameraAccuracy: (rate: Double, count: Int)? {
+        guard let samples = data.boardCalibration?.samples, !samples.isEmpty else { return nil }
+        return (Double(samples.filter { !$0.corrected }.count) / Double(samples.count), samples.count)
+    }
     func forgetLearning() {
         data.boardCalibration?.samples = nil
         data.boardCalibration?.learned = nil

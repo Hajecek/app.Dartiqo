@@ -298,25 +298,23 @@ final class BoardCalibrationTests: XCTestCase {
 
     func testBrightnessChangeIsNotADart() {
         var watch = DartWatch()
-        let frame = VisionFrame(bufferWidth: 32, bufferHeight: 32, previewWidth: 32, previewHeight: 32)
         let empty = Array(repeating: UInt8(80), count: 32 * 32)
         let brighter = Array(repeating: UInt8(130), count: 32 * 32)
-        for _ in 0..<4 { _ = watch.ingest(luma: empty, width: 32, height: 32, frame: frame, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }) }
+        for _ in 0..<4 { _ = watch.ingest(luma: empty, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }) }
         for _ in 0..<8 {
-            XCTAssertNil(watch.ingest(luma: brighter, width: 32, height: 32, frame: frame, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }))
+            XCTAssertNil(watch.ingest(luma: brighter, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }))
         }
     }
 
     func testHandInFrameResetsTheEmptyBoard() {
         var watch = DartWatch()
-        let frame = VisionFrame(bufferWidth: 32, bufferHeight: 32, previewWidth: 32, previewHeight: 32)
         let empty = Array(repeating: UInt8(20), count: 32 * 32)
         var hand = empty
         for y in 4..<28 { for x in 4..<28 { hand[y * 32 + x] = 200 } }
         var leftover = empty
         for y in 4...12 { leftover[y * 32 + 16] = 200 }
         let ingest = { (watch: inout DartWatch, luma: [UInt8]) in
-            watch.ingest(luma: luma, width: 32, height: 32, frame: frame, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true })
+            watch.ingest(luma: luma, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true })
         }
         for _ in 0..<4 { _ = ingest(&watch, empty) }
         for _ in 0..<3 { XCTAssertNil(ingest(&watch, hand)) }
@@ -327,15 +325,14 @@ final class BoardCalibrationTests: XCTestCase {
 
     func testMotionOutsideTheBoardIsIgnored() {
         var watch = DartWatch()
-        let frame = VisionFrame(bufferWidth: 32, bufferHeight: 32, previewWidth: 32, previewHeight: 32)
         let empty = Array(repeating: UInt8(20), count: 32 * 32)
         var region = Array(repeating: false, count: 32 * 32)
         for y in 0..<32 { for x in 16..<32 { region[y * 32 + x] = true } }
         var outside = empty
         for y in 4...12 { outside[y * 32 + 5] = 200 }
-        for _ in 0..<4 { _ = watch.ingest(luma: empty, width: 32, height: 32, frame: frame, center: NormPoint(x: 0.5, y: 0.5), region: region, accept: { _ in true }) }
+        for _ in 0..<4 { _ = watch.ingest(luma: empty, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), region: region, accept: { _ in true }) }
         for _ in 0..<8 {
-            XCTAssertNil(watch.ingest(luma: outside, width: 32, height: 32, frame: frame, center: NormPoint(x: 0.5, y: 0.5), region: region, accept: { _ in true }))
+            XCTAssertNil(watch.ingest(luma: outside, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), region: region, accept: { _ in true }))
         }
     }
 
@@ -353,23 +350,252 @@ final class BoardCalibrationTests: XCTestCase {
 
     func testWatchAcceptsADartOnlyAfterTheBoardIsStill() {
         var watch = DartWatch()
-        let frame = VisionFrame(bufferWidth: 32, bufferHeight: 32, previewWidth: 32, previewHeight: 32)
         let empty = Array(repeating: UInt8(20), count: 32 * 32)
         var thrown = empty
         for y in 4...12 { thrown[y * 32 + 16] = 200 }
         for _ in 0..<4 {
-            XCTAssertNil(watch.ingest(luma: empty, width: 32, height: 32, frame: frame, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }))
+            XCTAssertNil(watch.ingest(luma: empty, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }))
         }
         XCTAssertFalse(watch.phaseIsSettling)
         var accepted: NormPoint?
         for _ in 0..<6 {
-            accepted = watch.ingest(luma: thrown, width: 32, height: 32, frame: frame, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }) ?? accepted
+            accepted = watch.ingest(luma: thrown, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }) ?? accepted
         }
         let point = try! XCTUnwrap(accepted)
         watch.confirm()
         XCTAssertEqual(watch.known.count, 1)
         XCTAssertEqual(point.x, 16.5 / 32, accuracy: 0.05)
-        let again = watch.ingest(luma: thrown, width: 32, height: 32, frame: frame, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true })
+        let again = watch.ingest(luma: thrown, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true })
         XCTAssertNil(again)
+    }
+
+    // MARK: Ruční kalibrace
+
+    func testManualPointsMapEverySegmentOnATiltedBoard() throws {
+        let scene = Scene(rotation: 11, tilt: SIMD2(0.15, -0.1))
+        let points = CalibrationPoints.board.map { scene.normalized(boardX: $0.x, boardY: $0.y) }
+        let camera = try XCTUnwrap(CalibrationPoints.camera(from: points))
+        let calibration = try XCTUnwrap(BoardCalibration.make(camera: camera, cameraAspect: scene.frame.bufferAspect, calibratedAt: Date()))
+        let mapper = BoardMapper(calibration: try XCTUnwrap(calibration.cameraSpace))
+        for (index, segment) in BoardGeometry.sectors.enumerated() {
+            let angle = -Double.pi / 2 + Double(index) * Double.pi / 10
+            for (radius, multiplier) in [(0.8, 1), (0.606, 3), (0.976, 2), (0.3, 1)] as [(Double, Int)] {
+                let seen = scene.normalized(boardX: cos(angle) * radius, boardY: sin(angle) * radius)
+                XCTAssertEqual(mapper.dart(at: seen), Dart(segment, multiplier), "\(segment)x\(multiplier)")
+            }
+        }
+        XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0, boardY: 0)), Dart(25, 2))
+        XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0, boardY: -1.1)), .miss)
+        XCTAssertLessThan(try XCTUnwrap(CalibrationPoints.bullMismatch(points)), 0.01)
+        XCTAssertEqual(calibration.points?.count, 5)
+    }
+
+    func testManualCalibrationFitsAnyPreviewSize() throws {
+        let scene = Scene(rotation: -6, tilt: SIMD2(0.08, 0.05))
+        let points = CalibrationPoints.board.map { scene.normalized(boardX: $0.x, boardY: $0.y) }
+        let camera = try XCTUnwrap(CalibrationPoints.camera(from: points))
+        let saved = try XCTUnwrap(BoardCalibration.make(camera: camera, cameraAspect: scene.frame.bufferAspect, calibratedAt: Date()))
+        let decoded = try JSONDecoder().decode(BoardCalibration.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(decoded.points, saved.points)
+        for (width, height) in [(390.0, 844.0), (360.0, 360.0)] {
+            let frame = VisionFrame(bufferWidth: Double(scene.width), bufferHeight: Double(scene.height), previewWidth: width, previewHeight: height)
+            let mapper = BoardMapper(calibration: decoded.fitted(previewWidth: width, previewHeight: height))
+            for (boardX, boardY, expected) in [(0.0, -0.8, Dart(20)), (0.606, 0.0, Dart(6, 3)), (0.0, 0.976, Dart(3, 2))] {
+                XCTAssertEqual(mapper.dart(at: frame.previewPoint(scene.normalized(boardX: boardX, boardY: boardY))), expected)
+            }
+        }
+    }
+
+    func testManualPointsInWrongOrderAreRefused() {
+        let scene = Scene()
+        var points = CalibrationPoints.board.map { scene.normalized(boardX: $0.x, boardY: $0.y) }
+        points.swapAt(1, 3)
+        XCTAssertNil(CalibrationPoints.camera(from: points))
+        XCTAssertFalse(ManualCheck(points: points).isReady)
+    }
+
+    func testMisplacedBullIsFlagged() {
+        let scene = Scene()
+        var points = CalibrationPoints.board.map { scene.normalized(boardX: $0.x, boardY: $0.y) }
+        points[0] = scene.normalized(boardX: 0.2, boardY: 0.1)
+        let check = ManualCheck(points: points)
+        XCTAssertTrue(check.isReady)
+        XCTAssertTrue(check.isWarning)
+        XCTAssertGreaterThan(CalibrationPoints.bullMismatch(points) ?? 0, 0.15)
+    }
+
+    func testDefaultCircleIsAValidStart() {
+        let points = CalibrationPoints.circle(center: NormPoint(x: 0.5, y: 0.5), radius: 0.3, aspect: 0.5625)
+        XCTAssertNotNil(CalibrationPoints.camera(from: points))
+        XCTAssertFalse(ManualCheck(points: points).isWarning)
+    }
+
+    // MARK: Automatika
+
+    func testGlareOnTheDoubleDoesNotBreakTheSegments() throws {
+        let scene = Scene()
+        var image = scene.image()
+        // Zelený kousek uprostřed červeného doublu 20: dvě falešné hranice.
+        let inverse = PlaneFit.invert(scene.matrix)!
+        for y in 0..<scene.height {
+            for x in 0..<scene.width {
+                guard let board = PlaneFit.project(inverse, SIMD2(Double(x) + 0.5, Double(y) + 0.5)) else { continue }
+                let r = simd_length(board)
+                let angle = atan2(board.y, board.x) * 180 / .pi
+                if (0.95...1).contains(r) || (BoardGeometry.tripleInner...BoardGeometry.tripleOuter).contains(r), (-92.0...(-88.0)).contains(angle) {
+                    image.cb[y * scene.width + x] = 90
+                    image.cr[y * scene.width + x] = 70
+                }
+            }
+        }
+        let detection = try XCTUnwrap(BoardDetector.detect(image))
+        XCTAssertEqual(detection.boundaries, 20)
+        let calibration = try XCTUnwrap(BoardVision.solve(detection, frame: scene.frame)?.calibration)
+        let mapper = BoardMapper(calibration: calibration)
+        XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0, boardY: -0.8)), Dart(20))
+        XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0.606, boardY: 0)), Dart(6, 3))
+    }
+
+    // MARK: Šipky
+
+    func testWindowRoundTripsCameraPoints() throws {
+        let scene = Scene()
+        let camera = PlaneFit.multiply([1 / Double(scene.width), 0, 0, 0, 1 / Double(scene.height), 0, 0, 0, 1], scene.matrix)
+        let window = try XCTUnwrap(LumaWindow.around(camera: camera))
+        XCTAssertLessThan(window.rect.width, 1)
+        let bull = try XCTUnwrap(PlaneFit.project(camera, .zero))
+        let grid = window.grid(NormPoint(x: bull.x, y: bull.y))
+        XCTAssertEqual(grid.x, 0.5, accuracy: 0.05)
+        XCTAssertEqual(grid.y, 0.5, accuracy: 0.05)
+        let back = window.camera(grid)
+        XCTAssertEqual(back.x, bull.x, accuracy: 1e-9)
+        XCTAssertEqual(back.y, bull.y, accuracy: 1e-9)
+    }
+
+    func testSecondDartRightNextToTheFirstIsCounted() throws {
+        var watch = DartWatch()
+        let size = 64
+        let center = NormPoint(x: 0.5, y: 0.9)
+        let empty = Array(repeating: UInt8(30), count: size * size)
+        var first = empty
+        for y in 10...24 { first[y * size + 30] = 200 }
+        var second = first
+        for y in 10...24 { second[y * size + 34] = 200 }
+        let ingest = { (watch: inout DartWatch, luma: [UInt8]) -> NormPoint? in
+            watch.ingest(luma: luma, width: size, height: size, center: center, vanish: NormPoint(x: 0.5, y: 1.4), accept: { _ in true })
+        }
+        for _ in 0..<4 { _ = ingest(&watch, empty) }
+        var hits: [NormPoint] = []
+        for _ in 0..<6 {
+            if let hit = ingest(&watch, first) { hits.append(hit); watch.confirm() }
+        }
+        for _ in 0..<8 {
+            if let hit = ingest(&watch, second) { hits.append(hit); watch.confirm() }
+        }
+        XCTAssertEqual(hits.count, 2)
+        XCTAssertEqual(watch.known.count, 2)
+        XCTAssertEqual(hits[0].x, 30.5 / 64, accuracy: 0.01)
+        XCTAssertEqual(hits[1].x, 34.5 / 64, accuracy: 0.01)
+        XCTAssertEqual(hits[1].y, 24.5 / 64, accuracy: 0.02)
+    }
+
+    func testTiltedDartUsesItsOwnAxisForTheTip() throws {
+        let size = 64
+        let empty = Array(repeating: UInt8(0), count: size * size)
+        var current = empty
+        // Šikmá šipka: od (20,10) k (32,34). Úběžník je pod ní, ale ne přesně v ose.
+        for step in 0...24 {
+            let x = 20 + step / 2
+            let y = 10 + step
+            current[y * size + x] = 120
+            current[y * size + x + 1] = 120
+        }
+        let tips = DartBlobs.tips(current: current, reference: empty, width: size, height: size, center: NormPoint(x: 0.5, y: 0.5), vanish: NormPoint(x: 0.45, y: 1.5))
+        let tip = try XCTUnwrap(tips.first)
+        XCTAssertEqual(tip.x * 64, 33, accuracy: 1.2)
+        XCTAssertEqual(tip.y * 64, 34.5, accuracy: 1.2)
+    }
+
+    func testBrokenShaftStaysOneDart() throws {
+        let size = 64
+        let empty = Array(repeating: UInt8(0), count: size * size)
+        var current = empty
+        for y in 8...16 { current[y * size + 30] = 150 }
+        for y in 18...26 { current[y * size + 30] = 150 }
+        let tips = DartBlobs.tips(current: current, reference: empty, width: size, height: size, center: NormPoint(x: 0.5, y: 0.9))
+        XCTAssertEqual(tips.count, 1)
+        XCTAssertEqual(try XCTUnwrap(tips.first).y * 64, 26.5, accuracy: 0.6)
+    }
+
+    func testRejectedDartIsAbsorbedIntoTheBoard() {
+        var watch = DartWatch()
+        let empty = Array(repeating: UInt8(20), count: 32 * 32)
+        var thrown = empty
+        for y in 4...12 { thrown[y * 32 + 16] = 200 }
+        let ingest = { (watch: inout DartWatch, luma: [UInt8]) in
+            watch.ingest(luma: luma, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true })
+        }
+        for _ in 0..<4 { _ = ingest(&watch, empty) }
+        var latched = false
+        for _ in 0..<6 where !latched { latched = ingest(&watch, thrown) != nil }
+        XCTAssertTrue(latched)
+        watch.reject()
+        for _ in 0..<10 { XCTAssertNil(ingest(&watch, thrown)) }
+        XCTAssertTrue(watch.known.isEmpty)
+    }
+
+    // MARK: Procento rozpoznání
+
+    func testCleanBoardIsRecognisedWithHighScore() throws {
+        let scene = Scene(rotation: 4, tilt: SIMD2(0.1, -0.05))
+        let detection = try XCTUnwrap(BoardDetector.detect(scene.image()))
+        XCTAssertGreaterThan(detection.score, 0.85)
+        XCTAssertGreaterThanOrEqual(detection.points.count, 24)
+        XCTAssertEqual(detection.points.count, detection.pointsFit.count)
+        XCTAssertGreaterThan(Double(detection.pointsFit.filter { $0 }.count) / Double(detection.points.count), 0.9)
+        let solution = try XCTUnwrap(scene.solve())
+        XCTAssertEqual(solution.points.count, detection.points.count)
+        // Body leží na doublu nebo triplu.
+        let mapper = BoardMapper(calibration: try XCTUnwrap(solution.calibration))
+        for item in solution.points where item.fits {
+            let multiplier = mapper.dart(at: item.point).multiplier
+            XCTAssertTrue(multiplier == 2 || multiplier == 3)
+        }
+    }
+
+    func testTrackPercentClimbsWhileTheBoardIsSteadyAndDropsWhenLost() throws {
+        let solution = try XCTUnwrap(Scene().solve())
+        var track = BoardTrack()
+        track.ingest(solution)
+        let early = track.recognition.overall
+        for _ in 0..<12 { track.ingest(solution) }
+        XCTAssertGreaterThan(track.recognition.overall, early)
+        XCTAssertGreaterThan(track.recognition.percent, 85)
+        XCTAssertEqual(track.recognition.boundaries, 20)
+        XCTAssertFalse(track.points.isEmpty)
+        for _ in 0..<12 { track.ingest(nil) }
+        XCTAssertLessThan(track.recognition.percent, 20)
+        XCTAssertTrue(track.points.isEmpty)
+    }
+
+    func testManualQualityFollowsTheBull() {
+        let scene = Scene()
+        var points = CalibrationPoints.board.map { scene.normalized(boardX: $0.x, boardY: $0.y) }
+        XCTAssertEqual(CalibrationPoints.quality(points) ?? 0, 1, accuracy: 0.05)
+        points[0] = scene.normalized(boardX: 0.05, boardY: 0)
+        let off = CalibrationPoints.quality(points) ?? 1
+        XCTAssertLessThan(off, 0.6)
+        points.swapAt(1, 3)
+        XCTAssertNil(CalibrationPoints.quality(points))
+    }
+
+    func testQualityIsSavedWithTheCalibration() throws {
+        var calibration = try XCTUnwrap(BoardCalibration.make(camera: [0.3, 0, 0.5, 0, 0.17, 0.45, 0, 0, 1], cameraAspect: 0.5625, calibratedAt: Date()))
+        calibration.quality = 0.87
+        calibration.isManual = true
+        let decoded = try JSONDecoder().decode(BoardCalibration.self, from: JSONEncoder().encode(calibration)).sanitized()
+        XCTAssertEqual(decoded.quality ?? 0, 0.87, accuracy: 1e-9)
+        XCTAssertEqual(decoded.isManual, true)
+        XCTAssertEqual(decoded.fitted(previewWidth: 300, previewHeight: 300).quality ?? 0, 0.87, accuracy: 1e-9)
     }
 }

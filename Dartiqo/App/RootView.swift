@@ -60,7 +60,8 @@ struct RootView: View {
 
     @ViewBuilder private var content: some View {
         Group {
-            if store.needsRecovery { StorageRecoveryView() }
+            if CalibrationDemo.isOn { NavigationStack { BoardCalibrationView() } }
+            else if store.needsRecovery { StorageRecoveryView() }
             else if needsBiometricGate { LockView(promptsAutomatically: !launching) }
             else if let user = account.user {
                 if store.profile?.accountID != user.id {

@@ -32,7 +32,7 @@ struct CameraScoreView: View {
             }
         }
         .sheet(isPresented: $calibrating) {
-            BoardCalibrationView()
+            NavigationStack { BoardCalibrationView() }
         }
         .onChange(of: calibrating) { _, open in
             if open { camera.stop() }
@@ -50,8 +50,16 @@ struct CameraScoreView: View {
     private func live(calibration: BoardCalibration) -> some View {
         GeometryReader { proxy in
             let fitted = current(calibration).fitted(previewWidth: proxy.size.width, previewHeight: proxy.size.height)
+            let frame = VisionFrame(
+                bufferWidth: calibration.cameraAspect ?? 1, bufferHeight: 1,
+                previewWidth: proxy.size.width, previewHeight: proxy.size.height
+            )
+            let window = scoringWindow(calibration)
             let mapper = BoardMapper(calibration: fitted)
-            let marks = watch.known.map { point in (point: point, label: mapper.dart(at: point).label) }
+            let marks = watch.known.map { grid -> (point: NormPoint, label: String) in
+                let point = frame.previewPoint(window.camera(grid))
+                return (point, mapper.dart(at: point).label)
+            }
             ZStack(alignment: .bottom) {
                 CameraPreview(
                     session: camera.session,
@@ -79,6 +87,7 @@ struct CameraScoreView: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .task {
             camera.noteMode(.score)
+            camera.setScoringWindow(scoringWindow(calibration).rect)
             camera.onPacket = { packet in consume(packet, calibration: calibration) }
             await camera.prepare()
             camera.setZoom(calibration.zoom ?? 1)
@@ -93,6 +102,11 @@ struct CameraScoreView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Kamera, \(watch.status)")
+    }
+
+    /// Výřez s terčem pro hledání šipek. Drží se podle uložené mapy, aby se mřížka mezi snímky neposouvala.
+    private func scoringWindow(_ calibration: BoardCalibration) -> LumaWindow {
+        calibration.camera.flatMap { LumaWindow.around(camera: $0) } ?? .full
     }
 
     private var missing: some View {
@@ -121,32 +135,34 @@ struct CameraScoreView: View {
 
     private func consume(_ packet: VisionPacket, calibration: BoardCalibration) {
         guard packet.lumaWidth > 1, packet.previewWidth > 1, dartCount < 3 else { return }
-        let frame = VisionFrame(
-            bufferWidth: packet.bufferWidth, bufferHeight: packet.bufferHeight,
-            previewWidth: packet.previewWidth, previewHeight: packet.previewHeight
-        )
+        let window = scoringWindow(calibration)
+        // Snímek ještě z jiného výřezu: mřížka by neseděla s prázdným terčem.
+        guard LumaWindow(rect: packet.lumaWindow).matches(window) else { return }
         let base = current(calibration)
         refresh(with: packet.detection, base: base)
-        let fitted = current(calibration).fitted(previewWidth: packet.previewWidth, previewHeight: packet.previewHeight)
-        let vanish = base.camera.flatMap { DartAxis.vanishingPoint(camera: $0, aspect: base.cameraAspect ?? 0.5625, zoom: base.zoom ?? 1) }
-        let mapper = BoardMapper(calibration: fitted)
-        guard mapper.isReady else { return }
-        let mask = boardMask(width: packet.lumaWidth, height: packet.lumaHeight, frame: frame, mapper: mapper)
-        guard let point = watch.ingest(
+        let live = current(calibration)
+        guard let space = live.cameraSpace, let camera = live.camera else { return }
+        let mapper = BoardMapper(calibration: space)
+        guard mapper.isReady, let inverse = PlaneFit.invert(camera) else { return }
+        let vanish = DartAxis.vanishingPoint(camera: camera, aspect: live.cameraAspect ?? 0.5625, zoom: live.zoom ?? 1)
+        let bull = PlaneFit.project(camera, .zero).map { NormPoint(x: $0.x, y: $0.y) } ?? NormPoint(x: 0.5, y: 0.5)
+        let mask = boardMask(width: packet.lumaWidth, height: packet.lumaHeight, window: window, inverse: inverse)
+        guard let grid = watch.ingest(
             luma: packet.luma,
             width: packet.lumaWidth,
             height: packet.lumaHeight,
-            frame: frame,
-            center: fitted.center,
+            center: window.grid(bull),
             region: mask,
-            vanish: vanish,
-            accept: { point in
-                guard let board = mapper.boardPoint(from: point) else { return false }
-                return hypot(board.x, board.y) <= 1.02
+            vanish: vanish.map(window.grid),
+            accept: { grid in
+                let seen = window.camera(grid)
+                guard let board = PlaneFit.project(inverse, SIMD2(seen.x, seen.y)) else { return false }
+                // Šipka kousek za doublem je taky hod: zapíše se jako mimo.
+                return simd_length(board) <= 1.3
             }
         ) else { return }
-        let seen = frame.bufferPoint(point)
-        if onDart(mapper.dart(at: point), SIMD2(seen.x, seen.y)) {
+        let seen = window.camera(grid)
+        if onDart(mapper.dart(at: seen), SIMD2(seen.x, seen.y)) {
             watch.confirm()
         } else {
             watch.reject()
@@ -179,19 +195,19 @@ struct CameraScoreView: View {
         }
         guard let best, best.deviation > 0.002 else { return }
         liveCamera = best.matrix
-        if best.deviation > 0.03 { watch.reset() }
+        if best.deviation > 0.03 { watch.undo(steps: 0) }
     }
 
     /// Buňky jasu, které leží na terči nebo kousek za ním. Pohyb mimo terč se nesleduje.
-    private func boardMask(width: Int, height: Int, frame: VisionFrame, mapper: BoardMapper) -> [Bool] {
-        let key = "\(width)x\(height)-\(frame.previewWidth)x\(frame.previewHeight)-\(mapper.calibration.center.x)-\(mapper.calibration.radius)"
+    private func boardMask(width: Int, height: Int, window: LumaWindow, inverse: [Double]) -> [Bool] {
+        let key = "\(width)x\(height)-\(window.rect)-\(inverse.map { String(format: "%.4f", $0) }.joined(separator: ","))"
         if let region, region.key == key { return region.mask }
         var mask = [Bool](repeating: false, count: width * height)
         for row in 0..<height {
             for column in 0..<width {
-                let buffer = NormPoint(x: (Double(column) + 0.5) / Double(width), y: (Double(row) + 0.5) / Double(height))
-                guard let board = mapper.boardPoint(from: frame.previewPoint(buffer)) else { continue }
-                mask[row * width + column] = hypot(board.x, board.y) <= 1.35
+                let seen = window.camera(NormPoint(x: (Double(column) + 0.5) / Double(width), y: (Double(row) + 0.5) / Double(height)))
+                guard let board = PlaneFit.project(inverse, SIMD2(seen.x, seen.y)) else { continue }
+                mask[row * width + column] = simd_length(board) <= 1.4
             }
         }
         region = (key, mask)

@@ -1,3 +1,4 @@
+import CoreImage
 import CoreVideo
 import Foundation
 import Vision
@@ -15,6 +16,8 @@ nonisolated struct VisionPacket: @unchecked Sendable {
     var luma: [UInt8]
     var lumaWidth: Int
     var lumaHeight: Int
+    /// Výřez obrazu kamery (0…1), ze kterého je `luma`. Při hlídání šipek jen terč, ať je mřížka jemná.
+    var lumaWindow = CGRect(x: 0, y: 0, width: 1, height: 1)
 }
 
 /// Terč najde podle barev doublu a triplu. Čísla čte jen občas, aby potvrdila, kde je 20.
@@ -36,7 +39,10 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         frameIndex = 0
     }
 
-    func makePacket(_ buffer: CVPixelBuffer, preview: CGSize, mode: VisionMode) -> VisionPacket {
+    /// Buněk přes šířku výřezu s terčem. Terč má pak v mřížce poloměr kolem 75 buněk (asi 2,3 mm na buňku).
+    static let windowColumns = 220
+
+    func makePacket(_ buffer: CVPixelBuffer, preview: CGSize, mode: VisionMode, window: CGRect? = nil) -> VisionPacket {
         let width = Double(CVPixelBufferGetWidth(buffer))
         let height = Double(CVPixelBufferGetHeight(buffer))
         var packet = VisionPacket(
@@ -46,12 +52,16 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         )
         frameIndex += 1
         if mode == .score {
-            let columns = 160
-            let rows = max(32, min(340, Int((Double(columns) * height / max(width, 1)).rounded())))
-            let grid = LumaGrid.sample(buffer, columns: columns, rows: rows)
+            let area = (window ?? CGRect(x: 0, y: 0, width: 1, height: 1)).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            guard area.width > 0.02, area.height > 0.02 else { return packet }
+            let columns = window == nil ? 160 : Self.windowColumns
+            let pixelAspect = (area.height * height) / max(area.width * width, 1)
+            let rows = max(32, min(400, Int((Double(columns) * pixelAspect).rounded())))
+            let grid = LumaGrid.sample(buffer, columns: columns, rows: rows, window: area)
             packet.luma = grid.samples
             packet.lumaWidth = grid.width
             packet.lumaHeight = grid.height
+            packet.lumaWindow = area
             if frameIndex % 12 == 0, let chroma = ChromaPlane.read(buffer, maxWidth: 320) {
                 packet.detection = BoardDetector.detect(chroma)
             }
@@ -99,6 +109,16 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     }
 }
 
+/// Snímek z kamery pro ruční kalibraci. Stejně otočený jako obraz, ze kterého se počítá.
+nonisolated enum FrameSnapshot {
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    static func image(_ buffer: CVPixelBuffer) -> CGImage? {
+        let image = CIImage(cvPixelBuffer: buffer)
+        return context.createCGImage(image, from: image.extent)
+    }
+}
+
 /// Druhá rovina YUV bufferu: střídavě Cb a Cr v poloviční velikosti.
 private enum ChromaPlane {
     nonisolated static func read(_ buffer: CVPixelBuffer, maxWidth: Int) -> ChromaImage? {
@@ -130,35 +150,39 @@ private enum ChromaPlane {
 }
 
 private enum LumaGrid {
-    static func sample(_ buffer: CVPixelBuffer, columns: Int, rows: Int) -> (samples: [UInt8], width: Int, height: Int) {
+    static func sample(_ buffer: CVPixelBuffer, columns: Int, rows: Int, window: CGRect) -> (samples: [UInt8], width: Int, height: Int) {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         let format = CVPixelBufferGetPixelFormatType(buffer)
         if format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange {
-            return read(plane: 0, of: buffer, columns: columns, rows: rows, bgra: false)
+            return read(plane: 0, of: buffer, columns: columns, rows: rows, window: window, bgra: false)
         }
-        return read(plane: 0, of: buffer, columns: columns, rows: rows, bgra: format == kCVPixelFormatType_32BGRA)
+        return read(plane: 0, of: buffer, columns: columns, rows: rows, window: window, bgra: format == kCVPixelFormatType_32BGRA)
     }
 
-    private static func read(plane: Int, of buffer: CVPixelBuffer, columns: Int, rows: Int, bgra: Bool) -> (samples: [UInt8], width: Int, height: Int) {
-        let width = CVPixelBufferGetWidthOfPlane(buffer, plane)
-        let height = CVPixelBufferGetHeightOfPlane(buffer, plane)
-        guard width > 1, height > 1, let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { return ([], 0, 0) }
+    private static func read(plane: Int, of buffer: CVPixelBuffer, columns: Int, rows: Int, window: CGRect, bgra: Bool) -> (samples: [UInt8], width: Int, height: Int) {
+        let fullWidth = CVPixelBufferGetWidthOfPlane(buffer, plane)
+        let fullHeight = CVPixelBufferGetHeightOfPlane(buffer, plane)
+        guard fullWidth > 1, fullHeight > 1, let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { return ([], 0, 0) }
+        let originX = max(0, min(fullWidth - 2, Int(window.minX * Double(fullWidth))))
+        let originY = max(0, min(fullHeight - 2, Int(window.minY * Double(fullHeight))))
+        let width = max(2, min(fullWidth - originX, Int((window.width * Double(fullWidth)).rounded())))
+        let height = max(2, min(fullHeight - originY, Int((window.height * Double(fullHeight)).rounded())))
         let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
         let pointer = base.assumingMemoryBound(to: UInt8.self)
         var samples = Array(repeating: UInt8(0), count: columns * rows)
-        let taps = 4
+        let taps = max(1, min(4, min(width / columns, height / rows)))
         for row in 0..<rows {
-            let top = row * height / rows
-            let cellHeight = max(1, (row + 1) * height / rows - top)
+            let top = originY + row * height / rows
+            let cellHeight = max(1, (row + 1) * height / rows - row * height / rows)
             for column in 0..<columns {
-                let left = column * width / columns
-                let cellWidth = max(1, (column + 1) * width / columns - left)
+                let left = originX + column * width / columns
+                let cellWidth = max(1, (column + 1) * width / columns - column * width / columns)
                 var sum = 0
                 for ty in 0..<taps {
-                    let y = min(height - 1, top + (ty * 2 + 1) * cellHeight / (taps * 2))
+                    let y = min(fullHeight - 1, top + (ty * 2 + 1) * cellHeight / (taps * 2))
                     for tx in 0..<taps {
-                        let x = min(width - 1, left + (tx * 2 + 1) * cellWidth / (taps * 2))
+                        let x = min(fullWidth - 1, left + (tx * 2 + 1) * cellWidth / (taps * 2))
                         if bgra {
                             let pixel = pointer + y * rowBytes + x * 4
                             sum += (Int(pixel[2]) * 77 + Int(pixel[1]) * 150 + Int(pixel[0]) * 29) >> 8

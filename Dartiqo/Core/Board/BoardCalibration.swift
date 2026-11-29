@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// Point in a full-screen camera preview. Origin top-left, both axes 0…1.
 public struct NormPoint: Codable, Equatable, Hashable {
@@ -54,8 +55,41 @@ public struct BoardCalibration: Codable, Equatable {
     public var learned: [Double]?
     /// Hody z kamery, ze kterých se korekce učí. Nová kalibrace začíná od nuly.
     public var samples: [DartSample]?
+    /// Kalibrační body v obrazu kamery (0…1), pořadí jako `CalibrationPoints.labels`. Pro další ruční doladění.
+    public var points: [NormPoint]?
+    /// Jak dobře kalibrace sedí (0…1) v okamžiku uložení.
+    public var quality: Double?
+    /// Terč nastavený ručně body, ne z barev.
+    public var isManual: Bool?
 
     public var isCameraMapped: Bool { camera != nil && (cameraAspect ?? 0) > 0 }
+
+    /// Kalibrace přímo z mapy deska → obraz kamery (0…1).
+    public static func make(camera: [Double], cameraAspect: Double, zoom: Double? = nil, calibratedAt: Date? = nil) -> BoardCalibration? {
+        guard camera.count == 9, camera.allSatisfy(\.isFinite), cameraAspect > 0, PlaneFit.invert(camera) != nil else { return nil }
+        let frame = VisionFrame(bufferWidth: cameraAspect, bufferHeight: 1, previewWidth: 1, previewHeight: 1)
+        guard var next = BoardCalibration(
+            homography: PlaneFit.multiply(BoardVision.previewTransform(frame), camera),
+            previewAspect: 1,
+            calibratedAt: calibratedAt
+        ) else { return nil }
+        next.camera = camera
+        next.cameraAspect = cameraAspect
+        next.zoom = zoom
+        next.points = CalibrationPoints.points(camera: camera)
+        return next
+    }
+
+    /// Mapa v souřadnicích obrazu kamery (0…1) včetně naučené korekce. Na ní se počítají hody.
+    public var cameraSpace: BoardCalibration? {
+        guard let camera, let cameraAspect, cameraAspect > 0,
+              var next = BoardCalibration(homography: camera, previewAspect: cameraAspect, calibratedAt: calibratedAt) else { return nil }
+        next.camera = camera
+        next.cameraAspect = cameraAspect
+        next.zoom = zoom
+        next.learned = learned
+        return next
+    }
 
     /// Poměr nejkratšího a nejdelšího poloměru terče na displeji. 1 = telefon přesně čelně.
     public var tiltRatio: Double {
@@ -84,6 +118,9 @@ public struct BoardCalibration: Codable, Equatable {
         next.zoom = zoom
         next.learned = learned
         next.samples = samples
+        next.points = points
+        next.quality = quality
+        next.isManual = isManual
         return next
     }
 
@@ -153,11 +190,13 @@ public struct BoardCalibration: Codable, Equatable {
         }
         if let learned, learned.count != 6 || !learned.allSatisfy(\.isFinite) { copy.learned = nil }
         if let zoom, !zoom.isFinite || zoom < 1 { copy.zoom = nil }
+        if let points, points.count != CalibrationPoints.labels.count || !points.allSatisfy(\.isUsable) { copy.points = nil }
+        if let quality { copy.quality = quality.isFinite ? min(1, max(0, quality)) : nil }
         return copy
     }
 
     enum CodingKeys: String, CodingKey {
-        case center, radius, rotationDegrees, previewAspect, calibratedAt, homography, camera, cameraAspect, zoom, learned, samples
+        case center, radius, rotationDegrees, previewAspect, calibratedAt, homography, camera, cameraAspect, zoom, learned, samples, points, quality, isManual
         case anchors, rings, wireOffsets, lensK1
     }
 
@@ -170,6 +209,9 @@ public struct BoardCalibration: Codable, Equatable {
         zoom = try box.decodeIfPresent(Double.self, forKey: .zoom)
         learned = try box.decodeIfPresent([Double].self, forKey: .learned)
         samples = try box.decodeIfPresent([DartSample].self, forKey: .samples)
+        points = try box.decodeIfPresent([NormPoint].self, forKey: .points)
+        quality = try box.decodeIfPresent(Double.self, forKey: .quality)
+        isManual = try box.decodeIfPresent(Bool.self, forKey: .isManual)
         rotationDegrees = try box.decodeIfPresent(Double.self, forKey: .rotationDegrees) ?? 0
         previewAspect = try box.decodeIfPresent(Double.self, forKey: .previewAspect) ?? 0.46
         if let center = try box.decodeIfPresent(NormPoint.self, forKey: .center),
@@ -200,6 +242,80 @@ public struct BoardCalibration: Codable, Equatable {
         try box.encodeIfPresent(zoom, forKey: .zoom)
         try box.encodeIfPresent(learned, forKey: .learned)
         try box.encodeIfPresent(samples, forKey: .samples)
+        try box.encodeIfPresent(points, forKey: .points)
+        try box.encodeIfPresent(quality, forKey: .quality)
+        try box.encodeIfPresent(isManual, forKey: .isManual)
+    }
+}
+
+/// Ruční kalibrace: bull a čtyři body na vnějším drátu doublu, vždy na hranici dvou polí.
+/// Body jsou po čtvrtinách kruhu, takže i šikmý pohled dá přesnou perspektivní mapu.
+public enum CalibrationPoints {
+    public static let labels = ["Bull", "20 | 1", "6 | 10", "3 | 19", "11 | 14"]
+
+    /// Body na desce (vnější double = 1, 20 nahoře, y dolů).
+    static let board: [SIMD2<Double>] = [.zero] + [-81.0, 9, 99, 189].map { degrees in
+        SIMD2(cos(degrees * .pi / 180), sin(degrees * .pi / 180))
+    }
+
+    /// Mapa deska → obraz kamery (0…1). Nil, když body netvoří rozumný terč.
+    static func camera(from points: [NormPoint]) -> [Double]? {
+        guard points.count == board.count, points.allSatisfy(\.isUsable) else { return nil }
+        let image = points.map { SIMD2($0.x, $0.y) }
+        let outer = Array(image.dropFirst())
+        guard isClockwiseConvex(outer) else { return nil }
+        let span = zip(outer, outer.dropFirst() + [outer[0]]).map { simd_distance($0, $1) }
+        guard let shortest = span.min(), let longest = span.max(), shortest > 0.02, longest / shortest < 6 else { return nil }
+        guard let matrix = PlaneFit.homography(board: board, image: image), PlaneFit.invert(matrix) != nil else { return nil }
+        // Celý terč i s okolím musí ležet před kamerou (bez přechodu přes horizont).
+        let sign = matrix[8]
+        for index in 0..<36 {
+            let angle = Double(index) / 36 * 2 * .pi
+            let w = matrix[6] * cos(angle) * 1.5 + matrix[7] * sin(angle) * 1.5 + matrix[8]
+            guard w * sign > 0 else { return nil }
+        }
+        return matrix
+    }
+
+    static func points(camera: [Double]) -> [NormPoint]? {
+        let mapped = board.compactMap { PlaneFit.project(camera, $0) }
+        guard mapped.count == board.count else { return nil }
+        return mapped.map { NormPoint(x: $0.x, y: $0.y) }
+    }
+
+    /// Jak daleko leží zadaný bull od středu, který vychází ze čtyř bodů na doublu (v poloměrech terče).
+    static func bullMismatch(_ points: [NormPoint]) -> Double? {
+        guard points.count == board.count else { return nil }
+        let outer = points.dropFirst().map { SIMD2($0.x, $0.y) }
+        guard let matrix = PlaneFit.homography(board: Array(board.dropFirst()), image: outer),
+              let inverse = PlaneFit.invert(matrix),
+              let bull = PlaneFit.project(inverse, SIMD2(points[0].x, points[0].y)) else { return nil }
+        return simd_length(bull)
+    }
+
+    /// Shoda ručních bodů (0…1): jak dobře bull sedí se středem ze čtyř bodů na doublu.
+    static func quality(_ points: [NormPoint]) -> Double? {
+        guard camera(from: points) != nil, let mismatch = bullMismatch(points) else { return nil }
+        return max(0, min(1, 1 - mismatch / 0.1))
+    }
+
+    /// Výchozí body: kruh s 20 nahoře, kolem `center` (obraz kamery 0…1), poloměr jako zlomek šířky obrazu.
+    static func circle(center: NormPoint, radius: Double, aspect: Double) -> [NormPoint] {
+        board.map { point in
+            NormPoint(x: center.x + point.x * radius, y: center.y + point.y * radius * aspect)
+        }
+    }
+
+    private static func isClockwiseConvex(_ points: [SIMD2<Double>]) -> Bool {
+        guard points.count >= 3 else { return false }
+        for index in points.indices {
+            let a = points[index]
+            let b = points[(index + 1) % points.count]
+            let c = points[(index + 2) % points.count]
+            let cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+            guard cross > 0 else { return false }
+        }
+        return true
     }
 }
 

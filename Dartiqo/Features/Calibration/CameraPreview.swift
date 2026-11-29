@@ -9,6 +9,12 @@ final class CameraSession: NSObject, ObservableObject {
     }
 
     @Published private(set) var status: Status = .idle
+    #if DEBUG
+    /// Vykreslený terč místo kamery (simulátor s `-calibrationDemo`).
+    @Published private(set) var demoImage: CGImage?
+    private var demoTimer: Timer?
+    private var demoPreview = CGSize.zero
+    #endif
     let session = AVCaptureSession()
     private(set) var device: AVCaptureDevice?
     var onPacket: ((VisionPacket) -> Void)?
@@ -20,6 +26,12 @@ final class CameraSession: NSObject, ObservableObject {
     private var captureAngle: CGFloat = 90
 
     func prepare() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-calibrationDemo") {
+            startDemo()
+            return
+        }
+        #endif
         relay.deliver = { [weak self] packet in
             Task { @MainActor in self?.onPacket?(packet) }
         }
@@ -39,6 +51,10 @@ final class CameraSession: NSObject, ObservableObject {
     }
 
     func stop() {
+        #if DEBUG
+        demoTimer?.invalidate()
+        demoTimer = nil
+        #endif
         holdExposure(false)
         let capture = session
         sessionQueue.async {
@@ -81,7 +97,47 @@ final class CameraSession: NSObject, ObservableObject {
         }
     }
 
-    func notePreviewSize(_ size: CGSize) { relay.setPreview(size) }
+    /// Výřez obrazu kamery (0…1) s terčem. Šipky se pak hledají v jemnější mřížce.
+    func setScoringWindow(_ window: CGRect?) { relay.setWindow(window) }
+
+    /// Jeden snímek z kamery, otočený stejně jako obraz pro výpočet.
+    func snapshot() async -> SnapshotBox {
+        #if DEBUG
+        if let demoImage { return SnapshotBox(image: demoImage) }
+        #endif
+        guard status == .ready else { return SnapshotBox(image: nil) }
+        return await withCheckedContinuation { continuation in
+            relay.requestSnapshot { box in continuation.resume(returning: box) }
+        }
+    }
+
+    func notePreviewSize(_ size: CGSize) {
+        #if DEBUG
+        demoPreview = size
+        #endif
+        relay.setPreview(size)
+    }
+
+    #if DEBUG
+    private func startDemo() {
+        guard let frame = CalibrationDemo.frame else { status = .unavailable; return }
+        demoImage = frame.image
+        status = .ready
+        let detection = BoardDetector.detect(frame.chroma)
+        demoTimer?.invalidate()
+        demoTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let size = self.demoPreview.width > 1 ? self.demoPreview : CGSize(width: 400, height: 400)
+                self.onPacket?(VisionPacket(
+                    bufferWidth: Double(CalibrationDemo.width), bufferHeight: Double(CalibrationDemo.height),
+                    previewWidth: Double(size.width), previewHeight: Double(size.height),
+                    detection: detection, luma: [], lumaWidth: 0, lumaHeight: 0
+                ))
+            }
+        }
+    }
+    #endif
     func noteMode(_ mode: VisionMode) { relay.setMode(mode) }
     func resetVision() { relay.reset() }
 
@@ -141,6 +197,10 @@ final class CameraSession: NSObject, ObservableObject {
     }
 }
 
+nonisolated struct SnapshotBox: @unchecked Sendable {
+    var image: CGImage?
+}
+
 nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "dartiqo.camera.frames", qos: .userInitiated)
     let analyzer = BoardFrameAnalyzer()
@@ -148,8 +208,18 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
     private let lock = NSLock()
     private var preview = CGSize.zero
     private var mode = VisionMode.calibrate
+    private var window: CGRect?
+    private var snapshotWaiters: [(SnapshotBox) -> Void] = []
     private var busy = false
     private var last = CFAbsoluteTime(0)
+
+    func setWindow(_ window: CGRect?) {
+        lock.lock(); self.window = window; lock.unlock()
+    }
+
+    func requestSnapshot(_ completion: @escaping (SnapshotBox) -> Void) {
+        lock.lock(); snapshotWaiters.append(completion); lock.unlock()
+    }
 
     func setPreview(_ size: CGSize) {
         lock.lock(); preview = size; lock.unlock()
@@ -162,6 +232,14 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
     func reset() { analyzer.reset() }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        lock.lock()
+        let waiters = snapshotWaiters
+        snapshotWaiters = []
+        lock.unlock()
+        if !waiters.isEmpty {
+            let box = SnapshotBox(image: CMSampleBufferGetImageBuffer(sampleBuffer).flatMap(FrameSnapshot.image))
+            for waiter in waiters { waiter(box) }
+        }
         let now = CFAbsoluteTimeGetCurrent()
         lock.lock()
         if busy || now - last < 0.12 { lock.unlock(); return }
@@ -169,11 +247,12 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
         last = now
         let preview = preview
         let mode = mode
+        let window = window
         lock.unlock()
         guard preview.width > 1, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             lock.lock(); busy = false; lock.unlock(); return
         }
-        let packet = analyzer.makePacket(buffer, preview: preview, mode: mode)
+        let packet = analyzer.makePacket(buffer, preview: preview, mode: mode, window: window)
         deliver?(packet)
         lock.lock(); busy = false; lock.unlock()
     }

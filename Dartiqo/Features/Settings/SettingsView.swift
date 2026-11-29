@@ -99,34 +99,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Hlášení čte dosažené skóre nahlas. Vlastní komentátor pustí tvoje nahrávky, chybějící situace dočte výchozí hlas. Hlasový zápis (mikrofon v zápase) je zvlášť — řekneš šipku nebo součet kola. Adaptivní bot mezi zápasy srovná obtížnost s tvými posledními legy. Vypnutí ho nechá na ručně zvolené úrovni.")
             }
-            Section {
-                NavigationLink {
-                    BoardCalibrationView(initial: store.boardCalibration)
-                } label: {
-                    HStack {
-                        Label("Kalibrace terče", systemImage: "camera.viewfinder")
-                        Spacer()
-                        Text(store.boardMapper != nil ? "Hotovo" : "Nenastaveno")
-                            .font(.caption)
-                            .foregroundStyle(store.boardMapper != nil ? Theme.mint : .secondary)
-                    }
-                }
-                if store.boardCalibration?.isCameraMapped == true {
-                    HStack {
-                        Label("Naučeno z oprav", systemImage: "brain")
-                        Spacer()
-                        Text("\(store.learnedCorrections)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    if store.learnedCorrections > 0 {
-                        Button("Zapomenout opravy") { store.forgetLearning() }
-                    }
-                }
-                if store.boardCalibration != nil {
-                    Button("Vymazat kalibraci", role: .destructive) { store.clearBoardCalibration() }
-                }
-            } header: { Text("Autoscore") } footer: { Text("Kamera najde terč podle barev segmentů a uloží mapu. V zápase zvol zápis Kamera. Když hod opravíš klepnutím, mapa se z opravy doučí. Nová kalibrace začíná učení od nuly.") }
+            CalibrationSettingsSection()
             Section {
                 Toggle("Ověřit mě při návratu do aplikace", isOn: Binding(get: { store.data.biometricLock }, set: { value in if value { Task { await store.authenticate(enabling: true) } } else { store.disableBiometricLock() } })).tint(Theme.mint)
                 if store.data.biometricLock {
@@ -213,6 +186,7 @@ struct RulesView: View {
 /// Za co se dává XP — jen zdroje bodů, bez křivky levelů.
 struct XPInfoView: View {
     private var xp: MatchXPConfig { .standard }
+
 
     var body: some View {
         List {
@@ -444,3 +418,104 @@ struct XPInfoSheet: View {
     NavigationStack { XPInfoView() }.dartiqoPreview()
 }
 #endif
+
+/// Autoscore: kalibrace terče, jak dobře sedí a jak často kamera trefí hod.
+struct CalibrationSettingsSection: View {
+    @EnvironmentObject var store: AppStore
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                BoardCalibrationView(initial: store.boardCalibration)
+            } label: {
+                HStack(spacing: 12) {
+                    Label("Kalibrace terče", systemImage: "camera.viewfinder")
+                    Spacer()
+                    if store.boardMapper != nil, let quality = store.boardCalibration?.quality {
+                        Text("\(Int((quality * 100).rounded())) %")
+                            .font(.caption.monospacedDigit().weight(.bold))
+                            .foregroundStyle(calibrationTint(quality))
+                    } else {
+                        Text(store.boardMapper != nil ? "Hotovo" : "Nenastaveno")
+                            .font(.caption)
+                            .foregroundStyle(store.boardMapper != nil ? Theme.mint : .secondary)
+                    }
+                }
+            }
+            if let calibration = store.boardCalibration, store.boardMapper != nil {
+                if let quality = calibration.quality {
+                    calibrationRow("Rozpoznání terče", systemImage: "scope", value: quality,
+                                   detail: calibration.isManual == true ? "Ručně, shoda bodů" : "Automaticky z barev")
+                } else {
+                    HStack {
+                        Label("Rozpoznání terče", systemImage: "scope")
+                        Spacer()
+                        Text(calibration.isManual == true ? "Ručně" : "Automaticky")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let accuracy = store.cameraAccuracy {
+                    calibrationRow("Úspěšnost hodů", systemImage: "target", value: accuracy.rate,
+                                   detail: "Bez opravy, z posledních \(accuracy.count) hodů")
+                } else if calibration.isCameraMapped {
+                    HStack {
+                        Label("Úspěšnost hodů", systemImage: "target")
+                        Spacer()
+                        Text("Zatím bez hodů")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let date = calibration.calibratedAt {
+                    HStack {
+                        Label("Nastaveno", systemImage: "calendar")
+                        Spacer()
+                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if store.boardCalibration?.isCameraMapped == true {
+                HStack {
+                    Label("Naučeno z oprav", systemImage: "brain")
+                    Spacer()
+                    Text("\(store.learnedCorrections)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                if store.learnedCorrections > 0 {
+                    Button("Zapomenout opravy") { store.forgetLearning() }
+                }
+            }
+            if store.boardCalibration != nil {
+                Button("Vymazat kalibraci", role: .destructive) { store.clearBoardCalibration() }
+            }
+        } header: { Text("Autoscore") } footer: { Text("Kamera najde terč podle barev segmentů a uloží mapu. Když ho nenajde, nastavíš ho ručně pěti body. Rozpoznání ukazuje, jak dobře mapa sedí při uložení, úspěšnost hodů kolik hodů z kamery nebylo potřeba opravit. V zápase zvol zápis Kamera. Když hod opravíš klepnutím, mapa se z opravy doučí. Nová kalibrace začíná učení od nuly.") }
+    }
+
+    private func calibrationTint(_ value: Double) -> Color {
+        value >= 0.75 ? Theme.mint : value >= 0.5 ? .orange : .red
+    }
+
+    /// Řádek s procentem a krátkým ukazatelem.
+    private func calibrationRow(_ title: String, systemImage: String, value: Double, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(title, systemImage: systemImage)
+                Spacer()
+                Text("\(Int((value * 100).rounded())) %")
+                    .font(.callout.monospacedDigit().weight(.bold))
+                    .foregroundStyle(calibrationTint(value))
+            }
+            ProgressView(value: min(1, max(0, value)))
+                .tint(calibrationTint(value))
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
