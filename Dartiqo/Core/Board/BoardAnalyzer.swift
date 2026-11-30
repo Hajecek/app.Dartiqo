@@ -243,6 +243,13 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         return readNumbers(buffer, roi: CGRect(x: minX, y: 1 - maxY, width: maxX - minX, height: maxY - minY))
     }
 
+    /// Střed rámečku z Vision (0…1 vůči výřezu, počátek vlevo dole) v obrazu kamery (0…1, počátek vlevo nahoře).
+    static func imagePoint(_ box: CGRect, in roi: CGRect) -> SIMD2<Double> {
+        let x = roi.minX + box.midX * roi.width
+        let y = roi.minY + box.midY * roi.height
+        return SIMD2(Double(x), Double(1 - y))
+    }
+
     private func readNumbers(_ buffer: CVPixelBuffer, roi area: CGRect) -> [BoardDetector.Number] {
         let roi = area.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
         guard !roi.isNull, roi.width > 0.05, roi.height > 0.05 else { return [] }
@@ -259,8 +266,9 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
                 .replacingOccurrences(of: "L", with: "1")
                 .trimmingCharacters(in: .whitespaces)
             guard let value = Int(raw), raw == "\(value)", (1...20).contains(value) else { continue }
+            // Vision vrací polohu vůči výřezu (regionOfInterest), ne vůči celému obrazu. Počátek vlevo dole.
             let box = observation.boundingBox
-            let number = BoardDetector.Number(value: value, point: SIMD2(box.midX, 1 - box.midY))
+            let number = BoardDetector.Number(value: value, point: Self.imagePoint(box, in: roi))
             if best[value].map({ $0.confidence < candidate.confidence }) ?? true {
                 best[value] = (candidate.confidence, number)
             }

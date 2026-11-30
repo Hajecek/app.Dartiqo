@@ -547,6 +547,16 @@ final class BoardCalibrationTests: XCTestCase {
         XCTAssertGreaterThan(simd_dot(decided.direction, SIMD2(0.6, 0.8)), 0.9)
     }
 
+    func testVisionBoxesAreReadRelativeToTheRegionOfInterest() {
+        // Ověřeno na Vision: s výřezem (0,4; 0,5; 0,6; 0,5) vrátí číslo ze skutečného místa (0,70; 0,75 zdola)
+        // jako (0,498; 0,492) vůči výřezu.
+        let roi = CGRect(x: 0.4, y: 0.5, width: 0.6, height: 0.5)
+        let box = CGRect(x: 0.448, y: 0.442, width: 0.1, height: 0.1)
+        let point = BoardFrameAnalyzer.imagePoint(box, in: roi)
+        XCTAssertEqual(point.x, 0.699, accuracy: 0.002)
+        XCTAssertEqual(point.y, 1 - 0.746, accuracy: 0.002)
+    }
+
     func testBoardGridRoundTripsBoardPoints() {
         let point = SIMD2(0.31, -0.77)
         let back = BoardGrid.board(BoardGrid.grid(point))

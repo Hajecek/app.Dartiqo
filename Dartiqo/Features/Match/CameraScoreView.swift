@@ -71,7 +71,8 @@ struct CameraScoreView: View {
                     onLayout: { camera.notePreviewSize($0) },
                     onCaptureAngle: { camera.setCaptureRotation($0) }
                 )
-                BoardFitCanvas(calibration: fitted, readiness: .aligned, marks: marks, showsTwenty: false)
+                // Dráty a čísla polí podle mapy: musí ležet přesně na drátech a nápisech terče, jinak mapa nesedí.
+                BoardFitCanvas(calibration: fitted, readiness: .aligned, marks: marks, showsTwenty: false, showsWires: true)
                 zoomControls(calibration)
                     .padding(12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
