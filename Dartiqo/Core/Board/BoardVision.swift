@@ -467,6 +467,8 @@ enum DartBlobs {
         var cells = 0
         /// Těžiště celé skvrny (0…1). Mezi snímky drží líp než hrot, podle něj se šipka pozná znovu.
         var centroid: SIMD2<Double>? = nil
+        /// Buňky skvrny (index v mřížce).
+        var members: [Int] = []
     }
 
     /// Typický posun jasu proti referenci. Odečte se, aby změna světla nebo expozice nevypadala jako šipka.
@@ -687,7 +689,8 @@ enum DartBlobs {
             let centroid = cells.reduce(SIMD2<Double>.zero, +) / Double(cells.count)
             found.append(Tip(
                 x: tip.x / Double(width), y: tip.y / Double(height), cells: cells.count,
-                centroid: SIMD2(centroid.x / Double(width), centroid.y / Double(height))
+                centroid: SIMD2(centroid.x / Double(width), centroid.y / Double(height)),
+                members: cells.map { Int($0.y) * width + Int($0.x) }
             ))
         }
         return found.sorted { $0.cells > $1.cells }
@@ -744,7 +747,11 @@ struct DartWatch {
     private var previous: [UInt8]?
     private var calm = 0
     /// Kandidát na novou šipku: těžiště skvrny (pozná ji v dalším snímku), hroty ze snímků a kolikrát po sobě držela.
-    private var pending: [(point: NormPoint, streak: Int, tips: [NormPoint])] = []
+    private var pending: [(point: NormPoint, streak: Int, tips: [NormPoint], members: [Int])] = []
+    /// Buňky zapsaných šipek (rozšířené o okolí), po jedné na šipku v `known`. Pohnutá letka nebo dřík
+    /// staré šipky se v nich objeví znovu a nesmí se zapsat jako nová šipka.
+    private var footprints: [Set<Int>] = []
+    private var latchedMembers: [Int] = []
     private var latched: NormPoint?
     /// Po zapsané šipce čeká na klidný snímek a vezme ho jako nový základ.
     private var rebaseline = false
@@ -756,6 +763,8 @@ struct DartWatch {
     static let steadyFrames = 4
     /// Snímků klidu, po kterých se změněný obraz vezme jako nový prázdný terč.
     static let settleFrames = 5
+    /// Snímků klidu po zapsané šipce, než se vezme nový prázdný terč.
+    static let settleAfterDart = 3
     /// Posun mapy (v obrazu kamery 0…1), po kterém se bere nový prázdný terč.
     static let mapShift = 0.004
 
@@ -775,7 +784,10 @@ struct DartWatch {
 
     mutating func undo(steps: Int) {
         let drop = min(max(0, steps), known.count)
-        if drop > 0 { known.removeLast(drop) }
+        if drop > 0 {
+            known.removeLast(drop)
+            footprints.removeLast(min(drop, footprints.count))
+        }
         pending.removeAll()
         latched = nil
         reference = nil
@@ -789,6 +801,7 @@ struct DartWatch {
     mutating func confirm() {
         if let latched {
             known.append(latched)
+            footprints.append(Self.dilate(latchedMembers, width: gridWidth, height: gridHeight, by: 2))
             rebaseline = true
         }
         pending.removeAll()
@@ -824,12 +837,15 @@ struct DartWatch {
            BoardRefiner.drift(from: referenceMap, to: map) > Self.mapShift {
             rebaseline = true
             pending.removeAll()
+            // Šipky v terči trčí nad deskou: po posunu kamery leží v mřížce jinde, staré stopy neplatí.
+            footprints = known.map { _ in [] }
         }
         let region = region.flatMap { $0.count == luma.count ? $0 : nil }
         if width != gridWidth || height != gridHeight {
             let kept = known
             self = DartWatch()
             known = kept
+            footprints = kept.map { _ in [] }
             gridWidth = width
             gridHeight = height
         }
@@ -881,7 +897,8 @@ struct DartWatch {
             return nil
         }
         if rebaseline {
-            guard calm >= 2 else { return nil }
+            // Letka po dopadu ještě chvíli dokmitává. Prázdný terč až po klidu, jinak by se kmit zapsal jako šipka.
+            guard calm >= Self.settleAfterDart else { return nil }
             self.reference = luma
             referenceMap = map
             rebaseline = false
@@ -901,32 +918,58 @@ struct DartWatch {
             return accept(tip)
                 && !suppressed.contains { Self.distance(tip, $0.point) < 0.02 }
                 && !known.contains { Self.distance(tip, $0) < 0.012 }
+                && !restsOnScoredDart(found.members)
         }
         let anchor = tip.map { found in found.centroid.map { NormPoint(x: $0.x, y: $0.y) } ?? NormPoint(x: found.x, y: found.y) }
 
-        var next: [(point: NormPoint, streak: Int, tips: [NormPoint])] = []
+        var next: [(point: NormPoint, streak: Int, tips: [NormPoint], members: [Int])] = []
         var matched = false
         for item in pending {
             if let tip, let anchor, !matched, Self.distance(anchor, item.point) < 0.02 {
                 matched = true
                 let point = NormPoint(x: (item.point.x + anchor.x) / 2, y: (item.point.y + anchor.y) / 2)
-                next.append((point, item.streak + 1, item.tips + [NormPoint(x: tip.x, y: tip.y)]))
+                next.append((point, item.streak + 1, item.tips + [NormPoint(x: tip.x, y: tip.y)], tip.members))
             } else if item.streak > 1 {
-                next.append((item.point, item.streak - 1, item.tips))
+                next.append((item.point, item.streak - 1, item.tips, item.members))
             }
         }
-        if let tip, let anchor, !matched { next.append((anchor, 1, [NormPoint(x: tip.x, y: tip.y)])) }
+        if let tip, let anchor, !matched { next.append((anchor, 1, [NormPoint(x: tip.x, y: tip.y)], tip.members)) }
         pending = next
         guard let ready = pending.first(where: { $0.streak >= Self.steadyFrames }) else { return nil }
         // Hrot ze všech snímků: medián, ať jeden ujetý snímek polohu nerozhodí.
         let xs = ready.tips.map(\.x).sorted(), ys = ready.tips.map(\.y).sorted()
         let point = NormPoint(x: xs[xs.count / 2], y: ys[ys.count / 2])
         latched = point
+        latchedMembers = ready.members
         return point
     }
 
     private static func distance(_ lhs: NormPoint, _ rhs: NormPoint) -> Double {
         hypot(lhs.x - rhs.x, lhs.y - rhs.y)
+    }
+
+    /// Skvrna leží většinou na místě už zapsané šipky: pohnutá letka nebo dřík, ne nová šipka.
+    /// Nová šipka těsně vedle staré má vlastní hrot a tělo mimo její stopu.
+    private func restsOnScoredDart(_ members: [Int]) -> Bool {
+        guard !members.isEmpty, footprints.contains(where: { !$0.isEmpty }) else { return false }
+        let inside = members.filter { cell in footprints.contains { $0.contains(cell) } }.count
+        return Double(inside) >= Double(members.count) * 0.85
+    }
+
+    private static func dilate(_ cells: [Int], width: Int, height: Int, by radius: Int) -> Set<Int> {
+        guard width > 0, height > 0 else { return [] }
+        var result = Set<Int>()
+        for cell in cells {
+            let x = cell % width, y = cell / width
+            for dy in -radius...radius {
+                for dx in -radius...radius {
+                    let nx = x + dx, ny = y + dy
+                    guard nx >= 0, ny >= 0, nx < width, ny < height else { continue }
+                    result.insert(ny * width + nx)
+                }
+            }
+        }
+        return result
     }
 }
 

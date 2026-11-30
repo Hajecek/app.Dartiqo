@@ -468,6 +468,35 @@ final class BoardCalibrationTests: XCTestCase {
         }
     }
 
+    func testSwingingFlightOfAScoredDartIsNotANewDart() {
+        var watch = DartWatch()
+        let size = 64
+        let empty = [UInt8](repeating: 200, count: size * size)
+        func board(_ darts: [(x: Int, y: Int, length: Int)]) -> [UInt8] {
+            var frame = empty
+            for dart in darts { for y in dart.y..<(dart.y + dart.length) { for x in dart.x..<(dart.x + 3) { frame[y * size + x] = 40 } } }
+            return frame
+        }
+        let ingest = { (watch: inout DartWatch, luma: [UInt8]) in
+            watch.ingest(luma: luma, width: size, height: size, center: NormPoint(x: 0.5, y: 0.5), tolerant: true, accept: { _ in true })
+        }
+        for _ in 0..<4 { _ = ingest(&watch, empty) }
+        var hits: [NormPoint] = []
+        // Šipka dopadne, chvíli kmitá (posune se o buňku sem a tam) a pak stojí.
+        let frames = [board([(20, 10, 14)])] + Array(repeating: board([(20, 10, 14)]), count: 5)
+            + [board([(21, 10, 15)]), board([(20, 10, 14)]), board([(21, 11, 14)])]
+            + Array(repeating: board([(21, 11, 14)]), count: 10)
+        for frame in frames {
+            if let hit = ingest(&watch, frame) { hits.append(hit); watch.confirm() }
+        }
+        XCTAssertEqual(hits.count, 1)
+        // Druhá šipka těsně vedle se zapíše.
+        for _ in 0..<8 {
+            if let hit = ingest(&watch, board([(21, 11, 14), (27, 12, 14)])) { hits.append(hit); watch.confirm() }
+        }
+        XCTAssertEqual(hits.count, 2)
+    }
+
     func testBoardGridRoundTripsBoardPoints() {
         let point = SIMD2(0.31, -0.77)
         let back = BoardGrid.board(BoardGrid.grid(point))
