@@ -450,6 +450,24 @@ final class BoardCalibrationTests: XCTestCase {
         XCTAssertEqual(scored.map(\.label), thrown.map { BoardGeometry.hit(x: $0.x, y: $0.y).label })
     }
 
+    func testCameraPoseAgreesWithTheBoardMap() throws {
+        let scene = Scene(rotation: 4, tilt: SIMD2(0.1, -0.06))
+        let map = unitMap(scene)
+        let pose = try XCTUnwrap(DartAxis.pose(camera: map, aspect: Double(scene.width) / Double(scene.height)))
+        for point in [SIMD2(0.0, 0.0), SIMD2(0.6, -0.4), SIMD2(-0.9, 0.2)] {
+            let seen = try XCTUnwrap(pose.image(point, height: 0))
+            let mapped = try XCTUnwrap(PlaneFit.project(map, point))
+            XCTAssertEqual(seen.x, mapped.x, accuracy: 1e-9)
+            XCTAssertEqual(seen.y, mapped.y, accuracy: 1e-9)
+            // Bod nad deskou se promítne dál od paty kamery; zpětně vyjde zase bod pod ním.
+            let shadow = pose.footprint(point, height: BoardGrid.barrelHeight)
+            let back = pose.base(ofFootprint: shadow, height: BoardGrid.barrelHeight)
+            XCTAssertEqual(back.x, point.x, accuracy: 1e-9)
+            XCTAssertEqual(back.y, point.y, accuracy: 1e-9)
+            XCTAssertGreaterThan(simd_distance(shadow, pose.foot), simd_distance(point, pose.foot))
+        }
+    }
+
     func testBoardGridRoundTripsBoardPoints() {
         let point = SIMD2(0.31, -0.77)
         let back = BoardGrid.board(BoardGrid.grid(point))

@@ -398,6 +398,64 @@ enum DartAxis {
         guard x.isFinite, y.isFinite, hypot(x, y) < 50 else { return nil }
         return NormPoint(x: x / sx + 0.5, y: y / sy + 0.5)
     }
+
+    /// Poloha kamery vůči terči z mapy deska → obraz kamery (0…1). Jednotky desky: poloměr doublu = 1.
+    struct Pose {
+        /// Sloupce rotace (osa x a y desky, kolmice) a posun v souřadnicích kamery.
+        var r1: SIMD3<Double>
+        var r2: SIMD3<Double>
+        var r3: SIMD3<Double>
+        var t: SIMD3<Double>
+        var focal: Double
+        var sx: Double
+        var sy: Double
+        /// Pata kamery na rovině terče.
+        var foot: SIMD2<Double>
+        /// Výška kamery nad terčem (kladně, na straně, kam trčí šipky).
+        var height: Double
+
+        /// Bod nad terčem (`height` ve směru ke kameře) v obrazu kamery (0…1).
+        func image(_ board: SIMD2<Double>, height h: Double) -> NormPoint? {
+            let up = simd_dot(r3, -t) >= 0 ? r3 : -r3
+            let point = r1 * board.x + r2 * board.y + up * h + t
+            guard point.z > 1e-6 else { return nil }
+            return NormPoint(x: focal * point.x / point.z / sx + 0.5, y: focal * point.y / point.z / sy + 0.5)
+        }
+
+        /// Kam na desku se promítne bod ve výšce `h` nad `board` (stín ze středu kamery).
+        func footprint(_ board: SIMD2<Double>, height h: Double) -> SIMD2<Double> {
+            guard height > h + 1e-6 else { return board }
+            return board + (board - foot) * (h / (height - h))
+        }
+
+        /// Opak `footprint`: z místa na desce, kam se promítl bod ve výšce `h`, bod pod ním.
+        func base(ofFootprint footprint: SIMD2<Double>, height h: Double) -> SIMD2<Double> {
+            guard height > h + 1e-6 else { return footprint }
+            let k = h / (height - h)
+            return (footprint + foot * k) / (1 + k)
+        }
+    }
+
+    static func pose(camera: [Double], aspect: Double, zoom: Double = 1) -> Pose? {
+        guard camera.count == 9, aspect > 0 else { return nil }
+        let long = max(aspect, 1)
+        let sx = aspect / long, sy = 1 / long
+        let toCentered = [sx, 0, -0.5 * sx, 0, sy, -0.5 * sy, 0, 0, 1]
+        let m = PlaneFit.multiply(toCentered, camera)
+        let f = focal * max(1, zoom)
+        func column(_ index: Int) -> SIMD3<Double> { SIMD3(m[index] / f, m[3 + index] / f, m[6 + index]) }
+        let c0 = column(0), c1 = column(1), c2 = column(2)
+        let norm = (simd_length(c0) + simd_length(c1)) / 2
+        guard norm > 1e-12 else { return nil }
+        var scale = 1 / norm
+        if c2.z * scale < 0 { scale = -scale }
+        let r1 = c0 * scale, r2 = c1 * scale, t = c2 * scale
+        let r3 = simd_normalize(simd_cross(r1, r2))
+        // Střed kamery v souřadnicích desky: −Rᵀt.
+        let center = SIMD3(-simd_dot(r1, t), -simd_dot(r2, t), -simd_dot(r3, t))
+        guard center.x.isFinite, center.y.isFinite, center.z.isFinite, abs(center.z) > 0.2 else { return nil }
+        return Pose(r1: r1, r2: r2, r3: r3, t: t, focal: f, sx: sx, sy: sy, foot: SIMD2(center.x, center.y), height: abs(center.z))
+    }
 }
 
 /// Hledání šipek v rozdílu jasu proti prázdnému terči. Souřadnice jsou v mřížce jasu (0…1), buňky čtvercové.
@@ -498,7 +556,8 @@ enum DartBlobs {
         region: [Bool]? = nil,
         vanish: NormPoint? = nil,
         tolerant: Bool = false,
-        toward: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil
+        toward: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil,
+        hiddenTip: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil
     ) -> [Tip] {
         guard width > 1, height > 1, current.count == width * height, reference.count == current.count else { return [] }
         guard region.map({ $0.count == current.count }) ?? true else { return [] }
@@ -572,6 +631,7 @@ enum DartBlobs {
             let reach = cells.map { simd_dot($0, direction) }.max() ?? 0
             let front = cells.filter { simd_dot($0, direction) >= reach - 0.75 }
             var tip = front.reduce(SIMD2<Double>.zero, +) / Double(max(front.count, 1))
+            let strong = tip
             if tolerant {
                 // Hrot je tenký a nad kroužkem nebo u drátu má slabý kontrast. Jde se dál po ose, dokud je vidět
                 // aspoň slabá změna (nejvýš 12 buněk, mezera nejvýš jeden krok).
@@ -601,6 +661,27 @@ enum DartBlobs {
                         misses += 1
                         if misses > 1 { break }
                     }
+                }
+            }
+            // Tenký lesklý hrot kamera často nevidí: konec skvrny je pak začátek těla šipky nad deskou.
+            // Kde by pod ním byl hrot, plyne z polohy kamery. Platí, jen když se po ose dál nic slabého nenašlo.
+            if let base = hiddenTip?(strong) {
+                let shadow = strong - base
+                let length = simd_length(shadow)
+                if length > 0.75 {
+                    // Hrot je tenký (asi buňka), tělo široké (asi tři). Jak dlouhý tenký konec skvrna má?
+                    let normal = SIMD2(-direction.y, direction.x)
+                    var thin = 0.0
+                    var slice = reach
+                    while slice > reach - length * 1.5 {
+                        let across = cells.filter { (slice - 1..<slice + 0.01).contains(simd_dot($0, direction)) }.map { simd_dot($0, normal) }
+                        guard let low = across.min(), let high = across.max() else { thin += 0.5; slice -= 0.5; continue }
+                        guard high - low <= 1.6 else { break }
+                        thin += 0.5
+                        slice -= 0.5
+                    }
+                    let beyond = max(0, simd_dot(tip - strong, -shadow / length))
+                    if thin + beyond < length * 0.5 { tip = base }
                 }
             }
             let centroid = cells.reduce(SIMD2<Double>.zero, +) / Double(cells.count)
@@ -732,6 +813,7 @@ struct DartWatch {
         vanish: NormPoint? = nil,
         tolerant: Bool = false,
         toward: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil,
+        hiddenTip: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil,
         map: [Double]? = nil,
         accept: (NormPoint) -> Bool
     ) -> NormPoint? {
@@ -812,7 +894,7 @@ struct DartWatch {
         let tip = DartBlobs.tips(
             current: luma, reference: reference, width: width, height: height, center: center,
             minCells: max(4, cells / 2500), maxCells: max(180, cells / 15), region: region, vanish: vanish,
-            tolerant: tolerant, toward: toward
+            tolerant: tolerant, toward: toward, hiddenTip: hiddenTip
         )
         .first { found in
             let tip = NormPoint(x: found.x, y: found.y)
@@ -904,6 +986,20 @@ nonisolated enum BoardGrid {
             }
         }
         return samples
+    }
+
+    /// Výška začátku těla šipky nad deskou (poloměry doublu): hrot asi 32 mm, z toho asi 12 mm v terči, double 170 mm.
+    static let barrelHeight = 0.12
+
+    /// Z konce skvrny (buňky mřížky), který je začátkem těla šipky nad deskou, bod na desce pod ním (buňky).
+    static func hiddenTip(camera: [Double], aspect: Double, zoom: Double) -> ((SIMD2<Double>) -> SIMD2<Double>?)? {
+        guard let pose = DartAxis.pose(camera: camera, aspect: aspect, zoom: zoom) else { return nil }
+        let scale = Double(size)
+        return { cell in
+            let seen = board(NormPoint(x: cell.x / scale, y: cell.y / scale))
+            let under = grid(pose.base(ofFootprint: seen, height: barrelHeight))
+            return SIMD2(under.x * scale, under.y * scale)
+        }
     }
 
     /// Směr k hrotu v mřížce (buňky) pro skvrnu v buňce `cell`: k úběžníku kolmice na terč, přepočtený z kamery.

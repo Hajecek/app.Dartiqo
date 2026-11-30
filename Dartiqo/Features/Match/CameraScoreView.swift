@@ -15,6 +15,8 @@ struct CameraScoreView: View {
     @State private var watch = DartWatch()
     /// Mapa dorovnaná podle živého obrazu, když se telefon trochu pohne.
     @State private var liveCamera: [Double]?
+    /// Přiblížení nastavené v zápase. Nil = podle kalibrace.
+    @State private var zoom: Double?
     @State private var calibrating = false
 
     private var usable: BoardCalibration? {
@@ -68,6 +70,9 @@ struct CameraScoreView: View {
                     onCaptureAngle: { camera.setCaptureRotation($0) }
                 )
                 BoardFitCanvas(calibration: fitted, readiness: .aligned, marks: marks, showsTwenty: false)
+                zoomControls(calibration)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 VStack(spacing: 10) {
                     Text(watch.status)
                         .font(AppFont.caption(13, weight: .bold))
@@ -91,14 +96,13 @@ struct CameraScoreView: View {
             camera.setBoardAnchor(current(calibration).camera)
             camera.onPacket = { packet in consume(packet, calibration: calibration) }
             await camera.prepare()
-            camera.setZoom(calibration.zoom ?? 1)
+            camera.setZoom(current(calibration).zoom ?? 1)
         }
         .onDisappear {
             camera.stop()
-            if let liveCamera, liveCamera != calibration.camera {
-                var updated = calibration
-                updated.camera = liveCamera
-                store.saveBoardCalibration(updated)
+            let live = current(calibration)
+            if live.camera != calibration.camera || live.zoom != calibration.zoom {
+                store.saveBoardCalibration(live)
             }
         }
         .accessibilityElement(children: .contain)
@@ -148,6 +152,8 @@ struct CameraScoreView: View {
             region: BoardGrid.mask,
             tolerant: true,
             toward: BoardGrid.towardTip(camera: map, vanish: vanish),
+            hiddenTip: BoardGrid.hiddenTip(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: live.zoom ?? 1),
+            map: map,
             accept: { simd_length(BoardGrid.board($0)) <= BoardGrid.watched }
         ) else { return }
         let board = BoardGrid.board(grid)
@@ -162,10 +168,61 @@ struct CameraScoreView: View {
     }
 
     private func current(_ calibration: BoardCalibration) -> BoardCalibration {
-        guard let liveCamera else { return calibration }
         var copy = calibration
-        copy.camera = liveCamera
+        if let liveCamera { copy.camera = liveCamera }
+        if let zoom { copy.zoom = zoom }
         return copy
+    }
+
+    // MARK: Přiblížení
+
+    private static let zoomStep = 0.25
+
+    private func zoomControls(_ calibration: BoardCalibration) -> some View {
+        let value = current(calibration).zoom ?? 1
+        return VStack(spacing: 6) {
+            zoomButton("plus.magnifyingglass", "Přiblížit", enabled: value < camera.maxZoom - 0.01) {
+                setZoom(value + Self.zoomStep, calibration: calibration)
+            }
+            Text(value == value.rounded() ? "\(Int(value))×" : String(format: "%.2f×", value).replacingOccurrences(of: "0×", with: "×"))
+                .font(AppFont.caption(12, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.black.opacity(0.55), in: Capsule())
+            zoomButton("minus.magnifyingglass", "Oddálit", enabled: value > 1.01) {
+                setZoom(value - Self.zoomStep, calibration: calibration)
+            }
+        }
+    }
+
+    private func zoomButton(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 40, height: 40)
+        }
+        .buttonStyle(.glass)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
+    /// Digitální přiblížení ořízne obraz kolem středu: mapa terče se zvětší kolem středu obrazu stejně,
+    /// sledování ji pak dorovná. Prázdný terč se vezme znovu.
+    private func setZoom(_ next: Double, calibration: BoardCalibration) {
+        let live = current(calibration)
+        let old = max(1, live.zoom ?? 1)
+        let target = min(max(1, (next / Self.zoomStep).rounded() * Self.zoomStep), camera.maxZoom)
+        guard abs(target - old) > 0.001, let map = live.camera else { return }
+        let k = target / old
+        let scaled = PlaneFit.multiply([k, 0, 0.5 * (1 - k), 0, k, 0.5 * (1 - k), 0, 0, 1], map)
+        zoom = target
+        liveCamera = scaled
+        camera.setZoom(target)
+        camera.setBoardAnchor(scaled)
+        watch.undo(steps: 0)
+        store.feedback(announce: false)
     }
 
     /// Mapa, kterou kamera právě sleduje, i pro kreslení a převod na pole. Čísla polí drží z kalibrace.
