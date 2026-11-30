@@ -35,7 +35,7 @@ struct CareerShellView: View {
         }
         .tint(Theme.accent)
         .tabViewBottomAccessory {
-            CareerTimeBar()
+            CareerTimeBar(showDecision: { tab = .overview })
         }
         .environmentObject(store)
         .task { await store.reload() }
@@ -89,10 +89,44 @@ private struct PlayingMatch: Identifiable {
 
 /// Lišta herního času: datum, co čeká, a posun času.
 struct CareerTimeBar: View {
+    var showDecision: () -> Void = {}
     @EnvironmentObject private var store: CareerStore
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
     var body: some View {
+        Button(action: primary) {
+            bar
+        }
+        .buttonStyle(.plain)
+        .disabled(store.busy || store.state == nil)
+    }
+
+    /// Klepnutí na lištu: otevře rozehraný zápas, ukáže čekající rozhodnutí, jinak posune čas.
+    private func primary() {
+        guard let s = store.state else { return }
+        if s.career.gameStatus == "in_match", let match = s.activeMatchId {
+            store.playingMatch = match
+        } else if let d = s.pendingDecision {
+            playOrShow(d)
+        } else {
+            Task { await store.advance("next_event") }
+        }
+    }
+
+    /// Tvůj zápas v turnaji jde otevřít rovnou; ostatní rozhodnutí (přihláška, konec sezóny) ukáže Přehled.
+    private func canPlay(_ d: CareerState.Decision) -> Bool {
+        d.type == "round" && d.options.contains { $0.choice == "play" && $0.available }
+    }
+
+    private func playOrShow(_ d: CareerState.Decision) {
+        if canPlay(d) {
+            Task { await store.decide(d, "play") }
+        } else {
+            showDecision()
+        }
+    }
+
+    private var bar: some View {
         HStack(spacing: 10) {
             if placement != .inline {
                 Image(systemName: icon)
@@ -116,6 +150,7 @@ struct CareerTimeBar: View {
             action
         }
         .padding(.horizontal, placement == .inline ? 4 : 6)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
     }
 
@@ -127,10 +162,11 @@ struct CareerTimeBar: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accentFill)
                 .foregroundStyle(Theme.onAccent)
-        } else if store.state?.pendingDecision != nil {
-            Image(systemName: "hand.raised.fill")
-                .foregroundStyle(Theme.brand)
-                .accessibilityLabel("Čeká rozhodnutí v Přehledu")
+        } else if let d = store.state?.pendingDecision {
+            Button(canPlay(d) ? "Hrát" : "Rozhodnout") { playOrShow(d) }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accentFill)
+                .foregroundStyle(Theme.onAccent)
         } else {
             Menu {
                 Button("O jeden den", systemImage: "sun.max") { Task { await store.advance("day") } }

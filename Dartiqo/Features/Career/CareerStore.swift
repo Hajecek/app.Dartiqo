@@ -80,10 +80,14 @@ final class CareerStore: ObservableObject {
         }
     }
 
+    /// Po zavření zápasu: když je dohraný, posune čas k další události (další kolo turnaje se tak hned ukáže).
     func matchClosed() {
         playingMatch = nil
         revision += 1
-        Task { await reload() }
+        Task {
+            await reload()
+            if isIdle { await advance("next_event") }
+        }
     }
 
     // MARK: Odvozené
