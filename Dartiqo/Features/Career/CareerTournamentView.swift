@@ -62,10 +62,15 @@ struct CareerTournamentView: View {
             if let w = t.winner {
                 NavigationLink(value: CareerRoute.player(w.id)) {
                     HStack(spacing: 12) {
-                        Image(systemName: "trophy.fill")
-                            .foregroundStyle(Theme.onAccent)
-                            .frame(width: 34, height: 34)
-                            .background(Theme.accentFill, in: Circle())
+                        w.avatar(size: 42)
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: "trophy.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(Theme.onAccent)
+                                    .padding(4)
+                                    .background(Theme.accentFill, in: Circle())
+                                    .offset(x: 4, y: 4)
+                            }
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Vítěz").font(.caption).foregroundStyle(.secondary)
                             Text(verbatim: "\(CareerText.flag(w.country)) \(w.isMe ? "Ty" : w.name)").font(.headline)
@@ -198,7 +203,7 @@ struct CareerTournamentView: View {
                 .monospacedDigit()
                 .foregroundStyle(row.advances ? Theme.accent : .secondary)
                 .frame(width: 22, alignment: .trailing)
-            Text(CareerText.flag(row.player?.country))
+            CareerAvatar(name: row.player?.name ?? "", photo: row.player?.photo, isUser: row.player?.isMe ?? false, size: 26)
             Text(row.player.map { $0.isMe ? "\($0.name) (ty)" : $0.name } ?? "–")
                 .font(.subheadline)
                 .lineLimit(1)
@@ -305,7 +310,7 @@ struct CareerMatchRow: View {
     private func line(_ p: CareerPlayerRef?, score: Int?, average: Double?) -> some View {
         let won = p != nil && p?.id == match.winnerId
         return HStack(spacing: 8) {
-            Text(CareerText.flag(p?.country)).font(.footnote)
+            if let p { p.avatar(size: 24) } else { Circle().fill(.quaternary).frame(width: 24, height: 24) }
             Text(p.map { $0.isMe ? "Ty" : $0.name } ?? "čeká se")
                 .font(.subheadline.weight(won ? .semibold : .regular))
                 .foregroundStyle(p == nil ? .secondary : (won || !match.isPlayed ? .primary : .secondary))

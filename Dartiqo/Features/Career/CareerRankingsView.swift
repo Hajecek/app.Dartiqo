@@ -122,13 +122,13 @@ struct CareerRankingRow: View {
                 .frame(width: 36, alignment: .trailing)
             CareerMovement(value: row.movement, compact: true)
                 .frame(width: 26)
-            Text(CareerText.flag(row.player.country))
+            row.player.avatar(size: 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.player.isMe ? "\(row.player.name) (ty)" : row.player.name)
                     .font(.subheadline.weight(row.player.isMe ? .bold : .regular))
                     .lineLimit(1)
                 if let avg = row.average {
-                    Text(verbatim: String(format: "Ø %.1f", avg) + ((row.titles ?? 0) > 0 ? " · \(row.titles!) \(row.titles! == 1 ? "titul" : "titulů")" : ""))
+                    Text(verbatim: CareerText.flag(row.player.country) + " " + String(format: "Ø %.1f", avg) + ((row.titles ?? 0) > 0 ? " · \(row.titles!) \(row.titles! == 1 ? "titul" : "titulů")" : ""))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

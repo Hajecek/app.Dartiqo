@@ -259,6 +259,7 @@ struct CareerState: Decodable {
         var average: Double
         var checkoutPct: Double
         var oom: Int?
+        var photo: String?
     }
     struct PendingMatch: Decodable, Hashable {
         var id: Int
@@ -337,6 +338,7 @@ struct CareerMatch: Decodable {
         var average: Double?
         var last: Int?
         var skillAverage: Double?
+        var photo: String?
     }
     struct VisitDart: Decodable, Hashable {
         var segment: Int

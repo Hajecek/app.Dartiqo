@@ -25,6 +25,8 @@ struct CareerPlayerRef: Decodable, Hashable, Identifiable {
     var isUser: Bool?
     var origin: String?
     var tourCard: Bool?
+    /// Náhled fotky z Wikimedia Commons (jen skuteční hráči PDC).
+    var photo: String?
 
     var isMe: Bool { isUser == true }
 }
@@ -204,6 +206,15 @@ struct CareerPlayerDetail: Decodable {
         var hand: String?
         var tourCardRoute: String?
         var status: String?
+        var photo: String?
+    }
+    /// Autor a licence fotky z Wikimedia Commons.
+    struct PhotoCredit: Decodable {
+        var url: String
+        var pageUrl: String?
+        var author: String?
+        var license: String?
+        var licenseUrl: String?
     }
     struct Attributes: Decodable {
         var threeDartAverage: Double
@@ -252,6 +263,7 @@ struct CareerPlayerDetail: Decodable {
     var rankings: LenientDictionary<Ranking>?
     var headToHead: HeadToHead?
     var recent: [Recent]
+    var photo: PhotoCredit?
 }
 
 struct CareerPlayersPage: Decodable {
@@ -267,6 +279,7 @@ struct CareerPlayersPage: Decodable {
         var form: Int?
         var titles: Int?
         var age: Int?
+        var photo: String?
     }
     var page: Int
     var pages: Int

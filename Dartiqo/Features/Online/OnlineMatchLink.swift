@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Combine
 
 /// Napojí obrazovku zápasu na online zápas. Server drží šipky, telefon si z nich přehraje stejný `Match`
@@ -28,6 +29,8 @@ final class OnlineMatchLink: ObservableObject {
     /// Zvedne se, když se telefon musel srovnat se serverem a rozjeté kolo na obrazovce už neplatí.
     @Published private(set) var resetToken = 0
     @Published var notice: String?
+    /// Kariéra: fotky soupeřů (náhledy z Wikimedia Commons), stažené po otevření zápasu.
+    @Published private var careerPhotos: [UUID: Data] = [:]
 
     private let session: OnlineSession?
     private let matchID: String
@@ -95,6 +98,14 @@ final class OnlineMatchLink: ObservableObject {
             Player(id: slot == (match.userSlot ?? 0) ? (profileID ?? UUID()) : UUID(), name: player.name)
         }
         career = CareerBackend(careerID: careerID, matchID: match.id, nextSeq: match.nextSeq)
+        for (slot, player) in match.players.enumerated() where slot != yourSlot && players.indices.contains(slot) {
+            guard let path = player.photo, let url = URL(string: path) else { continue }
+            let id = players[slot].id
+            Task { [weak self] in
+                guard let (data, _) = try? await URLSession.shared.data(from: url), UIImage(data: data) != nil else { return }
+                self?.careerPhotos[id] = data
+            }
+        }
         serverDarts = Self.darts(of: match)
         game = settled(replay(serverDarts))
     }
@@ -109,7 +120,8 @@ final class OnlineMatchLink: ObservableObject {
     }
 
     func photo(for playerID: UUID) -> Data? {
-        session?.photo(photoPaths[playerID])
+        if let data = careerPhotos[playerID] { return data }
+        return session?.photo(photoPaths[playerID])
     }
 
     // MARK: Zápis z obrazovky

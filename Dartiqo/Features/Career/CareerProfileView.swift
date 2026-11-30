@@ -24,12 +24,9 @@ struct CareerProfileView: View {
             if let s = store.state, let p = s.player {
                 Section {
                     HStack(spacing: 14) {
-                        Text(CareerText.flag(p.country))
-                            .font(.system(size: 40))
-                            .frame(width: 64, height: 64)
-                            .background(.quaternary, in: Circle())
+                        CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 76)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: "\(p.firstName) \(p.lastName)").font(.title2.weight(.bold))
+                            Text(verbatim: "\(p.firstName) \(p.lastName) \(CareerText.flag(p.country))").font(.title2.weight(.bold))
                             if let nick = p.nickname, !nick.isEmpty { Text("„\(nick)“").font(.subheadline).foregroundStyle(.secondary) }
                             Text(verbatim: [p.age.map { "\($0) let" }, p.tourCard.holder ? "Tour Card do \(p.tourCard.validUntilSeason ?? s.career.currentSeason)" : "bez Tour Card"]
                                 .compactMap { $0 }.joined(separator: " · "))
@@ -182,8 +179,8 @@ struct CareerProfileView: View {
                 ForEach(rivals) { r in
                     NavigationLink(value: CareerRoute.player(r.player.id)) {
                         HStack {
-                            Text(CareerText.flag(r.player.country))
-                            Text(r.player.name)
+                            r.player.avatar(size: 32)
+                            Text(verbatim: "\(r.player.name) \(CareerText.flag(r.player.country))")
                             Spacer()
                             Text(verbatim: "\(r.won):\(r.played - r.won)")
                                 .font(.subheadline.weight(.semibold))

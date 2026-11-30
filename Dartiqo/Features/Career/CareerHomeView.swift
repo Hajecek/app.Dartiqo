@@ -77,11 +77,7 @@ struct CareerHomeView: View {
 
     private func row(_ c: CareerSummary) -> some View {
         HStack(spacing: 14) {
-            Text(initials(c))
-                .font(.headline)
-                .foregroundStyle(Theme.onAccent)
-                .frame(width: 44, height: 44)
-                .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            CareerAvatar(name: "\(c.player?.firstName ?? "") \(c.player?.lastName ?? "")", isUser: true, size: 46)
             VStack(alignment: .leading, spacing: 3) {
                 Text(c.name).font(.headline).lineLimit(1)
                 Text(verbatim: "\(CareerText.date(c.currentGameDate)) · sezóna \(c.currentSeason)")
@@ -98,12 +94,6 @@ struct CareerHomeView: View {
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .contentShape(Rectangle())
-    }
-
-    private func initials(_ c: CareerSummary) -> String {
-        let f = c.player?.firstName?.first.map(String.init) ?? ""
-        let l = c.player?.lastName?.first.map(String.init) ?? ""
-        return (f + l).isEmpty ? "?" : f + l
     }
 
     private func load() async {

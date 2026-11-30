@@ -32,12 +32,9 @@ struct CareerPlayerView: View {
         let p = d.player
         return Section {
             HStack(spacing: 14) {
-                Text(CareerText.flag(p.country))
-                    .font(.system(size: 40))
-                    .frame(width: 64, height: 64)
-                    .background(.quaternary, in: Circle())
+                CareerAvatar(name: p.name, photo: p.photo, isUser: p.isUser == true, size: 76)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(p.name).font(.title2.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(verbatim: "\(p.name) \(CareerText.flag(p.country))").font(.title2.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
                     if let nick = p.nickname, !nick.isEmpty {
                         Text("„\(nick)“").font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -56,11 +53,31 @@ struct CareerPlayerView: View {
             }
             .padding(.vertical, 4)
         } footer: {
-            if p.origin == "generated" {
-                Text("Fiktivní hráč vytvořený hrou.")
-            } else if let route = p.tourCardRoute {
-                Text("Tour Card: \(route)")
+            VStack(alignment: .leading, spacing: 4) {
+                if p.origin == "generated" {
+                    Text("Fiktivní hráč vytvořený hrou, fotku nemá.")
+                } else if let route = p.tourCardRoute {
+                    Text("Tour Card: \(route)")
+                }
+                if let credit = d.photo {
+                    photoCredit(credit)
+                }
             }
+        }
+    }
+
+    /// Fotka z Wikimedia Commons: autor, licence a odkaz na zdroj (podmínka licence).
+    @ViewBuilder
+    private func photoCredit(_ c: CareerPlayerDetail.PhotoCredit) -> some View {
+        let author = (c.author ?? "neznámý autor").replacingOccurrences(of: ", Wikimedia Commons", with: "")
+        let line = Text("Foto: \(author) · \(c.license ?? "volná licence") · Wikimedia Commons")
+            .font(.footnote)
+        if let page = c.pageUrl.flatMap(URL.init(string:)) {
+            Link(destination: page) { line.underline() }
+                .tint(.secondary)
+                .multilineTextAlignment(.leading)
+        } else {
+            line
         }
     }
 

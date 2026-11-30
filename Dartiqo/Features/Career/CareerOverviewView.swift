@@ -51,10 +51,13 @@ struct CareerOverviewView: View {
             CareerDateBadge(date: s.career.currentGameDate)
             VStack(alignment: .leading, spacing: 4) {
                 if let p = s.player {
-                    Text(verbatim: "\(CareerText.flag(p.country)) \(p.firstName) \(p.lastName)")
-                        .font(.title2.weight(.bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                    HStack(spacing: 8) {
+                        CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 30)
+                        Text(verbatim: "\(p.firstName) \(p.lastName) \(CareerText.flag(p.country))")
+                            .font(.title2.weight(.bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
                     HStack(spacing: 6) {
                         if p.tourCard.holder {
                             Label {
@@ -257,9 +260,9 @@ struct CareerDecisionSection: View {
                 if let op = m.opponent {
                     NavigationLink(value: CareerRoute.player(op.id)) {
                         HStack(spacing: 12) {
-                            Text(CareerText.flag(op.country)).font(.title2)
+                            CareerAvatar(name: op.name, photo: op.photo, size: 46)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(op.name).font(.headline)
+                                Text(verbatim: "\(op.name) \(CareerText.flag(op.country))").font(.headline)
                                 Text(verbatim: String(format: "Ø %.1f · checkout %.1f %%", op.average, op.checkoutPct) + (op.oom.map { " · #\($0) OoM" } ?? ""))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
