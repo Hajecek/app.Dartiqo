@@ -12,22 +12,31 @@ struct CareerMatchView: View {
     @State private var finished: CareerMatch?
     @State private var error: String?
     @State private var simulating = false
+    @State private var showForecast = false
+    /// Dosimulovaný právě teď: výsledek se odkrývá leg po legu.
+    @State private var animateResult = false
 
     var body: some View {
         Group {
             if let finished {
-                CareerMatchResult(match: finished, onClose: onClose)
+                CareerMatchResult(match: finished, animate: animateResult, onClose: onClose)
+                    .transition(.opacity)
             } else if let link {
                 NavigationStack {
                     MatchView(online: link, onOnlineExit: onClose, onOnlineCancel: onClose, onSimulate: {
-                        Task { await simulate() }
+                        showForecast = true
                     })
+                }
+                .sheet(isPresented: $showForecast) {
+                    CareerSimulateSheet(careerID: careerID, matchID: matchID) {
+                        Task { await simulate() }
+                    }
                 }
                 .overlay {
                     if simulating {
                         ZStack {
                             Color.black.opacity(0.55).ignoresSafeArea()
-                            ProgressView("Simuluji zbytek zápasu…")
+                            ProgressView("Hraju zbytek zápasu…")
                                 .padding(24)
                                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         }
@@ -71,84 +80,12 @@ struct CareerMatchView: View {
                 _ = try await api.decide(careerID, event: decision.eventId, choice: "simulate", version: state.career.stateVersion)
             }
             let match = try await api.match(careerID, match: matchID)
-            if match.finished { finished = match }
+            if match.finished {
+                animateResult = true
+                withAnimation(.easeInOut(duration: 0.3)) { finished = match }
+            }
         } catch {
             link?.notice = error.localizedDescription
         }
-    }
-}
-
-/// Výsledek dosimulovaného zápasu (šipky po simulaci nejsou, jen skóre a statistiky).
-private struct CareerMatchResult: View {
-    let match: CareerMatch
-    var onClose: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 20) {
-                Spacer()
-                let userID = match.userPlayerId ?? match.userSlot.flatMap { match.players.indices.contains($0) ? match.players[$0].id : nil }
-                let won = match.winnerId != nil && match.winnerId == userID
-                Image(systemName: won ? "trophy.fill" : "flag.checkered")
-                    .font(.system(size: 56))
-                    .foregroundStyle(won ? Theme.brand : .white.opacity(0.6))
-                Text(won ? "Výhra" : "Prohra").font(AppFont.display(40))
-                if let r = match.result {
-                    let me = r.p1.id == userID ? r.p1 : r.p2
-                    let them = r.p1.id == userID ? r.p2 : r.p1
-                    Text(match.setsToWin > 1 ? "\(me.sets) : \(them.sets)" : "\(me.legs) : \(them.legs)")
-                        .font(AppFont.display(56))
-                        .monospacedDigit()
-                    if match.setsToWin > 1 { Text("v setech").foregroundStyle(.secondary) }
-                    VStack(spacing: 0) {
-                        line(me, label: "Ty")
-                        Divider().overlay(Color.white.opacity(0.1))
-                        line(them, label: them.name)
-                    }
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                Text("Zbytek zápasu se dosimuloval. Výsledek je zapsaný v kariéře.")
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .multilineTextAlignment(.center)
-                Spacer()
-                Button(action: onClose) {
-                    Label("Zpět do kariéry", systemImage: "trophy.fill")
-                        .font(.headline)
-                        .foregroundStyle(Color.black)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.tint(MatchColors.finish).interactive(), in: Capsule())
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MatchColors.background.ignoresSafeArea())
-            .foregroundStyle(.white)
-            .navigationTitle(match.round ?? "Zápas")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zavřít", action: onClose) } }
-        }
-    }
-
-    private func line(_ s: CareerMatch.Side, label: String) -> some View {
-        HStack {
-            Text(label).font(.headline).lineLimit(1)
-            Spacer()
-            stat(s.average.map { String(format: "%.1f", $0) } ?? "–", "Ø")
-            stat("\(s.s180 ?? 0)", "180")
-            stat(s.highCheckout.map(String.init) ?? "–", "HC")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-
-    private func stat(_ value: String, _ title: String) -> some View {
-        VStack(spacing: 0) {
-            Text(value).font(.headline).monospacedDigit()
-            Text(title).font(.caption2).foregroundStyle(.white.opacity(0.6))
-        }
-        .frame(width: 52)
     }
 }

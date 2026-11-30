@@ -123,7 +123,6 @@ struct MatchView: View {
     private var onOnlineCancel: () -> Void
     /// Kariéra: dosimulovat zbytek zápasu od aktuálního skóre.
     private var onSimulate: (() -> Void)?
-    @State private var showSimulate = false
 
     init(online: OnlineMatchLink? = nil, onOnlineExit: @escaping () -> Void = {}, onOnlineCancel: (() -> Void)? = nil, onSimulate: (() -> Void)? = nil) {
         _link = ObservedObject(wrappedValue: online ?? .local)
@@ -175,12 +174,6 @@ struct MatchView: View {
                 }
                 Button("Zůstat", role: .cancel) {}
             } message: { Text("Zápas skončí a soupeř uvidí, že jsi odešel. Počítá se do % dokončených zápasů.") }
-            .alert("Dosimulovat zbytek zápasu?", isPresented: $showSimulate) {
-                Button("Dosimulovat") { onSimulate?() }
-                Button("Hrát dál", role: .cancel) {}
-            } message: {
-                Text("Zápas se dohraje podle tvých atributů od aktuálního skóre. Odehrané šipky zůstanou.")
-            }
     }
     /// Šipky soupeře se ukážou stejně jako kolo bota. Během pauzy po kole nebo ceremonie počkají.
     private func applyRemote() {
@@ -2559,7 +2552,7 @@ struct MatchView: View {
                             .accessibilityHint("Vrátí tvoji poslední šipku v tomto kole")
                             if onSimulate != nil {
                                 // Samostatná volba: zbytek zápasu dohraje simulace od aktuálního skóre.
-                                Button { showSimulate = true } label: {
+                                Button { onSimulate?() } label: {
                                     Label("Dosimulovat", systemImage: "forward.end.fill")
                                         .font(.headline)
                                         .labelStyle(.titleAndIcon)

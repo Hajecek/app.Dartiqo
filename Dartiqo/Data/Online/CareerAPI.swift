@@ -61,6 +61,11 @@ struct CareerAPI {
         return try await request(MatchResponse.self, "api/v1/careers/\(id)/matches/\(match)/darts", body: body).match
     }
 
+    /// Předpověď zápasu z aktuálního skóre (Monte Carlo na serveru, nic neukládá).
+    func forecast(_ id: String, match: Int) async throws -> CareerForecast {
+        try await request(ForecastResponse.self, "api/v1/careers/\(id)/matches/\(match)/forecast", method: "GET").forecast
+    }
+
     func undo(_ id: String, match: Int) async throws -> CareerMatch {
         try await request(MatchResponse.self, "api/v1/careers/\(id)/matches/\(match)/undo", body: [:]).match
     }
@@ -127,6 +132,7 @@ struct CareerAPI {
     private struct ListResponse: Decodable { var careers: [CareerSummary] }
     private struct StateResponse: Decodable { var state: CareerState }
     private struct MatchResponse: Decodable { var match: CareerMatch }
+    private struct ForecastResponse: Decodable { var forecast: CareerForecast }
     private struct Empty: Decodable {}
     private struct Failure: Decodable { var message: String?; var error: String? }
 
@@ -356,6 +362,7 @@ struct CareerMatch: Decodable {
     }
     struct Side: Decodable, Hashable {
         var id: Int
+        var photo: String?
         var name: String
         var legs: Int
         var sets: Int
@@ -364,6 +371,42 @@ struct CareerMatch: Decodable {
         var highCheckout: Int?
     }
     struct Result: Decodable, Hashable { var p1: Side; var p2: Side }
+    /// Podrobné statistiky ze simulace návštěva po návštěvě (včetně šipek odehraných v aplikaci).
+    struct SimStats: Decodable, Hashable {
+        var average: Double?
+        var first9: Double?
+        var s180: Int
+        var s140: Int
+        var s100: Int
+        var highCheckout: Int?
+        var bestLeg: Int?
+        var topVisit: Int
+        var checkoutPct: Double?
+        var checkoutHits: Int
+        var checkoutAttempts: Int
+        var darts: Int
+        var legs: Int
+    }
+    struct SimLeg: Decodable, Hashable {
+        var set: Int
+        var leg: Int
+        var winnerId: Int
+        var starterId: Int
+        var darts: Int
+        var checkout: Int
+        var left: Int
+        var p1Average: Double?
+        var p2Average: Double?
+        /// false = leg odehraný v aplikaci před dosimulováním.
+        var simulated: Bool
+    }
+    struct Simulation: Decodable, Hashable {
+        var model: String
+        var resumed: Bool
+        var p1: SimStats?
+        var p2: SimStats?
+        var legs: [SimLeg]
+    }
 
     var id: Int
     var status: String
@@ -381,12 +424,36 @@ struct CareerMatch: Decodable {
     var leg: Int
     var set: Int
     var winnerId: Int?
+    var mode: String?
+    var simulation: Simulation?
     var result: Result?
     var darts: [Thrown]
     var checkoutHint: [String]?
 
     var isUserTurn: Bool { status == "in_progress" && userSlot == activeSlot }
     var finished: Bool { status == "completed" || status == "walkover" }
+}
+
+/// Předpověď zápasu z pohledu uživatele: šance na výhru a nejčastější výsledky z N simulací.
+struct CareerForecast: Decodable {
+    struct Outcome: Decodable, Hashable {
+        var me: Int
+        var them: Int
+        var probability: Double
+        var isWin: Bool { me > them }
+    }
+    var model: String
+    var runs: Int
+    var winProbability: Double
+    var outcomes: [Outcome]
+    var myAverage: Double
+    var theirAverage: Double
+    var mySkill: Double
+    var theirSkill: Double
+    var myCheckout: Double
+    var theirCheckout: Double
+    var sets: Bool
+    var resumed: Bool
 }
 
 /// Průvodce založením kariéry.
