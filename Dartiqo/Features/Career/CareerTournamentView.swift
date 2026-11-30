@@ -314,7 +314,7 @@ struct CareerTournamentView: View {
     }
 
     private func requirement(_ key: String?) -> String {
-        ["tour_card": "S Tour Card", "no_tour_card": "Bez Tour Card", "invitation": "Na pozvánku", "open": "Otevřený"][key ?? ""] ?? "–"
+        ["tour_card": "S Tour Card", "no_tour_card": "Bez Tour Card", "invitation": "Kvalifikace z žebříčků", "open": "Otevřený"][key ?? ""] ?? "–"
     }
 
     private func statusLabel(_ s: String) -> String {
