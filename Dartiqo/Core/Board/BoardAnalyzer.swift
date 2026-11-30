@@ -25,6 +25,16 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     private let text = VNRecognizeTextRequest()
     private var cachedNumbers: [BoardDetector.Number] = []
     private var frameIndex = 0
+    /// Poslední mapa deska → obraz kamery (0…1), ze které se terč sleduje dál.
+    private var prior: [Double]?
+    /// Mapa, podle které se drží čísla polí (v zápase uložená kalibrace).
+    private var anchor: [Double]?
+    private var anchorVersion = -1
+    /// Snímků po sobě, kdy terč nešel dorovnat.
+    private var misses = 0
+    /// Uložená mapa je ručně otočená o lichý počet segmentů (barvy na drátech se střídají obráceně).
+    /// Zjistí se jednou na začátku zápasu, dokud telefon stojí, a pak se drží.
+    private var flipped: Bool?
 
     init() {
         text.recognitionLevel = .fast
@@ -37,6 +47,54 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     func reset() {
         cachedNumbers = []
         frameIndex = 0
+        prior = nil
+        misses = 0
+    }
+
+    /// Mapa, od které se v zápase začne sledovat a podle které se drží čísla polí.
+    func useAnchor(_ matrix: [Double]?, version: Int) {
+        guard version != anchorVersion else { return }
+        anchorVersion = version
+        anchor = matrix
+        prior = matrix
+        misses = 0
+        flipped = nil
+    }
+
+    /// Dorovnání s pevnou paritou barev, nebo napoprvé s oběma a zapamatuje si tu, která sedí.
+    private func track(_ chroma: ChromaImage, from matrix: [Double]) -> BoardDetection? {
+        if let flipped { return BoardRefiner.track(chroma, prior: matrix, flipped: flipped) }
+        for parity in [false, true] {
+            if let found = BoardRefiner.track(chroma, prior: matrix, flipped: parity) {
+                flipped = parity
+                return found
+            }
+        }
+        return nil
+    }
+
+    /// Terč dorovnaný z minulé polohy. Když to nejde, hledá se od nuly a čísla polí se srovnají podle `anchor`.
+    private func follow(_ chroma: ChromaImage, global: () -> BoardDetection?) -> BoardDetection? {
+        if let prior, let tracked = track(chroma, from: prior) {
+            self.prior = tracked.homography
+            misses = 0
+            return tracked
+        }
+        misses += 1
+        guard var found = global(), let matrix = found.homography else {
+            if misses > 25 { prior = nil }
+            return nil
+        }
+        if let reference = prior ?? anchor, let aligned = BoardRefiner.aligned(matrix, to: reference) {
+            found.homography = aligned.matrix
+        }
+        // Celou mapu ještě dorovnat na okraje prstenců.
+        if let refined = found.homography.flatMap({ track(chroma, from: $0) }) {
+            found = refined
+        }
+        prior = found.homography
+        misses = 0
+        return found
     }
 
     /// Buněk přes šířku výřezu s terčem. Terč má pak v mřížce poloměr kolem 75 buněk (asi 2,3 mm na buňku).
@@ -62,19 +120,39 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
             packet.lumaWidth = grid.width
             packet.lumaHeight = grid.height
             packet.lumaWindow = area
-            if frameIndex % 12 == 0, let chroma = ChromaPlane.read(buffer, maxWidth: 320) {
-                packet.detection = BoardDetector.detect(chroma)
+            // Terč se hlídá pořád, ne jen při kalibraci: po posunu telefonu se mapa sama dorovná.
+            if frameIndex % 3 == 0, let chroma = ChromaPlane.read(buffer, maxWidth: 320) {
+                packet.detection = follow(chroma) {
+                    guard let found = BoardDetector.detect(chroma), found.boundaries == 20, found.error < 0.02 else { return nil }
+                    return found
+                }
             }
             return packet
         }
 
-        guard let chroma = ChromaPlane.read(buffer, maxWidth: 320), let scan = BoardDetector.scan(chroma) else {
-            return packet
-        }
-        if frameIndex % 4 == 1 {
+        guard let chroma = ChromaPlane.read(buffer, maxWidth: 320) else { return packet }
+        let scan = BoardDetector.scan(chroma)
+        if let scan, frameIndex % 4 == 1 {
             cachedNumbers = readNumbers(buffer, scan: scan)
         }
-        packet.detection = BoardDetector.solve(scan, numbers: cachedNumbers)
+        let found = scan.map { BoardDetector.solve($0, numbers: cachedNumbers) }
+        if var found, let matrix = found.homography {
+            // Barvy a čísla daly celou mapu: čísla polí podle ní, jen se zpřesní na okraje prstenců.
+            if let refined = BoardRefiner.track(chroma, prior: matrix) {
+                found = refined
+            }
+            prior = found.homography
+            misses = 0
+            packet.detection = found
+        } else if let prior, let tracked = BoardRefiner.track(chroma, prior: prior) {
+            // Hranice segmentů tenhle snímek nevyšly (odlesk, ruka, pohyb), terč ale drží z minula.
+            self.prior = tracked.homography
+            packet.detection = tracked
+        } else {
+            misses += 1
+            if misses > 8 { prior = nil }
+            packet.detection = found
+        }
         return packet
     }
 

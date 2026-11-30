@@ -25,6 +25,8 @@ nonisolated struct BoardDetection: Sendable, Equatable {
     var points: [SIMD2<Double>] = []
     /// Bod sedí na mapě (odchylka pod 1,5 % poloměru).
     var pointsFit: [Bool] = []
+    /// Mapa dorovnaná z předchozí polohy terče. Čísla polí jsou podle ní, ne podle barev.
+    var tracked = false
 
     /// Jak dobře terč rozpoznal (0…1): okraj, hranice segmentů a přesnost mapy.
     var score: Double {

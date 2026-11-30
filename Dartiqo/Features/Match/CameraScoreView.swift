@@ -54,7 +54,7 @@ struct CameraScoreView: View {
                 bufferWidth: calibration.cameraAspect ?? 1, bufferHeight: 1,
                 previewWidth: proxy.size.width, previewHeight: proxy.size.height
             )
-            let window = scoringWindow(calibration)
+            let window = scoringWindow(current(calibration))
             let mapper = BoardMapper(calibration: fitted)
             let marks = watch.known.map { grid -> (point: NormPoint, label: String) in
                 let point = frame.previewPoint(window.camera(grid))
@@ -87,7 +87,8 @@ struct CameraScoreView: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .task {
             camera.noteMode(.score)
-            camera.setScoringWindow(scoringWindow(calibration).rect)
+            camera.setScoringWindow(scoringWindow(current(calibration)).rect)
+            camera.setBoardAnchor(current(calibration).camera)
             camera.onPacket = { packet in consume(packet, calibration: calibration) }
             await camera.prepare()
             camera.setZoom(calibration.zoom ?? 1)
@@ -135,12 +136,11 @@ struct CameraScoreView: View {
 
     private func consume(_ packet: VisionPacket, calibration: BoardCalibration) {
         guard packet.lumaWidth > 1, packet.previewWidth > 1, dartCount < 3 else { return }
-        let window = scoringWindow(calibration)
+        refresh(with: packet.detection, base: current(calibration))
+        let live = current(calibration)
+        let window = scoringWindow(live)
         // Snímek ještě z jiného výřezu: mřížka by neseděla s prázdným terčem.
         guard LumaWindow(rect: packet.lumaWindow).matches(window) else { return }
-        let base = current(calibration)
-        refresh(with: packet.detection, base: base)
-        let live = current(calibration)
         guard let space = live.cameraSpace, let camera = live.camera else { return }
         let mapper = BoardMapper(calibration: space)
         guard mapper.isReady, let inverse = PlaneFit.invert(camera) else { return }
@@ -176,26 +176,22 @@ struct CameraScoreView: View {
         return copy
     }
 
-    /// Zapamatovanou mapu průběžně porovná s tím, co kamera vidí. Malý posun telefonu se dorovná sám,
-    /// otočení čísel zůstává podle kalibrace.
+    /// Mapu průběžně dorovnává podle toho, co kamera vidí (kamera terč sleduje z minulé polohy).
+    /// Posun nebo pootočení telefonu se tak srovná samo, čísla polí zůstávají podle kalibrace.
     private func refresh(with detection: BoardDetection?, base: BoardCalibration) {
-        guard watch.isIdle, let detection, detection.boundaries == 20, detection.error < 0.012,
-              let found = detection.homography, let saved = base.camera else { return }
-        let anchors = BoardTrack.boardAnchors
-        let target = anchors.compactMap { PlaneFit.project(saved, $0) }
-        guard target.count == anchors.count else { return }
-        var best: (deviation: Double, matrix: [Double])?
-        for step in 0..<20 {
-            let angle = Double(step) * 18 * .pi / 180
-            let matrix = PlaneFit.multiply(found, [cos(angle), -sin(angle), 0, sin(angle), cos(angle), 0, 0, 0, 1])
-            let points = anchors.compactMap { PlaneFit.project(matrix, $0) }
-            guard points.count == target.count else { continue }
-            let deviation = zip(points, target).reduce(0) { $0 + simd_distance($1.0, $1.1) } / Double(points.count)
-            if best == nil || deviation < best!.deviation { best = (deviation, matrix) }
-        }
-        guard let best, best.deviation > 0.002 else { return }
+        guard watch.isIdle, let detection, let found = detection.homography, let saved = base.camera else { return }
+        guard detection.tracked || (detection.boundaries == 20 && detection.error < 0.012) else { return }
+        guard detection.error < 0.02, let best = BoardRefiner.aligned(found, to: saved), best.deviation > 0.002 else { return }
+        let window = scoringWindow(base)
         liveCamera = best.matrix
-        if best.deviation > 0.03 { watch.undo(steps: 0) }
+        let next = scoringWindow(current(base))
+        if !next.matches(window) {
+            camera.setScoringWindow(next.rect)
+            watch.undo(steps: 0)
+        } else if best.deviation > 0.004 {
+            // Prázdný terč z doby před posunem by se s novým obrazem nekryl a hrany by vypadaly jako šipka.
+            watch.undo(steps: 0)
+        }
     }
 
     /// Buňky jasu, které leží na terči nebo kousek za ním. Pohyb mimo terč se nesleduje.

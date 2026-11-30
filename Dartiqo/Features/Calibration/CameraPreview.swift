@@ -100,6 +100,9 @@ final class CameraSession: NSObject, ObservableObject {
     /// Výřez obrazu kamery (0…1) s terčem. Šipky se pak hledají v jemnější mřížce.
     func setScoringWindow(_ window: CGRect?) { relay.setWindow(window) }
 
+    /// Uložená mapa deska → obraz kamery (0…1). Od ní se v zápase terč sleduje a podle ní zůstávají čísla polí.
+    func setBoardAnchor(_ camera: [Double]?) { relay.setAnchor(camera) }
+
     /// Jeden snímek z kamery, otočený stejně jako obraz pro výpočet.
     func snapshot() async -> SnapshotBox {
         #if DEBUG
@@ -209,12 +212,18 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
     private var preview = CGSize.zero
     private var mode = VisionMode.calibrate
     private var window: CGRect?
+    private var anchor: [Double]?
+    private var anchorVersion = 0
     private var snapshotWaiters: [(SnapshotBox) -> Void] = []
     private var busy = false
     private var last = CFAbsoluteTime(0)
 
     func setWindow(_ window: CGRect?) {
         lock.lock(); self.window = window; lock.unlock()
+    }
+
+    func setAnchor(_ matrix: [Double]?) {
+        lock.lock(); anchor = matrix; anchorVersion += 1; lock.unlock()
     }
 
     func requestSnapshot(_ completion: @escaping (SnapshotBox) -> Void) {
@@ -248,10 +257,13 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
         let preview = preview
         let mode = mode
         let window = window
+        let anchor = anchor
+        let anchorVersion = anchorVersion
         lock.unlock()
         guard preview.width > 1, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             lock.lock(); busy = false; lock.unlock(); return
         }
+        analyzer.useAnchor(anchor, version: anchorVersion)
         let packet = analyzer.makePacket(buffer, preview: preview, mode: mode, window: window)
         deliver?(packet)
         lock.lock(); busy = false; lock.unlock()

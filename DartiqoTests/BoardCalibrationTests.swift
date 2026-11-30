@@ -456,6 +456,82 @@ final class BoardCalibrationTests: XCTestCase {
         XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0.606, boardY: 0)), Dart(6, 3))
     }
 
+    // MARK: Sledování terče
+
+    private func unitMap(_ scene: Scene) -> [Double] {
+        PlaneFit.multiply([1 / Double(scene.width), 0, 0, 0, 1 / Double(scene.height), 0, 0, 0, 1], scene.matrix)
+    }
+
+    private func assertTracked(_ detection: BoardDetection?, _ scene: Scene, file: StaticString = #filePath, line: UInt = #line) throws {
+        let detection = try XCTUnwrap(detection, file: file, line: line)
+        XCTAssertTrue(detection.tracked, file: file, line: line)
+        let calibration = try XCTUnwrap(BoardVision.solve(detection, frame: scene.frame)?.calibration, file: file, line: line)
+        let mapper = BoardMapper(calibration: calibration)
+        for (index, segment) in BoardGeometry.sectors.enumerated() {
+            let angle = -Double.pi / 2 + Double(index) * Double.pi / 10
+            for (radius, multiplier) in [(0.8, 1), (0.606, 3), (0.976, 2)] as [(Double, Int)] {
+                let image = scene.normalized(boardX: cos(angle) * radius, boardY: sin(angle) * radius)
+                XCTAssertEqual(mapper.dart(at: image), Dart(segment, multiplier), "\(segment)x\(multiplier)", file: file, line: line)
+            }
+        }
+        XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0, boardY: 0)), Dart(25, 2), file: file, line: line)
+    }
+
+    func testTrackingFollowsAShiftedAndTurnedCamera() throws {
+        let calibrated = Scene(rotation: 2, tilt: SIMD2(0.1, -0.06))
+        var moved = calibrated
+        moved.center += SIMD2(14, -10)
+        moved.rotation = -3
+        moved.radius = 104
+        moved.tilt = SIMD2(0.14, -0.1)
+        try assertTracked(BoardRefiner.track(moved.image(), prior: unitMap(calibrated)), moved)
+    }
+
+    func testTrackingSurvivesDartsInTheBoard() throws {
+        let calibrated = Scene()
+        var moved = calibrated
+        moved.center += SIMD2(-8, 6)
+        var image = moved.image()
+        // Letky šipek zakryjí kusy doublu a triplu.
+        let inverse = PlaneFit.invert(moved.matrix)!
+        let darts = [SIMD2(0.0, -0.97), SIMD2(0.6, 0.05), SIMD2(-0.3, -0.55), SIMD2(0.1, 0.98)]
+        for y in 0..<moved.height {
+            for x in 0..<moved.width {
+                guard let board = PlaneFit.project(inverse, SIMD2(Double(x) + 0.5, Double(y) + 0.5)),
+                      darts.contains(where: { simd_distance($0, board) < 0.07 }) else { continue }
+                image.cb[y * moved.width + x] = 128
+                image.cr[y * moved.width + x] = 128
+            }
+        }
+        try assertTracked(BoardRefiner.track(image, prior: unitMap(calibrated)), moved)
+    }
+
+    func testTrackingKeepsTheNumbersOfThePreviousMap() throws {
+        // Předchozí mapa má 20 o segment vedle. Sledování ji nepřehodí podle barev.
+        let scene = Scene()
+        let prior = PlaneFit.multiply(unitMap(scene), BoardRefiner.rotation(18 * .pi / 180))
+        XCTAssertNil(BoardRefiner.track(scene.image(), prior: prior))
+        let detection = try XCTUnwrap(BoardRefiner.track(scene.image(), prior: prior, flipped: true))
+        let mapper = BoardMapper(calibration: try XCTUnwrap(BoardVision.solve(detection, frame: scene.frame)?.calibration))
+        XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0, boardY: -0.8)).segment, 5)
+    }
+
+    func testTrackingGivesUpWithoutABoard() {
+        let scene = Scene()
+        let blank = ChromaImage(width: scene.width, height: scene.height,
+                                cb: Array(repeating: 128, count: scene.width * scene.height),
+                                cr: Array(repeating: 128, count: scene.width * scene.height))
+        XCTAssertNil(BoardRefiner.track(blank, prior: unitMap(scene)))
+    }
+
+    func testFoundMapTakesTheNumbersFromTheSavedOne() throws {
+        let scene = Scene()
+        let saved = unitMap(scene)
+        let turned = PlaneFit.multiply(saved, BoardRefiner.rotation(-54 * .pi / 180))
+        let aligned = try XCTUnwrap(BoardRefiner.aligned(turned, to: saved))
+        XCTAssertLessThan(aligned.deviation, 1e-6)
+    }
+
     // MARK: Šipky
 
     func testWindowRoundTripsCameraPoints() throws {
