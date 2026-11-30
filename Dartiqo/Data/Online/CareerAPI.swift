@@ -293,7 +293,7 @@ struct CareerState: Decodable {
         var inDays: Int
     }
     struct Finance: Decodable { var balance: Double; var careerEarnings: Double }
-    struct Ranking: Decodable { var position: Int; var amount: Double }
+    struct Ranking: Decodable { var position: Int; var amount: Double; var previousPosition: Int? }
     struct Season: Decodable { var season: Int; var isSimulated: Bool; var tournaments: Int }
 
     var career: Career
