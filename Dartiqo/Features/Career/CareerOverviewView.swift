@@ -160,14 +160,10 @@ struct CareerOverviewView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                VStack(spacing: 10) {
-                    if let first = ranks.first {
-                        RankingTile(code: first.key, rank: first.value, featured: true) { openTab(.rankings) }
-                    }
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        ForEach(ranks.dropFirst(), id: \.key) { code, rank in
-                            RankingTile(code: code, rank: rank, featured: false) { openTab(.rankings) }
-                        }
+                VStack(spacing: 0) {
+                    ForEach(Array(ranks.enumerated()), id: \.element.key) { index, item in
+                        RankingRow(code: item.key, rank: item.value) { openTab(.rankings) }
+                        if index < ranks.count - 1 { Divider().padding(.leading, 50) }
                     }
                 }
             }
@@ -670,78 +666,59 @@ private enum RankingGoal {
     }
 }
 
-/// Dlaždice žebříčku: pozice, peníze, pohyb a vzdálenost k hranici postupu.
-private struct RankingTile: View {
+/// Řádek žebříčku: ikona, název a peníze vlevo, pozice a stav postupu vpravo.
+private struct RankingRow: View {
     let code: String
     let rank: CareerState.Ranking
-    let featured: Bool
     var action: () -> Void
 
     var body: some View {
         let color = RankingGoal.color(code)
-        let goal = RankingGoal.target(code)
         Button(action: action) {
-            VStack(alignment: .leading, spacing: featured ? 12 : 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: RankingGoal.symbol(code))
-                        .font(.system(size: featured ? 15 : 12, weight: .bold))
-                        .foregroundStyle(color)
-                        .frame(width: featured ? 30 : 24, height: featured ? 30 : 24)
-                        .background(color.opacity(0.18), in: Circle())
+            HStack(spacing: 12) {
+                Image(systemName: RankingGoal.symbol(code))
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(color)
+                    .frame(width: 36, height: 36)
+                    .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
                     Text(CareerText.system(code))
-                        .font((featured ? Font.subheadline : .caption).weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
-                    CareerMovement(value: rank.previousPosition.map { $0 - rank.position }, compact: !featured)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: "#\(rank.position)")
-                        .font(.system(size: featured ? 44 : 30, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Spacer(minLength: 0)
-                    Text(CareerText.compactMoney(rank.amount))
-                        .font((featured ? Font.headline : .caption).weight(.semibold))
+                    Text(CareerText.money(rank.amount))
+                        .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
-                if let goal {
-                    let inside = rank.position <= goal.position
-                    VStack(alignment: .leading, spacing: 5) {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.primary.opacity(0.08))
-                                Capsule()
-                                    .fill(inside ? AnyShapeStyle(Theme.positive) : AnyShapeStyle(LinearGradient(colors: [color.opacity(0.6), color], startPoint: .leading, endPoint: .trailing)))
-                                    .frame(width: max(6, geo.size.width * min(1, Double(goal.position) / Double(max(rank.position, 1)))))
-                            }
-                        }
-                        .frame(height: featured ? 7 : 5)
-                        Text(inside ? "Postupuješ: \(goal.label)" : (featured ? "\(goal.label): chybí \(rank.position - goal.position) míst" : "Chybí \(rank.position - goal.position) do top \(goal.position)"))
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    HStack(spacing: 6) {
+                        CareerMovement(value: rank.previousPosition.map { $0 - rank.position }, compact: true)
+                        Text(verbatim: "#\(rank.position)")
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                    }
+                    if let status {
+                        Text(status.text)
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(inside ? Theme.positive : .secondary)
+                            .foregroundStyle(status.inside ? Theme.positive : .secondary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
                     }
                 }
             }
-            .padding(featured ? 16 : 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(colors: [color.opacity(featured ? 0.22 : 0.16), color.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: featured ? 20 : 16, style: .continuous)
-            )
-            .overlay(RoundedRectangle(cornerRadius: featured ? 20 : 16, style: .continuous).strokeBorder(color.opacity(0.25), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(CareerText.system(code)), \(rank.position). místo, \(CareerText.money(rank.amount))")
+    }
+
+    private var status: (text: String, inside: Bool)? {
+        guard let goal = RankingGoal.target(code) else { return nil }
+        if rank.position <= goal.position { return ("v top \(goal.position) ✓", true) }
+        return ("\(rank.position - goal.position) do top \(goal.position)", false)
     }
 }
 
