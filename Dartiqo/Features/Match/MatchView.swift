@@ -123,6 +123,8 @@ struct MatchView: View {
     private var onOnlineCancel: () -> Void
     /// Kariéra: dosimulovat zbytek zápasu od aktuálního skóre.
     private var onSimulate: (() -> Void)?
+    /// Kariéra: šipky AI soupeře od serveru, které obrazovka teprve hodí jednu po druhé jako bot.
+    @State private var remoteQueue: [Dart] = []
 
     init(online: OnlineMatchLink? = nil, onOnlineExit: @escaping () -> Void = {}, onOnlineCancel: (() -> Void)? = nil, onSimulate: (() -> Void)? = nil) {
         _link = ObservedObject(wrappedValue: online ?? .local)
@@ -177,6 +179,14 @@ struct MatchView: View {
     }
     /// Šipky soupeře se ukážou stejně jako kolo bota. Během pauzy po kole nebo ceremonie počkají.
     private func applyRemote() {
+        if link.isCareer {
+            // Šipky AI se nepřeskočí najednou: frontu hází `throwBotDart` se stejnou prodlevou jako bot.
+            guard !leavingHome, let current = activeMatch, let update = link.takeRemote() else { return }
+            let local = OnlineMatchLink.darts(of: current)
+            let target = OnlineMatchLink.darts(of: update.game)
+            remoteQueue = target.count > local.count ? Array(target.dropFirst(local.count)) : []
+            return
+        }
         guard link.isOnline, !isHoldingVisit, legCeremony == nil, !leavingHome, let update = link.takeRemote() else { return }
         if let visit = update.visit, link.isRemote(visit.player) {
             if visit.bust {
@@ -426,6 +436,7 @@ struct MatchView: View {
         }
         syncClock()
         lastActivity = Date()
+        applyRemote()
     }
     /// Pauza je celé okno nad zápasem. Lišta zápasu pod ním zůstává, proto při zavření nahoře neblikne.
     private var showsPauseScreen: Bool {
@@ -513,7 +524,7 @@ struct MatchView: View {
     private var botTaskKey: String {
         guard let g = activeMatch else { return "none" }
         // isHoldingVisit / legCeremony intentionally omitted — must not cancel mid-throw.
-        return "\(g.id)-\(g.active)-\(g.leg)-\(g.visits.last?.id.uuidString ?? "start")-\(g.currentDarts.map(\.label).joined())-\(paused)-\(showSettings)-\(showLog)-\(showProgress)-\(showLeave)-\(statsPlayer != nil)-\(inForeground)-\(g.finished)-\(g.legWinner ?? -1)-\(g.needsDecidingStarter)-\(showDecidingStarter)-\(revision)"
+        return "\(g.id)-\(g.active)-\(g.leg)-\(g.visits.last?.id.uuidString ?? "start")-\(g.currentDarts.map(\.label).joined())-\(paused)-\(showSettings)-\(showLog)-\(showProgress)-\(showLeave)-\(statsPlayer != nil)-\(inForeground)-\(g.finished)-\(g.legWinner ?? -1)-\(g.needsDecidingStarter)-\(showDecidingStarter)-\(revision)-\(remoteQueue.count)"
     }
     private var botIsThrowing: Bool {
         guard let game = activeMatch, !isHoldingVisit else { return false }
@@ -3670,15 +3681,26 @@ struct MatchView: View {
         }
         return true
     }
+    /// Kariéra: na tahu je AI soupeř a server už jeho šipky poslal.
+    private func replayingRemote(_ game: Match) -> Bool {
+        link.isCareer && !remoteQueue.isEmpty && link.isRemote(game.active)
+    }
     @MainActor private func throwBotDart() async {
         guard scenePhase == .active, !paused, !showSettings, !showLog, !showProgress, !showLeave, statsPlayer == nil else { return }
         guard let game = activeMatch, !game.finished, game.legWinner == nil, !game.needsBullOff, !game.needsDecidingStarter, !showDecidingStarter else { return }
-        let auto = game.currentPlayer.botLevel != nil || game.isGhostTurn
-        guard auto else { return }
+        let auto = game.currentPlayer.botLevel != nil || game.isGhostTurn || replayingRemote(game)
+        guard auto else {
+            // Fronta šipek AI, ale na tahu je hráč: obrazovka se rozešla se serverem
+            if !remoteQueue.isEmpty, !isHoldingVisit, legCeremony == nil {
+                remoteQueue = []
+                link.resync()
+            }
+            return
+        }
         guard await waitUntilThrowIsClear() else { return }
         guard scenePhase == .active, !paused, !showSettings, !showLog, !showProgress, !showLeave, statsPlayer == nil, !isHoldingVisit, legCeremony == nil, !showDecidingStarter else { return }
         guard let ready = activeMatch, !ready.finished, ready.legWinner == nil, !ready.needsBullOff, !ready.needsDecidingStarter else { return }
-        guard ready.currentPlayer.botLevel != nil || ready.isGhostTurn else { return }
+        guard ready.currentPlayer.botLevel != nil || ready.isGhostTurn || replayingRemote(ready) else { return }
         if holdDarts.count != ready.currentDarts.count { holdDarts = ready.currentDarts }
         let key = botTaskKey
         let thrower = ready.active
@@ -3687,10 +3709,12 @@ struct MatchView: View {
         let delay = ready.config.settings.botDelay
         do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
         guard !Task.isCancelled, key == botTaskKey, !isHoldingVisit, legCeremony == nil, var current = activeMatch else { return }
-        guard current.currentPlayer.botLevel != nil || current.isGhostTurn else { return }
+        guard current.currentPlayer.botLevel != nil || current.isGhostTurn || replayingRemote(current) else { return }
         guard current.active == thrower, current.currentDarts.count == pending, current.visits.count == visits else { return }
         let dart: Dart
-        if current.isGhostTurn {
+        if replayingRemote(current) {
+            dart = remoteQueue.removeFirst()
+        } else if current.isGhostTurn {
             dart = GhostMode.nextDart(in: current)
         } else {
             var rng = SystemRandomNumberGenerator()

@@ -107,7 +107,15 @@ final class OnlineMatchLink: ObservableObject {
             }
         }
         serverDarts = Self.darts(of: match)
-        game = settled(replay(serverDarts))
+        // Poslední kolo AI (třeba úvodní, když soupeř začínal) se po otevření přehraje šipku po šipce jako u bota
+        let trailingAI = match.darts.sorted { $0.seq < $1.seq }.reversed().prefix { $0.ai }.count
+        if trailingAI > 0, !match.finished, let full = replay(serverDarts) {
+            game = settled(replay(Array(serverDarts.dropLast(trailingAI))))
+            pendingRemote = full
+            remoteToken &+= 1
+        } else {
+            game = settled(replay(serverDarts))
+        }
     }
 
     var yourTurn: Bool {
@@ -141,6 +149,11 @@ final class OnlineMatchLink: ObservableObject {
             game = next
             return
         }
+        // Kariéra: obrazovka přehrává šipky AI postupně, každá je další šipka, kterou už potvrdil server
+        if isCareer, after.count > before.count, after.count <= serverDarts.count, same(after, Array(serverDarts.prefix(after.count))) {
+            game = next
+            return
+        }
         if after.count == before.count + 1, same(Array(after.prefix(before.count)), before), yourTurn, let dart = after.last {
             game = next
             outbox.append(dart)
@@ -148,6 +161,11 @@ final class OnlineMatchLink: ObservableObject {
             return
         }
         resetToken &+= 1
+    }
+
+    /// Obrazovka se rozešla se serverem (přehrávání šipek AI nesedí). Platí stav ze serveru.
+    func resync() {
+        hardReset(to: serverDarts)
     }
 
     /// Šipky soupeře, které obrazovka ještě neukázala.
