@@ -497,6 +497,41 @@ final class BoardCalibrationTests: XCTestCase {
         XCTAssertEqual(hits.count, 2)
     }
 
+    private func printedNumbers(_ scene: Scene, values: [Int]) -> [BoardDetector.Number] {
+        values.compactMap { value in
+            guard let index = BoardGeometry.sectors.firstIndex(of: value) else { return nil }
+            let angle = -Double.pi / 2 + Double(index) * Double.pi / 10
+            let point = scene.normalized(boardX: cos(angle) * 1.15, boardY: sin(angle) * 1.15)
+            return BoardDetector.Number(value: value, point: SIMD2(point.x, point.y))
+        }
+    }
+
+    func testBoardNumbersTurnAMapThatSlippedBySegments() throws {
+        let scene = Scene(rotation: 6, tilt: SIMD2(0.08, -0.05))
+        let truth = unitMap(scene)
+        for slip in [1, -1, 3] {
+            let wrong = PlaneFit.multiply(truth, BoardRefiner.rotation(Double(slip) * 18 * .pi / 180))
+            var labels = BoardLabels()
+            let found = BoardLabels.offsets(printedNumbers(scene, values: [20, 1, 5, 18]), camera: wrong)
+            let shift = try XCTUnwrap(labels.add(found), "posun \(slip)")
+            let fixed = BoardLabels.relabel(wrong, by: shift)
+            let mapper = BoardMapper(calibration: try XCTUnwrap(BoardCalibration.make(camera: fixed, cameraAspect: 1)?.cameraSpace))
+            XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0, boardY: -0.8)).segment, 20, "posun \(slip)")
+            XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0.8, boardY: 0)).segment, 6, "posun \(slip)")
+        }
+    }
+
+    func testBoardNumbersLeaveAGoodMapAloneDespiteAMisreadNumber() {
+        let scene = Scene()
+        var labels = BoardLabels()
+        var numbers = printedNumbers(scene, values: [20, 1, 18])
+        // „6“ přečtená tam, kde je 9: jedno chybné číslo mapu nesmí pootočit.
+        if let nine = printedNumbers(scene, values: [9]).first { numbers.append(BoardDetector.Number(value: 6, point: nine.point)) }
+        for _ in 0..<4 {
+            XCTAssertNil(labels.add(BoardLabels.offsets(numbers, camera: unitMap(scene))))
+        }
+    }
+
     func testBoardGridRoundTripsBoardPoints() {
         let point = SIMD2(0.31, -0.77)
         let back = BoardGrid.board(BoardGrid.grid(point))

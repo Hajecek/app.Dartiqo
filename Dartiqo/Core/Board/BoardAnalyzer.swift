@@ -44,6 +44,8 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     private var steady: [Double]?
     /// Přiblížení, ke kterému patří `prior`, `anchor` a `steady`.
     private var mapZoom = 1.0
+    /// Hlasy z nápisů čísel na terči. Opraví mapu, kdyby se chytila o segment vedle.
+    private var labels = BoardLabels()
 
     init() {
         text.recognitionLevel = .fast
@@ -59,6 +61,7 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         prior = nil
         steady = nil
         misses = 0
+        labels.reset()
     }
 
     /// Mapa, od které se v zápase začne sledovat a podle které se drží čísla polí.
@@ -71,6 +74,7 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         steady = nil
         misses = 0
         flipped = nil
+        labels.reset()
     }
 
     /// Digitální přiblížení ořízne obraz kolem středu. Mapy se přepočítají na přiblížení snímku,
@@ -165,6 +169,18 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
                     return found
                 }
             }
+            // Občas přečte čísla na kroužku kolem terče a ověří, že 20 je opravdu tam, kde ji má mapa.
+            if frameIndex % 15 == 0, let map = prior {
+                let found = BoardLabels.offsets(readNumbers(buffer, camera: map), camera: map)
+                if let shift = labels.add(found) {
+                    prior = BoardLabels.relabel(map, by: shift)
+                    anchor = anchor.map { BoardLabels.relabel($0, by: shift) }
+                    if shift % 2 != 0 { flipped = flipped.map { !$0 } }
+                    steady = nil
+                    labels.reset()
+                    packet.detection = nil
+                }
+            }
             if let map = prior {
                 steady = BoardRefiner.smoothed(steady, toward: map)
             } else {
@@ -211,8 +227,25 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         let rx = scan.radius / Double(scan.width) * 1.6
         let ry = scan.radius / Double(scan.height) * 1.6
         let roi = CGRect(x: cx - rx, y: (1 - cy) - ry, width: rx * 2, height: ry * 2)
-            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-        guard roi.width > 0.05, roi.height > 0.05 else { return [] }
+        return readNumbers(buffer, roi: roi)
+    }
+
+    /// Čísla kolem terče podle mapy deska → obraz kamery (0…1).
+    private func readNumbers(_ buffer: CVPixelBuffer, camera: [Double]) -> [BoardDetector.Number] {
+        let ring = (0..<36).compactMap { index -> SIMD2<Double>? in
+            let angle = Double(index) / 36 * 2 * .pi
+            return PlaneFit.project(camera, SIMD2(cos(angle), sin(angle)) * 1.45)
+        }
+        guard ring.count == 36 else { return [] }
+        let minX = ring.map(\.x).min()!, maxX = ring.map(\.x).max()!
+        let minY = ring.map(\.y).min()!, maxY = ring.map(\.y).max()!
+        // Vision má počátek vlevo dole.
+        return readNumbers(buffer, roi: CGRect(x: minX, y: 1 - maxY, width: maxX - minX, height: maxY - minY))
+    }
+
+    private func readNumbers(_ buffer: CVPixelBuffer, roi area: CGRect) -> [BoardDetector.Number] {
+        let roi = area.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard !roi.isNull, roi.width > 0.05, roi.height > 0.05 else { return [] }
         text.regionOfInterest = roi
         let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
         guard (try? handler.perform([text])) != nil else { return [] }

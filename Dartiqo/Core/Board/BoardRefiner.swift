@@ -469,3 +469,47 @@ nonisolated enum BoardRefiner {
         return PlaneFit.homography(board: anchors, image: mixed) ?? next
     }
 }
+
+/// Čísla polí podle nápisů na terči. Sledování drží mapu z minulé polohy a barvy neřeknou, kde je 20.
+/// Kdyby se mapa někdy chytila o segment vedle, čísla na kroužku kolem terče to prozradí a mapa se pootočí zpátky.
+nonisolated struct BoardLabels {
+    /// Hlasy za posun čísel (v segmentech, po směru hodin) z posledních čtení: číslo → posun.
+    private(set) var votes: [(value: Int, offset: Int)] = []
+
+    /// Kolik různých čísel musí shodně ukázat posun, než se mapa pootočí.
+    static let needed = 3
+
+    /// O kolik segmentů jsou čísla mapy posunutá proti nápisům. `numbers` v obrazu kamery (0…1).
+    static func offsets(_ numbers: [BoardDetector.Number], camera: [Double]) -> [(value: Int, offset: Int)] {
+        guard let inverse = PlaneFit.invert(camera) else { return [] }
+        return numbers.compactMap { number in
+            guard let board = PlaneFit.project(inverse, number.point), let truth = BoardDetector.sectors.firstIndex(of: number.value) else { return nil }
+            let radius = simd_length(board)
+            // Čísla jsou na kroužku za doublem.
+            guard (1.0...1.6).contains(radius) else { return nil }
+            var angle = atan2(board.y, board.x) + .pi / 2 + .pi / 20
+            angle = angle.truncatingRemainder(dividingBy: 2 * .pi)
+            if angle < 0 { angle += 2 * .pi }
+            let shown = min(19, Int(angle / (2 * .pi / 20)))
+            return (number.value, ((shown - truth) % 20 + 20) % 20)
+        }
+    }
+
+    /// Přidá jedno čtení. Vrátí posun (v segmentech), o který se má mapa pootočit, nebo nil.
+    mutating func add(_ found: [(value: Int, offset: Int)]) -> Int? {
+        votes = Array((votes + found).suffix(24))
+        var support: [Int: Set<Int>] = [:]
+        for vote in votes { support[vote.offset, default: []].insert(vote.value) }
+        guard let best = support.max(by: { $0.value.count < $1.value.count }), best.key != 0,
+              best.value.count >= Self.needed,
+              best.value.count > 2 * (support[0]?.count ?? 0) else { return nil }
+        return best.key
+    }
+
+    mutating func reset() { votes = [] }
+
+    /// Mapa, ve které jsou čísla posunutá o `offset` segmentů zpátky na místo.
+    static func relabel(_ camera: [Double], by offset: Int) -> [Double] {
+        PlaneFit.multiply(camera, BoardRefiner.rotation(Double(offset) * 18 * .pi / 180))
+    }
+}
