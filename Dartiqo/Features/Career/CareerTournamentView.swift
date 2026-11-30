@@ -13,6 +13,7 @@ struct CareerTournamentView: View {
             if let d = detail {
                 header(d)
                 info(d)
+                if let q = d.qualification { qualification(q, scheduled: d.tournament.status == "scheduled") }
                 prizeMoney(d)
                 if let standings = d.standings { standingsSection(standings) }
                 matches(d)
@@ -95,6 +96,44 @@ struct CareerTournamentView: View {
                 LabeledContent("Tvoje účast", value: ["registered": "Přihlášen", "declined": "Vynecháno", "withdrawn": "Odstoupil"][entry] ?? entry)
             }
         }
+    }
+
+    // MARK: Kvalifikace
+
+    private func qualification(_ q: CareerTournamentDetail.Qualification, scheduled: Bool) -> some View {
+        Section {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(q.qualified ? (scheduled ? "Teď bys postoupil" : "Kvalifikoval ses") : (scheduled ? "Teď bys nepostoupil" : "Nekvalifikoval ses"))
+                        .font(.headline)
+                    if let via = q.via { Text(via).font(.caption).foregroundStyle(.secondary) }
+                }
+            } icon: {
+                Image(systemName: q.qualified ? "checkmark.seal.fill" : "xmark.seal")
+                    .foregroundStyle(q.qualified ? Theme.positive : .secondary)
+            }
+            ForEach(q.paths.filter { $0.system != nil }, id: \.self) { path in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(path.label).font(.subheadline)
+                    Text(pathLine(path))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Kvalifikace · pole \(q.fieldSize) hráčů")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                if scheduled { Text("Počítá se podle žebříčků k dnešnímu dni. Rozhoduje stav v den startu turnaje.") }
+                if let notes = q.notes { Text(notes) }
+            }
+        }
+    }
+
+    private func pathLine(_ p: CareerTournamentDetail.Qualification.Path) -> String {
+        let mine = p.position.map { "Jsi \($0). (\(CareerText.money(p.amount ?? 0)))" } ?? "V žebříčku zatím nejsi"
+        guard let last = p.lastPosition else { return mine + " · touto cestou zatím nikdo nepostupuje" }
+        return mine + " · postupuje se do \(last). místa"
     }
 
     // MARK: Prize money

@@ -73,6 +73,7 @@ struct CareerCalendarView: View {
 
     private func badge(_ t: CareerCalendarItem) -> String? {
         if t.registration == "open" { return "Přihláška" }
+        if t.qualification == "qualified" { return "Postupuješ" }
         if t.isMine { return t.status == "completed" ? "Hrál jsi" : "Přihlášen" }
         return nil
     }

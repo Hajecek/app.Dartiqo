@@ -95,6 +95,8 @@ struct CareerCalendarItem: Decodable, Identifiable, Hashable {
     var registrationEventId: Int?
     var dateSimulated: Bool?
     var status: String
+    /// Naplánovaný major: `qualified` / `not_qualified` (kdyby začínal dnes).
+    var qualification: String?
 
     var isMine: Bool { entry == "registered" }
     var month: String { String(startDate.prefix(7)) }
@@ -184,11 +186,31 @@ struct CareerTournamentDetail: Decodable {
         var tables: [Table]
     }
 
+    struct Qualification: Decodable {
+        struct Path: Decodable, Hashable {
+            var label: String
+            var system: String?
+            var position: Int?
+            var amount: Double?
+            var lastPosition: Int?
+        }
+        var rule: String
+        var fieldSize: Int
+        var notes: String?
+        var verification: String?
+        var sources: [String]
+        var qualified: Bool
+        var via: String?
+        var paths: [Path]
+        var asOf: String?
+    }
+
     var tournament: Tournament
     var reference: Reference?
     var rounds: [Round]
     var structure: String?
     var standings: Standings?
+    var qualification: Qualification?
 }
 
 // MARK: Hráč
