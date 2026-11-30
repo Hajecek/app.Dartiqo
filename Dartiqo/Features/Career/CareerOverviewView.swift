@@ -149,48 +149,28 @@ struct CareerOverviewView: View {
         let ranks = (s.rankings ?? [:]).sorted { order($0.key) < order($1.key) }
         OverviewCard(title: "Tvoje žebříčky", symbol: "list.number", action: ("Vše", { openTab(.rankings) })) {
             if ranks.isEmpty {
-                Text("Zatím nemáš peníze v žádném žebříčku. Zahraj první turnaj.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 48, height: 48)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    Text("Zatím nemáš peníze v žádném žebříčku. Zahraj první turnaj.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(ranks.enumerated()), id: \.element.key) { index, item in
-                        let (code, rank) = item
-                        Button {
-                            openTab(.rankings)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text(verbatim: "#\(rank.position)")
-                                    .font(.system(size: 17, weight: .bold, design: .rounded))
-                                    .monospacedDigit()
-                                    .foregroundStyle(rankColor(rank.position))
-                                    .frame(width: 58, height: 38)
-                                    .background(rankColor(rank.position).opacity(0.15), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(CareerText.system(code)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                    Text(CareerText.money(rank.amount)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 4)
-                                CareerMovement(value: rank.previousPosition.map { $0 - rank.position })
-                                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 8)
-                            .contentShape(Rectangle())
+                VStack(spacing: 10) {
+                    if let first = ranks.first {
+                        RankingTile(code: first.key, rank: first.value, featured: true) { openTab(.rankings) }
+                    }
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        ForEach(ranks.dropFirst(), id: \.key) { code, rank in
+                            RankingTile(code: code, rank: rank, featured: false) { openTab(.rankings) }
                         }
-                        .buttonStyle(.plain)
-                        if index < ranks.count - 1 { Divider().padding(.leading, 70) }
                     }
                 }
             }
-        }
-    }
-
-    private func rankColor(_ position: Int) -> Color {
-        switch position {
-        case ...16: Theme.accent
-        case ...64: Theme.positive
-        case ...128: .blue
-        default: .gray
         }
     }
 
@@ -647,6 +627,121 @@ struct CareerNewsView: View {
             .task(id: store.revision) {
                 if let api = store.api, let items = try? await api.news(store.careerID) { news = items }
             }
+    }
+}
+
+// MARK: - Žebříčky
+
+/// Hranice postupu, ke které se v žebříčku míří (podle pravidel kvalifikace PDC).
+private enum RankingGoal {
+    static func target(_ code: String) -> (position: Int, label: String)? {
+        switch code {
+        case "pdc_order_of_merit": (64, "Tour Card (top 64)")
+        case "protour_order_of_merit": (40, "MS (top 40)")
+        case "european_tour_order_of_merit": (32, "European Championship (top 32)")
+        case "players_championship_order_of_merit": (64, "PC Finals (top 64)")
+        case "challenge_tour_order_of_merit", "development_tour_order_of_merit": (2, "Tour Card (top 2)")
+        default: nil
+        }
+    }
+
+    static func color(_ code: String) -> Color {
+        switch code {
+        case "pdc_order_of_merit": Theme.brand
+        case "protour_order_of_merit": .orange
+        case "european_tour_order_of_merit": .blue
+        case "players_championship_order_of_merit": .pink
+        case "challenge_tour_order_of_merit": .teal
+        case "development_tour_order_of_merit": .mint
+        default: .gray
+        }
+    }
+
+    static func symbol(_ code: String) -> String {
+        switch code {
+        case "pdc_order_of_merit": "crown.fill"
+        case "protour_order_of_merit": "target"
+        case "european_tour_order_of_merit": "globe.europe.africa.fill"
+        case "players_championship_order_of_merit": "person.3.fill"
+        case "challenge_tour_order_of_merit", "development_tour_order_of_merit": "chart.line.uptrend.xyaxis"
+        case "qschool_order_of_merit": "graduationcap.fill"
+        default: "flag.fill"
+        }
+    }
+}
+
+/// Dlaždice žebříčku: pozice, peníze, pohyb a vzdálenost k hranici postupu.
+private struct RankingTile: View {
+    let code: String
+    let rank: CareerState.Ranking
+    let featured: Bool
+    var action: () -> Void
+
+    var body: some View {
+        let color = RankingGoal.color(code)
+        let goal = RankingGoal.target(code)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: featured ? 12 : 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: RankingGoal.symbol(code))
+                        .font(.system(size: featured ? 15 : 12, weight: .bold))
+                        .foregroundStyle(color)
+                        .frame(width: featured ? 30 : 24, height: featured ? 30 : 24)
+                        .background(color.opacity(0.18), in: Circle())
+                    Text(CareerText.system(code))
+                        .font((featured ? Font.subheadline : .caption).weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    CareerMovement(value: rank.previousPosition.map { $0 - rank.position }, compact: !featured)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(verbatim: "#\(rank.position)")
+                        .font(.system(size: featured ? 44 : 30, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Spacer(minLength: 0)
+                    Text(CareerText.compactMoney(rank.amount))
+                        .font((featured ? Font.headline : .caption).weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                if let goal {
+                    let inside = rank.position <= goal.position
+                    VStack(alignment: .leading, spacing: 5) {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.primary.opacity(0.08))
+                                Capsule()
+                                    .fill(inside ? AnyShapeStyle(Theme.positive) : AnyShapeStyle(LinearGradient(colors: [color.opacity(0.6), color], startPoint: .leading, endPoint: .trailing)))
+                                    .frame(width: max(6, geo.size.width * min(1, Double(goal.position) / Double(max(rank.position, 1)))))
+                            }
+                        }
+                        .frame(height: featured ? 7 : 5)
+                        Text(inside ? "Postupuješ: \(goal.label)" : (featured ? "\(goal.label): chybí \(rank.position - goal.position) míst" : "Chybí \(rank.position - goal.position) do top \(goal.position)"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(inside ? Theme.positive : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+            }
+            .padding(featured ? 16 : 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(colors: [color.opacity(featured ? 0.22 : 0.16), color.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: featured ? 20 : 16, style: .continuous)
+            )
+            .overlay(RoundedRectangle(cornerRadius: featured ? 20 : 16, style: .continuous).strokeBorder(color.opacity(0.25), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(CareerText.system(code)), \(rank.position). místo, \(CareerText.money(rank.amount))")
     }
 }
 
