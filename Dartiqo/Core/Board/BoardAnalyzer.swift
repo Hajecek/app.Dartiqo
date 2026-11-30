@@ -21,6 +21,8 @@ nonisolated struct VisionPacket: @unchecked Sendable {
     /// Mapa deska → obraz kamery (0…1), podle které je `luma` narovnaná do mřížky terče (`BoardGrid`).
     /// Mřížka tak drží na terči, i když se kamera hne.
     var lumaBoard: [Double]?
+    /// Přiblížení kamery v tomto snímku.
+    var zoom = 1.0
 }
 
 /// Terč najde podle barev doublu a triplu. Čísla čte jen občas, aby potvrdila, kde je 20.
@@ -40,6 +42,8 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     private var flipped: Bool?
     /// Ustálená mapa pro mřížku jasu: drobné výkyvy sledování se průměrují, skutečný pohyb se převezme hned.
     private var steady: [Double]?
+    /// Přiblížení, ke kterému patří `prior`, `anchor` a `steady`.
+    private var mapZoom = 1.0
 
     init() {
         text.recognitionLevel = .fast
@@ -58,24 +62,48 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     }
 
     /// Mapa, od které se v zápase začne sledovat a podle které se drží čísla polí.
-    func useAnchor(_ matrix: [Double]?, version: Int) {
+    func useAnchor(_ matrix: [Double]?, zoom: Double, version: Int) {
         guard version != anchorVersion else { return }
         anchorVersion = version
         anchor = matrix
         prior = matrix
+        mapZoom = max(1, zoom)
         steady = nil
         misses = 0
         flipped = nil
     }
 
-    /// Dorovnání s pevnou paritou barev, nebo napoprvé s oběma a zapamatuje si tu, která sedí.
+    /// Digitální přiblížení ořízne obraz kolem středu. Mapy se přepočítají na přiblížení snímku,
+    /// takže sedí, i když kamera po vstupu do zápasu chvíli běží s jiným přiblížením.
+    private func follow(zoom: Double) {
+        let zoom = max(1, zoom)
+        guard abs(zoom - mapZoom) > 0.005 else { return }
+        let k = zoom / mapZoom
+        let scale: [Double] = [k, 0, 0.5 * (1 - k), 0, k, 0.5 * (1 - k), 0, 0, 1]
+        anchor = anchor.map { PlaneFit.multiply(scale, $0) }
+        prior = prior.map { PlaneFit.multiply(scale, $0) }
+        steady = nil
+        mapZoom = zoom
+    }
+
+    /// Dorovnání s pevnou paritou barev. Napoprvé zkusí obě a zapamatuje si tu, která dá mapu skoro stejnou
+    /// jako výchozí, zatímco druhá nesedí. Jinak by se sledování mohlo chytit o segment vedle a čísla polí
+    /// by byla posunutá (18 jako 1, 20 jako 5).
     private func track(_ chroma: ChromaImage, from matrix: [Double]) -> BoardDetection? {
         if let flipped { return BoardRefiner.track(chroma, prior: matrix, flipped: flipped) }
-        for parity in [false, true] {
-            if let found = BoardRefiner.track(chroma, prior: matrix, flipped: parity) {
-                flipped = parity
-                return found
-            }
+        let standard = BoardRefiner.track(chroma, prior: matrix, flipped: false)
+        let turned = BoardRefiner.track(chroma, prior: matrix, flipped: true)
+        func close(_ found: BoardDetection?) -> Bool {
+            guard let map = found?.homography else { return false }
+            return BoardRefiner.drift(from: matrix, to: map) < 0.01
+        }
+        if close(standard), !close(turned) {
+            flipped = false
+            return standard
+        }
+        if close(turned), !close(standard) {
+            flipped = true
+            return turned
         }
         return nil
     }
@@ -115,7 +143,7 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     /// Buněk přes šířku výřezu s terčem. Terč má pak v mřížce poloměr kolem 75 buněk (asi 2,3 mm na buňku).
     static let windowColumns = 220
 
-    func makePacket(_ buffer: CVPixelBuffer, preview: CGSize, mode: VisionMode, window: CGRect? = nil) -> VisionPacket {
+    func makePacket(_ buffer: CVPixelBuffer, preview: CGSize, mode: VisionMode, window: CGRect? = nil, zoom: Double = 1) -> VisionPacket {
         let width = Double(CVPixelBufferGetWidth(buffer))
         let height = Double(CVPixelBufferGetHeight(buffer))
         var packet = VisionPacket(
@@ -124,7 +152,9 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
             detection: nil, luma: [], lumaWidth: 0, lumaHeight: 0
         )
         frameIndex += 1
+        packet.zoom = zoom
         if mode == .score {
+            follow(zoom: zoom)
             // Terč se sleduje na každém snímku. Jas se pak čte přímo v souřadnicích terče, takže chvění
             // nebo posun kamery prázdný terč nerozhodí a šipka je rovnou na desce.
             guard let chroma = ChromaPlane.read(buffer, maxWidth: 320) else { return packet }

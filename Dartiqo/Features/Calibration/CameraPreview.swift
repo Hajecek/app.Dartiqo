@@ -100,8 +100,9 @@ final class CameraSession: NSObject, ObservableObject {
     /// Výřez obrazu kamery (0…1) s terčem. Šipky se pak hledají v jemnější mřížce.
     func setScoringWindow(_ window: CGRect?) { relay.setWindow(window) }
 
-    /// Uložená mapa deska → obraz kamery (0…1). Od ní se v zápase terč sleduje a podle ní zůstávají čísla polí.
-    func setBoardAnchor(_ camera: [Double]?) { relay.setAnchor(camera) }
+    /// Uložená mapa deska → obraz kamery (0…1) při přiblížení `zoom`. Od ní se v zápase terč sleduje
+    /// a podle ní zůstávají čísla polí. Jiné přiblížení kamery si zpracování snímků přepočítá samo.
+    func setBoardAnchor(_ camera: [Double]?, zoom: Double = 1) { relay.setAnchor(camera, zoom: zoom) }
 
     /// Jeden snímek z kamery, otočený stejně jako obraz pro výpočet.
     func snapshot() async -> SnapshotBox {
@@ -186,6 +187,7 @@ final class CameraSession: NSObject, ObservableObject {
         }
         session.addOutput(videoOutput)
         self.device = device
+        relay.device = device
         configured = true
     }
 
@@ -213,7 +215,10 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
     private var mode = VisionMode.calibrate
     private var window: CGRect?
     private var anchor: [Double]?
+    private var anchorZoom = 1.0
     private var anchorVersion = 0
+    /// Kamera, ze které jdou snímky. Z ní se čte skutečné přiblížení každého snímku.
+    nonisolated(unsafe) weak var device: AVCaptureDevice?
     private var snapshotWaiters: [(SnapshotBox) -> Void] = []
     private var busy = false
     private var last = CFAbsoluteTime(0)
@@ -222,8 +227,8 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
         lock.lock(); self.window = window; lock.unlock()
     }
 
-    func setAnchor(_ matrix: [Double]?) {
-        lock.lock(); anchor = matrix; anchorVersion += 1; lock.unlock()
+    func setAnchor(_ matrix: [Double]?, zoom: Double) {
+        lock.lock(); anchor = matrix; anchorZoom = zoom; anchorVersion += 1; lock.unlock()
     }
 
     func requestSnapshot(_ completion: @escaping (SnapshotBox) -> Void) {
@@ -258,13 +263,15 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
         let mode = mode
         let window = window
         let anchor = anchor
+        let anchorZoom = anchorZoom
         let anchorVersion = anchorVersion
         lock.unlock()
         guard preview.width > 1, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             lock.lock(); busy = false; lock.unlock(); return
         }
-        analyzer.useAnchor(anchor, version: anchorVersion)
-        let packet = analyzer.makePacket(buffer, preview: preview, mode: mode, window: window)
+        analyzer.useAnchor(anchor, zoom: anchorZoom, version: anchorVersion)
+        let zoom = device.map { Double($0.videoZoomFactor) } ?? 1
+        let packet = analyzer.makePacket(buffer, preview: preview, mode: mode, window: window, zoom: zoom)
         deliver?(packet)
         lock.lock(); busy = false; lock.unlock()
     }

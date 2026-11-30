@@ -93,17 +93,14 @@ struct CameraScoreView: View {
         .task {
             camera.noteMode(.score)
             camera.setScoringWindow(nil)
-            camera.setBoardAnchor(current(calibration).camera)
+            camera.setBoardAnchor(current(calibration).camera, zoom: current(calibration).zoom ?? 1)
             camera.onPacket = { packet in consume(packet, calibration: calibration) }
             await camera.prepare()
             camera.setZoom(current(calibration).zoom ?? 1)
         }
         .onDisappear {
             camera.stop()
-            let live = current(calibration)
-            if live.camera != calibration.camera || live.zoom != calibration.zoom {
-                store.saveBoardCalibration(live)
-            }
+            persist(calibration)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Kamera, \(watch.status)")
@@ -143,7 +140,8 @@ struct CameraScoreView: View {
         guard let space = live.cameraSpace else { return }
         let mapper = BoardMapper(calibration: space)
         guard mapper.isReady else { return }
-        let vanish = DartAxis.vanishingPoint(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: live.zoom ?? 1)
+        // Přiblížení podle skutečného snímku, ne podle tlačítek: kamera ho mění až o chvilku později.
+        let vanish = DartAxis.vanishingPoint(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: packet.zoom)
         guard let grid = watch.ingest(
             luma: packet.luma,
             width: packet.lumaWidth,
@@ -152,7 +150,7 @@ struct CameraScoreView: View {
             region: BoardGrid.mask,
             tolerant: true,
             toward: BoardGrid.towardTip(camera: map, vanish: vanish),
-            hiddenTip: BoardGrid.hiddenTip(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: live.zoom ?? 1),
+            hiddenTip: BoardGrid.hiddenTip(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: packet.zoom),
             map: map,
             accept: { simd_length(BoardGrid.board($0)) <= BoardGrid.watched }
         ) else { return }
@@ -172,6 +170,16 @@ struct CameraScoreView: View {
         if let liveCamera { copy.camera = liveCamera }
         if let zoom { copy.zoom = zoom }
         return copy
+    }
+
+    /// Uloží sledovanou mapu a přiblížení do nejnovější kalibrace (ať se nepřepíše, co se mezitím naučilo z oprav).
+    private func persist(_ calibration: BoardCalibration) {
+        let live = current(calibration)
+        guard var latest = store.boardCalibration, latest.calibratedAt == calibration.calibratedAt else { return }
+        guard latest.camera != live.camera || latest.zoom != live.zoom else { return }
+        latest.camera = live.camera
+        latest.zoom = live.zoom
+        store.saveBoardCalibration(latest)
     }
 
     // MARK: Přiblížení
@@ -208,8 +216,8 @@ struct CameraScoreView: View {
         .accessibilityLabel(label)
     }
 
-    /// Digitální přiblížení ořízne obraz kolem středu: mapa terče se zvětší kolem středu obrazu stejně,
-    /// sledování ji pak dorovná. Prázdný terč se vezme znovu.
+    /// Digitální přiblížení ořízne obraz kolem středu: mapa terče se zvětší kolem středu obrazu stejně.
+    /// Zpracování snímků si mapu přepočítá podle skutečného přiblížení každého snímku. Prázdný terč se vezme znovu.
     private func setZoom(_ next: Double, calibration: BoardCalibration) {
         let live = current(calibration)
         let old = max(1, live.zoom ?? 1)
@@ -220,8 +228,9 @@ struct CameraScoreView: View {
         zoom = target
         liveCamera = scaled
         camera.setZoom(target)
-        camera.setBoardAnchor(scaled)
         watch.undo(steps: 0)
+        // Uložit hned: po „Zpět“ se kamera v zápase vytvoří znovu a musí začít se stejným přiblížením.
+        persist(calibration)
         store.feedback(announce: false)
     }
 

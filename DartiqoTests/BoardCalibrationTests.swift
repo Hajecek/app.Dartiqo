@@ -670,6 +670,13 @@ final class BoardCalibrationTests: XCTestCase {
         XCTAssertEqual(mapper.dart(at: scene.normalized(boardX: 0, boardY: -0.8)).segment, 5)
     }
 
+    func testOppositeColourParityDoesNotFitAnUnchangedBoard() {
+        // Mapa sedí přesně: s obrácenou paritou barev se na ni sledování nesmí chytit (o segment vedle).
+        let scene = Scene(rotation: 3, tilt: SIMD2(0.08, -0.05))
+        XCTAssertNotNil(BoardRefiner.track(scene.image(), prior: unitMap(scene), flipped: false))
+        XCTAssertNil(BoardRefiner.track(scene.image(), prior: unitMap(scene), flipped: true))
+    }
+
     func testTrackingGivesUpWithoutABoard() {
         let scene = Scene()
         let blank = ChromaImage(width: scene.width, height: scene.height,
