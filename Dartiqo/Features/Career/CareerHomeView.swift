@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Career Hub v aplikaci: uložené kariéry a založení nové. Data jsou na serveru (dartiqo_carreer).
 struct CareerHomeView: View {
+    @EnvironmentObject private var appStore: AppStore
     @ObservedObject private var account = DartiqoAccount.shared
     @State private var careers: [CareerSummary] = []
     @State private var loading = false
@@ -21,6 +22,7 @@ struct CareerHomeView: View {
         .navigationTitle("Kariéra")
         .fullScreenCover(item: Binding(get: { openCareer.map(OpenCareer.init) }, set: { openCareer = $0?.id })) { item in
             CareerShellView(careerID: item.id)
+                .environmentObject(appStore)
                 .onDisappear { Task { await load() } }
         }
         .sheet(isPresented: $creating) {

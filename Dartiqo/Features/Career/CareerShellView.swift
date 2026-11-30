@@ -4,6 +4,7 @@ import SwiftUI
 /// jsou v liště nad tab barem, takže jdou ovládat z kterékoli záložky.
 struct CareerShellView: View {
     @StateObject private var store: CareerStore
+    @EnvironmentObject private var appStore: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: Tab = .overview
@@ -48,6 +49,7 @@ struct CareerShellView: View {
             CareerMatchView(careerID: store.careerID, matchID: item.id) {
                 store.matchClosed()
             }
+            .environmentObject(appStore)
         }
     }
 

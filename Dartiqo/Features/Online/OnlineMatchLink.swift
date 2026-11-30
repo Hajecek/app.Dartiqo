@@ -15,6 +15,10 @@ final class OnlineMatchLink: ObservableObject {
     }
 
     let isOnline: Bool
+    /// Kariérní zápas: šipky drží kariérní server, soupeř je AI. Nic se neukládá do Moje hry ani do statistik Dartiqo.
+    var isCareer: Bool { career != nil }
+    /// Název nahoře v zápase (kariéra: kolo turnaje).
+    private(set) var title: String?
     let yourSlot: Int
     /// Veřejné id online zápasu. Pro bilanci dokončených zápasů.
     var publicMatchID: String { matchID }
@@ -37,6 +41,14 @@ final class OnlineMatchLink: ObservableObject {
     private var outbox: [Dart] = []
     private var sending = false
     private var subscription: AnyCancellable?
+
+    /// Kariérní zdroj šipek.
+    private struct CareerBackend {
+        var careerID: String
+        var matchID: Int
+        var nextSeq: Int
+    }
+    private var career: CareerBackend?
 
     private init() {
         isOnline = false
@@ -71,6 +83,22 @@ final class OnlineMatchLink: ObservableObject {
             }
     }
 
+    /// Kariérní zápas ze stavu serveru (`/api/v1/careers/{id}/matches/{match}`).
+    init(career careerID: String, match: CareerMatch, profileID: UUID?) {
+        isOnline = true
+        yourSlot = match.userSlot ?? 0
+        session = nil
+        matchID = ""
+        title = Self.shortRound(match.round)
+        config = GameConfig(mode: .x01, startingScore: 501, outRule: .double, legsToWin: match.legsToWin, setsToWin: max(1, match.setsToWin), format: .firstTo)
+        players = match.players.enumerated().map { slot, player in
+            Player(id: slot == (match.userSlot ?? 0) ? (profileID ?? UUID()) : UUID(), name: player.name)
+        }
+        career = CareerBackend(careerID: careerID, matchID: match.id, nextSeq: match.nextSeq)
+        serverDarts = Self.darts(of: match)
+        game = settled(replay(serverDarts))
+    }
+
     var yourTurn: Bool {
         guard isOnline, let game else { return false }
         return !game.finished && game.legWinner == nil && game.active == yourSlot
@@ -92,16 +120,16 @@ final class OnlineMatchLink: ObservableObject {
         guard isOnline, let next, let current = game else { return }
         let before = Self.darts(of: current)
         let after = Self.darts(of: next)
-        if after == before {
+        if same(after, before) {
             config.options = next.config.options
             game = next
             return
         }
-        if after == serverDarts, after.count > before.count {
+        if same(after, serverDarts), after.count > before.count {
             game = next
             return
         }
-        if after.count == before.count + 1, Array(after.prefix(before.count)) == before, yourTurn, let dart = after.last {
+        if after.count == before.count + 1, same(Array(after.prefix(before.count)), before), yourTurn, let dart = after.last {
             game = next
             outbox.append(dart)
             if !sending { Task { await drain() } }
@@ -123,18 +151,67 @@ final class OnlineMatchLink: ObservableObject {
         return await session.abandon()
     }
 
+    // MARK: Kariéra
+
+    /// Vrátit jde jen vlastní šipku v rozehraném kole (server ji smaže a stav přepočítá).
+    var canUndoCareerDart: Bool {
+        guard isCareer, yourTurn, !sending, outbox.isEmpty, let game else { return false }
+        return !game.currentDarts.isEmpty
+    }
+
+    func undoCareerDart() async {
+        guard canUndoCareerDart, let backend = career, let api = CareerAPI() else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            let match = try await api.undo(backend.careerID, match: backend.matchID)
+            adoptCareer(match, reset: true)
+        } catch {
+            notice = error.localizedDescription
+            await refreshCareer()
+        }
+    }
+
+    /// Stav kariérního zápasu po odpovědi serveru. Šipky AI se ukážou jako kolo soupeře.
+    private func adoptCareer(_ match: CareerMatch, reset: Bool = false) {
+        career?.nextSeq = match.nextSeq
+        title = Self.shortRound(match.round) ?? title
+        let darts = Self.darts(of: match)
+        serverDarts = darts
+        if reset { hardReset(to: darts) } else { ingest(darts: darts) }
+    }
+
+    private func refreshCareer() async {
+        guard let backend = career, let api = CareerAPI(), let match = try? await api.match(backend.careerID, match: backend.matchID) else { return }
+        adoptCareer(match, reset: true)
+    }
+
+    /// „Kolo posledních 128“ → „Posledních 128“, ať se název vejde vedle tlačítek.
+    private static func shortRound(_ round: String?) -> String? {
+        round?.replacingOccurrences(of: "Kolo posledních", with: "Posledních")
+    }
+
+    private static func darts(of match: CareerMatch) -> [Dart] {
+        match.darts.sorted { $0.seq < $1.seq }.map { Dart($0.segment, $0.multiplier) }
+    }
+
     // MARK: Server
 
     private func ingest(_ match: OnlineMatch) {
         guard outbox.isEmpty, !sending, let darts = match.state.thrownDarts else { return }
         serverDarts = darts
+        ingest(darts: darts)
+    }
+
+    private func ingest(darts: [Dart]) {
+        guard outbox.isEmpty, !sending else { return }
         guard let current = game else {
             game = settled(replay(darts))
             return
         }
         let local = Self.darts(of: current)
-        if darts == local { return }
-        if darts.count > local.count, Array(darts.prefix(local.count)) == local,
+        if same(darts, local) { return }
+        if darts.count > local.count, same(Array(darts.prefix(local.count)), local),
            let next = extend(current, with: Array(darts.dropFirst(local.count))) {
             pendingRemote = next
             remoteToken &+= 1
@@ -144,6 +221,7 @@ final class OnlineMatchLink: ObservableObject {
     }
 
     private func drain() async {
+        if career != nil { return await drainCareer() }
         sending = true
         while !outbox.isEmpty {
             guard let session, let api = DartiqoAccount.shared.api, let seq = session.match?.seq else {
@@ -164,6 +242,33 @@ final class OnlineMatchLink: ObservableObject {
         }
         sending = false
         if let match = session?.match, match.id == matchID { ingest(match) }
+    }
+
+    private func drainCareer() async {
+        sending = true
+        var last: CareerMatch?
+        while !outbox.isEmpty, let backend = career {
+            guard let api = CareerAPI() else {
+                outbox.removeAll()
+                notice = "Přihlas se k účtu Dartiqo."
+                sending = false
+                return
+            }
+            let dart = outbox.removeFirst()
+            do {
+                let match = try await api.dart(backend.careerID, match: backend.matchID, seq: backend.nextSeq, dartId: UUID(), segment: dart.segment, multiplier: dart.multiplier)
+                career?.nextSeq = match.nextSeq
+                last = match
+            } catch {
+                outbox.removeAll()
+                notice = error.localizedDescription
+                sending = false
+                await refreshCareer()
+                return
+            }
+        }
+        sending = false
+        if let last { adoptCareer(last) }
     }
 
     /// Server šipku nepřijal, nebo odpověď nedorazila. Platí stav ze serveru.
@@ -213,6 +318,12 @@ final class OnlineMatchLink: ObservableObject {
     static func advanceLeg(_ game: inout Match) {
         game.nextLeg()
         if game.needsDecidingStarter { game.resolveDecidingStarter(to: game.active) }
+    }
+
+    /// Online porovnává šipky celé. Kariérní server souřadnice zásahu neukládá, takže tam rozhoduje jen segment a násobek.
+    private func same(_ a: [Dart], _ b: [Dart]) -> Bool {
+        guard isCareer else { return a == b }
+        return a.count == b.count && zip(a, b).allSatisfy { $0.segment == $1.segment && $0.multiplier == $1.multiplier }
     }
 
     static func darts(of game: Match) -> [Dart] {

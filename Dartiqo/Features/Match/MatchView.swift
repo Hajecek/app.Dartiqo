@@ -121,11 +121,15 @@ struct MatchView: View {
     private var onOnlineExit: () -> Void
     /// Zrušení online zápasu. Bez vlastní akce se chová jako návrat do lobby.
     private var onOnlineCancel: () -> Void
+    /// Kariéra: dosimulovat zbytek zápasu od aktuálního skóre.
+    private var onSimulate: (() -> Void)?
+    @State private var showSimulate = false
 
-    init(online: OnlineMatchLink? = nil, onOnlineExit: @escaping () -> Void = {}, onOnlineCancel: (() -> Void)? = nil) {
+    init(online: OnlineMatchLink? = nil, onOnlineExit: @escaping () -> Void = {}, onOnlineCancel: (() -> Void)? = nil, onSimulate: (() -> Void)? = nil) {
         _link = ObservedObject(wrappedValue: online ?? .local)
         self.onOnlineExit = onOnlineExit
         self.onOnlineCancel = onOnlineCancel ?? onOnlineExit
+        self.onSimulate = onSimulate
     }
 
     /// Online zápas drží propojení se serverem. Lokální hra zůstává v `AppStore`.
@@ -171,6 +175,12 @@ struct MatchView: View {
                 }
                 Button("Zůstat", role: .cancel) {}
             } message: { Text("Zápas skončí a soupeř uvidí, že jsi odešel. Počítá se do % dokončených zápasů.") }
+            .alert("Dosimulovat zbytek zápasu?", isPresented: $showSimulate) {
+                Button("Dosimulovat") { onSimulate?() }
+                Button("Hrát dál", role: .cancel) {}
+            } message: {
+                Text("Zápas se dohraje podle tvých atributů od aktuálního skóre. Odehrané šipky zůstanou.")
+            }
     }
     /// Šipky soupeře se ukážou stejně jako kolo bota. Během pauzy po kole nebo ceremonie počkají.
     private func applyRemote() {
@@ -348,7 +358,9 @@ struct MatchView: View {
         NavigationStack {
             if let game = activeMatch {
                 VisitLog(game: game, onRewind: { visit in
-                    if link.isOnline {
+                    if link.isCareer {
+                        error = "V kariéře jde vrátit jen šipka v rozehraném kole. Použij Zpět."
+                    } else if link.isOnline {
                         error = "V online zápase se kola nevracejí. Skóre drží server pro oba hráče."
                     } else {
                         rewind(to: visit)
@@ -457,7 +469,8 @@ struct MatchView: View {
     private func leaveMatch() {
         voice.stop()
         flushClock()
-        if link.isOnline, link.publicMatchID.isEmpty == false, let game = link.game {
+        // Kariérní zápas se do Moje hry ani do statistik Dartiqo neukládá.
+        if link.isOnline, !link.isCareer, link.publicMatchID.isEmpty == false, let game = link.game {
             let played = (game.playSeconds ?? 0) > 0 || !game.visits.isEmpty || game.finished
             if played {
                 store.archiveOnline(game, publicID: link.publicMatchID)
@@ -473,6 +486,9 @@ struct MatchView: View {
             Button {
                 if !link.isOnline {
                     showLeave = true
+                } else if link.isCareer {
+                    // Každá šipka je uložená na serveru, zápas jde kdykoli dohrát.
+                    activeMatch?.finished == true ? onOnlineExit() : onOnlineCancel()
                 } else if activeMatch?.finished == true {
                     onOnlineExit()
                 } else {
@@ -486,7 +502,9 @@ struct MatchView: View {
             }
         }
         ToolbarItem(placement: .principal) {
-            if let game = activeMatch {
+            if let title = link.title {
+                Text(title).font(.headline).lineLimit(1)
+            } else if let game = activeMatch {
                 Text(game.config.mode.shortTitle).font(.headline)
             } else {
                 Text("Zápas").font(.headline)
@@ -2524,7 +2542,40 @@ struct MatchView: View {
             HStack(spacing: 10) {
                 GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
-                        if link.isOnline {
+                        if link.isCareer {
+                            Button { Task { await link.undoCareerDart() } } label: {
+                                Label("Zpět", systemImage: "arrow.uturn.backward")
+                                    .font(.headline)
+                                    .labelStyle(.titleAndIcon)
+                                    .foregroundStyle(.primary)
+                                    .padding(.horizontal, 16)
+                                    .frame(minHeight: 52)
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .disabled(!link.canUndoCareerDart || isHoldingVisit)
+                            .opacity(link.canUndoCareerDart && !isHoldingVisit ? 1 : 0.45)
+                            .accessibilityHint("Vrátí tvoji poslední šipku v tomto kole")
+                            if onSimulate != nil {
+                                // Samostatná volba: zbytek zápasu dohraje simulace od aktuálního skóre.
+                                Button { showSimulate = true } label: {
+                                    Label("Dosimulovat", systemImage: "forward.end.fill")
+                                        .font(.headline)
+                                        .labelStyle(.titleAndIcon)
+                                        .foregroundStyle(.primary)
+                                        .padding(.horizontal, 16)
+                                        .frame(minHeight: 52)
+                                        .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .glassEffect(.regular.interactive(), in: Capsule())
+                                .disabled(isHoldingVisit)
+                                .accessibilityHint("Dohraje zbytek zápasu simulací od aktuálního skóre")
+                            } else {
+                                onlineTurnBadge(game)
+                            }
+                        } else if link.isOnline {
                             onlineTurnBadge(game)
                         } else {
                         Button { undo() } label: {
@@ -3826,7 +3877,12 @@ struct MatchView: View {
                             .modifier(ResultRise(shown: resultShown, delay: 0.18 + Double(offset) * 0.06, reduceMotion: reduceMotion))
                     }
                 }
-                if link.isOnline {
+                if link.isCareer {
+                    Text("Výsledek je zapsaný v kariéře.")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                } else if link.isOnline {
                     Text("Výsledek najdeš v Moje hry.")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.6))
@@ -4488,7 +4544,7 @@ struct MatchView: View {
     private func resultActions(_ game: Match) -> some View {
         if link.isOnline {
             Button(action: onOnlineExit) {
-                Label("Zpět do lobby", systemImage: "person.2.fill")
+                Label(link.isCareer ? "Zpět do kariéry" : "Zpět do lobby", systemImage: link.isCareer ? "trophy.fill" : "person.2.fill")
                     .font(.headline)
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(Color.black)

@@ -371,6 +371,8 @@ struct CareerMatch: Decodable {
     var setsToWin: Int
     var activeSlot: Int
     var userSlot: Int?
+    /// ID tvého hráče v kariéře (platí i po simulaci, kdy živý stav zápasu už není).
+    var userPlayerId: Int?
     var nextSeq: Int
     var players: [Player]
     var visit: [VisitDart]
