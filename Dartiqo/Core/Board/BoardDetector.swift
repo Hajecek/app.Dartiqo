@@ -197,7 +197,7 @@ nonisolated enum BoardDetector {
     }
 
     /// Bull jako samostatná kulatá skvrna (červený střed se zeleným kroužkem). Těžiště barev se v perspektivě posouvá, bull ne.
-    private static func bullBlob(_ tones: [UInt8], width: Int, height: Int, near guess: SIMD2<Double>, radius: Double) -> SIMD2<Double>? {
+    static func bullBlob(_ tones: [UInt8], width: Int, height: Int, near guess: SIMD2<Double>, radius: Double) -> SIMD2<Double>? {
         let reach = radius * 0.7
         let minX = max(0, Int(guess.x - reach)), maxX = min(width - 1, Int(guess.x + reach))
         let minY = max(0, Int(guess.y - reach)), maxY = min(height - 1, Int(guess.y + reach))

@@ -79,6 +79,7 @@ nonisolated enum BoardRefiner {
         var matrix = prior
         var last: Result?
         var settled = false
+        var lastChanges: [Double] = []
         for _ in 0..<12 {
             guard let radius = pixelRadius(matrix), radius > 12 else { return nil }
             var sampler = Sampler(tones: tones, width: width, height: height, matrix: matrix)
@@ -110,8 +111,22 @@ nonisolated enum BoardRefiner {
                     image.append(arc.image)
                 }
             }
+            // Bull: červený střed se zeleným kroužkem. Drží střed mapy, jinak může střed ujet,
+            // i když vnější double sedí (pak se pole kolem drátů zapisují posunutě).
+            var pinned = 0
+            if let center = PlaneFit.project(matrix, .zero),
+               let bull = BoardDetector.bullBlob(tones, width: width, height: height, near: center, radius: radius * doubleMid),
+               simd_distance(bull, center) < radius * 0.25 {
+                pinned = 24
+                for _ in 0..<pinned {
+                    board.append(.zero)
+                    image.append(bull)
+                }
+            }
             guard board.count >= 40,
-                  let fitted = robustFit(board: board, image: image, sliding: rings.board.count, start: matrix, radius: radius) else { return nil }
+                  let fitted = robustFit(
+                    board: board, image: image, sliding: rings.board.count, pinned: pinned, start: matrix, radius: radius
+                  ) else { return nil }
             let change = drift(from: matrix, to: fitted.matrix) / radius
             matrix = fitted.matrix
             last = Result(
@@ -122,9 +137,12 @@ nonisolated enum BoardRefiner {
                 wirePoints: arcs.map(\.image)
             )
             if change < 0.002, arcs.count >= 12 { settled = true; break }
+            // Skutečná kamera má šum: mapa se mezi koly může chvět o pixel, i když už sedí.
+            lastChanges.append(change)
         }
+        if !settled, lastChanges.count >= 3, lastChanges.suffix(3).allSatisfy({ $0 < 0.006 }) { settled = true }
         // Mapa, která se ještě hýbe, je napůl cesty. Radši nic než pole vedle.
-        guard settled, let last, last.wires >= 12, last.coverage >= 0.4, last.error < 0.02 else { return nil }
+        guard settled, let last, last.wires >= 12, last.coverage >= 0.4, last.error < 0.025 else { return nil }
         // Velikost terče se mezi snímky nemůže změnit skokem.
         guard let before = pixelRadius(prior), let after = pixelRadius(last.matrix), (0.75...1.33).contains(after / before) else { return nil }
         return last
@@ -349,7 +367,7 @@ nonisolated enum BoardRefiner {
     /// Nejmenší čtverce s vyřazením bodů, které nesedí. Prvních `sliding` bodů leží na prstencích: smí po nich
     /// klouzat (počítá se jen vzdálenost od kružnice), natočení drží dráty. Jinak by mapa lpěla na úhlech staré mapy.
     private static func robustFit(
-        board model: [SIMD2<Double>], image: [SIMD2<Double>], sliding: Int, start: [Double], radius: Double
+        board model: [SIMD2<Double>], image: [SIMD2<Double>], sliding: Int, pinned: Int = 0, start: [Double], radius: Double
     ) -> (matrix: [Double], rms: Double)? {
         var board = model
         var matrix = start
@@ -369,7 +387,8 @@ nonisolated enum BoardRefiner {
             let errors = keep.map { PlaneFit.distance(matrix, board[$0], image[$0]) }
             let typical = errors.sorted()[errors.count / 2]
             let limit = max(typical * 3, radius * 0.006)
-            let next = zip(keep, errors).filter { $0.1 <= limit }.map(\.0)
+            // Posledních `pinned` bodů (bull) se nevyřazuje nikdy.
+            let next = zip(keep, errors).filter { $0.1 <= limit || $0.0 >= board.count - pinned }.map(\.0)
             if next.count >= 40 { keep = next }
         }
         let errors = keep.map { PlaneFit.distance(matrix, board[$0], image[$0]) }

@@ -17,6 +17,8 @@ struct CameraScoreView: View {
     @State private var liveCamera: [Double]?
     /// Přiblížení nastavené v zápase. Nil = podle kalibrace.
     @State private var zoom: Double?
+    /// Posledních pár snímků: 2 = mapa dorovnaná podle drátů a bullu, 1 = jen hrubě z barev, 0 = terč nenalezen.
+    @State private var mapHistory: [Int] = []
     @State private var calibrating = false
 
     private var usable: BoardCalibration? {
@@ -73,6 +75,9 @@ struct CameraScoreView: View {
                 zoomControls(calibration)
                     .padding(12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                mapBadge
+                    .padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 VStack(spacing: 10) {
                     Text(watch.status)
                         .font(AppFont.caption(13, weight: .bold))
@@ -133,6 +138,7 @@ struct CameraScoreView: View {
     /// Snímek z kamery: jas je už narovnaný do mřížky terče podle mapy, kterou kamera právě sleduje.
     /// Nová šipka je rozdíl proti prázdnému terči ve stejné mřížce, takže pohyb kamery ji nerozhodí.
     private func consume(_ packet: VisionPacket, calibration: BoardCalibration) {
+        noteMap(packet)
         guard let map = packet.lumaBoard, packet.lumaWidth == BoardGrid.size, packet.lumaHeight == BoardGrid.size else { return }
         follow(map, base: current(calibration))
         guard dartCount < 3 else { return }
@@ -180,6 +186,32 @@ struct CameraScoreView: View {
         latest.camera = live.camera
         latest.zoom = live.zoom
         store.saveBoardCalibration(latest)
+    }
+
+    // MARK: Stav mapy
+
+    private func noteMap(_ packet: VisionPacket) {
+        let state = packet.detection.map { $0.tracked ? 2 : ($0.homography != nil ? 1 : 0) } ?? (packet.lumaBoard == nil ? 0 : 1)
+        mapHistory = Array((mapHistory + [state]).suffix(16))
+    }
+
+    /// Jak drží mapa terče: dorovnaná podle drátů a bullu (přesná), jen hrubě, nebo vůbec.
+    private var mapBadge: some View {
+        let tracked = mapHistory.filter { $0 == 2 }.count
+        let rough = mapHistory.filter { $0 == 1 }.count
+        let (text, color): (String, Color) = mapHistory.isEmpty ? ("Mapa…", .gray)
+            : tracked * 2 >= mapHistory.count ? ("Mapa sedí", .green)
+            : rough > 0 || tracked > 0 ? ("Mapa hrubě", .orange)
+            : ("Hledám terč", .red)
+        return HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(text).font(AppFont.caption(12, weight: .bold))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.black.opacity(0.55), in: Capsule())
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Přiblížení
