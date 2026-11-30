@@ -399,6 +399,19 @@ nonisolated enum BoardRefiner {
         return pairs.reduce(0, +) / Double(pairs.count)
     }
 
+    /// Předchozí mapa (0…1) přesunutá a zvětšená na terč, který barvy najdou teď. Natočení a sklon zůstanou.
+    /// Výchozí bod pro dorovnání po velkém posunu terče nebo kamery, kdy hranice segmentů nevyjdou.
+    static func recentred(_ prior: [Double], in image: ChromaImage) -> [Double]? {
+        guard let scan = BoardDetector.scan(image) else { return nil }
+        let width = Double(image.width), height = Double(image.height)
+        let pixels = PlaneFit.multiply([width, 0, 0, 0, height, 0, 0, 0, 1], prior)
+        guard let center = PlaneFit.project(pixels, .zero), let radius = pixelRadius(pixels), radius > 1 else { return nil }
+        let scale = scan.radius / (radius * doubleMid)
+        guard scale.isFinite, (0.4...2.5).contains(scale) else { return nil }
+        let move: [Double] = [scale, 0, scan.center.x - scale * center.x, 0, scale, scan.center.y - scale * center.y, 0, 0, 1]
+        return PlaneFit.multiply([1 / width, 0, 0, 0, 1 / height, 0, 0, 0, 1], PlaneFit.multiply(move, pixels))
+    }
+
     /// Otočení desky o `angle` (kladně po směru hodin v obraze, y dolů).
     static func rotation(_ angle: Double) -> [Double] {
         [cos(angle), -sin(angle), 0, sin(angle), cos(angle), 0, 0, 0, 1]
@@ -419,5 +432,21 @@ nonisolated enum BoardRefiner {
             if best == nil || deviation < best!.deviation { best = (matrix, deviation) }
         }
         return best
+    }
+
+    /// Posun mapy (obraz 0…1), do kterého jde o šum sledování, ne o pohyb kamery.
+    static let jitter = 0.0025
+
+    /// Ustálená mapa: drobné výkyvy sledování se průměrují (mřížka jasu pak nepoblikává na hranách polí),
+    /// skutečný pohyb kamery se převezme hned.
+    static func smoothed(_ current: [Double]?, toward next: [Double]) -> [Double] {
+        guard let current, current.count == 9 else { return next }
+        let anchors = BoardTrack.boardAnchors
+        guard drift(from: current, to: next) < jitter else { return next }
+        let from = anchors.compactMap { PlaneFit.project(current, $0) }
+        let to = anchors.compactMap { PlaneFit.project(next, $0) }
+        guard from.count == anchors.count, to.count == anchors.count else { return next }
+        let mixed = zip(from, to).map { $0 + ($1 - $0) * 0.25 }
+        return PlaneFit.homography(board: anchors, image: mixed) ?? next
     }
 }

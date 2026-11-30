@@ -407,6 +407,8 @@ enum DartBlobs {
         var y: Double
         /// Velikost skvrny v buňkách. Větší skvrna je spíš šipka než stín nebo šum.
         var cells = 0
+        /// Těžiště celé skvrny (0…1). Mezi snímky drží líp než hrot, podle něj se šipka pozná znovu.
+        var centroid: SIMD2<Double>? = nil
     }
 
     /// Typický posun jasu proti referenci. Odečte se, aby změna světla nebo expozice nevypadala jako šipka.
@@ -446,14 +448,41 @@ enum DartBlobs {
     /// Práh změny podle šumu: v tmavé hospodě vyšší, v dobrém světle nižší, ať jde vidět i tmavá šipka na černém poli.
     static func threshold(noise: Int) -> Int { min(40, max(16, noise * 4 + 10)) }
 
-    static func changedCount(_ current: [UInt8], _ reference: [UInt8], threshold: UInt8 = 32, region: [Bool]? = nil) -> Int {
+    static func changedCount(_ current: [UInt8], _ reference: [UInt8], threshold: UInt8 = 32, region: [Bool]? = nil, width: Int? = nil) -> Int {
         guard current.count == reference.count, region.map({ $0.count == current.count }) ?? true else { return Int.max }
         let offset = shift(current, reference, region: region)
         var count = 0
         for index in current.indices where region?[index] ?? true {
-            if abs(Int(current[index]) - Int(reference[index]) - offset) >= Int(threshold) { count += 1 }
+            if difference(current, reference, at: index, offset: offset, width: width, loose: true) >= Int(threshold) { count += 1 }
         }
         return count
+    }
+
+    /// Změna buňky proti referenci. S `width` se bere rozsah, kam se buňka může dostat posunem o půl buňky
+    /// (napůl smíchaná se kterýmkoli sousedem v referenci): chvění kamery na hraně segmentu tak nevypadá jako změna,
+    /// tmavý dřík šipky na světlém poli (i u drátu) ano.
+    @inline(__always)
+    static func difference(_ current: [UInt8], _ reference: [UInt8], at index: Int, offset: Int, width: Int?, loose: Bool = false) -> Int {
+        let value = Int(current[index]) - offset
+        let own = Int(reference[index])
+        guard let width, width > 1, value != own else { return abs(value - own) }
+        let height = current.count / width
+        let x = index % width, y = index / width
+        var low = own, high = own
+        for dy in -1...1 {
+            let ny = y + dy
+            guard ny >= 0, ny < height else { continue }
+            for dx in -1...1 where dx != 0 || dy != 0 {
+                let nx = x + dx
+                guard nx >= 0, nx < width else { continue }
+                // Posun nejvýš o půl buňky smíchá buňku se sousedem nejvýš napůl. Volně (klid, ruka) celý soused.
+                let neighbour = Int(reference[ny * width + nx])
+                let sample = loose ? neighbour : (own + neighbour) / 2
+                low = min(low, sample)
+                high = max(high, sample)
+            }
+        }
+        return value < low ? low - value : value > high ? value - high : 0
     }
 
     /// Hroty nových šipek, od největší skvrny. `threshold` nil = podle šumu.
@@ -467,7 +496,9 @@ enum DartBlobs {
         minCells: Int = 5,
         maxCells: Int = 180,
         region: [Bool]? = nil,
-        vanish: NormPoint? = nil
+        vanish: NormPoint? = nil,
+        tolerant: Bool = false,
+        toward: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil
     ) -> [Tip] {
         guard width > 1, height > 1, current.count == width * height, reference.count == current.count else { return [] }
         guard region.map({ $0.count == current.count }) ?? true else { return [] }
@@ -475,12 +506,14 @@ enum DartBlobs {
         let limit = threshold.map(Int.init) ?? Self.threshold(noise: noise(current, reference, offset: offset, region: region))
         var changed = Array(repeating: false, count: current.count)
         for index in current.indices where region?[index] ?? true {
-            changed[index] = abs(Int(current[index]) - Int(reference[index]) - offset) >= limit
+            changed[index] = difference(current, reference, at: index, offset: offset, width: tolerant ? width : nil) >= limit
         }
         var seen = Array(repeating: false, count: current.count)
         var found: [Tip] = []
         let bull = SIMD2(center.x * Double(width), center.y * Double(height))
         let target = vanish.map { SIMD2($0.x * Double(width), $0.y * Double(height)) }
+        // Malé kousky změny: hrot, který se od dříku oddělil tam, kde dřík přes hranu pole ztratí kontrast.
+        var pieces: [[SIMD2<Double>]] = []
         for start in changed.indices where changed[start] && !seen[start] {
             // Tenký dřík se v mřížce může přerušit, proto se spojuje i přes mezeru jedné buňky.
             var stack = [start]
@@ -503,9 +536,34 @@ enum DartBlobs {
                     }
                 }
             }
-            guard (minCells...maxCells).contains(cells.count) else { continue }
+            guard cells.count >= 2, cells.count <= maxCells else { continue }
             if maxX - minX > width * 2 / 5, maxY - minY > height * 2 / 5 { continue }
-            let direction = axis(of: cells, toward: target, bull: bull)
+            pieces.append(cells)
+        }
+        pieces.sort { $0.count > $1.count }
+        for primary in pieces.indices where pieces[primary].count >= minCells {
+            var cells = pieces[primary]
+            pieces[primary] = []
+            let direction = axis(of: cells, toward: target, bull: bull, prior: toward)
+            if let direction {
+                // Kousky ležící v ose šipky před jejím koncem patří k ní (do 12 buněk dopředu, 2,5 buňky do strany).
+                let normal = SIMD2(-direction.y, direction.x)
+                let base = cells.reduce(SIMD2<Double>.zero, +) / Double(cells.count)
+                var reach = cells.map { simd_dot($0, direction) }.max() ?? 0
+                var grew = true
+                while grew {
+                    grew = false
+                    for (index, piece) in pieces.enumerated() where !piece.isEmpty {
+                        let along = piece.map { simd_dot($0, direction) }
+                        let side = piece.map { abs(simd_dot($0 - base, normal)) }
+                        guard (side.max() ?? .infinity) <= 2.5, let near = along.min(), near > reach - 1, near - reach <= 12 else { continue }
+                        cells += piece
+                        reach = max(reach, along.max() ?? reach)
+                        pieces[index] = []
+                        grew = true
+                    }
+                }
+            }
             guard let direction else {
                 let centroid = cells.reduce(SIMD2<Double>.zero, +) / Double(cells.count)
                 found.append(Tip(x: centroid.x / Double(width), y: centroid.y / Double(height), cells: cells.count))
@@ -513,19 +571,59 @@ enum DartBlobs {
             }
             let reach = cells.map { simd_dot($0, direction) }.max() ?? 0
             let front = cells.filter { simd_dot($0, direction) >= reach - 0.75 }
-            let tip = front.reduce(SIMD2<Double>.zero, +) / Double(max(front.count, 1))
-            found.append(Tip(x: tip.x / Double(width), y: tip.y / Double(height), cells: cells.count))
+            var tip = front.reduce(SIMD2<Double>.zero, +) / Double(max(front.count, 1))
+            if tolerant {
+                // Hrot je tenký a nad kroužkem nebo u drátu má slabý kontrast. Jde se dál po ose, dokud je vidět
+                // aspoň slabá změna (nejvýš 12 buněk, mezera nejvýš jeden krok).
+                let weak = max(6, limit * 2 / 5)
+                let normal = SIMD2(-direction.y, direction.x)
+                var probe = tip
+                var misses = 0
+                var previousHit = true
+                for _ in 0..<24 {
+                    probe += direction * 0.5
+                    var seenChange = false
+                    for side in [-1.0, 0, 1.0] {
+                        let point = probe + normal * side
+                        let x = Int(point.x), y = Int(point.y)
+                        guard x >= 0, y >= 0, x < width, y < height else { continue }
+                        let index = y * width + x
+                        guard region?[index] ?? true else { continue }
+                        if difference(current, reference, at: index, offset: offset, width: width) >= weak { seenChange = true; break }
+                    }
+                    // Za mezerou platí změna, až když drží aspoň dva kroky po sobě (osamělá buňka je šum na hraně).
+                    if seenChange {
+                        if previousHit || misses == 0 { tip = probe }
+                        previousHit = true
+                        misses = 0
+                    } else {
+                        previousHit = false
+                        misses += 1
+                        if misses > 1 { break }
+                    }
+                }
+            }
+            let centroid = cells.reduce(SIMD2<Double>.zero, +) / Double(cells.count)
+            found.append(Tip(
+                x: tip.x / Double(width), y: tip.y / Double(height), cells: cells.count,
+                centroid: SIMD2(centroid.x / Double(width), centroid.y / Double(height))
+            ))
         }
         return found.sorted { $0.cells > $1.cells }
     }
 
     /// Směr od letky k hrotu. Šipka trčí kolmo z terče, takže v obraze míří k úběžníku kolmice.
     /// Protáhlá skvrna dá přesnější osu sama, úběžník jen řekne, který konec je hrot.
-    static func axis(of cells: [SIMD2<Double>], toward vanish: SIMD2<Double>?, bull: SIMD2<Double>) -> SIMD2<Double>? {
+    static func axis(
+        of cells: [SIMD2<Double>], toward vanish: SIMD2<Double>?, bull: SIMD2<Double>,
+        prior direction: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil
+    ) -> SIMD2<Double>? {
         guard !cells.isEmpty else { return nil }
         let centroid = cells.reduce(SIMD2<Double>.zero, +) / Double(cells.count)
         var prior: SIMD2<Double>?
-        if let vanish, simd_length(vanish - centroid) > 2 {
+        if let hint = direction?(centroid), simd_length(hint) > 1e-9 {
+            prior = simd_normalize(hint)
+        } else if let vanish, simd_length(vanish - centroid) > 2 {
             prior = simd_normalize(vanish - centroid)
         } else if simd_length(bull - centroid) > 1 {
             prior = simd_normalize(bull - centroid)
@@ -560,9 +658,12 @@ struct DartWatch {
     private(set) var disturbed = false
     private(set) var known: [NormPoint] = []
     private var reference: [UInt8]?
+    /// Mapa terče, se kterou byl prázdný terč vzatý.
+    private var referenceMap: [Double]?
     private var previous: [UInt8]?
     private var calm = 0
-    private var pending: [(point: NormPoint, streak: Int)] = []
+    /// Kandidát na novou šipku: těžiště skvrny (pozná ji v dalším snímku), hroty ze snímků a kolikrát po sobě držela.
+    private var pending: [(point: NormPoint, streak: Int, tips: [NormPoint])] = []
     private var latched: NormPoint?
     /// Po zapsané šipce čeká na klidný snímek a vezme ho jako nový základ.
     private var rebaseline = false
@@ -572,9 +673,16 @@ struct DartWatch {
 
     /// Snímků, po které musí hrot držet na místě.
     static let steadyFrames = 4
+    /// Snímků klidu, po kterých se změněný obraz vezme jako nový prázdný terč.
+    static let settleFrames = 5
+    /// Posun mapy (v obrazu kamery 0…1), po kterém se bere nový prázdný terč.
+    static let mapShift = 0.004
 
     /// Nic se neděje: žádná šipka nečeká na potvrzení a terč je volný.
     var isIdle: Bool { !phaseIsSettling && !disturbed && pending.isEmpty && latched == nil && !rebaseline }
+
+    /// Žádná šipka zrovna nečeká na zápis, mapu terče jde posunout.
+    var isHoldingDart: Bool { !pending.isEmpty || latched != nil }
 
     var status: String {
         if disturbed { return "Čekám, až bude terč volný." }
@@ -622,9 +730,19 @@ struct DartWatch {
         center: NormPoint,
         region: [Bool]? = nil,
         vanish: NormPoint? = nil,
+        tolerant: Bool = false,
+        toward: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil,
+        map: [Double]? = nil,
         accept: (NormPoint) -> Bool
     ) -> NormPoint? {
         guard width > 1, height > 1, luma.count == width * height else { return nil }
+        // Kamera se pohnula: šipky, které už v terči jsou, trčí nad deskou a v mřížce terče se posunou.
+        // Starý prázdný terč by je ukázal jako nové, takže si vezme nový.
+        if let map, let referenceMap, reference != nil, latched == nil,
+           BoardRefiner.drift(from: referenceMap, to: map) > Self.mapShift {
+            rebaseline = true
+            pending.removeAll()
+        }
         let region = region.flatMap { $0.count == luma.count ? $0 : nil }
         if width != gridWidth || height != gridHeight {
             let kept = known
@@ -639,7 +757,7 @@ struct DartWatch {
         }
         let cells = region?.reduce(0) { $1 ? $0 + 1 : $0 } ?? luma.count
         if let previous, previous.count == luma.count {
-            calm = DartBlobs.changedCount(luma, previous, threshold: 24, region: region) < max(12, cells / 120) ? calm + 1 : 0
+            calm = DartBlobs.changedCount(luma, previous, threshold: 24, region: region, width: tolerant ? width : nil) < max(12, cells / 120) ? calm + 1 : 0
         }
         previous = luma
         guard latched == nil else { return nil }
@@ -648,14 +766,25 @@ struct DartWatch {
             phaseIsSettling = true
             if calm >= 3 {
                 reference = luma
+                referenceMap = map
                 phaseIsSettling = false
             }
             return nil
         }
         phaseIsSettling = false
 
-        let moved = DartBlobs.changedCount(luma, reference, threshold: 24, region: region)
+        let moved = DartBlobs.changedCount(luma, reference, threshold: 24, region: region, width: tolerant ? width : nil)
         if moved > max(60, cells / 12) {
+            // Obraz je jiný než prázdný terč, ale už chvíli stojí: posunutý terč nebo kamera, ne ruka.
+            // Bez toho by hlídání čekalo na „volný terč“ navždy.
+            if calm >= Self.settleFrames {
+                self.reference = luma
+                referenceMap = map
+                disturbed = false
+                rebaseline = false
+                pending.removeAll()
+                return nil
+            }
             disturbed = true
             rebaseline = false
             pending.removeAll()
@@ -664,6 +793,7 @@ struct DartWatch {
         if disturbed {
             guard calm >= 3 else { return nil }
             self.reference = luma
+            referenceMap = map
             disturbed = false
             pending.removeAll()
             return nil
@@ -671,6 +801,7 @@ struct DartWatch {
         if rebaseline {
             guard calm >= 2 else { return nil }
             self.reference = luma
+            referenceMap = map
             rebaseline = false
             pending.removeAll()
             return nil
@@ -680,36 +811,115 @@ struct DartWatch {
         // Vždy jen největší nová skvrna: šipky létají po jedné, menší kusy jsou stín nebo šum.
         let tip = DartBlobs.tips(
             current: luma, reference: reference, width: width, height: height, center: center,
-            minCells: max(4, cells / 2500), maxCells: max(180, cells / 15), region: region, vanish: vanish
+            minCells: max(4, cells / 2500), maxCells: max(180, cells / 15), region: region, vanish: vanish,
+            tolerant: tolerant, toward: toward
         )
-        .map { NormPoint(x: $0.x, y: $0.y) }
-        .first { tip in
-            accept(tip)
+        .first { found in
+            let tip = NormPoint(x: found.x, y: found.y)
+            return accept(tip)
                 && !suppressed.contains { Self.distance(tip, $0.point) < 0.02 }
                 && !known.contains { Self.distance(tip, $0) < 0.012 }
         }
+        let anchor = tip.map { found in found.centroid.map { NormPoint(x: $0.x, y: $0.y) } ?? NormPoint(x: found.x, y: found.y) }
 
-        var next: [(point: NormPoint, streak: Int)] = []
+        var next: [(point: NormPoint, streak: Int, tips: [NormPoint])] = []
         var matched = false
         for item in pending {
-            if let tip, !matched, Self.distance(tip, item.point) < 0.02 {
+            if let tip, let anchor, !matched, Self.distance(anchor, item.point) < 0.02 {
                 matched = true
-                // Hrot se mezi snímky jen lehce chvěje. Průměr drží polohu klidnější.
-                let point = NormPoint(x: (item.point.x + tip.x) / 2, y: (item.point.y + tip.y) / 2)
-                next.append((point, item.streak + 1))
+                let point = NormPoint(x: (item.point.x + anchor.x) / 2, y: (item.point.y + anchor.y) / 2)
+                next.append((point, item.streak + 1, item.tips + [NormPoint(x: tip.x, y: tip.y)]))
             } else if item.streak > 1 {
-                next.append((item.point, item.streak - 1))
+                next.append((item.point, item.streak - 1, item.tips))
             }
         }
-        if let tip, !matched { next.append((tip, 1)) }
+        if let tip, let anchor, !matched { next.append((anchor, 1, [NormPoint(x: tip.x, y: tip.y)])) }
         pending = next
         guard let ready = pending.first(where: { $0.streak >= Self.steadyFrames }) else { return nil }
-        latched = ready.point
-        return ready.point
+        // Hrot ze všech snímků: medián, ať jeden ujetý snímek polohu nerozhodí.
+        let xs = ready.tips.map(\.x).sorted(), ys = ready.tips.map(\.y).sorted()
+        let point = NormPoint(x: xs[xs.count / 2], y: ys[ys.count / 2])
+        latched = point
+        return point
     }
 
     private static func distance(_ lhs: NormPoint, _ rhs: NormPoint) -> Double {
         hypot(lhs.x - rhs.x, lhs.y - rhs.y)
+    }
+}
+
+/// Mřížka jasu v souřadnicích terče: čtverec ±`reach` poloměrů kolem bullu, `size` × `size` buněk
+/// (asi 2,3 mm na buňku). Body v ní jsou 0…1, vlevo nahoře.
+nonisolated enum BoardGrid {
+    static let size = 200
+    static let reach = 1.35
+    /// Šipka do této vzdálenosti od středu (v poloměrech doublu) se hlídá; za doublem se zapíše jako mimo.
+    static let watched = 1.3
+
+    static func board(_ grid: NormPoint) -> SIMD2<Double> {
+        SIMD2((grid.x * 2 - 1) * reach, (grid.y * 2 - 1) * reach)
+    }
+
+    static func grid(_ board: SIMD2<Double>) -> NormPoint {
+        NormPoint(x: (board.x / reach + 1) / 2, y: (board.y / reach + 1) / 2)
+    }
+
+    /// Buňky, které leží na terči nebo kousek za ním. Pohyb mimo terč se nesleduje.
+    static let mask: [Bool] = (0..<(size * size)).map { index in
+        let point = board(NormPoint(x: (Double(index % size) + 0.5) / Double(size), y: (Double(index / size) + 0.5) / Double(size)))
+        return simd_length(point) <= watched + 0.05
+    }
+
+    /// Jas v mřížce terče z obrazu `width` × `height` pixelů: přes mapu deska → obraz (0…1), průměr ze čtyř bodů v buňce (bilineárně).
+    static func sample(width: Int, height: Int, camera: [Double], luma: (Int, Int) -> UInt8) -> [UInt8] {
+        let m = PlaneFit.multiply([Double(width), 0, 0, 0, Double(height), 0, 0, 0, 1], camera)
+        let cell = 2 * reach / Double(size)
+        let taps = [-0.25, 0.25]
+        var samples = [UInt8](repeating: 0, count: size * size)
+        for row in 0..<size {
+            let by = -reach + (Double(row) + 0.5) * cell
+            for column in 0..<size {
+                let bx = -reach + (Double(column) + 0.5) * cell
+                var sum = 0
+                var count = 0
+                for ty in taps {
+                    for tx in taps {
+                        let x = bx + tx * cell, y = by + ty * cell
+                        let w = m[6] * x + m[7] * y + m[8]
+                        guard abs(w) > 1e-9 else { continue }
+                        let px = (m[0] * x + m[1] * y + m[2]) / w
+                        let py = (m[3] * x + m[4] * y + m[5]) / w
+                        // Bilineárně mezi pixely: hrana segmentu se při chvění o zlomek pixelu mění plynule, ne skokem.
+                        let fx = px - 0.5, fy = py - 0.5
+                        guard fx >= 0, fy >= 0, fx < Double(width - 1), fy < Double(height - 1) else { continue }
+                        let x0 = Int(fx), y0 = Int(fy)
+                        let ax = fx - Double(x0), ay = fy - Double(y0)
+                        let top = Double(luma(x0, y0)) * (1 - ax) + Double(luma(x0 + 1, y0)) * ax
+                        let bottom = Double(luma(x0, y0 + 1)) * (1 - ax) + Double(luma(x0 + 1, y0 + 1)) * ax
+                        sum += Int((top * (1 - ay) + bottom * ay) * 16)
+                        count += 16
+                    }
+                }
+                samples[row * size + column] = count > 0 ? UInt8(sum / count) : 0
+            }
+        }
+        return samples
+    }
+
+    /// Směr k hrotu v mřížce (buňky) pro skvrnu v buňce `cell`: k úběžníku kolmice na terč, přepočtený z kamery.
+    static func towardTip(camera: [Double], vanish: NormPoint?) -> ((SIMD2<Double>) -> SIMD2<Double>?)? {
+        guard let vanish, let inverse = PlaneFit.invert(camera) else { return nil }
+        let target = SIMD2(vanish.x, vanish.y)
+        let scale = Double(size)
+        return { cell in
+            let start = board(NormPoint(x: cell.x / scale, y: cell.y / scale))
+            guard let seen = PlaneFit.project(camera, start) else { return nil }
+            let delta = target - seen
+            guard simd_length(delta) > 1e-6 else { return nil }
+            guard let next = PlaneFit.project(inverse, seen + simd_normalize(delta) * 0.005) else { return nil }
+            let end = grid(next)
+            return SIMD2(end.x * scale, end.y * scale) - cell
+        }
     }
 }
 

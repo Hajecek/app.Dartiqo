@@ -16,7 +16,6 @@ struct CameraScoreView: View {
     /// Mapa dorovnaná podle živého obrazu, když se telefon trochu pohne.
     @State private var liveCamera: [Double]?
     @State private var calibrating = false
-    @State private var region: (key: String, mask: [Bool])?
 
     private var usable: BoardCalibration? {
         guard let calibration, calibration.isCalibrated, calibration.isCameraMapped else { return nil }
@@ -54,10 +53,11 @@ struct CameraScoreView: View {
                 bufferWidth: calibration.cameraAspect ?? 1, bufferHeight: 1,
                 previewWidth: proxy.size.width, previewHeight: proxy.size.height
             )
-            let window = scoringWindow(current(calibration))
             let mapper = BoardMapper(calibration: fitted)
-            let marks = watch.known.map { grid -> (point: NormPoint, label: String) in
-                let point = frame.previewPoint(window.camera(grid))
+            let map = current(calibration).camera
+            let marks = watch.known.compactMap { grid -> (point: NormPoint, label: String)? in
+                guard let map, let seen = PlaneFit.project(map, BoardGrid.board(grid)) else { return nil }
+                let point = frame.previewPoint(NormPoint(x: seen.x, y: seen.y))
                 return (point, mapper.dart(at: point).label)
             }
             ZStack(alignment: .bottom) {
@@ -87,7 +87,7 @@ struct CameraScoreView: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .task {
             camera.noteMode(.score)
-            camera.setScoringWindow(scoringWindow(current(calibration)).rect)
+            camera.setScoringWindow(nil)
             camera.setBoardAnchor(current(calibration).camera)
             camera.onPacket = { packet in consume(packet, calibration: calibration) }
             await camera.prepare()
@@ -103,11 +103,6 @@ struct CameraScoreView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Kamera, \(watch.status)")
-    }
-
-    /// Výřez s terčem pro hledání šipek. Drží se podle uložené mapy, aby se mřížka mezi snímky neposouvala.
-    private func scoringWindow(_ calibration: BoardCalibration) -> LumaWindow {
-        calibration.camera.flatMap { LumaWindow.around(camera: $0) } ?? .full
     }
 
     private var missing: some View {
@@ -134,35 +129,32 @@ struct CameraScoreView: View {
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
+    /// Snímek z kamery: jas je už narovnaný do mřížky terče podle mapy, kterou kamera právě sleduje.
+    /// Nová šipka je rozdíl proti prázdnému terči ve stejné mřížce, takže pohyb kamery ji nerozhodí.
     private func consume(_ packet: VisionPacket, calibration: BoardCalibration) {
-        guard packet.lumaWidth > 1, packet.previewWidth > 1, dartCount < 3 else { return }
-        refresh(with: packet.detection, base: current(calibration))
+        guard let map = packet.lumaBoard, packet.lumaWidth == BoardGrid.size, packet.lumaHeight == BoardGrid.size else { return }
+        follow(map, base: current(calibration))
+        guard dartCount < 3 else { return }
         let live = current(calibration)
-        let window = scoringWindow(live)
-        // Snímek ještě z jiného výřezu: mřížka by neseděla s prázdným terčem.
-        guard LumaWindow(rect: packet.lumaWindow).matches(window) else { return }
-        guard let space = live.cameraSpace, let camera = live.camera else { return }
+        guard let space = live.cameraSpace else { return }
         let mapper = BoardMapper(calibration: space)
-        guard mapper.isReady, let inverse = PlaneFit.invert(camera) else { return }
-        let vanish = DartAxis.vanishingPoint(camera: camera, aspect: live.cameraAspect ?? 0.5625, zoom: live.zoom ?? 1)
-        let bull = PlaneFit.project(camera, .zero).map { NormPoint(x: $0.x, y: $0.y) } ?? NormPoint(x: 0.5, y: 0.5)
-        let mask = boardMask(width: packet.lumaWidth, height: packet.lumaHeight, window: window, inverse: inverse)
+        guard mapper.isReady else { return }
+        let vanish = DartAxis.vanishingPoint(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: live.zoom ?? 1)
         guard let grid = watch.ingest(
             luma: packet.luma,
             width: packet.lumaWidth,
             height: packet.lumaHeight,
-            center: window.grid(bull),
-            region: mask,
-            vanish: vanish.map(window.grid),
-            accept: { grid in
-                let seen = window.camera(grid)
-                guard let board = PlaneFit.project(inverse, SIMD2(seen.x, seen.y)) else { return false }
-                // Šipka kousek za doublem je taky hod: zapíše se jako mimo.
-                return simd_length(board) <= 1.3
-            }
+            center: NormPoint(x: 0.5, y: 0.5),
+            region: BoardGrid.mask,
+            tolerant: true,
+            toward: BoardGrid.towardTip(camera: map, vanish: vanish),
+            accept: { simd_length(BoardGrid.board($0)) <= BoardGrid.watched }
         ) else { return }
-        let seen = window.camera(grid)
-        if onDart(mapper.dart(at: seen), SIMD2(seen.x, seen.y)) {
+        let board = BoardGrid.board(grid)
+        // Bod v obrazu kamery podle stejné mapy, podle které je mřížka. Mapper k němu přidá naučenou korekci.
+        guard let seen = PlaneFit.project(map, board) else { watch.reject(); return }
+        let dart = mapper.dart(at: NormPoint(x: seen.x, y: seen.y))
+        if onDart(dart, SIMD2(seen.x, seen.y)) {
             watch.confirm()
         } else {
             watch.reject()
@@ -176,38 +168,12 @@ struct CameraScoreView: View {
         return copy
     }
 
-    /// Mapu průběžně dorovnává podle toho, co kamera vidí (kamera terč sleduje z minulé polohy).
-    /// Posun nebo pootočení telefonu se tak srovná samo, čísla polí zůstávají podle kalibrace.
-    private func refresh(with detection: BoardDetection?, base: BoardCalibration) {
-        guard watch.isIdle, let detection, let found = detection.homography, let saved = base.camera else { return }
-        guard detection.tracked || (detection.boundaries == 20 && detection.error < 0.012) else { return }
-        guard detection.error < 0.02, let best = BoardRefiner.aligned(found, to: saved), best.deviation > 0.002 else { return }
-        let window = scoringWindow(base)
-        liveCamera = best.matrix
-        let next = scoringWindow(current(base))
-        if !next.matches(window) {
-            camera.setScoringWindow(next.rect)
-            watch.undo(steps: 0)
-        } else if best.deviation > 0.004 {
-            // Prázdný terč z doby před posunem by se s novým obrazem nekryl a hrany by vypadaly jako šipka.
-            watch.undo(steps: 0)
-        }
-    }
-
-    /// Buňky jasu, které leží na terči nebo kousek za ním. Pohyb mimo terč se nesleduje.
-    private func boardMask(width: Int, height: Int, window: LumaWindow, inverse: [Double]) -> [Bool] {
-        let key = "\(width)x\(height)-\(window.rect)-\(inverse.map { String(format: "%.4f", $0) }.joined(separator: ","))"
-        if let region, region.key == key { return region.mask }
-        var mask = [Bool](repeating: false, count: width * height)
-        for row in 0..<height {
-            for column in 0..<width {
-                let seen = window.camera(NormPoint(x: (Double(column) + 0.5) / Double(width), y: (Double(row) + 0.5) / Double(height)))
-                guard let board = PlaneFit.project(inverse, SIMD2(seen.x, seen.y)) else { continue }
-                mask[row * width + column] = simd_length(board) <= 1.4
-            }
-        }
-        region = (key, mask)
-        return mask
+    /// Mapa, kterou kamera právě sleduje, i pro kreslení a převod na pole. Čísla polí drží z kalibrace.
+    private func follow(_ map: [Double], base: BoardCalibration) {
+        guard let saved = base.camera else { liveCamera = map; return }
+        // Překreslit jen při znatelném posunu, ne kvůli chvění o zlomek pixelu.
+        guard BoardRefiner.drift(from: saved, to: map) > 0.0015 else { return }
+        liveCamera = map
     }
 }
 

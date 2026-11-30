@@ -323,6 +323,142 @@ final class BoardCalibrationTests: XCTestCase {
         XCTAssertFalse(watch.disturbed)
     }
 
+    func testMovedBoardBecomesTheNewEmptyBoardAndDartsCountAgain() {
+        var watch = DartWatch()
+        let empty = Array(repeating: UInt8(20), count: 32 * 32)
+        // Terč posunutý: velká trvalá změna, která už nezmizí.
+        var moved = empty
+        for y in 2..<30 { for x in 2..<30 where (x + y) % 3 == 0 { moved[y * 32 + x] = 200 } }
+        let ingest = { (watch: inout DartWatch, luma: [UInt8]) in
+            watch.ingest(luma: luma, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true })
+        }
+        for _ in 0..<4 { _ = ingest(&watch, empty) }
+        _ = ingest(&watch, moved)
+        XCTAssertTrue(watch.disturbed)
+        for _ in 0..<(DartWatch.settleFrames + 2) { _ = ingest(&watch, moved) }
+        XCTAssertFalse(watch.disturbed)
+        var dart = moved
+        for y in 10...16 { dart[y * 32 + 9] = 120 }
+        var hit: NormPoint?
+        for _ in 0..<(DartWatch.steadyFrames + 2) where hit == nil { hit = ingest(&watch, dart) }
+        XCTAssertNotNil(hit)
+    }
+
+    func testTrackingFindsTheBoardAgainAfterABigMove() throws {
+        let calibrated = Scene()
+        var moved = calibrated
+        moved.center += SIMD2(45, 40)
+        moved.radius = 125
+        moved.rotation = 3
+        let prior = unitMap(calibrated)
+        XCTAssertNil(BoardRefiner.track(moved.image(), prior: prior))
+        let guess = try XCTUnwrap(BoardRefiner.recentred(prior, in: moved.image()))
+        try assertTracked(BoardRefiner.track(moved.image(), prior: guess), moved)
+    }
+
+    /// Kamera vidí terč s šipkami: jas v pixelech, šipka kolmo z desky (hrot, tmavé tělo, letka).
+    private struct CameraFeed {
+        var width = 300
+        var height = 520
+        var seed: UInt64 = 3
+
+        mutating func noise() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 11) / Double(1 << 53) - 0.5
+        }
+
+        static func paint(_ p: SIMD2<Double>) -> Double {
+            let r = simd_length(p)
+            if r > 1.32 { return 150 }
+            if r > 1 { return 25 }
+            if r <= BoardGeometry.outerBull { return r <= BoardGeometry.innerBull ? 70 : 95 }
+            var a = atan2(p.y, p.x) + .pi / 2 + .pi / 20
+            a = a.truncatingRemainder(dividingBy: 2 * .pi)
+            if a < 0 { a += 2 * .pi }
+            let even = Int(a / (.pi / 10)) % 2 == 0
+            if (BoardGeometry.tripleInner...BoardGeometry.tripleOuter).contains(r) || r >= BoardGeometry.doubleInner { return even ? 70 : 95 }
+            return even ? 30 : 215
+        }
+
+        mutating func frame(_ matrix: [Double], darts: [SIMD2<Double>], shake: SIMD2<Double>) -> [UInt8] {
+            let inverse = PlaneFit.invert(matrix)!
+            let unit = PlaneFit.multiply([1 / Double(width), 0, 0, 0, 1 / Double(height), 0, 0, 0, 1], matrix)
+            let vanish = DartAxis.vanishingPoint(camera: unit, aspect: Double(width) / Double(height))!
+            let v = SIMD2(vanish.x * Double(width), vanish.y * Double(height))
+            let lines = darts.map { tip -> (SIMD2<Double>, SIMD2<Double>) in
+                let start = PlaneFit.project(matrix, tip)!
+                return (start, start + simd_normalize(start - v) * 40)
+            }
+            var out = [UInt8](repeating: 0, count: width * height)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let q = SIMD2(Double(x) + 0.5, Double(y) + 0.5) - shake
+                    var value = 0.0
+                    for oy in [-0.25, 0.25] {
+                        for ox in [-0.25, 0.25] { value += Self.paint(PlaneFit.project(inverse, q + SIMD2(ox, oy))!) / 4 }
+                    }
+                    for (a, b) in lines {
+                        let ab = b - a
+                        let t = simd_dot(q - a, ab) / simd_dot(ab, ab)
+                        let along = t * simd_length(ab)
+                        let gap = simd_distance(q, a + ab * max(0, min(1, t)))
+                        if along >= 0, along < 14, gap < 0.8 { value = 185 }
+                        else if along >= 14, along <= 32, gap < 2 { value = 55 }
+                        if simd_distance(q, b) < 6 { value = 240 }
+                    }
+                    out[y * width + x] = UInt8(max(0, min(255, value + noise() * 8)))
+                }
+            }
+            return out
+        }
+    }
+
+    func testDartsAreScoredInBoardSpaceWhileTheCameraShakesAndMoves() throws {
+        var feed = CameraFeed()
+        let scene = { (cx: Double, cy: Double, tilt: SIMD2<Double>) -> [Double] in [115, 0, cx, 0, 115, cy, tilt.x, tilt.y, 1] }
+        var matrix = scene(150, 250, SIMD2(0.06, -0.04))
+        let thrown: [SIMD2<Double>] = [SIMD2(0.02, -0.75), SIMD2(0.42, 0.42), SIMD2(-0.15, 0.3)]
+        var darts: [SIMD2<Double>] = []
+        var watch = DartWatch()
+        var scored: [Dart] = []
+        for step in 0..<34 {
+            if step == 6 { darts.append(thrown[0]) }
+            if step == 13 { matrix = scene(162, 241, SIMD2(0.08, -0.03)) }  // telefon se mezi šipkami pohne
+            if step == 18 { darts.append(thrown[1]) }
+            if step == 26 { darts.append(thrown[2]) }
+            let shake = SIMD2(feed.noise(), feed.noise()) * 0.8
+            let image = feed.frame(matrix, darts: darts, shake: shake)
+            // Sledování terče: mapa s chybou pod pixel.
+            let error = SIMD2(feed.noise(), feed.noise()) * 0.6
+            let map = PlaneFit.multiply(
+                [1 / Double(feed.width), 0, 0, 0, 1 / Double(feed.height), 0, 0, 0, 1],
+                PlaneFit.multiply([1, 0, error.x, 0, 1, error.y, 0, 0, 1], matrix)
+            )
+            let luma = BoardGrid.sample(width: feed.width, height: feed.height, camera: map) { x, y in image[y * feed.width + x] }
+            let vanish = DartAxis.vanishingPoint(camera: map, aspect: Double(feed.width) / Double(feed.height))
+            if let grid = watch.ingest(
+                luma: luma, width: BoardGrid.size, height: BoardGrid.size, center: NormPoint(x: 0.5, y: 0.5),
+                region: BoardGrid.mask, tolerant: true, toward: BoardGrid.towardTip(camera: map, vanish: vanish), map: map,
+                accept: { simd_length(BoardGrid.board($0)) <= BoardGrid.watched }
+            ) {
+                let board = BoardGrid.board(grid)
+                scored.append(BoardGeometry.hit(x: board.x, y: board.y))
+                watch.confirm()
+            }
+            XCTAssertFalse(watch.disturbed, "krok \(step)")
+        }
+        XCTAssertEqual(scored.map(\.label), thrown.map { BoardGeometry.hit(x: $0.x, y: $0.y).label })
+    }
+
+    func testBoardGridRoundTripsBoardPoints() {
+        let point = SIMD2(0.31, -0.77)
+        let back = BoardGrid.board(BoardGrid.grid(point))
+        XCTAssertEqual(back.x, point.x, accuracy: 1e-12)
+        XCTAssertEqual(back.y, point.y, accuracy: 1e-12)
+        XCTAssertTrue(BoardGrid.mask[(BoardGrid.size / 2) * BoardGrid.size + BoardGrid.size / 2])
+        XCTAssertFalse(BoardGrid.mask[0])
+    }
+
     func testMotionOutsideTheBoardIsIgnored() {
         var watch = DartWatch()
         let empty = Array(repeating: UInt8(20), count: 32 * 32)

@@ -18,6 +18,9 @@ nonisolated struct VisionPacket: @unchecked Sendable {
     var lumaHeight: Int
     /// Výřez obrazu kamery (0…1), ze kterého je `luma`. Při hlídání šipek jen terč, ať je mřížka jemná.
     var lumaWindow = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// Mapa deska → obraz kamery (0…1), podle které je `luma` narovnaná do mřížky terče (`BoardGrid`).
+    /// Mřížka tak drží na terči, i když se kamera hne.
+    var lumaBoard: [Double]?
 }
 
 /// Terč najde podle barev doublu a triplu. Čísla čte jen občas, aby potvrdila, kde je 20.
@@ -35,6 +38,8 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     /// Uložená mapa je ručně otočená o lichý počet segmentů (barvy na drátech se střídají obráceně).
     /// Zjistí se jednou na začátku zápasu, dokud telefon stojí, a pak se drží.
     private var flipped: Bool?
+    /// Ustálená mapa pro mřížku jasu: drobné výkyvy sledování se průměrují, skutečný pohyb se převezme hned.
+    private var steady: [Double]?
 
     init() {
         text.recognitionLevel = .fast
@@ -48,6 +53,7 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         cachedNumbers = []
         frameIndex = 0
         prior = nil
+        steady = nil
         misses = 0
     }
 
@@ -57,6 +63,7 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         anchorVersion = version
         anchor = matrix
         prior = matrix
+        steady = nil
         misses = 0
         flipped = nil
     }
@@ -74,13 +81,21 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     }
 
     /// Terč dorovnaný z minulé polohy. Když to nejde, hledá se od nuly a čísla polí se srovnají podle `anchor`.
-    private func follow(_ chroma: ChromaImage, global: () -> BoardDetection?) -> BoardDetection? {
+    private func follow(_ chroma: ChromaImage, search: Bool, global: () -> BoardDetection?) -> BoardDetection? {
         if let prior, let tracked = track(chroma, from: prior) {
             self.prior = tracked.homography
             misses = 0
             return tracked
         }
         misses += 1
+        guard search else { return nil }
+        // Velký posun: okraj terče podle barev dá nový střed a velikost, natočení a sklon zůstanou z minula.
+        if let reference = prior ?? anchor, let guess = BoardRefiner.recentred(reference, in: chroma),
+           let tracked = track(chroma, from: guess) {
+            prior = tracked.homography
+            misses = 0
+            return tracked
+        }
         guard var found = global(), let matrix = found.homography else {
             if misses > 25 { prior = nil }
             return nil
@@ -110,22 +125,26 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         )
         frameIndex += 1
         if mode == .score {
-            let area = (window ?? CGRect(x: 0, y: 0, width: 1, height: 1)).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-            guard area.width > 0.02, area.height > 0.02 else { return packet }
-            let columns = window == nil ? 160 : Self.windowColumns
-            let pixelAspect = (area.height * height) / max(area.width * width, 1)
-            let rows = max(32, min(400, Int((Double(columns) * pixelAspect).rounded())))
-            let grid = LumaGrid.sample(buffer, columns: columns, rows: rows, window: area)
-            packet.luma = grid.samples
-            packet.lumaWidth = grid.width
-            packet.lumaHeight = grid.height
-            packet.lumaWindow = area
-            // Terč se hlídá pořád, ne jen při kalibraci: po posunu telefonu se mapa sama dorovná.
-            if frameIndex % 3 == 0, let chroma = ChromaPlane.read(buffer, maxWidth: 320) {
-                packet.detection = follow(chroma) {
-                    guard let found = BoardDetector.detect(chroma), found.boundaries == 20, found.error < 0.02 else { return nil }
+            // Terč se sleduje na každém snímku. Jas se pak čte přímo v souřadnicích terče, takže chvění
+            // nebo posun kamery prázdný terč nerozhodí a šipka je rovnou na desce.
+            guard let chroma = ChromaPlane.read(buffer, maxWidth: 320) else { return packet }
+            let search = frameIndex % 3 == 0
+            if prior != nil || search {
+                packet.detection = follow(chroma, search: search) {
+                    guard let found = BoardDetector.detect(chroma), found.homography != nil else { return nil }
                     return found
                 }
+            }
+            if let map = prior {
+                steady = BoardRefiner.smoothed(steady, toward: map)
+            } else {
+                steady = nil
+            }
+            if let map = steady, let grid = LumaGrid.board(buffer, camera: map) {
+                packet.luma = grid
+                packet.lumaWidth = BoardGrid.size
+                packet.lumaHeight = BoardGrid.size
+                packet.lumaBoard = map
             }
             return packet
         }
@@ -228,6 +247,21 @@ private enum ChromaPlane {
 }
 
 private enum LumaGrid {
+    /// Jas v mřížce terče (`BoardGrid`): buňka po buňce přes mapu deska → obraz kamery, průměr ze čtyř bodů v buňce.
+    static func board(_ buffer: CVPixelBuffer, camera: [Double]) -> [UInt8]? {
+        let format = CVPixelBufferGetPixelFormatType(buffer)
+        guard format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+              camera.count == 9 else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let width = CVPixelBufferGetWidthOfPlane(buffer, 0)
+        let height = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        guard width > 1, height > 1, let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return nil }
+        let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let pointer = base.assumingMemoryBound(to: UInt8.self)
+        return BoardGrid.sample(width: width, height: height, camera: camera) { x, y in pointer[y * rowBytes + x] }
+    }
+
     static func sample(_ buffer: CVPixelBuffer, columns: Int, rows: Int, window: CGRect) -> (samples: [UInt8], width: Int, height: Int) {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
