@@ -52,6 +52,16 @@ struct CareerOverviewView: View {
 
     private func hero(_ s: CareerState) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            Label {
+                Text(verbatim: CareerText.date(s.career.currentGameDate) + " · sezóna \(s.career.currentSeason)")
+            } icon: {
+                Image(systemName: "calendar")
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(.white.opacity(0.12), in: Capsule())
+            .accessibilityLabel("Herní datum " + CareerText.date(s.career.currentGameDate))
             HStack(alignment: .top, spacing: 14) {
                 if let p = s.player {
                     CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 72)
@@ -61,30 +71,19 @@ struct CareerOverviewView: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                        Text(verbatim: [CareerText.flag(p.country), p.age.map { "\($0) let" }, "sezóna \(s.career.currentSeason)"].compactMap { $0 }.joined(separator: "  "))
+                        Text(verbatim: [CareerText.flag(p.country), p.age.map { "\($0) let" }].compactMap { $0 }.joined(separator: "  "))
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.75))
-                        if p.tourCard.holder {
-                            Label {
-                                Text(verbatim: "Tour Card do \(p.tourCard.validUntilSeason ?? s.career.currentSeason)")
-                            } icon: {
-                                Image(systemName: "creditcard.fill")
-                            }
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .background(Theme.accentFill, in: Capsule())
-                            .foregroundStyle(Theme.onAccent)
-                        } else {
-                            Text(CareerText.level(s.career.startLevel))
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 9).padding(.vertical, 4)
-                                .background(.white.opacity(0.15), in: Capsule())
-                                .foregroundStyle(.white)
+                        Label {
+                            Text(verbatim: p.tourCard.holder ? "Tour Card do \(p.tourCard.validUntilSeason ?? s.career.currentSeason)" : "Bez Tour Card · \(CareerText.level(s.career.startLevel))")
+                        } icon: {
+                            Image(systemName: p.tourCard.holder ? "creditcard.fill" : "creditcard")
                         }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(p.tourCard.holder ? Theme.brand : .white.opacity(0.75))
                     }
                 }
                 Spacer(minLength: 0)
-                heroDate(s.career.currentGameDate)
             }
             HStack(spacing: 8) {
                 HeroPill(title: "Zůstatek", value: CareerText.compactMoney(s.finance?.balance ?? 0), symbol: "banknote.fill") { openTab(.money) }
@@ -101,26 +100,6 @@ struct CareerOverviewView: View {
         }
         .padding(.top, 4)
         .padding(.bottom, 6)
-    }
-
-    private func heroDate(_ date: String) -> some View {
-        let parts = date.split(separator: "-").compactMap { Int($0) }
-        let months = ["led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"]
-        return VStack(spacing: 0) {
-            Text(CareerText.date(date).split(separator: " ").first.map(String.init) ?? "")
-                .font(.caption2.weight(.bold))
-                .textCase(.uppercase)
-            Text(verbatim: parts.count == 3 ? "\(parts[2])" : "–")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
-                .monospacedDigit()
-            Text(verbatim: parts.count == 3 ? months[parts[1] - 1] : "")
-                .font(.caption2.weight(.semibold))
-        }
-        .foregroundStyle(Theme.onAccent)
-        .frame(width: 58, height: 66)
-        .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Herní datum " + CareerText.date(date))
     }
 
     private func resume(_ match: Int) -> some View {
