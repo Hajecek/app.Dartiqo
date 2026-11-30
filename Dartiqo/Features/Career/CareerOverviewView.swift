@@ -5,6 +5,7 @@ struct CareerOverviewView: View {
     var openTab: (CareerShellView.Tab) -> Void
     @EnvironmentObject private var store: CareerStore
     @State private var news: [CareerNewsItem] = []
+    @State private var detail: OverviewDetail?
 
     var body: some View {
         ScrollView {
@@ -41,6 +42,34 @@ struct CareerOverviewView: View {
         .background(Color(uiColor: .systemBackground))
         .navigationTitle("Přehled")
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            if let s = store.state {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { detail = .date } label: {
+                        ToolbarChip(text: shortDate(s.career.currentGameDate), symbol: "calendar", color: .white)
+                    }
+                    .accessibilityLabel("Herní datum " + CareerText.date(s.career.currentGameDate))
+                    if let p = s.player {
+                        Button { detail = .tourCard } label: {
+                            ToolbarChip(text: p.tourCard.holder ? "do \(p.tourCard.validUntilSeason ?? s.career.currentSeason)" : "bez karty",
+                                        symbol: p.tourCard.holder ? "creditcard.fill" : "creditcard",
+                                        color: p.tourCard.holder ? Theme.brand : .white.opacity(0.7))
+                        }
+                        .accessibilityLabel(p.tourCard.holder ? "Tour Card do \(p.tourCard.validUntilSeason ?? s.career.currentSeason)" : "Bez Tour Card")
+                    }
+                }
+            }
+        }
+        .sheet(item: $detail) { which in
+            NavigationStack {
+                switch which {
+                case .date: CareerDateSheet(openCalendar: { detail = nil; openTab(.calendar) })
+                case .tourCard: CareerTourCardSheet(openRankings: { detail = nil; openTab(.rankings) })
+                }
+            }
+            .environmentObject(store)
+            .presentationDetents([.medium, .large])
+        }
         .refreshable {
             await store.reload()
             await loadNews()
@@ -52,16 +81,6 @@ struct CareerOverviewView: View {
 
     private func hero(_ s: CareerState) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label {
-                Text(verbatim: CareerText.date(s.career.currentGameDate) + " · sezóna \(s.career.currentSeason)")
-            } icon: {
-                Image(systemName: "calendar")
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.85))
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(.white.opacity(0.12), in: Capsule())
-            .accessibilityLabel("Herní datum " + CareerText.date(s.career.currentGameDate))
             HStack(alignment: .top, spacing: 14) {
                 if let p = s.player {
                     CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 72)
@@ -71,16 +90,10 @@ struct CareerOverviewView: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                        Text(verbatim: [CareerText.flag(p.country), p.age.map { "\($0) let" }].compactMap { $0 }.joined(separator: "  "))
+                        Text(verbatim: [CareerText.flag(p.country), p.age.map { "\($0) let" }, CareerText.level(s.career.startLevel)].compactMap { $0 }.joined(separator: "  "))
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.75))
-                        Label {
-                            Text(verbatim: p.tourCard.holder ? "Tour Card do \(p.tourCard.validUntilSeason ?? s.career.currentSeason)" : "Bez Tour Card · \(CareerText.level(s.career.startLevel))")
-                        } icon: {
-                            Image(systemName: p.tourCard.holder ? "creditcard.fill" : "creditcard")
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(p.tourCard.holder ? Theme.brand : .white.opacity(0.75))
+                            .lineLimit(2)
                     }
                 }
                 Spacer(minLength: 0)
@@ -121,6 +134,12 @@ struct CareerOverviewView: View {
                 .foregroundStyle(Theme.onAccent)
             }
         }
+    }
+
+    /// „20. 3.“ pro lištu.
+    private func shortDate(_ value: String) -> String {
+        let p = value.split(separator: "-").compactMap { Int($0) }
+        return p.count == 3 ? "\(p[2]). \(p[1])." : value
     }
 
     // MARK: Žebříčky
@@ -628,5 +647,157 @@ struct CareerNewsView: View {
             .task(id: store.revision) {
                 if let api = store.api, let items = try? await api.news(store.careerID) { news = items }
             }
+    }
+}
+
+// MARK: - Detaily z lišty
+
+/// Ikona s textem v liště (iOS u tlačítek v liště jinak nechá jen ikonu).
+private struct ToolbarChip: View {
+    let text: String
+    let symbol: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+            Text(text).monospacedDigit()
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(color)
+        .fixedSize()
+        .padding(.horizontal, 4)
+    }
+}
+
+enum OverviewDetail: String, Identifiable {
+    case date, tourCard
+    var id: String { rawValue }
+}
+
+/// Herní den: datum, sezóna, co se děje dnes a co přijde.
+struct CareerDateSheet: View {
+    var openCalendar: () -> Void
+    @EnvironmentObject private var store: CareerStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            if let s = store.state {
+                Section {
+                    HStack(spacing: 16) {
+                        CareerDateBadge(date: s.career.currentGameDate)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(CareerText.date(s.career.currentGameDate)).font(.title3.weight(.bold))
+                            Text(verbatim: "Sezóna \(s.career.currentSeason)").foregroundStyle(.secondary)
+                            Text("Herní čas běží, jen když ho posuneš.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                if let season = s.season {
+                    Section("Sezóna") {
+                        LabeledContent("Turnajů v kalendáři", value: "\(season.tournaments)")
+                        if let end = s.upcomingEvents.first(where: { $0.type == "season_end" }) {
+                            LabeledContent("Konec sezóny", value: CareerText.date(end.date, year: false))
+                        }
+                        LabeledContent("Kalendář", value: season.isSimulated ? "vygenerovaný hrou" : "podle PDC")
+                    }
+                }
+                let relevant = s.upcomingEvents.filter { $0.type != "round" || $0.requiresDecision }
+                let today = relevant.filter { $0.inDays == 0 }
+                let later = Array(relevant.filter { $0.inDays > 0 }.prefix(6))
+                Section("Dnes") {
+                    if today.isEmpty { Text("Dnes už nic dalšího.").foregroundStyle(.secondary) }
+                    ForEach(today) { e in eventRow(e) }
+                }
+                if !later.isEmpty {
+                    Section("Další dny") {
+                        ForEach(later) { e in eventRow(e) }
+                    }
+                }
+                Section {
+                    Button("Otevřít kalendář", systemImage: "calendar", action: openCalendar)
+                }
+            }
+        }
+        .navigationTitle("Herní den")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Hotovo") { dismiss() } } }
+    }
+
+    private func eventRow(_ e: CareerState.Event) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: e.requiresDecision ? "hand.raised.fill" : "circle.fill")
+                .font(e.requiresDecision ? .subheadline : .system(size: 7))
+                .foregroundStyle(e.requiresDecision ? Theme.accent : .secondary)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(e.title).font(.subheadline)
+                Text(CareerText.date(e.date, year: false) + (e.inDays > 0 ? " · za \(e.inDays) dní" : ""))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Tour Card: platnost a jak si ji udržet nebo získat.
+struct CareerTourCardSheet: View {
+    var openRankings: () -> Void
+    @EnvironmentObject private var store: CareerStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            if let s = store.state, let p = s.player {
+                let season = s.career.currentSeason
+                let until = p.tourCard.validUntilSeason ?? season
+                let oom = s.rankings?["pdc_order_of_merit"]
+                Section {
+                    HStack(spacing: 14) {
+                        Image(systemName: p.tourCard.holder ? "creditcard.fill" : "creditcard")
+                            .font(.title)
+                            .foregroundStyle(p.tourCard.holder ? Theme.onAccent : .secondary)
+                            .frame(width: 60, height: 60)
+                            .background(p.tourCard.holder ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(p.tourCard.holder ? "Máš Tour Card" : "Nemáš Tour Card").font(.title3.weight(.bold))
+                            Text(p.tourCard.holder ? "Platí do konce sezóny \(String(until))" : "Bez karty hraješ Challenge Tour, Q-School a regionální turnaje.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                if p.tourCard.holder {
+                    Section {
+                        LabeledContent("Zbývá", value: until > season ? "tato a příští sezóna" : "jen tato sezóna")
+                        LabeledContent("PDC Order of Merit", value: oom.map { "#\($0.position)" } ?? "mimo žebříček")
+                        if let oom {
+                            let safe = oom.position <= 64
+                            Label(safe ? "Jsi v top 64, kartu by sis teď udržel." : "Do top 64 ti chybí \(oom.position - 64) míst.",
+                                  systemImage: safe ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(safe ? Theme.positive : .orange)
+                        }
+                    } header: {
+                        Text("Jak si kartu udržet")
+                    } footer: {
+                        Text("Na konci sezóny, ve které ti karta končí, si ji na další dva roky zajistíš umístěním v top 64 PDC Order of Merit. Jinak ji můžeš získat zpět přes Q-School.")
+                    }
+                } else {
+                    Section("Jak kartu získat") {
+                        Label("Q-School v lednu rozdává karty nejlepším.", systemImage: "graduationcap.fill")
+                        Label("Nejlepší z Challenge a Development Tour dostanou kartu na konci sezóny.", systemImage: "chart.line.uptrend.xyaxis")
+                    }
+                }
+                Section {
+                    Button("Otevřít žebříčky", systemImage: "list.number", action: openRankings)
+                }
+            }
+        }
+        .navigationTitle("Tour Card")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Hotovo") { dismiss() } } }
     }
 }
