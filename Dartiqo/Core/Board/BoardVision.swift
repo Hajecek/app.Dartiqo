@@ -469,6 +469,9 @@ enum DartBlobs {
         var centroid: SIMD2<Double>? = nil
         /// Buňky skvrny (index v mřížce).
         var members: [Int] = []
+        /// Směr od letky k hrotu (buňky) a jestli ho jednoznačně určil tvar skvrny.
+        var axis: SIMD2<Double>? = nil
+        var sure = false
     }
 
     /// Typický posun jasu proti referenci. Odečte se, aby změna světla nebo expozice nevypadala jako šipka.
@@ -605,7 +608,8 @@ enum DartBlobs {
         for primary in pieces.indices where pieces[primary].count >= minCells {
             var cells = pieces[primary]
             pieces[primary] = []
-            let direction = axis(of: cells, toward: target, bull: bull, prior: toward)
+            let decided = orientation(of: cells, toward: target, bull: bull, prior: toward)
+            let direction = decided?.direction
             if let direction {
                 // Kousky ležící v ose šipky před jejím koncem patří k ní (do 12 buněk dopředu, 2,5 buňky do strany).
                 let normal = SIMD2(-direction.y, direction.x)
@@ -690,7 +694,8 @@ enum DartBlobs {
             found.append(Tip(
                 x: tip.x / Double(width), y: tip.y / Double(height), cells: cells.count,
                 centroid: SIMD2(centroid.x / Double(width), centroid.y / Double(height)),
-                members: cells.map { Int($0.y) * width + Int($0.x) }
+                members: cells.map { Int($0.y) * width + Int($0.x) },
+                axis: direction, sure: decided?.sure ?? false
             ))
         }
         return found.sorted { $0.cells > $1.cells }
@@ -702,6 +707,14 @@ enum DartBlobs {
         of cells: [SIMD2<Double>], toward vanish: SIMD2<Double>?, bull: SIMD2<Double>,
         prior direction: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil
     ) -> SIMD2<Double>? {
+        orientation(of: cells, toward: vanish, bull: bull, prior: direction)?.direction
+    }
+
+    /// Směr k hrotu a jestli ho jednoznačně určil tvar skvrny (široká letka proti úzkému tělu).
+    static func orientation(
+        of cells: [SIMD2<Double>], toward vanish: SIMD2<Double>?, bull: SIMD2<Double>,
+        prior direction: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil
+    ) -> (direction: SIMD2<Double>, sure: Bool)? {
         guard !cells.isEmpty else { return nil }
         let centroid = cells.reduce(SIMD2<Double>.zero, +) / Double(cells.count)
         var prior: SIMD2<Double>?
@@ -723,13 +736,28 @@ enum DartBlobs {
         let gap = ((xx - yy) * (xx - yy) / 4 + xy * xy).squareRoot()
         let major = trace / 2 + gap
         let minor = max(trace / 2 - gap, 0.05)
-        guard major / minor >= 4, cells.count >= 4 else { return prior }
+        guard major / minor >= 2.5, cells.count >= 4 else { return prior.map { ($0, false) } }
         let angle = 0.5 * atan2(2 * xy, xx - yy)
-        var line = SIMD2(cos(angle), sin(angle))
-        guard let prior else { return line }
-        if simd_dot(line, prior) < 0 { line = -line }
-        // Osa výrazně mimo úběžník: skvrna je spíš letka nebo stín, věř úběžníku.
-        return simd_dot(line, prior) >= cos(40 * .pi / 180) ? line : prior
+        let line = SIMD2(cos(angle), sin(angle))
+        // Který konec je hrot: letka je široká, tělo a hrot úzké. Šipky v terči visí šikmo a kamera bývá skoro
+        // čelně, takže směr k úběžníku sám nestačí; tvar skvrny ano.
+        let normal = SIMD2(-line.y, line.x)
+        let along = cells.map { simd_dot($0 - centroid, line) }
+        if let low = along.min(), let high = along.max(), high - low >= 4 {
+            let length = high - low
+            func width(_ keep: (Double) -> Bool) -> Double {
+                let across = zip(cells, along).filter { keep($0.1) }.map { simd_dot($0.0 - centroid, normal) }
+                guard let a = across.min(), let b = across.max() else { return 0 }
+                return b - a + 1
+            }
+            let lowWidth = width { $0 <= low + length * 0.3 }
+            let highWidth = width { $0 >= high - length * 0.3 }
+            // Jen jednoznačný rozdíl: šipky těsně u sebe se slijí a skvrna je pak široká na obou koncích.
+            if lowWidth > highWidth * 1.7 { return (line, true) }
+            if highWidth > lowWidth * 1.7 { return (-line, true) }
+        }
+        guard let prior else { return (line, false) }
+        return (simd_dot(line, prior) < 0 ? -line : line, false)
     }
 }
 
@@ -752,6 +780,8 @@ struct DartWatch {
     /// staré šipky se v nich objeví znovu a nesmí se zapsat jako nová šipka.
     private var footprints: [Set<Int>] = []
     private var latchedMembers: [Int] = []
+    /// Směr od letky k hrotu u poslední zapsané šipky, když ho jistě určil tvar (buňky mřížky). Podle něj se učí, jak šipky visí.
+    private(set) var latchedAxis: SIMD2<Double>?
     private var latched: NormPoint?
     /// Po zapsané šipce čeká na klidný snímek a vezme ho jako nový základ.
     private var rebaseline = false
@@ -941,6 +971,7 @@ struct DartWatch {
         let point = NormPoint(x: xs[xs.count / 2], y: ys[ys.count / 2])
         latched = point
         latchedMembers = ready.members
+        latchedAxis = tip?.sure == true ? tip?.axis : nil
         return point
     }
 
@@ -1045,15 +1076,61 @@ nonisolated enum BoardGrid {
         }
     }
 
+    /// Jak šipka v terči obvykle visí: odklon od kolmice směrem dolů (letka výš než hrot). Učí se ze zapsaných šipek.
+    static let defaultDroop = 20.0 * .pi / 180
+
+    /// Odklon šipky, se kterým se promítnutý směr od letky k hrotu v buňce `cell` nejvíc shoduje se změřeným `axis`.
+    static func droop(fitting axis: SIMD2<Double>, at cell: SIMD2<Double>, camera: [Double], aspect: Double, zoom: Double) -> Double? {
+        guard simd_length(axis) > 1e-9 else { return nil }
+        let measured = simd_normalize(axis)
+        var best: (angle: Double, score: Double)?
+        for degrees in stride(from: -10.0, through: 60.0, by: 2.5) {
+            let angle = degrees * .pi / 180
+            guard let predicted = towardTip(camera: camera, aspect: aspect, zoom: zoom, droop: angle)?(cell),
+                  simd_length(predicted) > 1e-9 else { continue }
+            let score = simd_dot(simd_normalize(predicted), measured)
+            if best == nil || score > best!.score { best = (angle, score) }
+        }
+        guard let best, best.score > cos(25 * .pi / 180) else { return nil }
+        return best.angle
+    }
+
+    /// Směr k hrotu v mřížce (buňky) z polohy kamery: kam se promítne šipka, která trčí z místa na desce ven
+    /// a visí letkou nahoru. Platí pro kameru čelně (šipka v obraze míří hlavně dolů) i šikmo (k úběžníku).
+    static func towardTip(camera: [Double], aspect: Double, zoom: Double, droop: Double = defaultDroop) -> ((SIMD2<Double>) -> SIMD2<Double>?)? {
+        guard let pose = DartAxis.pose(camera: camera, aspect: aspect, zoom: zoom), let inverse = PlaneFit.invert(camera) else {
+            return towardTip(camera: camera, vanish: DartAxis.vanishingPoint(camera: camera, aspect: aspect, zoom: zoom))
+        }
+        let scale = Double(size)
+        let length = 0.6
+        return { cell in
+            let start = board(NormPoint(x: cell.x / scale, y: cell.y / scale))
+            guard let seen = PlaneFit.project(camera, start),
+                  let above = PlaneFit.project(inverse, SIMD2(seen.x, seen.y - 0.01)) else { return nil }
+            // Směr „nahoru v obraze“ na rovině terče.
+            let up = above - start
+            guard simd_length(up) > 1e-9 else { return nil }
+            let lean = simd_normalize(up) * sin(droop) * length
+            guard let flight = pose.image(start + lean, height: cos(droop) * length),
+                  let shadow = PlaneFit.project(inverse, SIMD2(flight.x, flight.y)) else { return nil }
+            let away = grid(shadow)
+            // Od letky k hrotu.
+            return cell - SIMD2(away.x * scale, away.y * scale)
+        }
+    }
+
     /// Směr k hrotu v mřížce (buňky) pro skvrnu v buňce `cell`: k úběžníku kolmice na terč, přepočtený z kamery.
     static func towardTip(camera: [Double], vanish: NormPoint?) -> ((SIMD2<Double>) -> SIMD2<Double>?)? {
-        guard let vanish, let inverse = PlaneFit.invert(camera) else { return nil }
-        let target = SIMD2(vanish.x, vanish.y)
+        guard let inverse = PlaneFit.invert(camera) else { return nil }
+        let target = vanish.map { SIMD2($0.x, $0.y) }
         let scale = Double(size)
         return { cell in
             let start = board(NormPoint(x: cell.x / scale, y: cell.y / scale))
             guard let seen = PlaneFit.project(camera, start) else { return nil }
-            let delta = target - seen
+            // Kamera skoro čelně: úběžník je daleko (nebo žádný) a jeho směr nic neříká. Šipka dopadá shora,
+            // letka je výš než hrot, takže hrot je dole v obraze.
+            var delta = SIMD2<Double>(0, 1)
+            if let target, simd_length(target - seen) <= 1.5 { delta = target - seen }
             guard simd_length(delta) > 1e-6 else { return nil }
             guard let next = PlaneFit.project(inverse, seen + simd_normalize(delta) * 0.005) else { return nil }
             let end = grid(next)

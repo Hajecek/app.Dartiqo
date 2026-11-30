@@ -155,7 +155,7 @@ struct CameraScoreView: View {
             center: NormPoint(x: 0.5, y: 0.5),
             region: BoardGrid.mask,
             tolerant: true,
-            toward: BoardGrid.towardTip(camera: map, vanish: vanish),
+            toward: BoardGrid.towardTip(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: packet.zoom, droop: DartDroop.value),
             hiddenTip: BoardGrid.hiddenTip(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: packet.zoom),
             map: map,
             accept: { simd_length(BoardGrid.board($0)) <= BoardGrid.watched }
@@ -166,6 +166,14 @@ struct CameraScoreView: View {
         let dart = mapper.dart(at: NormPoint(x: seen.x, y: seen.y))
         if onDart(dart, SIMD2(seen.x, seen.y)) {
             watch.confirm()
+            // Šipka s jistě určeným hrotem ukáže, jak hráčovy šipky v terči visí. Podle toho se určí hrot i tam,
+            // kde tvar skvrny nerozhodne.
+            if let axis = watch.latchedAxis {
+                let cell = SIMD2(grid.x, grid.y) * Double(BoardGrid.size)
+                if let angle = BoardGrid.droop(fitting: axis, at: cell, camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: packet.zoom) {
+                    DartDroop.learn(angle)
+                }
+            }
         } else {
             watch.reject()
         }
@@ -273,6 +281,13 @@ struct CameraScoreView: View {
         guard BoardRefiner.drift(from: saved, to: map) > 0.0015 else { return }
         liveCamera = map
     }
+}
+
+/// Jak šipky hráče v terči visí (odklon od kolmice, letkou nahoru). Drží se po celou dobu běhu aplikace.
+@MainActor
+enum DartDroop {
+    static private(set) var value = BoardGrid.defaultDroop
+    static func learn(_ angle: Double) { value += (angle - value) * 0.35 }
 }
 
 /// Hody z kamery v tomto kole. Klepnutím se otevře oprava, ze které se kamera učí.

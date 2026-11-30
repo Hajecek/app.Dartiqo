@@ -532,6 +532,21 @@ final class BoardCalibrationTests: XCTestCase {
         }
     }
 
+    func testTipIsTheNarrowEndEvenAgainstTheGuessedDirection() throws {
+        // Visící šipka: široká letka vlevo nahoře, úzké tělo s hrotem vpravo dole.
+        var cells: [SIMD2<Double>] = []
+        for step in 0..<30 {
+            let along = Double(step)
+            let center = SIMD2(10.0, 10.0) + SIMD2(0.6, 0.8) * along
+            let half = step < 10 ? 4 : 1
+            for side in -half...half { cells.append(center + SIMD2(-0.8, 0.6) * Double(side)) }
+        }
+        // Odhad směru ukazuje k letce (nahoru); tvar ho má přebít.
+        let decided = try XCTUnwrap(DartBlobs.orientation(of: cells, toward: nil, bull: .zero, prior: { _ in SIMD2(0, -1) }))
+        XCTAssertTrue(decided.sure)
+        XCTAssertGreaterThan(simd_dot(decided.direction, SIMD2(0.6, 0.8)), 0.9)
+    }
+
     func testBoardGridRoundTripsBoardPoints() {
         let point = SIMD2(0.31, -0.77)
         let back = BoardGrid.board(BoardGrid.grid(point))
