@@ -19,8 +19,9 @@ struct CareerHomeView: View {
             }
         }
         .navigationTitle("Kariéra")
-        .navigationDestination(item: $openCareer) { id in
-            CareerDashboardView(careerID: id)
+        .fullScreenCover(item: Binding(get: { openCareer.map(OpenCareer.init) }, set: { openCareer = $0?.id })) { item in
+            CareerShellView(careerID: item.id)
+                .onDisappear { Task { await load() } }
         }
         .sheet(isPresented: $creating) {
             NavigationStack {
@@ -123,6 +124,8 @@ struct CareerHomeView: View {
         await load()
     }
 }
+
+private struct OpenCareer: Identifiable { let id: String }
 
 /// Průvodce založením kariéry (jen v aplikaci).
 struct CareerCreateView: View {

@@ -1,0 +1,363 @@
+import Foundation
+
+// Modely čtecích pohledů kariéry (`/api/v1/careers/{id}/…`). Klíče přichází ve snake_case.
+
+/// PHP posílá prázdný slovník jako `[]`; tohle přečte obojí.
+struct LenientDictionary<Value: Decodable>: Decodable {
+    var values: [String: Value]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let dict = try? container.decode([String: Value].self) {
+            values = dict
+        } else {
+            values = [:]
+        }
+    }
+
+    init(_ values: [String: Value] = [:]) { self.values = values }
+}
+
+struct CareerPlayerRef: Decodable, Hashable, Identifiable {
+    var id: Int
+    var name: String
+    var country: String?
+    var isUser: Bool?
+    var origin: String?
+    var tourCard: Bool?
+
+    var isMe: Bool { isUser == true }
+}
+
+// MARK: Žebříčky
+
+struct CareerRankingPage: Decodable {
+    struct System: Decodable, Hashable, Identifiable {
+        var code: String
+        var name: String
+        var id: String { code }
+    }
+    struct Rule: Decodable {
+        var windowType: String?
+        var windowYears: Int?
+        var notes: String?
+        var verification: String?
+    }
+    struct Standing: Decodable {
+        var position: Int
+        var amount: Double
+        var previousPosition: Int?
+    }
+    struct Row: Decodable, Identifiable {
+        var position: Int
+        var previousPosition: Int?
+        var amount: Double
+        var player: CareerPlayerRef
+        var average: Double?
+        var titles: Int?
+        var id: Int { player.id }
+
+        /// Kladné číslo = posun nahoru.
+        var movement: Int? { previousPosition.map { $0 - position } }
+    }
+
+    var system: String
+    var name: String
+    var rule: Rule?
+    var systems: [System]
+    var page: Int
+    var pages: Int
+    var total: Int
+    var asOf: String?
+    var user: Standing?
+    var rows: [Row]
+}
+
+// MARK: Kalendář
+
+struct CareerCalendarItem: Decodable, Identifiable, Hashable {
+    var id: Int
+    var name: String
+    var tier: String
+    var startDate: String
+    var endDate: String
+    var city: String?
+    var venue: String?
+    var isRanking: Bool
+    var entryRequirement: String?
+    var isSimulated: Bool
+    var inDays: Int?
+    var category: String?
+    var entry: String?
+    var registration: String?
+    var registrationEventId: Int?
+    var dateSimulated: Bool?
+    var status: String
+
+    var isMine: Bool { entry == "registered" }
+    var month: String { String(startDate.prefix(7)) }
+}
+
+// MARK: Turnaj
+
+struct CareerTournamentDetail: Decodable {
+    struct Tournament: Decodable {
+        var id: Int
+        var name: String
+        var tier: String
+        var category: String?
+        var season: Int
+        var startDate: String
+        var endDate: String
+        var dateSimulated: Bool?
+        var city: String?
+        var venue: String?
+        var fieldSize: Int?
+        var entrants: Int?
+        var isRanking: Bool
+        var entryRequirement: String?
+        var status: String
+        var isSimulated: Bool
+        var prizeFund: Double?
+        var prizeMoney: LenientDictionary<Double?>?
+        var prizeSimulated: Bool
+        var rankingSystems: [String]?
+        var winner: CareerPlayerRef?
+        var userEntry: String?
+    }
+    struct Reference: Decodable {
+        var dateStatus: String?
+        var prizeMoneyStatus: String?
+        var verificationStatus: String?
+        var sourceName: String?
+        var sourceUrl: String?
+    }
+    struct Match: Decodable, Identifiable, Hashable {
+        var id: Int
+        var status: String
+        var mode: String?
+        var isUser: Bool
+        var p1: CareerPlayerRef?
+        var p2: CareerPlayerRef?
+        var score: [Int]
+        var sets: Bool
+        var averages: [Double?]
+        var winnerId: Int?
+
+        var isPlayed: Bool { status == "completed" || status == "walkover" }
+    }
+    struct Round: Decodable, Identifiable, Hashable {
+        var id: Int
+        var no: Int
+        var stage: String?
+        var stageNo: Int?
+        var name: String
+        var resultKey: String
+        var date: String
+        var legsToWin: Int
+        var setsToWin: Int
+        var status: String
+        var matches: [Match]
+    }
+    struct StandingRow: Decodable, Identifiable, Hashable {
+        var playerId: Int
+        var points: Int
+        var played: Int
+        var won: Int
+        var legsFor: Int
+        var legsAgainst: Int
+        var position: Int
+        var player: CareerPlayerRef?
+        var nightsWon: Int?
+        var advances: Bool
+        var id: Int { playerId }
+    }
+    struct Table: Decodable, Hashable {
+        var label: String
+        var rows: [StandingRow]
+    }
+    struct Standings: Decodable {
+        var type: String
+        var advance: Int
+        var tables: [Table]
+    }
+
+    var tournament: Tournament
+    var reference: Reference?
+    var rounds: [Round]
+    var structure: String?
+    var standings: Standings?
+}
+
+// MARK: Hráč
+
+struct CareerPlayerDetail: Decodable {
+    struct Player: Decodable {
+        var id: Int
+        var name: String
+        var country: String?
+        var isUser: Bool?
+        var origin: String?
+        var tourCard: Bool?
+        var nickname: String?
+        var age: Int?
+        var hand: String?
+        var tourCardRoute: String?
+        var status: String?
+    }
+    struct Attributes: Decodable {
+        var threeDartAverage: Double
+        var first9Average: Double?
+        var checkoutPct: Double
+        var perLeg180: Double?
+        var scoring: Int?
+        var finishing: Int?
+        var consistency: Int?
+        var pressure: Int?
+        var mental: Int?
+        var decidingLeg: Int?
+        var form: Int?
+        var fatigue: Int?
+        var source: String?
+        var sourceNote: String?
+    }
+    struct CareerStats: Decodable {
+        var titles: Int
+        var matches: Int
+        var won: Int
+        var earnings: Double
+    }
+    struct Ranking: Decodable { var position: Int; var amount: Double }
+    struct HeadToHead: Decodable {
+        var played: Int
+        var won: Int
+        var lost: Int
+    }
+    struct Recent: Decodable, Identifiable {
+        var id: Int
+        var date: String
+        var tournament: String
+        var round: String
+        var opponent: String?
+        var opponentId: Int?
+        var won: Bool
+        var score: String
+        var average: Double?
+        var mode: String?
+    }
+
+    var player: Player
+    var attributes: Attributes?
+    var career: CareerStats?
+    var rankings: LenientDictionary<Ranking>?
+    var headToHead: HeadToHead?
+    var recent: [Recent]
+}
+
+struct CareerPlayersPage: Decodable {
+    struct Row: Decodable, Identifiable {
+        var id: Int
+        var name: String
+        var country: String?
+        var isUser: Bool?
+        var tourCard: Bool?
+        var oom: Int?
+        var average: Double?
+        var checkoutPct: Double?
+        var form: Int?
+        var titles: Int?
+        var age: Int?
+    }
+    var page: Int
+    var pages: Int
+    var total: Int
+    var rows: [Row]
+}
+
+// MARK: Finance
+
+struct CareerFinance: Decodable {
+    struct PrizeMoney: Decodable { var ranking: Double; var nonRanking: Double }
+    struct Sponsor: Decodable, Identifiable {
+        var id: Int
+        var name: String
+        var tier: String?
+        var monthlyAmount: Double
+        var winBonus: Double
+        var status: String
+        var offeredOn: String?
+        var startDate: String?
+        var endDate: String?
+    }
+    struct Equipment: Decodable, Identifiable {
+        var name: String
+        var cost: Double
+        var key: String
+        var owned: Bool
+        var id: String { key }
+    }
+    struct Transaction: Decodable, Identifiable, Hashable {
+        var date: String
+        var type: String
+        var amount: Double
+        var description: String
+        var simulated: Bool
+        var ranking: Bool
+        var id: String { date + type + description + String(amount) }
+    }
+
+    var balance: Double
+    var careerEarnings: Double
+    var prizeMoney: PrizeMoney?
+    var byType: LenientDictionary<Double>?
+    var sponsors: [Sponsor]
+    var equipment: [Equipment]
+    var page: Int
+    var pages: Int
+    var transactions: [Transaction]
+}
+
+// MARK: Zprávy, výsledky, trofeje
+
+struct CareerNewsItem: Decodable, Identifiable, Hashable {
+    var id: Int
+    var date: String
+    var type: String
+    var importance: Int?
+    var aboutUser: Bool
+    var title: String
+    var body: String?
+}
+
+struct CareerHistory: Decodable {
+    struct Result: Decodable, Identifiable, Hashable {
+        var tournamentId: Int
+        var name: String
+        var tier: String
+        var date: String
+        var resultKey: String?
+        var result: String?
+        var prize: Double
+        var ranking: Bool
+        var average: Double?
+        var prizeSimulated: Bool?
+        var id: Int { tournamentId }
+    }
+    struct Rival: Decodable, Identifiable {
+        var player: CareerPlayerRef
+        var played: Int
+        var won: Int
+        var id: Int { player.id }
+    }
+    var results: [Result]
+    var rivals: [Rival]
+}
+
+struct CareerAchievement: Decodable, Identifiable, Hashable {
+    var type: String
+    var title: String
+    var detail: String?
+    var date: String
+    var tournamentId: Int?
+    var id: String { type + title + date }
+}

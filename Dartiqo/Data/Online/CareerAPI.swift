@@ -65,7 +65,64 @@ struct CareerAPI {
         try await request(MatchResponse.self, "api/v1/careers/\(id)/matches/\(match)/undo", body: [:]).match
     }
 
+    // MARK: Pohledy
+
+    func rankings(_ id: String, system: String, page: Int = 1) async throws -> CareerRankingPage {
+        try await request(CareerRankingPage.self, "api/v1/careers/\(id)/rankings", method: "GET", query: ["system": system, "page": String(page)])
+    }
+
+    func calendar(_ id: String) async throws -> [CareerCalendarItem] {
+        try await request(CalendarResponse.self, "api/v1/careers/\(id)/calendar", method: "GET").calendar
+    }
+
+    func tournament(_ id: String, tournament: Int) async throws -> CareerTournamentDetail {
+        try await request(CareerTournamentDetail.self, "api/v1/careers/\(id)/tournaments/\(tournament)", method: "GET")
+    }
+
+    func player(_ id: String, player: Int) async throws -> CareerPlayerDetail {
+        try await request(CareerPlayerDetail.self, "api/v1/careers/\(id)/players/\(player)", method: "GET")
+    }
+
+    func players(_ id: String, search: String, filter: String, page: Int = 1) async throws -> CareerPlayersPage {
+        try await request(CareerPlayersPage.self, "api/v1/careers/\(id)/players", method: "GET", query: ["search": search, "filter": filter, "page": String(page)])
+    }
+
+    func finance(_ id: String, page: Int = 1) async throws -> CareerFinance {
+        try await request(CareerFinance.self, "api/v1/careers/\(id)/finance", method: "GET", query: ["page": String(page)])
+    }
+
+    func news(_ id: String) async throws -> [CareerNewsItem] {
+        try await request(NewsResponse.self, "api/v1/careers/\(id)/news", method: "GET").news
+    }
+
+    func history(_ id: String) async throws -> CareerHistory {
+        try await request(CareerHistory.self, "api/v1/careers/\(id)/history", method: "GET")
+    }
+
+    func achievements(_ id: String) async throws -> [CareerAchievement] {
+        try await request(AchievementsResponse.self, "api/v1/careers/\(id)/achievements", method: "GET").achievements
+    }
+
+    // MARK: Akce mimo kalendář
+
+    /// Trénink jednou za herní den. `focus`: scoring, finishing, consistency, mental, rest; `intensity`: light, normal, hard.
+    func train(_ id: String, focus: String, intensity: String) async throws {
+        _ = try await request(Empty.self, "api/v1/careers/\(id)/training", body: ["focus": focus, "intensity": intensity], idempotencyKey: UUID().uuidString)
+    }
+
+    func buyEquipment(_ id: String, item: String) async throws {
+        _ = try await request(Empty.self, "api/v1/careers/\(id)/equipment", body: ["item": item], idempotencyKey: UUID().uuidString)
+    }
+
+    func sponsor(_ id: String, sponsor: Int, accept: Bool) async throws {
+        _ = try await request(Empty.self, "api/v1/careers/\(id)/sponsors/\(sponsor)", body: ["choice": accept ? "accept" : "decline"], idempotencyKey: UUID().uuidString)
+    }
+
     // MARK: Interní
+
+    private struct CalendarResponse: Decodable { var calendar: [CareerCalendarItem] }
+    private struct NewsResponse: Decodable { var news: [CareerNewsItem] }
+    private struct AchievementsResponse: Decodable { var achievements: [CareerAchievement] }
 
     private struct ListResponse: Decodable { var careers: [CareerSummary] }
     private struct StateResponse: Decodable { var state: CareerState }
@@ -73,8 +130,12 @@ struct CareerAPI {
     private struct Empty: Decodable {}
     private struct Failure: Decodable { var message: String?; var error: String? }
 
-    private func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", body: [String: Any]? = nil, idempotencyKey: String? = nil) async throws -> T {
-        var request = URLRequest(url: baseURL.appending(path: path))
+    private func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", query: [String: String] = [:], body: [String: Any]? = nil, idempotencyKey: String? = nil) async throws -> T {
+        var url = baseURL.appending(path: path)
+        if !query.isEmpty {
+            url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Accept")
