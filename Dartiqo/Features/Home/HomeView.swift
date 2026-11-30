@@ -270,19 +270,18 @@ struct HomeView: View {
     }
 
     private var wideCards: some View {
-        Button { preview = .career } label: {
+        NavigationLink { CareerHomeView() } label: {
             LobbyCard(
                 title: "Kariéra",
-                detail: "Uzamčeno · hodnosti, výzvy a odměny",
+                detail: "Od amatéra po Tour Card a PDC Order of Merit",
                 symbol: "trophy.fill",
                 colors: [Color(red: 0.28, green: 0.24, blue: 0.08), Color(red: 0.12, green: 0.10, blue: 0.05)],
                 height: 136,
-                wide: true,
-                locked: true
+                wide: true
             )
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Otevře, co v kariéře přibude")
+        .accessibilityHint("Otevře tvoje kariéry")
     }
 }
 
