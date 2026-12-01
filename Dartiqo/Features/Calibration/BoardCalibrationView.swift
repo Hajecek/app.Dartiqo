@@ -166,6 +166,9 @@ struct BoardCalibrationView: View {
         }
         .navigationTitle("Kalibrace terče")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .tint(Theme.brand)
+        .environment(\.colorScheme, .dark)
         .navigationBarBackButtonHidden()
         .toolbar { toolbar }
         .toolbar(.hidden, for: .tabBar)
@@ -205,20 +208,30 @@ struct BoardCalibrationView: View {
     private func page(_ tab: Mode) -> some View {
         List {
             Section {
+                // Obraz kamery jako zaoblená karta, stejně jako ostatní karty v aplikaci.
                 viewfinder(tab)
                     .aspectRatio(1, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                     .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
             } footer: {
                 Text(footer(tab))
+                    .foregroundStyle(.white.opacity(0.4))
             }
-            switch tab {
-            case .auto: autoSections
-            case .manual: manualSections
-            case .verify: verifySections
+            Group {
+                switch tab {
+                case .auto: autoSections
+                case .manual: manualSections
+                case .verify: verifySections
+                }
             }
+            .listRowBackground(Color(white: 0.085))
+            .listRowSeparatorTint(Color.white.opacity(0.08))
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
+        .scrollContentBackground(.hidden)
+        .background(Color.black.ignoresSafeArea())
     }
 
     // MARK: Lišty
@@ -231,6 +244,9 @@ struct BoardCalibrationView: View {
         ToolbarItem(placement: .primaryAction) { menu }
         ToolbarItem(placement: .confirmationAction) {
             Button("Uložit") { save() }
+                .fontWeight(.bold)
+                .buttonStyle(.glassProminent)
+                .tint(Theme.brand)
                 .disabled(!canSave)
         }
     }
@@ -375,7 +391,7 @@ struct BoardCalibrationView: View {
                         .font(.headline)
                     Label(advice.text, systemImage: advice.symbol)
                         .font(.subheadline)
-                        .foregroundStyle(advice.isDone ? Theme.positive : .secondary)
+                        .foregroundStyle(advice.isDone ? Theme.brand : .secondary)
                 }
             }
             .padding(.vertical, 4)
@@ -428,7 +444,7 @@ struct BoardCalibrationView: View {
                 .tint(tint(quality ?? 0))
                 Label(check.message, systemImage: check.isReady ? (check.isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill") : "xmark.octagon.fill")
                     .font(.subheadline)
-                    .foregroundStyle(check.isReady ? (check.isWarning ? Color.orange : Theme.positive) : .red)
+                    .foregroundStyle(check.isReady ? (check.isWarning ? Color.orange : Theme.brand) : Color(red: 1, green: 0.36, blue: 0.33))
             }
             .padding(.vertical, 4)
         }
@@ -549,7 +565,7 @@ struct BoardCalibrationView: View {
     private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded())) %" }
 
     private func tint(_ value: Double) -> Color {
-        value >= 0.75 ? Theme.positive : value >= 0.5 ? .orange : .red
+        value >= 0.75 ? Theme.brand : value >= 0.5 ? .orange : Color(red: 1, green: 0.36, blue: 0.33)
     }
 
     private var zoomOptions: [Double] {
