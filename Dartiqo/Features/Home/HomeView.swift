@@ -80,14 +80,8 @@ struct HomeView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                // Logo Dartiqo (D se šipkou) bíle, ať je vidět na žluté.
-                Image("LaunchLogo")
-                    .resizable()
-                    .renderingMode(.template)
-                    .scaledToFit()
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 52)
-                    .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                // Logo Dartiqo: šipka přiletí do D. Bíle, ať je vidět na žluté.
+                AnimatedLogo(size: 52)
                     .accessibilityLabel("Dartiqo")
                     .accessibilityAddTraits(.isHeader)
             }
@@ -1412,6 +1406,10 @@ private struct HomeHero: View {
     var wins: Int
     var matches: Int
     var level: Int
+    @Environment(\.launchCovering) private var launchCovering
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 0…1: jak daleko čísla naběhla.
+    @State private var counted: Double = 0
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -1458,17 +1456,33 @@ private struct HomeHero: View {
             }
         }
         .frame(maxWidth: .infinity)
+        // Čísla naběhnou spolu s úvodem pozadí, až když je obrazovka vidět.
+        .onAppear { if !launchCovering { countUp() } }
+        .onChange(of: launchCovering) { _, covering in
+            if !covering { countUp() }
+        }
+    }
+
+    private func countUp() {
+        guard counted == 0 else { return }
+        if reduceMotion {
+            counted = 1
+            return
+        }
+        withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 1.6).delay(0.45)) { counted = 1 }
     }
 
     /// Průměr zakomponovaný do horního panelu: velké číslo vlevo, výhry a level vedle, skleněný podklad.
     private var statsPanel: some View {
-        HStack(spacing: 0) {
+        let winRate = matches > 0 ? Double(wins) / Double(matches) * 100 : nil
+        return HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("Ø")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(Theme.brand)
-                    Text(average.map { String(format: "%.1f", $0) } ?? "—")
+                    // Průměr naběhne od nuly, když se úvod rozjede.
+                    CountingNumber(value: average.map { $0 * counted } , format: "%.1f")
                         .font(.system(size: 40, weight: .black).width(.expanded))
                         .kerning(-1.2)
                         .monospacedDigit()
@@ -1483,12 +1497,12 @@ private struct HomeHero: View {
             Rectangle()
                 .fill(Color.white.opacity(0.12))
                 .frame(width: 1, height: 44)
-            stat(matches > 0 ? "\(Int((Double(wins) / Double(matches) * 100).rounded())) %" : "—", "VÝHRY")
+            stat(CountingNumber(value: winRate.map { $0 * counted }, format: "%.0f", suffix: " %"), "VÝHRY")
                 .frame(width: 84)
             Rectangle()
                 .fill(Color.white.opacity(0.12))
                 .frame(width: 1, height: 44)
-            stat("\(level)", "LEVEL")
+            stat(CountingNumber(value: Double(level) * counted, format: "%.0f"), "LEVEL")
                 .frame(width: 70)
         }
         .padding(.horizontal, 20)
@@ -1498,9 +1512,9 @@ private struct HomeHero: View {
         .accessibilityLabel("Průměr \(average.map { String(format: "%.1f", $0) } ?? "zatím žádný"), level \(level)")
     }
 
-    private func stat(_ value: String, _ label: String) -> some View {
+    private func stat(_ value: CountingNumber, _ label: String) -> some View {
         VStack(spacing: 4) {
-            Text(value)
+            value
                 .font(.system(size: 20, weight: .heavy))
                 .monospacedDigit()
                 .foregroundStyle(.white)
@@ -1938,5 +1952,109 @@ private struct HomePressStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// Číslo, které při animaci plynule naběhne. Bez hodnoty ukáže pomlčku.
+private struct CountingNumber: View, Animatable {
+    var value: Double?
+    var format: String
+    var suffix = ""
+
+    var animatableData: Double {
+        get { value ?? 0 }
+        set { if value != nil { value = newValue } }
+    }
+
+    var body: some View {
+        Text(value.map { String(format: format, $0) + suffix } ?? "—")
+    }
+}
+
+/// Logo Dartiqo: nejdřív plné D, pak šipka přiletí zprava shora a zapíchne se dovnitř.
+/// D se při dopadu lehce zhoupne a na místě šipky se objeví výřez jako v logu.
+private struct AnimatedLogo: View {
+    var size: CGFloat
+    @Environment(\.launchCovering) private var launchCovering
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dShown = false
+    /// 0 = šipka daleko vpravo nahoře, 1 = zapíchnutá v D.
+    @State private var flight: CGFloat = 0
+    @State private var landed = false
+    @State private var kick = false
+
+    var body: some View {
+        ZStack {
+            // D s výřezem šipky, který se objeví při dopadu.
+            Image("LogoD")
+                .resizable()
+                .scaledToFit()
+                .overlay {
+                    Image("LogoDart")
+                        .resizable()
+                        .scaledToFit()
+                        .opacity(landed ? 1 : 0)
+                        .blendMode(.destinationOut)
+                }
+                .compositingGroup()
+                .foregroundStyle(.white)
+                .scaleEffect(dShown ? (kick ? 0.9 : 1) : 0.6)
+                .rotationEffect(.degrees(kick ? -6 : 0))
+                .opacity(dShown ? 1 : 0)
+
+            // Letící šipka: jede po své ose z pravého horního rohu.
+            Image("LogoDart")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(.white)
+                .offset(x: (1 - flight) * size * 1.6, y: -(1 - flight) * size * 1.6)
+                .opacity(landed ? 0 : (flight > 0 ? 1 : 0))
+        }
+        .frame(width: size, height: size)
+        .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+        .onAppear { if !launchCovering { play() } }
+        .onChange(of: launchCovering) { _, covering in
+            if !covering { play() }
+        }
+        .onTapGesture { replay() }
+    }
+
+    private func play() {
+        guard !dShown else { return }
+        if reduceMotion {
+            dShown = true
+            landed = true
+            flight = 1
+            return
+        }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { dShown = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation(.easeIn(duration: 0.32)) { flight = 1 } completion: {
+                landed = true
+                withAnimation(.spring(response: 0.18, dampingFraction: 0.5)) { kick = true }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(110))
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { kick = false }
+                }
+            }
+        }
+    }
+
+    /// Klepnutí na logo pustí přílet šipky znovu.
+    private func replay() {
+        guard landed, !reduceMotion else { return }
+        landed = false
+        var reset = Transaction()
+        reset.disablesAnimations = true
+        withTransaction(reset) { flight = 0 }
+        withAnimation(.easeIn(duration: 0.32)) { flight = 1 } completion: {
+            landed = true
+            withAnimation(.spring(response: 0.18, dampingFraction: 0.5)) { kick = true }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(110))
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { kick = false }
+            }
+        }
     }
 }
