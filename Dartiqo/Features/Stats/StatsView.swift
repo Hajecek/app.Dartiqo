@@ -646,11 +646,11 @@ private struct HistoryHeroStyle: ViewModifier {
 
 private struct HistoryCardStyle: ViewModifier {
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         content
-            .padding(16)
-            .background(Theme.card, in: shape)
-            .overlay(shape.stroke(Theme.stroke, lineWidth: 0.5))
+            .padding(18)
+            .background(Color(white: 0.085), in: shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
     }
 }
 
@@ -710,6 +710,85 @@ private struct HistoryGroupRowStyle: ViewModifier {
     }
 }
 
+/// Hlavička detailu: žlutý řádek nahoře a velký široký nadpis jako na ostatních obrazovkách.
+private struct HistoryDetailHeader: View {
+    let eyebrow: String
+    let title: String
+    var online = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(eyebrow.uppercased())
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(Theme.brand)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if online {
+                    Text("ONLINE")
+                        .font(.system(size: 9, weight: .heavy))
+                        .tracking(0.6)
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.brand, in: Capsule())
+                }
+            }
+            Text(title)
+                .font(.system(size: 42, weight: .black).width(.expanded))
+                .kerning(-1.2)
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .minimumScaleFactor(0.55)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(.horizontal, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Přepínač částí detailu: bílá kapsle jede pod vybranou položkou.
+private struct HistoryTabs<Item: Hashable & Identifiable>: View {
+    let items: [Item]
+    @Binding var selection: Item
+    let title: (Item) -> String
+    var height: CGFloat = 40
+    @Namespace private var tabs
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items) { item in
+                let selected = item == selection
+                Button {
+                    withAnimation(.snappy(duration: 0.32)) { selection = item }
+                } label: {
+                    Text(title(item))
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .foregroundStyle(selected ? Color.black : Color.white.opacity(0.62))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: height)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(Color.white)
+                                    .matchedGeometryEffect(id: "tab", in: tabs)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Color(white: 0.085), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+    }
+}
+
 /// Dlaždice s číslem. Stejná v přehledu, v detailu zápasu i tréninku.
 private struct HistoryStatCell: View {
     let value: String
@@ -754,29 +833,26 @@ private struct HistorySection<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: symbol)
-                .font(.headline)
-                .labelStyle(HistoryLabelStyle())
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                Text(title.uppercased())
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.42))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 5)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             content
         }
     }
 }
 
-private struct StatusCapsule: View {
-    let outcome: GameOutcome
-    let title: String
-
-    var body: some View {
-        Label(title, systemImage: outcome.badgeSymbol)
-            .font(.caption.weight(.bold))
-            .foregroundStyle(outcome.onFill)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(outcome.color, in: Capsule())
-    }
-}
 
 private struct RateRing: View {
     let rate: Double?
@@ -1106,13 +1182,6 @@ private struct TrainingHero: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                StatusCapsule(outcome: outcome, title: outcome == .win ? "Splněno" : "Nesplněno")
-                Spacer(minLength: 8)
-                Text((session.finishedAt ?? session.startedAt).formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
             HStack(spacing: 14) {
                 Avatar(name: store.profile?.name ?? "", size: 52, photo: store.profile?.photoJPEG)
                     .overlay(Circle().strokeBorder(outcome.color, lineWidth: 2))
@@ -1199,21 +1268,28 @@ private struct TrainingSessionDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                HistoryDetailHeader(
+                    eyebrow: "Trénink · \((session.finishedAt ?? session.startedAt).formatted(date: .abbreviated, time: .shortened))",
+                    title: session.result?.success == true ? "Splněno" : "Nesplněno"
+                )
+                .padding(.top, 6)
                 TrainingHero(session: session)
                 if let result = session.result {
                     HistorySection(title: "Výsledek", symbol: "chart.bar.fill") { stats(result) }
                 }
                 HistorySection(title: "Průběh", symbol: "flag.checkered") { meta }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 40)
             .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
         }
-        .screen()
-        .navigationTitle("Detail tréninku")
-        .navigationSubtitle(definition?.title ?? "Trénink")
+        .scrollIndicators(.hidden)
+        .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(role: .destructive) { confirmDelete = true } label: {
@@ -1595,11 +1671,14 @@ struct MatchDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                HistoryDetailHeader(
+                    eyebrow: "\(match.config.mode.shortTitle) · \((match.completedAt ?? match.createdAt).formatted(date: .abbreviated, time: .shortened))",
+                    title: detailStatus(outcome(match, profileID: profileID)),
+                    online: match.playedOnline == true
+                )
+                .padding(.top, 6)
                 detailHero
-                Picker("Část detailu", selection: $page) {
-                    ForEach(MatchDetailPage.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                HistoryTabs(items: MatchDetailPage.allCases, selection: $page, title: \.title)
 
                 switch page {
                 case .overview: overview
@@ -1608,16 +1687,18 @@ struct MatchDetailView: View {
                 case .visits: visitsPage
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 40)
             .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
         }
-        .screen()
-        .navigationTitle("Detail zápasu")
-        .navigationSubtitle(match.config.mode.shortTitle)
+        .scrollIndicators(.hidden)
+        .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar { detailToolbar }
+        .environment(\.colorScheme, .dark)
         .sensoryFeedback(.selection, trigger: page)
         .sensoryFeedback(.selection, trigger: focus)
         .sensoryFeedback(.selection, trigger: boardLens)
@@ -1663,22 +1744,23 @@ struct MatchDetailView: View {
     private var detailHero: some View {
         let result = outcome(match, profileID: profileID)
         return VStack(spacing: 16) {
-            HStack {
-                StatusCapsule(outcome: result, title: detailStatus(result))
-                if match.playedOnline == true {
-                    Text("ONLINE")
-                        .font(.system(size: 9, weight: .heavy))
-                        .tracking(0.6)
-                        .foregroundStyle(.cyan)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.cyan.opacity(0.18), in: Capsule())
-                }
+            HStack(spacing: 8) {
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                Text("SKÓRE")
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.6))
                 Spacer(minLength: 8)
-                Text((match.completedAt ?? match.createdAt).formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Image(systemName: result.badgeSymbol)
+                    .font(.system(size: 9, weight: .black))
+                    .foregroundStyle(result.onFill)
+                    .frame(width: 20, height: 20)
+                    .background(result.color, in: Circle())
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Skóre")
             MatchScoreline(match: match, dark: true)
             HStack(spacing: 10) {
                 Label(match.config.mode.shortTitle, systemImage: match.config.mode.symbol)
@@ -2010,8 +2092,8 @@ struct MatchDetailView: View {
                         .padding(.trailing, 12)
                         .padding(.vertical, 5)
                         .foregroundStyle(index == playerIndex ? Theme.onAccent : .primary)
-                        .background(index == playerIndex ? Theme.accentFill : Theme.card, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.stroke, lineWidth: index == playerIndex ? 0 : 0.5))
+                        .background(index == playerIndex ? Theme.accentFill : Color(white: 0.085), in: Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.07), lineWidth: index == playerIndex ? 0 : 0.5))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(index == playerIndex ? .isSelected : [])
@@ -2244,10 +2326,7 @@ struct MatchDetailView: View {
                     if legs.count > 1 {
                         LegChips(legs: legs, selection: $boardLeg, allTitle: "Celý zápas")
                     }
-                    Picker("Zobrazení terče", selection: $boardLens) {
-                        ForEach(BoardLens.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    HistoryTabs(items: BoardLens.allCases, selection: $boardLens, title: \.title, height: 34)
                 }
 
                 boardCard(darts)
@@ -2393,8 +2472,8 @@ struct MatchDetailView: View {
                 flowFact("\(match.visits.filter(\.checkout).count)", czech(match.visits.filter(\.checkout).count, "zavření", "zavření", "zavření"))
             }
             .padding(.vertical, 12)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.stroke, lineWidth: 0.5))
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
 
             ForEach(shown, id: \.self) { leg in
                 section(legTitle(leg), symbol: "flag.fill") { legVisits(leg) }
@@ -2515,8 +2594,8 @@ private struct LegChips: View {
                 .padding(.horizontal, 13)
                 .padding(.vertical, 7)
                 .foregroundStyle(selected ? Theme.onAccent : .primary)
-                .background(selected ? Theme.accentFill : Theme.card, in: Capsule())
-                .overlay(Capsule().stroke(Theme.stroke, lineWidth: selected ? 0 : 0.5))
+                .background(selected ? Theme.accentFill : Color(white: 0.085), in: Capsule())
+                .overlay(Capsule().stroke(Color.white.opacity(0.07), lineWidth: selected ? 0 : 0.5))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -2923,16 +3002,6 @@ private struct VisitRowView: View {
     }
 }
 
-private struct HistoryLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.icon
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-            configuration.title
-        }
-    }
-}
 
 private func outcome(_ match: Match, profileID: UUID?) -> GameOutcome {
     guard match.countsForCompetitiveRecord else { return .practice }
