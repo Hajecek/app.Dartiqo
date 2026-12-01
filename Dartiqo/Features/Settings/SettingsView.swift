@@ -13,6 +13,10 @@ struct SettingsView: View {
     @State private var document: JSONDocument?
     @State private var exportError: String?
     @State private var photoItem: PhotosPickerItem?
+    /// Výběr avataru stejný jako v profilu, vyroste z fotky v kartě.
+    @State private var showAvatar = false
+    @State private var avatarFrame: CGRect = .zero
+    @FocusState private var nameFocused: Bool
 
     private var lockGraceSelection: Int {
         let value = store.data.lockGraceSeconds ?? Int(InactivityLock.defaultGrace)
@@ -126,6 +130,11 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .environment(\.colorScheme, .dark)
+        .overlay {
+            if showAvatar {
+                AvatarPicker(isPresented: $showAvatar, source: avatarFrame)
+            }
+        }
         .onAppear {
             name = store.profile?.name ?? ""
         }
@@ -150,66 +159,116 @@ struct SettingsView: View {
     }
 
     /// Fotka a přezdívka na začátku nastavení.
+    /// Karta profilu: velký avatar uprostřed, jméno pod ním k přímé úpravě a akce s fotkou jako kapsle.
     private var profile: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsHeader("Profil")
-            SettingsGroup {
-                PhotosPicker(selection: $photoItem, matching: .images) {
-                    HStack(spacing: 14) {
-                        Avatar(name: store.profile?.name ?? "", size: 52, photo: store.profile?.photoJPEG)
-                            .environment(\.colorScheme, .dark)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Profilová fotka")
-                                .font(.system(size: 17))
-                                .foregroundStyle(.white)
-                            Text(store.profile?.photoJPEG == nil ? "Přidat fotku" : "Změnit fotku")
-                                .font(.system(size: 14))
-                                .foregroundStyle(.white.opacity(0.45))
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: "arrowtriangle.right.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .padding(.trailing, 4)
+        let changed = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name != (store.profile?.name ?? "")
+        let hasPhoto = store.profile?.photoJPEG != nil
+        return VStack(spacing: 0) {
+            Button {
+                store.tapHaptic()
+                showAvatar = true
+            } label: {
+                ProfileBadge(size: 108)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.onAccent)
+                            .frame(width: 32, height: 32)
+                            .background(Theme.brand, in: Circle())
+                            .overlay(Circle().strokeBorder(Color(white: 0.085), lineWidth: 3))
+                            .offset(x: 2, y: 2)
                     }
-                    .padding(.horizontal, 18)
-                    .frame(height: 76)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(SettingsPressStyle())
-                .overlay(alignment: .bottom) { SettingsDivider() }
-                .accessibilityLabel("Změnit profilovou fotku")
-                if store.profile?.photoJPEG != nil {
-                    SettingsButtonRow(symbol: "person.crop.circle.badge.minus", title: "Odebrat fotku", destructive: true) {
-                        store.setPhoto(nil)
-                    }
-                }
-                HStack(spacing: 0) {
-                    Image(systemName: "character.cursor.ibeam")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 54)
-                        .padding(.trailing, 6)
-                    TextField("Přezdívka", text: $name)
-                        .textContentType(.nickname)
-                        .font(.system(size: 17))
-                        .foregroundStyle(.white)
-                        .submitLabel(.done)
-                        .onSubmit(saveName)
-                    let changed = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name != (store.profile?.name ?? "")
-                    Button("Uložit", action: saveName)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(changed ? Theme.onAccent : .white.opacity(0.35))
-                        .padding(.horizontal, 14)
-                        .frame(height: 34)
-                        .background(changed ? Theme.brand : Color.white.opacity(0.08), in: Capsule())
-                        .disabled(!changed)
-                        .padding(.trailing, 16)
-                }
-                .frame(height: 64)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { avatarFrame = $0 }
             }
-            SettingsFootnote("Přezdívka se ukazuje v zápasech. Username a e-mail patří k účtu na webu.")
+            .buttonStyle(.plain)
+            .accessibilityLabel("Změnit avatar")
+            .padding(.top, 28)
+
+            // Jméno přímo v kartě: velkým písmem, s tužkou, uložení se ukáže až po změně.
+            HStack(spacing: 8) {
+                TextField("Přezdívka", text: $name)
+                    .textContentType(.nickname)
+                    .font(.system(size: 26, weight: .black).width(.expanded))
+                    .kerning(-0.6)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .submitLabel(.done)
+                    .focused($nameFocused)
+                    .onSubmit(saveName)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+
+            Text(store.profile?.username.map { "@\($0)" } ?? "Přezdívka se ukazuje v zápasech")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.4))
+                .padding(.top, 4)
+
+            Group {
+                if changed {
+                    HStack(spacing: 10) {
+                        Button {
+                            name = store.profile?.name ?? ""
+                            nameFocused = false
+                        } label: {
+                            Text("Zrušit")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(Color(white: 0.16), in: Capsule())
+                        }
+                        Button {
+                            saveName()
+                            nameFocused = false
+                        } label: {
+                            Text("Uložit jméno")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Theme.onAccent)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(Theme.brand, in: Capsule())
+                        }
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        Button {
+                            store.tapHaptic()
+                            showAvatar = true
+                        } label: {
+                            Label("Změnit fotku", systemImage: "camera.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(Color(white: 0.16), in: Capsule())
+                        }
+                        if hasPhoto {
+                            Button {
+                                store.setAvatar(nil, id: nil)
+                                store.feedback()
+                            } label: {
+                                Label("Odebrat", systemImage: "trash")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Color(red: 1, green: 0.36, blue: 0.33))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(Color(red: 1, green: 0.36, blue: 0.33).opacity(0.14), in: Capsule())
+                            }
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 18)
+            .padding(.top, 22)
+            .padding(.bottom, 20)
+            .animation(.easeOut(duration: 0.18), value: changed)
         }
+        .frame(maxWidth: .infinity)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .padding(.horizontal, 20)
     }
 
     private func saveName() {
