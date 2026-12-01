@@ -12,6 +12,7 @@ struct RootView: View {
     var body: some View {
         ZStack {
             content
+                .environment(\.launchCovering, launching)
                 .overlay {
                     if hidesContentInBackground { PrivacyCover() }
                 }
@@ -273,3 +274,8 @@ private struct MatchTabAccessory: View {
     RootView().dartiqoPreview(PreviewSupport.store(activeMatch: true))
 }
 #endif
+
+extension EnvironmentValues {
+    /// Úvodní animace aplikace ještě překrývá obsah. Animace na obrazovce pod ní počkají.
+    @Entry var launchCovering = false
+}

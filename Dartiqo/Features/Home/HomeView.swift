@@ -1469,12 +1469,26 @@ private struct HomeDots: View {
     }
 }
 
-/// Barva značky nahoře: žlutá dolů přechází do černé, přes ni pomalu plují a dýchají dvě záře.
+/// Barva značky nahoře. Při prvním zobrazení se rozlije shora a rozsvítí se záře,
+/// pak tři záře pomalu plují každá jinam. Vodorovný a svislý pohyb mají různé délky cyklu,
+/// takže se dráhy nikdy přesně neopakují a nepůsobí to jako kyvadlo.
 private struct HomeHeroBackground: View {
     /// O kolik přesahuje nad začátek obsahu, pod horní lištu a stavový řádek.
     static let overhang: CGFloat = 130
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drift = false
+    @Environment(\.launchCovering) private var launchCovering
+
+    /// Úvod: barva a záře se objeví.
+    @State private var shown = false
+    @State private var glowsShown = false
+    /// Nezávislé osy pohybu, každá se svou délkou cyklu.
+    @State private var ax = false
+    @State private var ay = false
+    @State private var bx = false
+    @State private var by = false
+    @State private var cx = false
+    @State private var cy = false
+    @State private var breathe = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -1490,29 +1504,65 @@ private struct HomeHeroBackground: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-            // Oranžová záře vpravo: pomalu se posouvá a zvětšuje.
-            Circle()
-                .fill(Color(red: 1, green: 0.5, blue: 0.0).opacity(0.55))
-                .frame(width: 320, height: 320)
-                .blur(radius: 70)
-                .scaleEffect(drift ? 1.25 : 0.9)
-                .offset(x: drift ? 150 : 90, y: drift ? 150 : 60)
-            // Světlá záře vlevo: jde proti ní.
-            Circle()
-                .fill(Color(red: 1, green: 1, blue: 0.55).opacity(0.5))
-                .frame(width: 260, height: 260)
-                .blur(radius: 60)
-                .scaleEffect(drift ? 0.85 : 1.2)
-                .offset(x: drift ? -150 : -80, y: drift ? 40 : 140)
+            // Úvod: žlutá se rozleje shora dolů.
+            .scaleEffect(x: 1, y: shown ? 1 : 0.35, anchor: .top)
+            .opacity(shown ? 1 : 0)
+
+            // Oranžová záře: putuje vpravo nahoře mezi rohem a středem.
+            glow(Color(red: 1, green: 0.5, blue: 0.0).opacity(0.5), size: 320, blur: 70)
+                .scaleEffect(breathe ? 1.18 : 0.92)
+                .offset(x: ax ? 160 : 60, y: ay ? 170 : 40)
+            // Světle žlutá záře: kříží levou stranu šikmo dolů.
+            glow(Color(red: 1, green: 1, blue: 0.6).opacity(0.5), size: 270, blur: 60)
+                .scaleEffect(breathe ? 0.88 : 1.15)
+                .offset(x: bx ? -40 : -170, y: by ? 150 : 40)
+            // Tmavší jantarová záře: pomalu krouží uprostřed za pozdravem.
+            glow(Color(red: 0.95, green: 0.62, blue: 0.0).opacity(0.22), size: 280, blur: 80)
+                .offset(x: cx ? 80 : -90, y: cy ? 220 : 140)
         }
         .frame(height: 640)
         .frame(maxWidth: .infinity)
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) { drift = true }
+        // Úvod hraje, až když je obrazovka opravdu vidět, ne pod úvodní animací aplikace.
+        .onAppear { if !launchCovering { start() } }
+        .onChange(of: launchCovering) { _, covering in
+            if !covering { start() }
+        }
+    }
+
+    private func glow(_ color: Color, size: CGFloat, blur: CGFloat) -> some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .blur(radius: blur)
+            .scaleEffect(glowsShown ? 1 : 0.2)
+            .opacity(glowsShown ? 1 : 0)
+    }
+
+    private func start() {
+        guard !shown else { return }
+        if reduceMotion {
+            shown = true
+            glowsShown = true
+            return
+        }
+        withAnimation(.easeOut(duration: 1.1).delay(0.15)) { shown = true }
+        withAnimation(.spring(response: 1.5, dampingFraction: 0.78).delay(0.5)) { glowsShown = true }
+        // Po úvodu se rozjede volné plutí. Každá osa má jinou délku, dráhy se tak pořád mění.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1400))
+            func loop(_ duration: Double, _ change: @escaping () -> Void) {
+                withAnimation(.easeInOut(duration: duration).repeatForever(autoreverses: true)) { change() }
+            }
+            loop(9) { ax = true }
+            loop(13) { ay = true }
+            loop(11) { bx = true }
+            loop(7.5) { by = true }
+            loop(15) { cx = true }
+            loop(10) { cy = true }
+            loop(6) { breathe = true }
         }
     }
 }
