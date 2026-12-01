@@ -81,7 +81,7 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // Logo Dartiqo: šipka přiletí do D. Bíle, ať je vidět na žluté.
-                AnimatedLogo(size: 52)
+                AnimatedLogo(size: 40)
                     .accessibilityLabel("Dartiqo")
                     .accessibilityAddTraits(.isHeader)
             }
@@ -1971,7 +1971,7 @@ private struct CountingNumber: View, Animatable {
     }
 }
 
-/// Logo Dartiqo: nejdřív plné D, pak šipka přiletí zprava shora a zapíchne se dovnitř.
+/// Logo Dartiqo: D je na místě, šipka po načtení přiletí zprava shora a zapíchne se dovnitř.
 /// D se při dopadu lehce zhoupne a na místě šipky se objeví výřez jako v logu.
 private struct AnimatedLogo: View {
     var size: CGFloat
@@ -1998,9 +1998,8 @@ private struct AnimatedLogo: View {
                 }
                 .compositingGroup()
                 .foregroundStyle(.white)
-                .scaleEffect(dShown ? (kick ? 0.9 : 1) : 0.6)
+                .scaleEffect(kick ? 0.9 : 1)
                 .rotationEffect(.degrees(kick ? -6 : 0))
-                .opacity(dShown ? 1 : 0)
 
             // Letící šipka: jede po své ose z pravého horního rohu.
             Image("LogoDart")
@@ -2027,9 +2026,9 @@ private struct AnimatedLogo: View {
             flight = 1
             return
         }
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { dShown = true }
+        dShown = true
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: .milliseconds(250))
             withAnimation(.easeIn(duration: 0.32)) { flight = 1 } completion: {
                 landed = true
                 withAnimation(.spring(response: 0.18, dampingFraction: 0.5)) { kick = true }
