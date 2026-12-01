@@ -162,57 +162,116 @@ private struct PhoneBody: View {
 
     var body: some View {
         let k = size.height / 874
-        let width = size.width * 1.05
+        let width = size.width * 1.45
         let height = 640 * k
         let radius = 74 * k
+        let side = 24 * k
+        // Rezerva vlevo pro vystouplá tlačítka, jinak by je maska ořízla.
+        let room = 12 * k
         ZStack(alignment: .topLeading) {
-            // Rám: světlá hrana vlevo nahoře, tmavne dolů a doprava.
+            sideBand(width: width, height: height, radius: radius, side: side, k: k)
+                .offset(x: room)
+            front(width: width, height: height, radius: radius, k: k)
+                .offset(x: room + side)
+        }
+        .frame(width: width + side + room, height: height, alignment: .topLeading)
+        // Silnější natočení: levý bok je blíž, telefon ubíhá doprava do hloubky.
+        .rotation3DEffect(.degrees(26), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.5)
+        // Předloha: telefon dohasne těsně nad tečkami (~580 bodů).
+        .mask(
+            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 0.78)], startPoint: .top, endPoint: .bottom)
+        )
+        .offset(x: 40 * k, y: 83 * k)
+        // Telefon přesahuje obrazovku, ale nesmí roztáhnout rozložení stránky.
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Bok telefonu: kovový pás s anténním proužkem a vystouplými tlačítky.
+    private func sideBand(width: CGFloat, height: CGFloat, radius: CGFloat, side: CGFloat, k: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(
                     LinearGradient(
                         stops: [
-                            .init(color: Color(white: 0.42), location: 0),
-                            .init(color: Color(white: 0.16), location: 0.12),
-                            .init(color: Color(white: 0.07), location: 0.4),
+                            .init(color: Color(white: 0.30), location: 0),
+                            .init(color: Color(white: 0.17), location: 0.25),
+                            .init(color: Color(white: 0.09), location: 0.7),
+                            .init(color: Color(white: 0.05), location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: width, height: height)
+            // Světlá linka po délce boku.
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(colors: [Color(white: 0.7), Color(white: 0.35), Color(white: 0.12)], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1.2
+                )
+                .frame(width: width, height: height)
+            // Anténní proužek přes bok.
+            Rectangle()
+                .fill(Color.black.opacity(0.85))
+                .frame(width: side + 4 * k, height: 7 * k)
+                .offset(y: 148 * k)
+            // Akční tlačítko a hlasitost, vystouplé z boku.
+            sideButton(height: 70 * k, k: k)
+                .offset(x: -9 * k, y: 292 * k)
+            sideButton(height: 84 * k, k: k)
+                .offset(x: -9 * k, y: 398 * k)
+        }
+    }
+
+    private func sideButton(height: CGFloat, k: CGFloat) -> some View {
+        // Vystouplé tlačítko: světlá hrana zleva, tmavne k telefonu, odlesk nahoře.
+        Capsule()
+            .fill(
+                LinearGradient(colors: [Color(white: 0.62), Color(white: 0.32), Color(white: 0.14)], startPoint: .leading, endPoint: .trailing)
+            )
+            .overlay(
+                Capsule().fill(
+                    LinearGradient(colors: [.white.opacity(0.35), .clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
+                )
+            )
+            .overlay(
+                Capsule().strokeBorder(Color(white: 0.8).opacity(0.7), lineWidth: 1)
+            )
+            .frame(width: 14 * k, height: height)
+            .shadow(color: .black.opacity(0.7), radius: 3 * k, x: 2 * k)
+    }
+
+    /// Čelo telefonu: rám a tmavý displej.
+    private func front(width: CGFloat, height: CGFloat, radius: CGFloat, k: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color(white: 0.36), location: 0),
+                            .init(color: Color(white: 0.13), location: 0.12),
+                            .init(color: Color(white: 0.06), location: 0.4),
                             .init(color: Color(white: 0.04), location: 1)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
-            // Odlesk na hraně rámu.
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(
                     LinearGradient(colors: [Color(white: 0.75).opacity(0.9), Color(white: 0.3).opacity(0.4), .clear], startPoint: .topLeading, endPoint: .center),
                     lineWidth: 1.5
                 )
-            // Proužek antény na boku.
-            Rectangle()
-                .fill(Color.black.opacity(0.75))
-                .frame(width: 26 * k, height: 5 * k)
-                .offset(x: 0, y: 140 * k)
-            // Displej.
             RoundedRectangle(cornerRadius: radius - 12 * k, style: .continuous)
                 .fill(
-                    RadialGradient(colors: [Color(white: 0.11), Color(white: 0.03), .black], center: UnitPoint(x: 0.45, y: 0.3), startRadius: 0, endRadius: width * 0.75)
+                    RadialGradient(colors: [Color(white: 0.11), Color(white: 0.03), .black], center: UnitPoint(x: 0.4, y: 0.3), startRadius: 0, endRadius: width * 0.7)
                 )
                 .padding(12 * k)
-            // Tlačítka na levém boku.
-            VStack(spacing: 34 * k) {
-                Capsule().fill(Color(white: 0.2)).frame(width: 5 * k, height: 62 * k)
-                Capsule().fill(Color(white: 0.2)).frame(width: 5 * k, height: 80 * k)
-            }
-            .offset(x: -3 * k, y: 300 * k)
         }
         .frame(width: width, height: height)
-        .rotation3DEffect(.degrees(16), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.55)
-        // Předloha: telefon dohasne těsně nad tečkami (~580 bodů).
-        .mask(
-            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 0.78)], startPoint: .top, endPoint: .bottom)
-        )
-        .offset(x: 56 * k, y: 83 * k)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
