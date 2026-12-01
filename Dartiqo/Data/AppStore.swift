@@ -47,6 +47,8 @@ struct Profile: Codable, Identifiable {
     var accountID: Int?
     /// Poslední zápasové XP z webu. Chybí, dokud účet XP nepošle.
     var serverMatchXP: Int?
+    /// Zvolený avatar z nabídky (např. "hare"). U fotky z galerie a iniciál chybí.
+    var avatarID: String?
 }
 struct Friend: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -796,6 +798,13 @@ enum InactivityLock {
         if data.profiles[index].accountID != nil {
             DartiqoAccount.shared.pushLocalProfile(name: nil, photoJPEG: jpeg, clearPhoto: image == nil, store: self)
         }
+    }
+    /// Avatar z nabídky se ukládá jako profilová fotka, takže se dostane i na účet na webu.
+    /// Iniciály = žádná fotka. Fotka z galerie = vlastní obrázek bez `avatarID`.
+    func setAvatar(_ image: UIImage?, id: String?) {
+        guard let index = data.profiles.firstIndex(where: { $0.id == data.selectedProfile }) else { return }
+        data.profiles[index].avatarID = id
+        setPhoto(image)
     }
     func signOut() { data.selectedProfile = nil; save() }
 

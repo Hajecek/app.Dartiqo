@@ -1,0 +1,414 @@
+import SwiftUI
+import PhotosUI
+import UIKit
+
+/// Jedna volba avataru v nabídce.
+struct AvatarOption: Identifiable, Equatable {
+    enum Kind: Equatable {
+        /// Současná vlastní fotka.
+        case photo
+        /// Iniciály, tedy žádná fotka.
+        case initials
+        /// Vlastní obrázek z galerie.
+        case gallery
+        /// Kreslený avatar ze systémového symbolu.
+        case symbol(String)
+    }
+
+    var id: String
+    var kind: Kind
+    var title: String
+    var detail: String
+
+    /// Kreslené avatary. Ukládají se jako obrázek profilové fotky, takže je uvidí i web.
+    static let symbols: [AvatarOption] = [
+        AvatarOption(id: "hare", kind: .symbol("hare.fill"), title: "Rychlý zajíc", detail: "Tři šipky dřív, než se nadechneš"),
+        AvatarOption(id: "tortoise", kind: .symbol("tortoise.fill"), title: "Klidná želva", detail: "Pomalu, ale vždycky do dvojky"),
+        AvatarOption(id: "cat", kind: .symbol("cat.fill"), title: "Kočka na lovu", detail: "Číhá na každou šestnáctku"),
+        AvatarOption(id: "dog", kind: .symbol("dog.fill"), title: "Věrný pes", detail: "Hraje každý večer, za každého počasí"),
+        AvatarOption(id: "bird", kind: .symbol("bird.fill"), title: "Orlí oko", detail: "Vidí trojitou dvacítku i potmě"),
+        AvatarOption(id: "fish", kind: .symbol("fish.fill"), title: "Velká ryba", detail: "Hraje jen o velké body"),
+        AvatarOption(id: "lizard", kind: .symbol("lizard.fill"), title: "Chameleon", detail: "Přizpůsobí se každé hře"),
+        AvatarOption(id: "bear", kind: .symbol("teddybear.fill"), title: "Medvěd", detail: "Silné ruce, klidná hlava"),
+        AvatarOption(id: "ladybug", kind: .symbol("ladybug.fill"), title: "Beruška", detail: "Nosí štěstí do rozhodujícího legu")
+    ]
+}
+
+/// Plovoucí karta „Vyber si avatar“: karusel avatarů, uložení a náhodný výběr zatřesením.
+struct AvatarPicker: View {
+    @EnvironmentObject private var store: AppStore
+    @Binding var isPresented: Bool
+    @State private var index = 0
+    @State private var shown = false
+    @GestureState private var drag: CGFloat = 0
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var showingLibrary = false
+    /// Obrázek vybraný z galerie, zatím neuložený.
+    @State private var picked: UIImage?
+    @State private var saving = false
+
+    private var options: [AvatarOption] {
+        var list: [AvatarOption] = []
+        let hasOwnPhoto = store.profile?.photoJPEG != nil && store.profile?.avatarID == nil
+        if hasOwnPhoto {
+            list.append(AvatarOption(id: "photo", kind: .photo, title: "Tvoje fotka", detail: "Současná profilová fotka"))
+        }
+        list.append(AvatarOption(id: "initials", kind: .initials, title: "Iniciály", detail: "První písmena tvého jména"))
+        list.append(AvatarOption(id: "gallery", kind: .gallery, title: "Z galerie", detail: "Vyber si vlastní fotku"))
+        return list + AvatarOption.symbols
+    }
+
+    private var selected: AvatarOption { options[min(index, options.count - 1)] }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack(alignment: .bottom) {
+                // Rozmazané a ztmavené pozadí profilu.
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Color.black.opacity(0.45))
+                    .ignoresSafeArea()
+                    .opacity(shown ? 1 : 0)
+                    .onTapGesture { close() }
+                    .accessibilityHidden(true)
+
+                card(width: size.width)
+                    .padding(.horizontal, 9)
+                    .padding(.bottom, 9)
+                    .offset(y: shown ? 0 : 560)
+            }
+            .ignoresSafeArea()
+        }
+        .background(ShakeDetector { randomize() })
+        .photosPicker(isPresented: $showingLibrary, selection: $pickerItem, matching: .images)
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data) else { return }
+                picked = image
+                if let gallery = options.firstIndex(where: { $0.kind == .gallery }) {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { index = gallery }
+                }
+            }
+        }
+        .onAppear {
+            index = startIndex
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.86)) { shown = true }
+        }
+        .sensoryFeedback(.selection, trigger: index)
+    }
+
+    /// Výchozí volba: to, co má hráč teď nastavené.
+    private var startIndex: Int {
+        let list = options
+        if let id = store.profile?.avatarID, let match = list.firstIndex(where: { $0.id == id }) { return match }
+        if store.profile?.photoJPEG != nil, let photo = list.firstIndex(where: { $0.kind == .photo }) { return photo }
+        return list.firstIndex { $0.kind == .initials } ?? 0
+    }
+
+    // MARK: Karta
+
+    private func card(width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Vyber si avatar")
+                    .font(.system(size: 25, weight: .black).width(.expanded))
+                    .kerning(-0.8)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 12)
+                Button {
+                    close()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(Color(white: 0.22), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Zavřít")
+            }
+            .padding(.leading, 22)
+            .padding(.trailing, 16)
+            .padding(.top, 22)
+
+            carousel(width: width - 18)
+                .frame(height: 190)
+                .padding(.top, 34)
+
+            ZStack {
+                VStack(spacing: 8) {
+                    Text(selected.title.uppercased())
+                        .font(.system(size: 26, weight: .black).width(.expanded))
+                        .kerning(-0.6)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                    Text(selected.detail)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                }
+                .padding(.horizontal, 28)
+                .id(selected.id)
+                .transition(.asymmetric(
+                    insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.08)),
+                    removal: .opacity.animation(.easeIn(duration: 0.08))
+                ))
+            }
+            .frame(height: 104, alignment: .top)
+            .padding(.top, 26)
+
+            Button(action: primaryAction) {
+                Text(primaryTitle)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color.white, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(saving)
+            .padding(.horizontal, 18)
+            .padding(.top, 18)
+
+            Text("Zatřes telefonem pro náhodný výběr")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.4))
+                .padding(.top, 16)
+                .padding(.bottom, 30)
+        }
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 46, style: .continuous)
+                .fill(Color(white: 0.09))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 46, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
+        )
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var primaryTitle: String {
+        if saving { return "Ukládám…" }
+        if selected.kind == .gallery && picked == nil { return "Vybrat z galerie" }
+        return "Uložit"
+    }
+
+    // MARK: Karusel
+
+    private func carousel(width: CGFloat) -> some View {
+        let spacing: CGFloat = 142
+        let list = options
+        let position = CGFloat(index) - drag / spacing
+        return ZStack {
+            ForEach(Array(list.enumerated()), id: \.element.id) { offset, option in
+                let distance = CGFloat(offset) - position
+                if abs(distance) < 2.4 {
+                    let focus = max(0, 1 - abs(distance))
+                    AvatarFace(option: option, focus: focus, picked: picked)
+                        .offset(x: distance * spacing)
+                        .zIndex(Double(focus))
+                        .onTapGesture {
+                            if offset == index, option.kind == .gallery {
+                                showingLibrary = true
+                            } else {
+                                withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { index = offset }
+                            }
+                        }
+                }
+            }
+        }
+        .frame(width: width)
+        .clipped()
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture()
+                .updating($drag) { value, state, _ in state = value.translation.width }
+                .onEnded { value in
+                    let moved = -value.predictedEndTranslation.width / spacing
+                    let step = moved > 0.3 ? 1 : (moved < -0.3 ? -1 : 0)
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
+                        index = max(0, min(list.count - 1, index + step))
+                    }
+                }
+        )
+        .animation(.spring(response: 0.4, dampingFraction: 0.86), value: index)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Avatar \(selected.title)")
+        .accessibilityAdjustableAction { adjustment in
+            let next = adjustment == .increment ? index + 1 : index - 1
+            if list.indices.contains(next) { index = next }
+        }
+    }
+
+    // MARK: Akce
+
+    private func primaryAction() {
+        let option = selected
+        switch option.kind {
+        case .photo:
+            close()
+        case .initials:
+            store.setAvatar(nil, id: nil)
+            store.tapHaptic(.medium)
+            close()
+        case .gallery:
+            guard let picked else {
+                showingLibrary = true
+                return
+            }
+            store.setAvatar(picked, id: nil)
+            store.tapHaptic(.medium)
+            close()
+        case .symbol(let name):
+            saving = true
+            let image = AvatarArtwork.render(symbol: name)
+            store.setAvatar(image, id: option.id)
+            store.tapHaptic(.medium)
+            saving = false
+            close()
+        }
+    }
+
+    /// Zatřesení vybere náhodný kreslený avatar.
+    private func randomize() {
+        let list = options
+        let candidates = list.indices.filter {
+            if case .symbol = list[$0].kind { return $0 != index }
+            return false
+        }
+        guard let next = candidates.randomElement() else { return }
+        store.tapHaptic(.heavy)
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { index = next }
+    }
+
+    private func close() {
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.9)) {
+            shown = false
+        } completion: {
+            isPresented = false
+        }
+    }
+}
+
+/// Avatar v karuselu: vybraný je velký v tmavém kruhu, sousedé jen šedá kresba.
+private struct AvatarFace: View {
+    @EnvironmentObject private var store: AppStore
+    var option: AvatarOption
+    /// 1 = vybraný uprostřed, 0 = soused.
+    var focus: CGFloat
+    var picked: UIImage?
+
+    private let circle: CGFloat = 142
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(
+                    RadialGradient(colors: [Color(white: 0.24), Color(white: 0.15)], center: UnitPoint(x: 0.4, y: 0.3), startRadius: 0, endRadius: circle * 0.7)
+                )
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                .shadow(color: .black.opacity(0.55), radius: 18, y: 12)
+                .frame(width: circle, height: circle)
+                .opacity(focus)
+                .scaleEffect(0.6 + 0.4 * focus)
+            content
+        }
+        .frame(width: circle, height: circle)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        let tint = Color(white: 0.55 + 0.45 * focus)
+        switch option.kind {
+        case .photo:
+            if let image = ProfilePhoto.image(store.profile?.photoJPEG) {
+                photo(image)
+            }
+        case .gallery:
+            if let picked {
+                photo(picked)
+            } else {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 34 + 22 * focus, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
+        case .initials:
+            Text(ProfileBadge.initials(store.profile?.name))
+                .font(.system(size: 30 + 30 * focus, weight: .black).width(.expanded))
+                .kerning(-1)
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(width: circle * (0.45 + 0.4 * focus))
+        case .symbol(let name):
+            Image(systemName: name)
+                .font(.system(size: 34 + 30 * focus, weight: .semibold))
+                .foregroundStyle(tint)
+        }
+    }
+
+    private func photo(_ image: UIImage) -> some View {
+        let side = 54 + (circle - 54) * focus
+        return Image(uiImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: side, height: side)
+            .clipShape(Circle())
+            .saturation(0.4 + 0.6 * focus)
+            .opacity(0.6 + 0.4 * focus)
+    }
+}
+
+/// Obrázek kresleného avataru pro profilovou fotku: bílý symbol na tmavém kruhu.
+@MainActor
+enum AvatarArtwork {
+    static func render(symbol: String) -> UIImage? {
+        let view = ZStack {
+            RadialGradient(colors: [Color(white: 0.26), Color(white: 0.12)], center: UnitPoint(x: 0.4, y: 0.3), startRadius: 0, endRadius: 360)
+            Image(systemName: symbol)
+                .font(.system(size: 230, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: 512, height: 512)
+        .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        return renderer.uiImage
+    }
+}
+
+/// Zachytí zatřesení telefonem.
+private struct ShakeDetector: UIViewRepresentable {
+    var onShake: () -> Void
+
+    func makeUIView(context: Context) -> ShakeView {
+        let view = ShakeView()
+        view.onShake = onShake
+        return view
+    }
+
+    func updateUIView(_ uiView: ShakeView, context: Context) {
+        uiView.onShake = onShake
+    }
+
+    final class ShakeView: UIView {
+        var onShake: (() -> Void)?
+        override var canBecomeFirstResponder: Bool { true }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { DispatchQueue.main.async { self.becomeFirstResponder() } }
+        }
+        override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+            if motion == .motionShake { onShake?() }
+        }
+    }
+}

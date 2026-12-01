@@ -23,6 +23,8 @@ struct ProfileView: View {
     /// Záblesk teček kolem avataru, který se pak rozplyne do stran.
     /// Po rozsvícení od avataru pravidelně odjíždí vlna rozsvícených teček.
     @State private var pulsing = false
+    /// Výběr avataru po klepnutí na fotku.
+    @State private var showAvatar = false
     /// Čísla do řádků, spočítaná jednou při otevření.
     @State private var summary: ProfileSummary?
 
@@ -36,7 +38,11 @@ struct ProfileView: View {
                 VStack(spacing: 0) {
                     ProfileHero(
                         lit: lit,
-                        pulsing: pulsing && zoom.rootVisible && !zoom.dragging
+                        pulsing: pulsing && zoom.rootVisible && !zoom.dragging,
+                        onAvatarTap: {
+                            store.tapHaptic()
+                            showAvatar = true
+                        }
                     )
                         .padding(.bottom, 34)
                     ProfileRows(summary: summary ?? zoom.summary ?? .empty)
@@ -53,8 +59,15 @@ struct ProfileView: View {
             }
             .scrollDisabled(zoom.dragging)
             .simultaneousGesture(dismissDrag)
+
+            if showAvatar {
+                AvatarPicker(isPresented: $showAvatar)
+                    .zIndex(10)
+            }
         }
         .coordinateSpace(.named(ProfileDotGrid.space))
+        // Zavírací X profilu se při výběru avataru schová za rozmazané pozadí.
+        .onChange(of: showAvatar) { _, open in zoom.rootVisible = !open }
         .toolbarVisibility(.hidden, for: .navigationBar)
         .onAppear {
             zoom.rootVisible = true
@@ -125,10 +138,20 @@ struct ProfileView: View {
 
 // MARK: - Hlavička
 
+/// Fotka se při stisku lehce zmáčkne, ať je vidět, že jde klepnout.
+private struct AvatarPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
 private struct ProfileHero: View {
     @EnvironmentObject private var store: AppStore
     var lit: Bool
     var pulsing: Bool
+    var onAvatarTap: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -137,7 +160,12 @@ private struct ProfileHero: View {
                 ProfileDotPulse(active: pulsing, hole: 0)
                     .frame(width: 680, height: 680)
                     .frame(width: 110, height: 110)
-                ProfileGlassBadge(size: 110, lit: lit)
+                Button(action: onAvatarTap) {
+                    ProfileGlassBadge(size: 110, lit: lit)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(AvatarPressStyle())
+                .accessibilityLabel("Změnit avatar")
             }
             .padding(.bottom, 32)
             Text(store.profile?.name ?? "Hráč")
