@@ -191,44 +191,139 @@ struct HomeView: View {
         store.showProfile = true
     }
 
-    /// Další části aplikace jako samostatné dlaždice ve dvou sloupcích.
+    /// Další části aplikace jako mozaika buněk ve stylu karet profilu.
     private var moreGroup: some View {
         let tasks = TrainingDaily.tasks(in: store.trainingHistory, profile: store.profile?.id)
         let done = tasks.filter(\.done).count
         let streak = store.trainingStreak
-        let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 12) {
             Text("DALŠÍ")
                 .font(.system(size: 13, weight: .semibold))
                 .kerning(1.2)
                 .foregroundStyle(.white.opacity(0.42))
-                .padding(.horizontal, 25)
-                .padding(.bottom, 12)
-            LazyVGrid(columns: columns, spacing: 12) {
-                NavigationLink { TrainingCenterView() } label: {
-                    HomeTile(symbol: "scope", title: "Trénovat", detail: "Přesnost a rekordy")
-                }
-                Button { showOnline = true } label: {
-                    HomeTile(symbol: "globe", title: "Online", detail: "Lobby a kamarádi")
-                }
-                NavigationLink { CareerHomeView() } label: {
-                    HomeTile(symbol: "trophy.fill", title: "Kariéra", detail: "Až po Tour Card")
-                }
-                Button { preview = .tournaments } label: {
-                    HomeTile(symbol: "flag.2.crossed.fill", title: "Turnaje", detail: "Už brzy", locked: true)
-                }
-                Button { showDaily = true } label: {
-                    HomeTile(symbol: "flag.fill", title: "Denní výzva", detail: tasks.isEmpty ? "Dnes nic" : "\(done) z \(tasks.count) splněno",
-                             progress: tasks.isEmpty ? nil : Double(done) / Double(tasks.count))
-                }
-                Button { showStreak = true } label: {
-                    HomeTile(symbol: "flame.fill", title: "Série", detail: streak == 0 ? "Začni dnes" : "\(trainingDayCount(streak)) v řadě",
-                             value: streak > 0 ? "\(streak)" : nil)
+                .padding(.horizontal, 5)
+
+            NavigationLink { TrainingCenterView() } label: {
+                HomeCell(symbol: "scope", label: "TRÉNINK") {
+                    HStack(alignment: .bottom) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Trénovat")
+                                .font(.system(size: 26, weight: .black).width(.expanded))
+                                .kerning(-0.8)
+                                .foregroundStyle(.white)
+                            Text("Přesnost, výzvy a rekordy")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "target")
+                            .font(.system(size: 54, weight: .light))
+                            .foregroundStyle(Theme.brand.opacity(0.9))
+                            .accessibilityHidden(true)
+                    }
                 }
             }
-            .buttonStyle(HomePressStyle())
-            .padding(.horizontal, 20)
+
+            HStack(alignment: .top, spacing: 12) {
+                Button { showDaily = true } label: {
+                    HomeCell(symbol: "flag.fill", label: "VÝZVA") {
+                        HStack(spacing: 12) {
+                            HomeRing(progress: tasks.isEmpty ? 0 : Double(done) / Double(tasks.count))
+                                .frame(width: 52, height: 52)
+                                .overlay {
+                                    Text(tasks.isEmpty ? "—" : "\(done)/\(tasks.count)")
+                                        .font(.system(size: 14, weight: .heavy))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white)
+                                }
+                            Text("Denní\nvýzva")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+                Button { showStreak = true } label: {
+                    HomeCell(symbol: "flame.fill", label: "SÉRIE") {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(streak)")
+                                .font(.system(size: 40, weight: .black).width(.expanded))
+                                .monospacedDigit()
+                                .foregroundStyle(streak > 0 ? Theme.brand : .white)
+                            Text(streak == 1 ? "den" : (2...4).contains(streak) ? "dny" : "dní")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 12) {
+                Button { showOnline = true } label: {
+                    HomeCell(symbol: "globe", label: "ONLINE") {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Hrát online")
+                                .font(.system(size: 18, weight: .heavy).width(.expanded))
+                                .kerning(-0.4)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            Text("Lobby a kamarádi")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(0.45))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                NavigationLink { CareerHomeView() } label: {
+                    HomeCell(symbol: "trophy.fill", label: "KARIÉRA") {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Kariéra")
+                                .font(.system(size: 18, weight: .heavy).width(.expanded))
+                                .kerning(-0.4)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text("Až po Tour Card")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(0.45))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            Button { preview = .tournaments } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "flag.2.crossed.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.5))
+                    Text("Turnaje")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                    Spacer()
+                    Text("BRZY")
+                        .font(.system(size: 12, weight: .bold))
+                        .kerning(1)
+                        .foregroundStyle(Theme.onAccent)
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .background(Theme.brand, in: Capsule())
+                }
+                .padding(.horizontal, 18)
+                .frame(height: 58)
+                .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .accessibilityLabel("Turnaje, brzy")
         }
+        .buttonStyle(HomePressStyle())
+        .padding(.horizontal, 20)
     }
 
     private var profileRow: some View {
@@ -1642,85 +1737,56 @@ private struct HomeActivityCard: View {
     }
 }
 
-/// Dlaždice na domovské obrazovce: ikona ve žlutém kruhu, název, popis, velká vybledlá ikona v rohu.
-private struct HomeTile: View {
+/// Buňka ve stylu karet profilu: žlutá ikona a štítek nahoře, šipka vpravo, obsah dole.
+private struct HomeCell<Content: View>: View {
     var symbol: String
-    var title: String
-    var detail: String
-    var value: String? = nil
-    var progress: Double? = nil
-    var locked = false
+    var label: String
+    @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
                 Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(locked ? .white.opacity(0.6) : Theme.onAccent)
-                    .frame(width: 42, height: 42)
-                    .background(locked ? AnyShapeStyle(Color.white.opacity(0.1)) : AnyShapeStyle(Theme.brand), in: Circle())
-                Spacer(minLength: 4)
-                if locked {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.5))
-                } else if let value {
-                    Text(value)
-                        .font(.system(size: 26, weight: .black).width(.expanded))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.brand)
-                }
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                Text(label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Image(systemName: "arrowtriangle.right.fill")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.white.opacity(0.5))
             }
-            Spacer(minLength: 18)
-            Text(title)
-                .font(.system(size: 19, weight: .heavy).width(.expanded))
-                .kerning(-0.4)
-                .foregroundStyle(locked ? .white.opacity(0.6) : .white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(detail)
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.45))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.top, 2)
-            if let progress {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.1))
-                        Capsule().fill(Theme.brand)
-                            .frame(width: progress == 0 ? 0 : max(5, proxy.size.width * progress))
-                    }
-                }
-                .frame(height: 4)
-                .padding(.top, 10)
-            }
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(16)
-        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 156, alignment: .topLeading)
-        .background {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(
-                    LinearGradient(colors: [Color(white: 0.12), Color(white: 0.07)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                )
-                // Velká vybledlá ikona v rohu. Pevný rámeček, ať nikdy neroztáhne dlaždici.
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: symbol)
-                        .resizable()
-                        .scaledToFit()
-                        .fontWeight(.bold)
-                        .foregroundStyle(Color.white.opacity(0.04))
-                        .frame(width: 96, height: 96)
-                        .offset(x: 18, y: 16)
-                }
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
-            )
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(18)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.05), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Kroužek postupu denní výzvy.
+private struct HomeRing: View {
+    var progress: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.1), lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: max(0.001, min(1, progress)))
+                .stroke(Theme.brand, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .opacity(progress > 0 ? 1 : 0)
+        }
     }
 }
 
