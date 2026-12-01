@@ -39,6 +39,9 @@ struct AppIconPicker: View {
     @State private var error: String?
 
     private var icons: [DartiqoIcon] { DartiqoIcon.all }
+
+    /// Číslo ve widgetu na displeji: průměr hráče se dvěma desetinnými místy.
+    private var averageValue: String { String(format: "%.2f", store.average) }
     private var selected: DartiqoIcon { icons.first { $0.id == selection } ?? icons[0] }
 
     /// Rozložení podle předlohy, v bodech na obrazovce vysoké 874 bodů. Na jiných výškách se škáluje.
@@ -47,13 +50,13 @@ struct AppIconPicker: View {
             let size = proxy.size
             let k = size.height / 874
             ZStack(alignment: .topLeading) {
-                PhoneBody(size: size)
+                PhoneBody(size: size, value: averageValue)
                 IconCarousel(icons: icons, selection: $selection, size: size)
                     // Ikony jsou jen na displeji telefonu, vlevo za rámem mizí.
                     .mask(
-                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.3), .init(color: .black, location: 0.36)], startPoint: .leading, endPoint: .trailing)
+                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 112 / 402), .init(color: .black, location: 135 / 402)], startPoint: .leading, endPoint: .trailing)
                     )
-                    .position(x: size.width / 2, y: 322 * k)
+                    .position(x: size.width / 2, y: 314 * k)
                 dots
                     .position(x: size.width / 2, y: 593 * k)
                 VStack(spacing: 0) {
@@ -117,7 +120,7 @@ struct AppIconPicker: View {
                     .foregroundStyle(.white)
             }
             .padding(.horizontal, 16)
-            .frame(height: 34)
+            .frame(height: 30)
             .background(Color(white: 0.09), in: Capsule())
         } else {
             Button {
@@ -127,7 +130,7 @@ struct AppIconPicker: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 20)
-                    .frame(height: 34)
+                    .frame(height: 30)
                     .background(Theme.brand, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -155,123 +158,147 @@ struct AppIconPicker: View {
     }
 }
 
-/// Telefon z předlohy: titanový rám natočený do perspektivy, tlačítka na levém boku,
-/// velký zaoblený roh, přesahuje doprava a nahoru a dole mizí do tmy.
+/// Telefon z předlohy, kreslený přímo v souřadnicích obrazovky 402 × 874 bodů (na jiných rozměrech se škáluje).
+/// Rozměry a jasy jsou změřené z předlohy: bok 55–74, horní hrana 84, displej od 102/100, roh ~112,
+/// anténa 224–240, tlačítka 390–450 a od 515, telefon dohasíná mezi 450 a 600.
 private struct PhoneBody: View {
     var size: CGSize
+    var value: String
 
     var body: some View {
-        let k = size.height / 874
-        let width = size.width * 1.45
-        let height = 640 * k
-        let radius = 74 * k
-        let side = 24 * k
-        // Rezerva vlevo pro vystouplá tlačítka, jinak by je maska ořízla.
-        let room = 12 * k
+        let kx = size.width / 402
+        let ky = size.height / 874
         ZStack(alignment: .topLeading) {
-            sideBand(width: width, height: height, radius: radius, side: side, k: k)
-                .offset(x: room)
-            front(width: width, height: height, radius: radius, k: k)
-                .offset(x: room + side)
+            Canvas { context, _ in
+                func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+                    CGRect(x: x * kx, y: y * ky, width: w * kx, height: h * ky)
+                }
+                func gray(_ v: Double) -> Color { Color(white: v) }
+                func xLoc(_ x: CGFloat) -> CGFloat { (x - 55) / 347 }
+
+                // Bok a horní hrana: kov se světlou linkou u x 70, roh světlý, doprava tmavne.
+                let body = Path(roundedRect: rect(55, 84, 440, 720), cornerRadius: 112 * kx, style: .continuous)
+                context.fill(body, with: .linearGradient(
+                    Gradient(stops: [
+                        .init(color: gray(0.32), location: xLoc(55)),
+                        .init(color: gray(0.44), location: xLoc(59)),
+                        .init(color: gray(0.47), location: xLoc(66)),
+                        .init(color: gray(0.58), location: xLoc(70)),
+                        .init(color: gray(0.4), location: xLoc(74)),
+                        .init(color: gray(0.46), location: xLoc(95)),
+                        .init(color: gray(0.27), location: xLoc(140)),
+                        .init(color: gray(0.15), location: xLoc(200)),
+                        .init(color: gray(0.04), location: xLoc(300)),
+                        .init(color: gray(0), location: 1)
+                    ]),
+                    startPoint: CGPoint(x: 55 * kx, y: 0),
+                    endPoint: CGPoint(x: 402 * kx, y: 0)
+                ))
+                // Roh a horní hrana jsou v předloze tmavší než rovný bok (~0,25 proti 0,5).
+                context.drawLayer { layer in
+                    layer.clip(to: body)
+                    layer.fill(Path(rect(55, 84, 440, 130)), with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: .black.opacity(0.55), location: 0),
+                            .init(color: .black.opacity(0.45), location: 0.4),
+                            .init(color: .clear, location: 1)
+                        ]),
+                        startPoint: CGPoint(x: 0, y: 84 * ky),
+                        endPoint: CGPoint(x: 0, y: 214 * ky)
+                    ))
+                }
+                // Tenký odlesk na vnitřní hraně rámu, nejsilnější v rohu, doprava mizí.
+                let rim = Path(roundedRect: rect(70, 86, 430, 720), cornerRadius: 106 * kx, style: .continuous)
+                context.stroke(rim, with: .linearGradient(
+                    Gradient(stops: [
+                        .init(color: gray(0.6), location: 0),
+                        .init(color: gray(0.5), location: (140 - 70) / 332),
+                        .init(color: gray(0.15), location: (200 - 70) / 332),
+                        .init(color: .clear, location: 1)
+                    ]),
+                    startPoint: CGPoint(x: 70 * kx, y: 0),
+                    endPoint: CGPoint(x: 402 * kx, y: 0)
+                ), lineWidth: 2 * kx)
+                // Anténní proužek přes bok.
+                context.fill(Path(rect(55, 224, 20, 16)), with: .color(.black.opacity(0.43)))
+
+                // Čelní sklo a tmavý rámeček kolem displeje.
+                let front = Path(roundedRect: rect(74, 88, 420, 716), cornerRadius: 100 * kx, style: .continuous)
+                context.fill(front, with: .color(gray(0.012)))
+                context.stroke(front, with: .color(.black), lineWidth: 1.5 * kx)
+
+                // Displej: skoro černý, vlevo nahoře rozsvícený na ~0,10.
+                let screen = Path(roundedRect: rect(102, 100, 400, 700), cornerRadius: 78 * kx, style: .continuous)
+                context.fill(screen, with: .color(gray(0.006)))
+                context.drawLayer { layer in
+                    layer.clip(to: screen)
+                    layer.fill(Path(rect(102, 100, 160, 400)), with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: gray(0.08), location: 0),
+                            .init(color: gray(0.08), location: (150 - 102) / 160),
+                            .init(color: gray(0.08).opacity(0.25), location: (185 - 102) / 160),
+                            .init(color: .clear, location: (230 - 102) / 160)
+                        ]),
+                        startPoint: CGPoint(x: 102 * kx, y: 0),
+                        endPoint: CGPoint(x: 262 * kx, y: 0)
+                    ))
+                    layer.blendMode = .destinationIn
+                    layer.fill(Path(rect(102, 100, 160, 400)), with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: (370 - 100) / 400),
+                            .init(color: .black.opacity(0.3), location: (420 - 100) / 400),
+                            .init(color: .clear, location: (470 - 100) / 400)
+                        ]),
+                        startPoint: CGPoint(x: 0, y: 100 * ky),
+                        endPoint: CGPoint(x: 0, y: 500 * ky)
+                    ))
+                }
+
+                // Tlačítka na boku: vystouplý kov s tmavou drážkou u těla.
+                context.fill(Path(rect(64.5, 388, 4, 64)), with: .color(gray(0.02)))
+                context.fill(Path(roundedRect: rect(55, 390, 9, 60), cornerRadius: 4.5 * kx), with: .linearGradient(
+                    Gradient(colors: [gray(0.48), gray(0.42), gray(0.3)]),
+                    startPoint: CGPoint(x: 0, y: 390 * ky),
+                    endPoint: CGPoint(x: 0, y: 450 * ky)
+                ))
+                context.fill(Path(rect(66.5, 513, 3.5, 120)), with: .color(gray(0.02)))
+                context.fill(Path(roundedRect: rect(58, 515, 8, 120), cornerRadius: 4 * kx), with: .color(gray(0.36)))
+            }
+
+            // Widget s velkým číslem: tvůj průměr.
+            ZStack {
+                RoundedRectangle(cornerRadius: 12 * kx, style: .continuous)
+                    .fill(
+                        LinearGradient(colors: [Color(white: 0.03), Color(white: 0.0)], startPoint: .leading, endPoint: .trailing)
+                    )
+                Text(value)
+                    .font(.system(size: 54 * ky, weight: .light, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .kerning(-1)
+                    .position(x: (281 - 168) * kx, y: 40 * ky)
+            }
+            .frame(width: 260 * kx, height: 80 * ky)
+            .offset(x: 168 * kx, y: 125 * ky)
         }
-        .frame(width: width + side + room, height: height, alignment: .topLeading)
-        // Silnější natočení: levý bok je blíž, telefon ubíhá doprava do hloubky.
-        .rotation3DEffect(.degrees(26), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.5)
-        // Předloha: telefon dohasne těsně nad tečkami (~580 bodů).
-        .mask(
-            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 0.78)], startPoint: .top, endPoint: .bottom)
-        )
-        .offset(x: 40 * k, y: 83 * k)
-        // Telefon přesahuje obrazovku, ale nesmí roztáhnout rozložení stránky.
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // Celý telefon dohasíná jako v předloze: plný do ~450, na 500 asi 60 %, na 600 nic.
+        .mask(
+            LinearGradient(
+                stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: 450 / 874),
+                    .init(color: .black.opacity(0.6), location: 500 / 874),
+                    .init(color: .black.opacity(0.3), location: 550 / 874),
+                    .init(color: .clear, location: 600 / 874)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-
-    /// Bok telefonu: kovový pás s anténním proužkem a vystouplými tlačítky.
-    private func sideBand(width: CGFloat, height: CGFloat, radius: CGFloat, side: CGFloat, k: CGFloat) -> some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color(white: 0.30), location: 0),
-                            .init(color: Color(white: 0.17), location: 0.25),
-                            .init(color: Color(white: 0.09), location: 0.7),
-                            .init(color: Color(white: 0.05), location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: width, height: height)
-            // Světlá linka po délce boku.
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(colors: [Color(white: 0.7), Color(white: 0.35), Color(white: 0.12)], startPoint: .top, endPoint: .bottom),
-                    lineWidth: 1.2
-                )
-                .frame(width: width, height: height)
-            // Anténní proužek přes bok.
-            Rectangle()
-                .fill(Color.black.opacity(0.85))
-                .frame(width: side + 4 * k, height: 7 * k)
-                .offset(y: 148 * k)
-            // Akční tlačítko a hlasitost, vystouplé z boku.
-            sideButton(height: 70 * k, k: k)
-                .offset(x: -9 * k, y: 292 * k)
-            sideButton(height: 84 * k, k: k)
-                .offset(x: -9 * k, y: 398 * k)
-        }
-    }
-
-    private func sideButton(height: CGFloat, k: CGFloat) -> some View {
-        // Vystouplé tlačítko: světlá hrana zleva, tmavne k telefonu, odlesk nahoře.
-        Capsule()
-            .fill(
-                LinearGradient(colors: [Color(white: 0.62), Color(white: 0.32), Color(white: 0.14)], startPoint: .leading, endPoint: .trailing)
-            )
-            .overlay(
-                Capsule().fill(
-                    LinearGradient(colors: [.white.opacity(0.35), .clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
-                )
-            )
-            .overlay(
-                Capsule().strokeBorder(Color(white: 0.8).opacity(0.7), lineWidth: 1)
-            )
-            .frame(width: 14 * k, height: height)
-            .shadow(color: .black.opacity(0.7), radius: 3 * k, x: 2 * k)
-    }
-
-    /// Čelo telefonu: rám a tmavý displej.
-    private func front(width: CGFloat, height: CGFloat, radius: CGFloat, k: CGFloat) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color(white: 0.36), location: 0),
-                            .init(color: Color(white: 0.13), location: 0.12),
-                            .init(color: Color(white: 0.06), location: 0.4),
-                            .init(color: Color(white: 0.04), location: 1)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(colors: [Color(white: 0.75).opacity(0.9), Color(white: 0.3).opacity(0.4), .clear], startPoint: .topLeading, endPoint: .center),
-                    lineWidth: 1.5
-                )
-            RoundedRectangle(cornerRadius: radius - 12 * k, style: .continuous)
-                .fill(
-                    RadialGradient(colors: [Color(white: 0.11), Color(white: 0.03), .black], center: UnitPoint(x: 0.4, y: 0.3), startRadius: 0, endRadius: width * 0.7)
-                )
-                .padding(12 * k)
-        }
-        .frame(width: width, height: height)
     }
 }
 
@@ -291,10 +318,10 @@ private struct IconCarousel: View {
             ForEach(Array(icons.enumerated()), id: \.element.id) { offset, icon in
                 let distance = CGFloat(offset) - position
                 if abs(distance) < 2.2 {
-                    GlossyIcon(icon: icon, side: 94 * k)
-                        .scaleEffect(1 - min(1, abs(distance)) * 0.06)
-                        .blur(radius: min(1, abs(distance)) * 7)
-                        .opacity(1 - min(1, abs(distance)) * 0.45)
+                    // Předloha: soused je o ~10 % menší a rozostřený, ale stejně jasný.
+                    GlossyIcon(icon: icon, side: 96 * k)
+                        .scaleEffect(1 - min(1, abs(distance)) * 0.1)
+                        .blur(radius: min(1, abs(distance)) * 5)
                         .offset(x: distance * spacing)
                         .zIndex(-Double(abs(distance)))
                 }
@@ -334,7 +361,7 @@ private struct GlossyIcon: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: side * 0.225, style: .continuous)
-        VStack(spacing: side * 0.13) {
+        VStack(spacing: side * 0.125) {
             Image(icon.preview)
                 .resizable()
                 .scaledToFill()
@@ -361,9 +388,10 @@ private struct GlossyIcon: View {
                 .shadow(color: .black.opacity(0.7), radius: side * 0.12, y: side * 0.1)
             Text("Dartiqo")
                 .font(.system(size: side * 0.19, weight: .medium))
+                .frame(height: side * 0.22)
                 .foregroundStyle(.white)
         }
-        .rotation3DEffect(.degrees(10), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+        .rotation3DEffect(.degrees(6), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
     }
 }
 
