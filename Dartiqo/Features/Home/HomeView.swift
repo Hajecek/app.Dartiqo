@@ -80,11 +80,15 @@ struct HomeView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Text("DARTIQO")
-                    .font(.system(size: 24, weight: .black).width(.expanded))
-                    .kerning(-0.6)
+                // Logo Dartiqo (D se šipkou) bíle, ať je vidět na žluté.
+                Image("LaunchLogo")
+                    .resizable()
+                    .renderingMode(.template)
+                    .scaledToFit()
                     .foregroundStyle(.white)
-                    .fixedSize()
+                    .frame(width: 40, height: 40)
+                    .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                    .accessibilityLabel("Dartiqo")
                     .accessibilityAddTraits(.isHeader)
             }
             .sharedBackgroundVisibility(.hidden)
