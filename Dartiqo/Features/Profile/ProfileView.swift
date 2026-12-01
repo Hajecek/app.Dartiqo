@@ -183,6 +183,10 @@ struct ProfileSummary: Equatable {
     var form: [Double] = []
     var milestones: [Milestone] = []
     var headToHead: String?
+    /// Vzájemné zápasy: celková bilance a poslední soupeři.
+    var h2hWins = 0
+    var h2hLosses = 0
+    var rivals: [RivalSummary] = []
     var level = 1
     var xp = ""
     var completion = "—"
@@ -217,6 +221,21 @@ struct ProfileSummary: Equatable {
             let rivals = HeadToHead.rivals(from: store.matches, me: me)
             if !rivals.isEmpty {
                 summary.headToHead = "\(rivals.reduce(0) { $0 + $1.myWins }) : \(rivals.reduce(0) { $0 + $1.theirWins })"
+            }
+            summary.h2hWins = rivals.reduce(0) { $0 + $1.myWins }
+            summary.h2hLosses = rivals.reduce(0) { $0 + $1.theirWins }
+            summary.rivals = rivals.map { series in
+                var person: UUID?
+                if case .person(let id) = series.key.kind { person = id }
+                return RivalSummary(
+                    id: series.id,
+                    name: series.opponentName,
+                    wins: series.myWins,
+                    losses: series.theirWins,
+                    personID: person,
+                    ghost: series.isGhost,
+                    botAsset: series.opponentBotLevel.map { BotLevel.get($0).photo }
+                )
             }
         }
         if let me = store.profile?.id {
@@ -255,25 +274,179 @@ private struct ProfileRows: View {
                 .padding(.bottom, 14)
             ProfileFriendsCard()
                 .padding(.bottom, 14)
+            ProfileHeadToHeadCard(summary: summary)
+                .padding(.bottom, 14)
             ProfileGroup {
-                ProfileLink(symbol: "rosette", title: "Milníky", value: "\(milestones.filter(\.done).count)/\(milestones.count)") {
+                ProfileLink(symbol: "rosette", title: "Milníky", value: "\(milestones.filter(\.done).count)/\(milestones.count)", isLast: true) {
                     MilestonesView(items: milestones)
                 }
-                ProfileLink(symbol: "person.line.dotted.person.fill", title: "Head-to-Head", value: summary.headToHead) {
-                    HeadToHeadListView()
-                }
+            }
+            // Nastavení úplně dole, odděleně od obsahu profilu.
+            ProfileGroup {
                 ProfileLink(symbol: "gearshape.fill", title: "Nastavení", value: nil, isLast: true) {
                     SettingsView()
                 }
             }
+            .padding(.top, 32)
+        }
+    }
+}
 
-            ProfileSectionHeader("Přehled")
-                .padding(.top, 32)
-            ProfileGroup {
-                ProfileInfoRow(symbol: "bolt.fill", title: "Level \(summary.level)", value: summary.xp)
-                ProfileInfoRow(symbol: "flag.checkered", title: "Dokončené zápasy", value: summary.completion)
-                ProfileInfoRow(symbol: "flame.fill", title: "Série tréninku", value: summary.streak, isLast: true)
+// MARK: - Karta Head-to-Head
+
+struct RivalSummary: Equatable, Identifiable {
+    var id: String
+    var name: String
+    var wins: Int
+    var losses: Int
+    var personID: UUID?
+    var ghost: Bool
+    var botAsset: String?
+}
+
+/// Vzájemné zápasy: celková bilance velkým písmem a poslední soupeři s pruhem výher a proher.
+private struct ProfileHeadToHeadCard: View {
+    @EnvironmentObject private var store: AppStore
+    var summary: ProfileSummary
+
+    private static let loss = Color(red: 1, green: 0.36, blue: 0.33)
+
+    var body: some View {
+        NavigationLink {
+            HeadToHeadListView()
+        } label: {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.line.dotted.person.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                    Text("HEAD-TO-HEAD")
+                        .font(.system(size: 13, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundStyle(.white.opacity(0.6))
+                    if !summary.rivals.isEmpty {
+                        Text("\(summary.rivals.count) \(rivalWord(summary.rivals.count))")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.35))
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrowtriangle.right.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                if summary.rivals.isEmpty {
+                    Text("Zahraj si s kamarádem nebo botem a uvidíš tu vzájemné bilance.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    total
+                    VStack(spacing: 12) {
+                        ForEach(summary.rivals.prefix(3)) { rival in
+                            row(rival)
+                        }
+                    }
+                }
             }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 20)
+        }
+        .buttonStyle(ProfileCardButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(summary.rivals.isEmpty
+            ? "Head-to-Head, zatím bez vzájemných zápasů"
+            : "Head-to-Head, celkem \(summary.h2hWins) výher a \(summary.h2hLosses) proher")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var total: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(summary.h2hWins)")
+                .foregroundStyle(Theme.brand)
+            Text(":")
+                .foregroundStyle(.white.opacity(0.3))
+            Text("\(summary.h2hLosses)")
+                .foregroundStyle(.white)
+            Text("výhry : prohry")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.4))
+                .padding(.leading, 4)
+        }
+        .font(.system(size: 34, weight: .heavy))
+        .monospacedDigit()
+    }
+
+    private func row(_ rival: RivalSummary) -> some View {
+        let played = max(1, rival.wins + rival.losses)
+        return HStack(spacing: 12) {
+            face(rival)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(rival.name)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("\(rival.wins) : \(rival.losses)")
+                        .font(.system(size: 15, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(rival.wins > rival.losses ? Theme.brand : (rival.wins < rival.losses ? Self.loss : .white))
+                }
+                GeometryReader { proxy in
+                    HStack(spacing: 2) {
+                        Capsule()
+                            .fill(Theme.brand)
+                            .frame(width: max(rival.wins > 0 ? 4 : 0, (proxy.size.width - 2) * CGFloat(rival.wins) / CGFloat(played)))
+                        Capsule()
+                            .fill(Self.loss.opacity(0.85))
+                    }
+                }
+                .frame(height: 4)
+            }
+        }
+    }
+
+    private func face(_ rival: RivalSummary) -> some View {
+        let size: CGFloat = 36
+        return ZStack {
+            if let asset = rival.botAsset {
+                Image(asset)
+                    .resizable()
+                    .scaledToFill()
+            } else if let data = photo(rival), let image = ProfilePhoto.thumbnail(data, key: rivalKey(rival)) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Circle().fill(Color(white: 0.2))
+                Text(ProfileBadge.initials(rival.name))
+                    .font(.system(size: size * 0.36, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+
+    private func photo(_ rival: RivalSummary) -> Data? {
+        if rival.ghost { return store.profile?.photoJPEG }
+        return rival.personID.flatMap { store.photo(for: $0) }
+    }
+
+    /// Stálý klíč pro mezipaměť fotek, odvozený z id soupeře.
+    private func rivalKey(_ rival: RivalSummary) -> UUID {
+        rival.personID ?? UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012x", abs(rival.id.hashValue) % 0xFFFFFFFFFFFF))") ?? UUID()
+    }
+
+    private func rivalWord(_ count: Int) -> String {
+        switch count {
+        case 1: return "soupeř"
+        case 2...4: return "soupeři"
+        default: return "soupeřů"
         }
     }
 }
