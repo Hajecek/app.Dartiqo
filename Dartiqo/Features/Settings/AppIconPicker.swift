@@ -85,18 +85,28 @@ struct AppIconPicker: View {
         .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        // Nativní spodní lišta z Liquid Glass: systém kreslí sklo i tvar tlačítek sám.
         .toolbar {
+            ToolbarItem(placement: .bottomBar) {
+                Button {
+                    resetToClassic()
+                } label: {
+                    Label("Klasik", systemImage: "arrow.counterclockwise")
+                }
+                .disabled(selection == DartiqoIcon.all[0].id)
+                .accessibilityLabel("Zpět na klasickou ikonu")
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
                 Button {
                     apply(selected)
                 } label: {
-                    Text(selection == current ? "Používáš tuhle ikonu" : (applying ? "Měním…" : "Použít ikonu \(selected.title)"))
+                    Text(selection == current ? "Používáš" : (applying ? "Měním…" : "Použít ikonu"))
                         .font(.system(size: 17, weight: .semibold))
-                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 6)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(Theme.brand)
-                .foregroundStyle(Theme.onAccent)
                 .disabled(selection == current || applying)
             }
         }
@@ -140,6 +150,13 @@ struct AppIconPicker: View {
         } else {
             // Stejná výška jako stavová kapsle, ať text neposkakuje.
             Color.clear.frame(height: 30)
+        }
+    }
+
+    /// Posune výběr na klasickou ikonu. Potvrzuje se stejně jako ostatní.
+    private func resetToClassic() {
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+            selection = DartiqoIcon.all[0].id
         }
     }
 
@@ -259,15 +276,47 @@ private struct PhoneBody: View {
                     ))
                 }
 
-                // Tlačítka na boku: vystouplý kov s tmavou drážkou u těla.
-                context.fill(Path(rect(64.5, 388, 4, 64)), with: .color(gray(0.02)))
-                context.fill(Path(roundedRect: rect(55, 390, 9, 60), cornerRadius: 4.5 * kx), with: .linearGradient(
-                    Gradient(colors: [gray(0.48), gray(0.42), gray(0.3)]),
-                    startPoint: CGPoint(x: 0, y: 390 * ky),
-                    endPoint: CGPoint(x: 0, y: 450 * ky)
-                ))
-                context.fill(Path(rect(66.5, 513, 3.5, 120)), with: .color(gray(0.02)))
-                context.fill(Path(roundedRect: rect(58, 515, 8, 120), cornerRadius: 4 * kx), with: .color(gray(0.36)))
+                // Boční tlačítka jako na skutečném iPhonu: krátké Action, pod ním hlasitost nahoru a dolů.
+                // Stejný titan jako rám, vystupují kousek z boku, nahoře odlesk, dole stín, kolem tenká spára.
+                func sideButton(top: CGFloat, length: CGFloat) {
+                    let x: CGFloat = 51.5, width: CGFloat = 8.5
+                    let face = Path(roundedRect: rect(x, top, width, length), cornerRadius: 3.2 * kx, style: .continuous)
+                    // Stín, který tlačítko vrhá na bok pod sebe.
+                    context.drawLayer { layer in
+                        layer.addFilter(.blur(radius: 2.5 * kx))
+                        layer.fill(Path(roundedRect: rect(x + 2, top + 3, width, length), cornerRadius: 3.2 * kx), with: .color(.black.opacity(0.55)))
+                    }
+                    // Spára mezi tlačítkem a rámem.
+                    context.stroke(Path(roundedRect: rect(x - 0.6, top - 0.6, width + 1.2, length + 1.2), cornerRadius: 3.6 * kx, style: .continuous),
+                                   with: .color(.black.opacity(0.7)), lineWidth: 1 * kx)
+                    // Kovová plocha: zleva světlejší, k tělu tmavne, uprostřed lehký lesk.
+                    context.fill(face, with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: gray(0.30), location: 0),
+                            .init(color: gray(0.56), location: 0.35),
+                            .init(color: gray(0.47), location: 0.7),
+                            .init(color: gray(0.28), location: 1)
+                        ]),
+                        startPoint: CGPoint(x: x * kx, y: 0),
+                        endPoint: CGPoint(x: (x + width) * kx, y: 0)
+                    ))
+                    // Odlesk na horní hraně a tmavší spodek.
+                    context.fill(face, with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: .white.opacity(0.45), location: 0),
+                            .init(color: .white.opacity(0.0), location: 0.12),
+                            .init(color: .clear, location: 0.8),
+                            .init(color: .black.opacity(0.35), location: 1)
+                        ]),
+                        startPoint: CGPoint(x: 0, y: top * ky),
+                        endPoint: CGPoint(x: 0, y: (top + length) * ky)
+                    ))
+                    // Tenká světlá linka po vnější hraně.
+                    context.stroke(Path(rect(x + 0.8, top + 4, 0.1, length - 8)), with: .color(.white.opacity(0.35)), lineWidth: 0.9 * kx)
+                }
+                sideButton(top: 330, length: 46)   // Action
+                sideButton(top: 410, length: 76)   // hlasitost +
+                sideButton(top: 506, length: 76)   // hlasitost −
             }
 
         }
