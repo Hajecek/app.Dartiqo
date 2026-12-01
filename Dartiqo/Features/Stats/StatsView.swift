@@ -124,6 +124,8 @@ struct HistoryView: View {
 
     var body: some View {
         List {
+            header
+                .historyRow(top: 6, bottom: 0)
             if archiveEmpty {
                 ContentUnavailableView(
                     mode.isTraining ? "Zatím žádné tréninky" : "Zatím žádné zápasy",
@@ -141,10 +143,11 @@ struct HistoryView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Theme.background)
-        .navigationTitle("Moje hry")
-        .navigationSubtitle(filterCaption)
+        .scrollIndicators(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
+        .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar { historyToolbar }
         .navigationDestination(item: $selectedMatch) { id in
             if let match = store.matches.first(where: { $0.id == id }) {
@@ -173,22 +176,41 @@ struct HistoryView: View {
         } message: {
             Text(deleteAlertMessage)
         }
+        .environment(\.colorScheme, .dark)
+    }
+
+    /// Velký nadpis jako na ostatních obrazovkách, pod ním aktuální výběr.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Moje hry")
+                .font(.system(size: 46, weight: .black).width(.expanded))
+                .kerning(-1.4)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            Text(filterCaption.uppercased())
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.42))
+                .contentTransition(.numericText())
+                .animation(.snappy, value: filterCaption)
+        }
+        .padding(.horizontal, 2)
     }
 
     @ViewBuilder
     private var matchList: some View {
         record
-            .historyRow(top: 8, bottom: 10)
-        resultPicker
-            .historyRow(bottom: 2)
+            .historyRow(top: 22, bottom: 0)
 
         if matches.isEmpty {
             noResults("Žádný zápas neodpovídá")
         } else {
             ForEach(historyGroups(matches)) { group in
                 monthHeader(group.title, count: czechCount(group.matches.count, "zápas", "zápasy", "zápasů"))
-                ForEach(group.matches) { match in
-                    matchLink(match)
+                ForEach(Array(group.matches.enumerated()), id: \.element.id) { index, match in
+                    matchLink(match, place: .init(index: index, count: group.matches.count))
                 }
             }
         }
@@ -197,51 +219,41 @@ struct HistoryView: View {
     @ViewBuilder
     private var trainingList: some View {
         trainingRecord
-            .historyRow(top: 8, bottom: 10)
-        resultPicker
-            .historyRow(bottom: 2)
+            .historyRow(top: 22, bottom: 0)
 
         if trainings.isEmpty {
             noResults("Žádný trénink neodpovídá")
         } else {
             ForEach(trainingGroups(trainings)) { group in
                 monthHeader(group.title, count: czechCount(group.sessions.count, "trénink", "tréninky", "tréninků"))
-                ForEach(group.sessions) { session in
-                    trainingLink(session)
+                ForEach(Array(group.sessions.enumerated()), id: \.element.id) { index, session in
+                    trainingLink(session, place: .init(index: index, count: group.sessions.count))
                 }
             }
         }
     }
 
-    private var resultPicker: some View {
-        Picker("Výsledek", selection: $result) {
-            ForEach(HistoryResultFilter.allCases) { item in
-                Text(item.title(training: mode.isTraining)).tag(item)
-            }
-        }
-        .pickerStyle(.segmented)
-    }
-
     private func monthHeader(_ title: String, count: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title.prefix(1).uppercased() + title.dropFirst())
-                .font(.headline)
+            Text(title.uppercased())
             Spacer(minLength: 8)
-            Text(count)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+            Text(count.uppercased())
                 .monospacedDigit()
         }
+        .font(.system(size: 13, weight: .semibold))
+        .kerning(1.2)
+        .foregroundStyle(.white.opacity(0.42))
+        .padding(.horizontal, 5)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-        .historyRow(top: 18, bottom: 4)
+        .historyRow(top: 30, bottom: 12)
     }
 
     private func noResults(_ title: String) -> some View {
         ContentUnavailableView(
             title,
             systemImage: "line.3.horizontal.decrease.circle",
-            description: Text("Zkus jiný výsledek nebo režim v horní liště.")
+            description: Text("Zkus jiný výsledek nebo režim ve filtru nahoře.")
         )
         .historyRow(top: 24)
     }
@@ -270,20 +282,21 @@ struct HistoryView: View {
         return "Zápas, jeho statistiky i všechny hody budou trvale odstraněny."
     }
 
-    private func matchLink(_ match: Match) -> some View {
+    private func matchLink(_ match: Match, place: HistoryRowPlace) -> some View {
         Button {
             selectedMatch = match.id
         } label: {
             MatchHistoryRow(match: match, outcome: outcome(match))
+                .historyGroupRow(place)
         }
         .buttonStyle(HistoryPressStyle())
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(.contextMenuPreview, place.shape)
         .contextMenu {
             Button("Smazat zápas", systemImage: "trash", role: .destructive) {
                 pendingDelete = .match(match.id)
             }
         }
-        .historyRow()
+        .historyRow(top: 0, bottom: 0)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 pendingDelete = .match(match.id)
@@ -294,20 +307,21 @@ struct HistoryView: View {
         }
     }
 
-    private func trainingLink(_ session: TrainingSession) -> some View {
+    private func trainingLink(_ session: TrainingSession, place: HistoryRowPlace) -> some View {
         Button {
             selectedTraining = session.id
         } label: {
             TrainingHistoryRow(session: session)
+                .historyGroupRow(place)
         }
         .buttonStyle(HistoryPressStyle())
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(.contextMenuPreview, place.shape)
         .contextMenu {
             Button("Smazat trénink", systemImage: "trash", role: .destructive) {
                 pendingDelete = .training(session.id)
             }
         }
-        .historyRow()
+        .historyRow(top: 0, bottom: 0)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 pendingDelete = .training(session.id)
@@ -327,8 +341,15 @@ struct HistoryView: View {
 
     @ToolbarContentBuilder
     private var historyToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
+        // Nativní filtr v liště jako v Nahrávkách: ikona se vyplní, když filtr něco skrývá.
+        ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                Picker("Výsledek", selection: $result) {
+                    ForEach(HistoryResultFilter.allCases) { item in
+                        Label(item.title(training: mode.isTraining), systemImage: item.symbol).tag(item)
+                    }
+                }
+                .pickerStyle(.inline)
                 Picker("Řazení", selection: $order) {
                     ForEach(HistoryOrder.allCases) { item in
                         Label(item.title, systemImage: item.symbol).tag(item)
@@ -336,9 +357,13 @@ struct HistoryView: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                Label(order.title, systemImage: "arrow.up.arrow.down")
+                Image(systemName: result == .all && order == .newest
+                      ? "line.3.horizontal.decrease"
+                      : "line.3.horizontal.decrease.circle.fill")
             }
+            .accessibilityLabel("Filtr, \(result.title(training: mode.isTraining)), \(order.title)")
         }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Picker("Hra", selection: $mode) {
@@ -601,20 +626,20 @@ private struct HistoryHeroStyle: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         content
-            .padding(18)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 ZStack(alignment: .topLeading) {
-                    Theme.heroWash
+                    Color(white: 0.085)
                     Circle()
-                        .fill(tint.opacity(0.32))
-                        .frame(width: 280, height: 280)
-                        .blur(radius: 80)
-                        .offset(x: -90, y: -110)
+                        .fill(tint.opacity(0.16))
+                        .frame(width: 260, height: 260)
+                        .blur(radius: 90)
+                        .offset(x: -110, y: -130)
                 }
             }
             .clipShape(shape)
-            .overlay(shape.strokeBorder(tint.opacity(0.3), lineWidth: 1))
+            .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
             .environment(\.colorScheme, .dark)
     }
 }
@@ -632,19 +657,56 @@ private struct HistoryCardStyle: ViewModifier {
 private struct HistoryPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.snappy(duration: 0.18), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.25), value: configuration.isPressed)
     }
 }
 
 private extension View {
     func historyHero(_ tint: Color) -> some View { modifier(HistoryHeroStyle(tint: tint)) }
     func historyCard() -> some View { modifier(HistoryCardStyle()) }
+    func historyGroupRow(_ place: HistoryRowPlace) -> some View { modifier(HistoryGroupRowStyle(place: place)) }
     func historyRow(top: CGFloat = 5, bottom: CGFloat = 5) -> some View {
-        listRowInsets(EdgeInsets(top: top, leading: 16, bottom: bottom, trailing: 16))
+        listRowInsets(EdgeInsets(top: top, leading: 20, bottom: bottom, trailing: 20))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
+    }
+}
+
+/// Místo řádku v měsíci. Řádky jednoho měsíce tvoří jednu tmavou kartu jako skupiny v Nastavení.
+private struct HistoryRowPlace {
+    let index: Int
+    let count: Int
+
+    var isFirst: Bool { index == 0 }
+    var isLast: Bool { index == count - 1 }
+
+    var shape: UnevenRoundedRectangle {
+        let top: CGFloat = isFirst ? 26 : 0
+        let bottom: CGFloat = isLast ? 26 : 0
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top, bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom, topTrailingRadius: top,
+            style: .continuous
+        )
+    }
+}
+
+private struct HistoryGroupRowStyle: ViewModifier {
+    let place: HistoryRowPlace
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color(white: 0.085), in: place.shape)
+            .overlay(alignment: .bottom) {
+                if !place.isLast {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.08))
+                        .frame(height: 0.5)
+                        .padding(.leading, 76)
+                }
+            }
+            .contentShape(place.shape)
     }
 }
 
@@ -780,12 +842,26 @@ private struct SummaryHero: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 8) {
+                Image(systemName: formSymbols ? "figure.strengthtraining.traditional" : "chart.pie.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                Text(eyebrow.uppercased())
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .accessibilityAddTraits(.isHeader)
+
             HStack(spacing: 16) {
                 RateRing(rate: rate, tint: tone, caption: rateCaption)
                 VStack(alignment: .leading, spacing: 4) {
-                    Eyebrow(text: eyebrow)
                     Text(headline)
-                        .font(.title3.bold())
+                        .font(.system(size: 22, weight: .heavy).width(.expanded))
+                        .kerning(-0.4)
+                        .foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(detail)
                         .font(.subheadline)
@@ -925,8 +1001,7 @@ private struct HistoryRowCard<Leading: View, Score: View>: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             leading
                 .frame(width: 44, height: 44)
                 .overlay(alignment: .bottomTrailing) {
@@ -935,7 +1010,7 @@ private struct HistoryRowCard<Leading: View, Score: View>: View {
                         .foregroundStyle(outcome.onFill)
                         .frame(width: 18, height: 18)
                         .background(outcome.color, in: Circle())
-                        .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
+                        .overlay(Circle().strokeBorder(Color(white: 0.085), lineWidth: 2))
                         .offset(x: 4, y: 4)
                 }
 
@@ -944,17 +1019,18 @@ private struct HistoryRowCard<Leading: View, Score: View>: View {
                     Text(badge)
                         .font(.system(size: 9, weight: .heavy))
                         .tracking(0.6)
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(Theme.brand)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.cyan.opacity(0.18), in: Capsule())
+                        .background(Theme.brand.opacity(0.15), in: Capsule())
                 }
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 17))
+                    .foregroundStyle(.white)
                     .lineLimit(1)
                 Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(1)
             }
 
@@ -972,19 +1048,17 @@ private struct HistoryRowCard<Leading: View, Score: View>: View {
                     .foregroundStyle(outcome.ink)
                     .lineLimit(1)
             }
+
+            Image(systemName: "arrowtriangle.right.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.55))
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background {
-            shape.fill(Theme.card)
-                .overlay(alignment: .leading) {
-                    LinearGradient(colors: [outcome.color.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 150)
-                }
-                .clipShape(shape)
-        }
-        .overlay(shape.stroke(Theme.stroke, lineWidth: 0.5))
-        .contentShape(shape)
+        .padding(.leading, 16)
+        .padding(.trailing, 18)
+        .padding(.vertical, 14)
+        .frame(minHeight: 72)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
