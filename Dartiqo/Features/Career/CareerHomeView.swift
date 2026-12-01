@@ -249,7 +249,7 @@ struct CareerCreateView: View {
     static func difficultyNote(_ difficulty: String) -> String {
         switch difficulty {
         case "easy": "Soupeři hrají o něco slabší průměr než ty."
-        case "hard": "Soupeři jsou o kus silnější než ty."
+        case "hard": "Soupeři jsou o kus silnější než ty, nejvýš jako ve skutečném PDC."
         case "legend": "Skutečné průměry PDC."
         default: "Běžný hráč Tour Card hraje zhruba tvůj průměr."
         }
