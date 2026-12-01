@@ -1467,6 +1467,129 @@ private struct MatchHistoryRow: View {
     }
 }
 
+/// Skóre zápasu dvou hráčů jako banner v barvě výsledku: zelený výhra, červený prohra,
+/// oranžový remíza. Za čísly prosvítají profilovky obou hráčů.
+private struct MatchScoreBanner: View {
+    @EnvironmentObject private var store: AppStore
+    let match: Match
+    let outcome: GameOutcome
+
+    private let height: CGFloat = 236
+
+    private var tint: Color {
+        switch outcome {
+        case .win: return Color(red: 0.11, green: 0.70, blue: 0.36)
+        case .loss: return Color(red: 0.88, green: 0.19, blue: 0.20)
+        case .draw: return Color(red: 0.98, green: 0.55, blue: 0.10)
+        case .practice: return Color(white: 0.32)
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        ZStack {
+            LinearGradient(colors: [tint, tint.mix(with: .black, by: 0.45)], startPoint: .top, endPoint: .bottom)
+            HStack(spacing: 0) {
+                portrait(0, fadeTo: .trailing)
+                portrait(1, fadeTo: .leading)
+            }
+            LinearGradient(
+                stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.55), location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
+
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 0) {
+                    side(0)
+                    Text(":")
+                        .font(.system(size: 56, weight: .heavy))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .offset(y: -12)
+                        .accessibilityHidden(true)
+                    side(1)
+                }
+                .frame(maxHeight: .infinity)
+
+                HStack(spacing: 14) {
+                    Label(match.config.mode.shortTitle, systemImage: match.config.mode.symbol)
+                    Text(match.config.lengthLine)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 8)
+                    if match.playedDuration > 0 {
+                        Label(PlayTime.format(match.playedDuration), systemImage: "clock")
+                    }
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 18)
+                .frame(height: 44)
+                .background(Color.black.opacity(0.25))
+            }
+        }
+        .frame(height: height)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func tally(_ index: Int) -> Int {
+        match.config.playsSets ? match.states[index].sets : match.states[index].legs
+    }
+
+    private func side(_ index: Int) -> some View {
+        VStack(spacing: 4) {
+            Text("\(tally(index))")
+                .font(.system(size: 92, weight: .black).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+            Text(match.players[index].name)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 10)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 6)
+    }
+
+    /// Profilovka hráče přes polovinu banneru, ke středu se ztrácí.
+    @ViewBuilder
+    private func portrait(_ index: Int, fadeTo edge: UnitPoint) -> some View {
+        let player = match.players[index]
+        let fade = LinearGradient(
+            stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.35), .init(color: .clear, location: 1)],
+            startPoint: edge == .trailing ? .leading : .trailing,
+            endPoint: edge
+        )
+        Color.clear
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .overlay {
+            if let asset = player.botLevel.map({ BotLevel.get($0).photo }) {
+                Image(asset).resizable().scaledToFill()
+            } else if let image = ProfilePhoto.image(store.photo(for: player.id)) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(String(player.name.prefix(1)).uppercased())
+                    .font(.system(size: 160, weight: .black).width(.expanded))
+                    .foregroundStyle(.white.opacity(0.18))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .clipped()
+        .saturation(0.35)
+        .opacity(0.5)
+        .mask(fade)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Výsledková tabulka v detailu zápasu: pořadí, hráč, sety, legy a průměr. Vítěz má žlutý řádek,
 /// tvůj řádek nese štítek TY. Stejná podoba jako tabulka na konci zápasu.
 private struct MatchScoreline: View {
@@ -1807,7 +1930,16 @@ struct MatchDetailView: View {
         return result == .practice ? "Sólo" : result.title
     }
 
+    @ViewBuilder
     private var detailHero: some View {
+        if match.players.count == 2 {
+            MatchScoreBanner(match: match, outcome: outcome(match, profileID: profileID))
+        } else {
+            standingsCard
+        }
+    }
+
+    private var standingsCard: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "trophy.fill")
