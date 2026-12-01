@@ -108,6 +108,9 @@ struct CareerPlayerView: View {
                 }
             }
             .padding(.vertical, 4)
+            if let real = a.real {
+                LabeledContent("Skutečnost PDC", value: String(format: "průměr %.1f, checkout %.1f %%", real.threeDartAverage, real.checkoutPct))
+            }
             Grid(horizontalSpacing: 16, verticalSpacing: 12) {
                 GridRow {
                     CareerMeter(title: "Scoring", value: a.scoring ?? 0)
@@ -126,7 +129,10 @@ struct CareerPlayerView: View {
         } header: {
             Text("Statistiky")
         } footer: {
-            if let note = a.sourceNote { Text(note) }
+            VStack(alignment: .leading, spacing: 4) {
+                if a.real != nil { Text("Průměry v kariéře jsou přepočtené podle obtížnosti.") }
+                if let note = a.sourceNote { Text(note) }
+            }
         }
     }
 

@@ -184,8 +184,11 @@ struct CareerCreateView: View {
             }
             Section("Hra") {
                 Picker("Obtížnost", selection: $draft.difficulty) {
-                    Text("Lehká").tag("easy"); Text("Normální").tag("normal"); Text("Těžká").tag("hard"); Text("Legenda").tag("legend")
+                    Text("Snadná").tag("easy"); Text("Normální").tag("normal"); Text("Těžká").tag("hard"); Text("Legenda").tag("legend")
                 }
+                Text(Self.difficultyNote(draft.difficulty))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 Picker("Typ kariéry", selection: $draft.careerType) {
                     Text("Realistická").tag("realistic"); Text("Volná (sandbox)").tag("sandbox")
                 }
@@ -240,6 +243,15 @@ struct CareerCreateView: View {
             onCreated(created.id)
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    static func difficultyNote(_ difficulty: String) -> String {
+        switch difficulty {
+        case "easy": "Soupeři hrají o něco slabší průměr než ty."
+        case "hard": "Soupeři jsou o kus silnější než ty."
+        case "legend": "Skutečné průměry PDC."
+        default: "Běžný hráč Tour Card hraje zhruba tvůj průměr."
         }
     }
 }
