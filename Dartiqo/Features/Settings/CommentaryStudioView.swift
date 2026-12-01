@@ -321,19 +321,28 @@ struct CommentaryRecordView: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             cueHeader
+                .padding(.horizontal, 22)
+                .padding(.top, 8)
+            Text("NAHRÁVKA")
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.42))
+                .padding(.horizontal, 25)
+                .padding(.top, 28)
+                .padding(.bottom, 12)
+                .accessibilityAddTraits(.isHeader)
             stageCard
-            Spacer(minLength: 4)
+                .padding(.horizontal, 20)
+            Spacer(minLength: 12)
             recordControl
-            Spacer(minLength: 4)
+                .frame(maxWidth: .infinity)
+            Spacer(minLength: 12)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 4)
         .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.black.ignoresSafeArea())
-        .navigationTitle(cue.detail)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .environment(\.colorScheme, .dark)
@@ -355,9 +364,8 @@ struct CommentaryRecordView: View {
                     .accessibilityLabel(recorder.isPlaying ? "Zastavit přehrávání" : "Přehrát nahrávku")
                 }
                 if saved && recorder.draftURL == nil && !recorder.isRecording {
-                    Label("Uloženo", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.positive)
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.brand)
                         .symbolEffect(.bounce, value: savedPulse)
                         .accessibilityLabel("Uloženo v profilu")
                 }
@@ -370,6 +378,8 @@ struct CommentaryRecordView: View {
                 if recorder.draftURL != nil && !recorder.isRecording {
                     Button("Uložit", action: saveTake)
                         .fontWeight(.bold)
+                        .buttonStyle(.glassProminent)
+                        .tint(Theme.brand)
                 }
             }
         }
@@ -398,22 +408,28 @@ struct CommentaryRecordView: View {
         }
     }
 
+    /// Hlavička jako na ostatních stránkách: velký nadpis vlevo, nad ním druh situace, pod ním nápověda.
     private var cueHeader: some View {
-        VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(cue.detail.uppercased())
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(Theme.brand)
             Text(cue.title)
-                .font(.system(size: cue.title.count > 8 ? 34 : 56, weight: .black).width(.expanded))
-                .kerning(-1.2)
+                .font(.system(size: 46, weight: .black).width(.expanded))
+                .kerning(-1.4)
                 .foregroundStyle(.white)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.5)
                 .lineLimit(1)
             Text(cue.prompt)
                 .font(.system(size: 15))
                 .foregroundStyle(.white.opacity(0.45))
-                .multilineTextAlignment(.center)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var stageCard: some View {
@@ -426,23 +442,25 @@ struct CommentaryRecordView: View {
             .frame(height: 40)
 
             Text(clockText)
-                .font(.system(size: 28, weight: .bold).monospacedDigit())
+                .font(.system(size: 34, weight: .heavy).monospacedDigit())
+                .foregroundStyle(.white)
                 .contentTransition(.numericText())
                 .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: clockText)
 
             Text(phaseDetail)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(recorder.errorMessage == nil ? .secondary : recordRed)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(recorder.errorMessage == nil ? .white.opacity(0.45) : recordRed)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 18)
         .frame(maxWidth: .infinity)
-        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(stageStroke, lineWidth: recorder.isRecording || recorder.isPlaying ? 1.5 : 1)
+                .opacity(recorder.isRecording || recorder.isPlaying || recorder.draftURL != nil ? 1 : 0)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: recorder.isRecording)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: recorder.isPlaying)
@@ -459,8 +477,8 @@ struct CommentaryRecordView: View {
         VStack(spacing: 8) {
             micButton
             Text(micCaption)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(recorder.isRecording ? recordRed : .secondary)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(recorder.isRecording ? recordRed : .white.opacity(0.55))
         }
     }
 
