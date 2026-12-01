@@ -38,9 +38,11 @@ struct AvatarOption: Identifiable, Equatable {
 struct AvatarPicker: View {
     @EnvironmentObject private var store: AppStore
     @Binding var isPresented: Bool
-    @State private var index = 0
+    /// Avatar zarovnaný uprostřed scrollu.
+    @State private var scrollID: String?
+    /// Plynulá poloha scrollu v počtu avatarů, z ní se počítá zvětšení a jas.
+    @State private var position: CGFloat = 0
     @State private var shown = false
-    @GestureState private var drag: CGFloat = 0
     @State private var pickerItem: PhotosPickerItem?
     @State private var showingLibrary = false
     /// Obrázek vybraný z galerie, zatím neuložený.
@@ -53,11 +55,14 @@ struct AvatarPicker: View {
         if hasOwnPhoto {
             list.append(AvatarOption(id: "photo", kind: .photo, title: "Tvoje fotka", detail: "Současná profilová fotka"))
         }
+        if picked != nil {
+            list.insert(AvatarOption(id: "gallery", kind: .gallery, title: "Nová fotka", detail: "Vybraná z galerie"), at: 0)
+        }
         list.append(AvatarOption(id: "initials", kind: .initials, title: "Iniciály", detail: "První písmena tvého jména"))
-        list.append(AvatarOption(id: "gallery", kind: .gallery, title: "Z galerie", detail: "Vyber si vlastní fotku"))
         return list + AvatarOption.symbols
     }
 
+    private var index: Int { options.firstIndex { $0.id == scrollID } ?? 0 }
     private var selected: AvatarOption { options[min(index, options.count - 1)] }
 
     var body: some View {
@@ -88,16 +93,14 @@ struct AvatarPicker: View {
                 guard let data = try? await item.loadTransferable(type: Data.self),
                       let image = UIImage(data: data) else { return }
                 picked = image
-                if let gallery = options.firstIndex(where: { $0.kind == .gallery }) {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { index = gallery }
-                }
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { scrollID = "gallery" }
             }
         }
         .onAppear {
-            index = startIndex
+            scrollID = options[startIndex].id
             withAnimation(.spring(response: 0.46, dampingFraction: 0.86)) { shown = true }
         }
-        .sensoryFeedback(.selection, trigger: index)
+        .sensoryFeedback(.selection, trigger: scrollID)
     }
 
     /// Výchozí volba: to, co má hráč teď nastavené.
@@ -165,16 +168,31 @@ struct AvatarPicker: View {
             .frame(height: 104, alignment: .top)
             .padding(.top, 26)
 
-            Button(action: primaryAction) {
-                Text(primaryTitle)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(Color.white, in: Capsule())
+            HStack(spacing: 10) {
+                // Vlastní fotka z galerie, hned vedle uložení.
+                Button {
+                    showingLibrary = true
+                } label: {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .background(Color(white: 0.2), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Vybrat fotku z galerie")
+
+                Button(action: primaryAction) {
+                    Text(saving ? "Ukládám…" : "Uložit")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+                        .background(Color.white, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(saving)
             }
-            .buttonStyle(.plain)
-            .disabled(saving)
             .padding(.horizontal, 18)
             .padding(.top, 18)
 
@@ -196,56 +214,43 @@ struct AvatarPicker: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private var primaryTitle: String {
-        if saving { return "Ukládám…" }
-        if selected.kind == .gallery && picked == nil { return "Vybrat z galerie" }
-        return "Uložit"
-    }
 
     // MARK: Karusel
 
+    /// Nativní vodorovný scroll: táhne se plynule prstem a dobíhá na nejbližší avatar.
     private func carousel(width: CGFloat) -> some View {
         let spacing: CGFloat = 142
         let list = options
-        let position = CGFloat(index) - drag / spacing
-        return ZStack {
-            ForEach(Array(list.enumerated()), id: \.element.id) { offset, option in
-                let distance = CGFloat(offset) - position
-                if abs(distance) < 2.4 {
-                    let focus = max(0, 1 - abs(distance))
+        return ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(Array(list.enumerated()), id: \.element.id) { offset, option in
+                    let focus = max(0, 1 - abs(CGFloat(offset) - position))
                     AvatarFace(option: option, focus: focus, picked: picked)
-                        .offset(x: distance * spacing)
-                        .zIndex(Double(focus))
+                        .frame(width: spacing)
+                        .contentShape(Rectangle())
                         .onTapGesture {
-                            if offset == index, option.kind == .gallery {
-                                showingLibrary = true
-                            } else {
-                                withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { index = offset }
-                            }
+                            withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { scrollID = option.id }
                         }
+                        .id(option.id)
                 }
             }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+        .scrollPosition(id: $scrollID, anchor: .center)
+        .contentMargins(.horizontal, (width - spacing) / 2, for: .scrollContent)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            (geometry.contentOffset.x + geometry.contentInsets.leading) / spacing
+        } action: { _, value in
+            position = value
         }
         .frame(width: width)
-        .clipped()
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture()
-                .updating($drag) { value, state, _ in state = value.translation.width }
-                .onEnded { value in
-                    let moved = -value.predictedEndTranslation.width / spacing
-                    let step = moved > 0.3 ? 1 : (moved < -0.3 ? -1 : 0)
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
-                        index = max(0, min(list.count - 1, index + step))
-                    }
-                }
-        )
-        .animation(.spring(response: 0.4, dampingFraction: 0.86), value: index)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Avatar \(selected.title)")
         .accessibilityAdjustableAction { adjustment in
             let next = adjustment == .increment ? index + 1 : index - 1
-            if list.indices.contains(next) { index = next }
+            if list.indices.contains(next) { scrollID = list[next].id }
         }
     }
 
@@ -287,7 +292,7 @@ struct AvatarPicker: View {
         }
         guard let next = candidates.randomElement() else { return }
         store.tapHaptic(.heavy)
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { index = next }
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { scrollID = list[next].id }
     }
 
     private func close() {
