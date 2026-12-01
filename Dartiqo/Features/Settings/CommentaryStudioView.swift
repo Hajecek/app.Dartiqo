@@ -34,10 +34,6 @@ struct CommentaryLibraryView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 22)
 
-                filterBar
-                    .padding(.horizontal, 20)
-                    .padding(.top, 18)
-
                 let specials = visible(CommentaryCue.specials)
                 if !specials.isEmpty {
                     StudioHeader("Zvláštní momenty")
@@ -79,6 +75,20 @@ struct CommentaryLibraryView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .searchable(text: $query, prompt: "Skóre nebo situace")
         .toolbar {
+            // Nativní filtr v liště: ikona se vyplní, když je zapnutý jiný než „Vše“.
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Zobrazit", selection: $filter) {
+                        ForEach(ClipFilter.allCases) { item in
+                            Label(item.title, systemImage: item.symbol).tag(item)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .accessibilityLabel("Filtr, \(filter.title)")
+            }
             if recordedCount > 0 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .destructive) { wipe = true } label: {
@@ -89,6 +99,7 @@ struct CommentaryLibraryView: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .sensoryFeedback(.selection, trigger: filter)
         .confirmationDialog("Smazat všechny nahrávky komentáře?", isPresented: $wipe, titleVisibility: .visible) {
             Button("Smazat nahrávky", role: .destructive) {
                 guard let owner else { return }
@@ -135,29 +146,6 @@ struct CommentaryLibraryView: View {
         .padding(18)
         .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
-    }
-
-    /// Filtr jako tři kapsle: Vše, Chybí, Hotové.
-    private var filterBar: some View {
-        HStack(spacing: 8) {
-            ForEach(ClipFilter.allCases) { item in
-                let active = filter == item
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) { filter = item }
-                } label: {
-                    Text(item.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(active ? Theme.onAccent : .white)
-                        .padding(.horizontal, 16)
-                        .frame(height: 36)
-                        .background(active ? Theme.brand : Color(white: 0.12), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(active ? .isSelected : [])
-            }
-            Spacer(minLength: 0)
-        }
-        .sensoryFeedback(.selection, trigger: filter)
     }
 
     private var recordedCount: Int {
@@ -266,6 +254,13 @@ private enum ClipFilter: String, CaseIterable, Identifiable {
         case .all: return "Vše"
         case .missing: return "Chybí"
         case .ready: return "Hotové"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .all: return "square.grid.2x2"
+        case .missing: return "mic.badge.plus"
+        case .ready: return "checkmark.circle"
         }
     }
 }
