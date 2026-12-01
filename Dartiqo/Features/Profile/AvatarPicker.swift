@@ -166,9 +166,9 @@ struct AvatarPicker: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Zavřít")
             }
-            .padding(.leading, 22)
-            .padding(.trailing, 16)
-            .padding(.top, 22)
+            .padding(.leading, 26)
+            .padding(.trailing, 18)
+            .padding(.top, 24)
 
             carousel(width: width - 18)
                 .frame(height: 190)
@@ -508,8 +508,7 @@ private struct AvatarMorph<Card: View, Avatar: View>: View, Animatable {
                 .opacity(avatarAlpha)
 
             card
-                .frame(width: to.width + 18)
-                .padding(.horizontal, -9)
+                .frame(width: to.width)
                 .scaleEffect(0.94 + 0.06 * contentAlpha, anchor: .top)
                 .offset(x: to.minX, y: to.minY)
                 .opacity(contentAlpha)
