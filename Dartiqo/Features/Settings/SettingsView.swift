@@ -60,20 +60,7 @@ struct SettingsView: View {
                     SettingsToggleRow(symbol: "iphone.radiowaves.left.and.right", title: "Haptická odezva", isOn: $store.data.haptics)
                     SettingsToggleRow(symbol: "speaker.wave.2.fill", title: "Hlasové hlášení skóre", isOn: $store.data.voice)
                     SettingsLink(symbol: "waveform.and.mic", title: "Komentátor", value: store.commentator.title) {
-                        SettingsFormPage(title: "Komentátor") {
-                            Section {
-                                ForEach(Commentator.allCases) { item in
-                                    CommentatorOptionRow(item: item)
-                                }
-                                NavigationLink {
-                                    CommentaryLibraryView()
-                                } label: {
-                                    CommentaryStudioLink()
-                                }
-                            } footer: {
-                                Text("Hlášení čte dosažené skóre nahlas. Vlastní komentátor pustí tvoje nahrávky, chybějící situace dočte výchozí hlas. Hlasový zápis (mikrofon v zápase) je zvlášť — řekneš šipku nebo součet kola.")
-                            }
-                        }
+                        CommentatorPage()
                     }
                     SettingsToggleRow(symbol: "cpu", title: "Adaptivní bot", isOn: Binding(
                         get: { store.data.adaptiveAI != false },
@@ -257,6 +244,158 @@ struct SettingsView: View {
         guard store.boardMapper != nil else { return "Není" }
         if let quality = store.boardCalibration?.quality { return "\(Int((quality * 100).rounded())) %" }
         return "Hotovo"
+    }
+}
+
+// MARK: - Komentátor
+
+/// Výběr hlasu komentátora a vstup do nahrávek, ve stejném stylu jako nastavení.
+private struct CommentatorPage: View {
+    @EnvironmentObject private var store: AppStore
+
+    private var total: Int { CommentaryCue.all.count }
+    private var count: Int { store.commentaryCount }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Komentátor")
+                    .font(.system(size: 46, weight: .black).width(.expanded))
+                    .kerning(-1.4)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                    .padding(.bottom, 8)
+                    .accessibilityAddTraits(.isHeader)
+
+                SettingsHeader("Hlas")
+                SettingsGroup {
+                    ForEach(Array(Commentator.allCases.enumerated()), id: \.element.id) { index, item in
+                        choiceRow(item, isLast: index == Commentator.allCases.count - 1)
+                    }
+                }
+                SettingsFootnote("Hlášení čte dosažené skóre nahlas. Můj hlas pustí tvoje nahrávky, chybějící situace dočte výchozí hlas.")
+
+                NavigationLink {
+                    CommentaryLibraryView()
+                } label: {
+                    recordingsCard
+                }
+                .buttonStyle(SettingsPressStyle())
+                .padding(.horizontal, 20)
+                .padding(.top, 30)
+                SettingsFootnote("Hlasový zápis (mikrofon v zápase) je zvlášť — řekneš šipku nebo součet kola.")
+            }
+            .padding(.bottom, 48)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .background(Color.black.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func choiceRow(_ item: Commentator, isLast: Bool) -> some View {
+        let selected = store.commentator == item
+        return Button {
+            guard !selected else { return }
+            store.commentator = item
+            store.selectionHaptic()
+        } label: {
+            HStack(spacing: 0) {
+                Image(systemName: item == .system ? "speaker.wave.2.fill" : "person.wave.2.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 54)
+                    .padding(.trailing, 6)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.system(size: 17))
+                        .foregroundStyle(.white)
+                    Text(detail(item))
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 12)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                    .opacity(selected ? 1 : 0)
+                    .padding(.trailing, 22)
+                    .accessibilityHidden(true)
+            }
+            .frame(height: 70)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                if !isLast { SettingsDivider() }
+            }
+        }
+        .buttonStyle(SettingsPressStyle())
+        .animation(.easeOut(duration: 0.15), value: selected)
+        .accessibilityLabel("\(item.title), \(detail(item))")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func detail(_ item: Commentator) -> String {
+        switch item {
+        case .system: return "Čte dosažené skóre"
+        case .custom: return count == 0 ? "Zatím bez nahrávek" : CommentaryCopy.countPhrase(count)
+        }
+    }
+
+    /// Karta s postupem nahrávání: kolik situací už je namluvených.
+    private var recordingsCard: some View {
+        let fraction = total > 0 ? Double(count) / Double(total) : 0
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "waveform.and.mic")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                Text("NAHRÁVKY")
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.6))
+                Spacer(minLength: 8)
+                Image(systemName: "arrowtriangle.right.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(count)")
+                    .font(.system(size: 34, weight: .heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(count == 0 ? .white : Theme.brand)
+                Text("z \(total) situací")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule()
+                        .fill(Theme.brand)
+                        .frame(width: count == 0 ? 0 : max(6, proxy.size.width * fraction))
+                }
+            }
+            .frame(height: 5)
+            Text(count == 0 ? "Namluv skóre kola od 1 do 180 a zvláštní momenty." : "Doplň chybějící hlášky, ať zní všechno tvým hlasem.")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.45))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(count == 0 ? "Nahrávky, zatím žádné" : "Nahrávky, \(count) z \(total)")
+        .accessibilityAddTraits(.isButton)
     }
 }
 
