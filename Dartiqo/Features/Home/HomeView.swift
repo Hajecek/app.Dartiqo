@@ -81,7 +81,7 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // Logo Dartiqo: šipka přiletí do D. Bíle, ať je vidět na žluté.
-                AnimatedLogo(size: 40)
+                AnimatedLogo(size: 32)
                     .accessibilityLabel("Dartiqo")
                     .accessibilityAddTraits(.isHeader)
             }
@@ -1972,7 +1972,7 @@ private struct CountingNumber: View, Animatable {
 }
 
 /// Logo Dartiqo: D je na místě, šipka po načtení přiletí zprava shora a zapíchne se dovnitř.
-/// D se při dopadu lehce zhoupne a na místě šipky se objeví výřez jako v logu.
+/// Na místě šipky se pak objeví výřez jako v logu.
 private struct AnimatedLogo: View {
     var size: CGFloat
     @Environment(\.launchCovering) private var launchCovering
@@ -1981,7 +1981,6 @@ private struct AnimatedLogo: View {
     /// 0 = šipka daleko vpravo nahoře, 1 = zapíchnutá v D.
     @State private var flight: CGFloat = 0
     @State private var landed = false
-    @State private var kick = false
 
     var body: some View {
         ZStack {
@@ -1998,8 +1997,6 @@ private struct AnimatedLogo: View {
                 }
                 .compositingGroup()
                 .foregroundStyle(.white)
-                .scaleEffect(kick ? 0.9 : 1)
-                .rotationEffect(.degrees(kick ? -6 : 0))
 
             // Letící šipka: jede po své ose z pravého horního rohu.
             Image("LogoDart")
@@ -2031,11 +2028,6 @@ private struct AnimatedLogo: View {
             try? await Task.sleep(for: .milliseconds(250))
             withAnimation(.easeIn(duration: 0.32)) { flight = 1 } completion: {
                 landed = true
-                withAnimation(.spring(response: 0.18, dampingFraction: 0.5)) { kick = true }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(110))
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { kick = false }
-                }
             }
         }
     }
@@ -2049,11 +2041,6 @@ private struct AnimatedLogo: View {
         withTransaction(reset) { flight = 0 }
         withAnimation(.easeIn(duration: 0.32)) { flight = 1 } completion: {
             landed = true
-            withAnimation(.spring(response: 0.18, dampingFraction: 0.5)) { kick = true }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(110))
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { kick = false }
-            }
         }
     }
 }
