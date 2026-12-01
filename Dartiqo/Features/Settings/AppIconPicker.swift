@@ -370,8 +370,6 @@ private struct IconCarousel: View {
                 if abs(distance) < 2.2 {
                     // Předloha: soused je o ~10 % menší a rozostřený, ale stejně jasný.
                     GlossyIcon(icon: icon, side: 96 * k)
-                        // Ikona leží na displeji natočeném jako telefon: levá hrana blíž, pravá ubíhá do hloubky.
-                        .rotation3DEffect(.degrees(24), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.45)
                         .scaleEffect(1 - min(1, abs(distance)) * 0.1)
                         .blur(radius: min(1, abs(distance)) * 5)
                         .offset(x: distance * spacing)
@@ -438,6 +436,8 @@ private struct GlossyIcon: View {
                     )
                 }
                 .shadow(color: .black.opacity(0.7), radius: side * 0.12, y: side * 0.1)
+                // Jen ikona se lehce natočí jako telefon, popisek zůstane rovně.
+                .rotation3DEffect(.degrees(12), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.4)
             Text("Dartiqo")
                 .font(.system(size: side * 0.19, weight: .medium))
                 .frame(height: side * 0.22)
