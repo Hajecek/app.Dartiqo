@@ -18,71 +18,77 @@ struct CommentaryLibraryView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(progressTitle)
-                            .font(.headline)
-                        Spacer(minLength: 8)
-                        Text(progressValue)
-                            .font(.caption.weight(.bold).monospacedDigit())
-                            .foregroundStyle(recordedCount == 0 ? .secondary : Theme.positive)
-                    }
-                    ProgressView(value: progressFraction)
-                        .tint(recordedCount == 0 ? Color.secondary.opacity(0.35) : Theme.positive)
-                    Text("Namluv skóre kola od 1 do 180 a zvláštní momenty. V zápasu si vybereš výchozí hlas, nebo svůj. Chybějící situace dočte výchozí hlas.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 4)
-                Picker("Filtr", selection: $filter) {
-                    ForEach(ClipFilter.allCases) { item in
-                        Text(item.title).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .listRowSeparator(.hidden)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Nahrávky")
+                    .font(.system(size: 46, weight: .black).width(.expanded))
+                    .kerning(-1.4)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                    .accessibilityAddTraits(.isHeader)
 
-            let specials = visible(CommentaryCue.specials)
-            if !specials.isEmpty {
-                Section("Zvláštní momenty") {
-                    ForEach(specials) { cue in
-                        cueLink(cue)
-                    }
-                }
-            }
+                progressCard
+                    .padding(.horizontal, 20)
+                    .padding(.top, 22)
 
-            ForEach(CommentaryCue.scoreBands, id: \.title) { band in
-                let cues = visible(band.cues)
-                if !cues.isEmpty {
-                    Section(band.title) {
-                        ForEach(cues) { cue in
-                            cueLink(cue)
+                filterBar
+                    .padding(.horizontal, 20)
+                    .padding(.top, 18)
+
+                let specials = visible(CommentaryCue.specials)
+                if !specials.isEmpty {
+                    StudioHeader("Zvláštní momenty")
+                    StudioGroup {
+                        ForEach(Array(specials.enumerated()), id: \.element.id) { index, cue in
+                            cueLink(cue, isLast: index == specials.count - 1)
                         }
                     }
                 }
-            }
 
-            if visible(CommentaryCue.all).isEmpty {
-                Section {
+                ForEach(CommentaryCue.scoreBands, id: \.title) { band in
+                    let cues = visible(band.cues)
+                    if !cues.isEmpty {
+                        StudioHeader(band.title)
+                        StudioGroup {
+                            ForEach(Array(cues.enumerated()), id: \.element.id) { index, cue in
+                                cueLink(cue, isLast: index == cues.count - 1)
+                            }
+                        }
+                    }
+                }
+
+                if visible(CommentaryCue.all).isEmpty {
                     Text(query.isEmpty ? "V tomhle filtru nic není." : "Nic nesedí na „\(query)“.")
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
                 }
             }
+            .padding(.bottom, 48)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Vlastní komentátor")
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .searchable(text: $query, prompt: "Skóre nebo situace")
         .toolbar {
             if recordedCount > 0 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Smazat vše", role: .destructive) { wipe = true }
+                    Button(role: .destructive) { wipe = true } label: {
+                        Image(systemName: "trash")
+                    }
+                    .accessibilityLabel("Smazat všechny nahrávky")
                 }
             }
         }
+        .environment(\.colorScheme, .dark)
         .confirmationDialog("Smazat všechny nahrávky komentáře?", isPresented: $wipe, titleVisibility: .visible) {
             Button("Smazat nahrávky", role: .destructive) {
                 guard let owner else { return }
@@ -93,6 +99,65 @@ struct CommentaryLibraryView: View {
         } message: {
             Text("Namluvené situace u tohoto profilu zmizí. Výchozí hlas zůstane.")
         }
+    }
+
+    /// Postup nahrávání: velké číslo, žlutý pruh a krátká nápověda.
+    private var progressCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(recordedCount)")
+                    .font(.system(size: 34, weight: .heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(recordedCount == 0 ? .white : Theme.brand)
+                Text("z \(CommentaryCue.all.count) situací")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+                Spacer(minLength: 8)
+                Text(progressValue)
+                    .font(.system(size: 15, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule()
+                        .fill(Theme.brand)
+                        .frame(width: recordedCount == 0 ? 0 : max(6, proxy.size.width * progressFraction))
+                }
+            }
+            .frame(height: 5)
+            Text("Namluv skóre kola od 1 do 180 a zvláštní momenty. Chybějící situace dočte výchozí hlas.")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.45))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(18)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Filtr jako tři kapsle: Vše, Chybí, Hotové.
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            ForEach(ClipFilter.allCases) { item in
+                let active = filter == item
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { filter = item }
+                } label: {
+                    Text(item.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(active ? Theme.onAccent : .white)
+                        .padding(.horizontal, 16)
+                        .frame(height: 36)
+                        .background(active ? Theme.brand : Color(white: 0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .sensoryFeedback(.selection, trigger: filter)
     }
 
     private var recordedCount: Int {
@@ -135,43 +200,56 @@ struct CommentaryLibraryView: View {
         return false
     }
 
-    private func cueLink(_ cue: CommentaryCue) -> some View {
-        NavigationLink {
+    private func cueLink(_ cue: CommentaryCue, isLast: Bool) -> some View {
+        let ready = recorded.contains(cue.id)
+        return NavigationLink {
             CommentaryRecordView(cue: cue)
         } label: {
-            let ready = recorded.contains(cue.id)
-            return HStack(spacing: 12) {
+            HStack(spacing: 0) {
                 Image(systemName: cue.symbol)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(ready ? Theme.positive : .secondary)
-                    .frame(width: 36, height: 36)
-                    .background(
-                        (ready ? Theme.positive : Color.secondary).opacity(0.14),
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    )
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(ready ? Theme.brand : .white)
+                    .frame(width: 54)
+                    .padding(.trailing, 6)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(cue.title)
-                        .font(.body.weight(.semibold))
+                        .font(.system(size: 17))
+                        .foregroundStyle(.white)
                     if !isPlainScore(cue) {
                         Text(cue.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.45))
+                            .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: 12)
                 Text(ready ? "Hotovo" : "Nahrát")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(ready ? Theme.positive : .secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(
-                        (ready ? Theme.positive : Color.secondary).opacity(0.14),
-                        in: Capsule()
-                    )
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ready ? Theme.onAccent : .white.opacity(0.6))
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    .background(ready ? Theme.brand : Color.white.opacity(0.1), in: Capsule())
+                    .padding(.trailing, 14)
+                Image(systemName: "arrowtriangle.right.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .padding(.trailing, 20)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(cue.title), \(cue.detail), \(recorded.contains(cue.id) ? "nahráno" : "bez nahrávky")")
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                if !isLast {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.08))
+                        .frame(height: 0.5)
+                        .padding(.leading, 60)
+                }
+            }
         }
+        .buttonStyle(StudioPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(cue.title), \(cue.detail), \(ready ? "nahráno" : "bez nahrávky")")
     }
 
     private func isPlainScore(_ cue: CommentaryCue) -> Bool {
@@ -189,6 +267,41 @@ private enum ClipFilter: String, CaseIterable, Identifiable {
         case .missing: return "Chybí"
         case .ready: return "Hotové"
         }
+    }
+}
+
+private struct StudioHeader: View {
+    var title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(.system(size: 13, weight: .semibold))
+            .kerning(1.2)
+            .foregroundStyle(.white.opacity(0.42))
+            .padding(.horizontal, 25)
+            .padding(.top, 30)
+            .padding(.bottom, 12)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct StudioGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        LazyVStack(spacing: 0) { content }
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(.horizontal, 20)
+    }
+}
+
+private struct StudioPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.07 : 0))
+            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.25), value: configuration.isPressed)
     }
 }
 
@@ -224,9 +337,11 @@ struct CommentaryRecordView: View {
         .padding(.top, 4)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
+        .background(Color.black.ignoresSafeArea())
         .navigationTitle(cue.detail)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
         .navigationBarBackButtonHidden(recorder.draftURL != nil)
         .background(PopGestureLock(locked: recorder.draftURL != nil))
         .onAppear { store.commentary.stop() }
@@ -291,12 +406,14 @@ struct CommentaryRecordView: View {
     private var cueHeader: some View {
         VStack(spacing: 4) {
             Text(cue.title)
-                .font(.system(size: cue.title.count > 8 ? 34 : 52, weight: .heavy))
+                .font(.system(size: cue.title.count > 8 ? 34 : 56, weight: .black).width(.expanded))
+                .kerning(-1.2)
+                .foregroundStyle(.white)
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
             Text(cue.prompt)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 15))
+                .foregroundStyle(.white.opacity(0.45))
                 .multilineTextAlignment(.center)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -309,7 +426,7 @@ struct CommentaryRecordView: View {
             TakeWaveform(
                 samples: waveformSamples,
                 progress: waveformProgress,
-                tint: recorder.isRecording ? recordRed : Theme.accent
+                tint: recorder.isRecording ? recordRed : Theme.brand
             )
             .frame(height: 40)
 
@@ -327,7 +444,7 @@ struct CommentaryRecordView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(stageStroke, lineWidth: recorder.isRecording || recorder.isPlaying ? 1.5 : 1)
@@ -338,9 +455,9 @@ struct CommentaryRecordView: View {
 
     private var stageStroke: Color {
         if recorder.isRecording { return recordRed.opacity(0.7) }
-        if recorder.isPlaying { return Theme.accent.opacity(0.7) }
-        if recorder.draftURL != nil { return Theme.accent.opacity(0.35) }
-        return Theme.stroke
+        if recorder.isPlaying { return Theme.brand.opacity(0.7) }
+        if recorder.draftURL != nil { return Theme.brand.opacity(0.35) }
+        return Color.white.opacity(0.06)
     }
 
     private var recordControl: some View {
@@ -365,7 +482,7 @@ struct CommentaryRecordView: View {
         } label: {
             ZStack {
                 Circle()
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 7)
+                    .stroke(Color.white.opacity(0.1), lineWidth: 7)
                     .frame(width: 136, height: 136)
                 Circle()
                     .trim(from: 0, to: ringProgress)
