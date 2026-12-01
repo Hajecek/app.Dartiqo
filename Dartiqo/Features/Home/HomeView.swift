@@ -20,32 +20,68 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                profileRow
-                actionGrid
-                wideCards
+            VStack(spacing: 0) {
+                HomeHero(name: store.profile?.name ?? "Hráč", average: store.ownVisits.isEmpty ? nil : store.average)
+                    .padding(.bottom, 26)
+                VStack(spacing: 14) {
+                    Button {
+                        store.tapHaptic()
+                        openLocalSetup = true
+                    } label: {
+                        Text("Hrát lokálně")
+                            .font(.system(size: 19, weight: .bold).width(.expanded))
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 60)
+                            .background(Color.white, in: Capsule())
+                    }
+                    .buttonStyle(HomePressStyle())
+                    Button {
+                        store.tapHaptic(.medium)
+                        showQuickPlay = true
+                    } label: {
+                        Label("Rychlá hra", systemImage: "plus")
+                            .font(.system(size: 19, weight: .bold).width(.expanded))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 60)
+                            .background(Color(white: 0.12), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                    }
+                    .buttonStyle(HomePressStyle())
+                }
+                .padding(.horizontal, 20)
+
+                HomeActivityCard()
+                    .padding(.horizontal, 20)
+                    .padding(.top, 34)
+
+                moreGroup
+                    .padding(.top, 34)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 28)
+            .padding(.bottom, 40)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+            // Barva značky jede se scrollem: nad obsahem sahá až pod horní lištu.
+            .background(alignment: .top) {
+                HomeHeroBackground()
+                    .offset(y: -HomeHeroBackground.overhang)
+            }
         }
+        .scrollIndicators(.hidden)
         .background(canvas.ignoresSafeArea())
-        .navigationTitle("Dartiqo")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Image("Logo")
-                    .resizable()
-                    .renderingMode(.original)
-                    .scaledToFit()
-                    .frame(width: 30, height: 30)
-                    .clipShape(Circle())
-                    .accessibilityLabel("Dartiqo")
+                Text("DARTIQO")
+                    .font(.system(size: 24, weight: .black).width(.expanded))
+                    .kerning(-0.6)
+                    .foregroundStyle(.white)
+                    .fixedSize()
+                    .accessibilityAddTraits(.isHeader)
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                dailyToolbarButton
-                streakToolbarButton
-            }
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     openProfile(from: .toolbar)
@@ -147,6 +183,45 @@ struct HomeView: View {
         profileZoom.source = source
         store.tapHaptic()
         store.showProfile = true
+    }
+
+    /// Další části aplikace jako tmavá skupina řádků ve stylu profilu.
+    private var moreGroup: some View {
+        let tasks = TrainingDaily.tasks(in: store.trainingHistory, profile: store.profile?.id)
+        let done = tasks.filter(\.done).count
+        let streak = store.trainingStreak
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("DALŠÍ")
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.42))
+                .padding(.horizontal, 25)
+                .padding(.bottom, 12)
+            VStack(spacing: 0) {
+                NavigationLink { TrainingCenterView() } label: {
+                    HomeRow(symbol: "scope", title: "Trénovat", value: nil)
+                }
+                Button { showOnline = true } label: {
+                    HomeRow(symbol: "globe", title: "Hrát online", value: nil)
+                }
+                NavigationLink { CareerHomeView() } label: {
+                    HomeRow(symbol: "trophy.fill", title: "Kariéra", value: nil)
+                }
+                Button { preview = .tournaments } label: {
+                    HomeRow(symbol: "flag.2.crossed.fill", title: "Turnaje", value: "Brzy")
+                }
+                Button { showDaily = true } label: {
+                    HomeRow(symbol: "flag.fill", title: "Denní výzva", value: tasks.isEmpty ? nil : "\(done)/\(tasks.count)", highlight: !tasks.isEmpty && done < tasks.count)
+                }
+                Button { showStreak = true } label: {
+                    HomeRow(symbol: "flame.fill", title: "Série", value: streak == 0 ? "—" : trainingDayCount(streak), highlight: streak > 0, isLast: true)
+                }
+            }
+            .buttonStyle(HomeRowPressStyle())
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(.horizontal, 20)
+        }
     }
 
     private var profileRow: some View {
@@ -1221,3 +1296,283 @@ private struct FeaturePreview: View {
     NavigationStack { HomeView() }.environment(ProfileZoom()).dartiqoPreview(PreviewSupport.store(activeMatch: true))
 }
 #endif
+
+// MARK: - Nová domovská obrazovka
+
+/// Hlavička: velký průměr vpravo nahoře, dnešní datum s vějířem čárek a velké „Vítej, jméno“ v chromu nad rastrem teček.
+private struct HomeHero: View {
+    var name: String
+    var average: Double?
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            // Průměr jako velké číslo v tmavém boxu, schované napůl pod horní lištou.
+            if let average {
+                Text(String(format: "%.2f", average))
+                    .font(.system(size: 50, weight: .light, design: .monospaced))
+                    .kerning(-1.5)
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(.leading, 26)
+                    .padding(.trailing, 46)
+                    .frame(height: 96, alignment: .bottom)
+                    .padding(.bottom, 4)
+                    .background(Color.black.opacity(0.62), in: UnevenRoundedRectangle(bottomLeadingRadius: 10))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .offset(y: -112)
+                    .accessibilityLabel("Průměr \(String(format: "%.1f", average))")
+            }
+
+            VStack(spacing: 0) {
+                ZStack {
+                    HomeTicks()
+                        .frame(height: 80)
+                    VStack(spacing: 6) {
+                        Text("DNES")
+                            .font(.system(size: 14, weight: .semibold))
+                            .kerning(1)
+                            .foregroundStyle(.white.opacity(0.55))
+                        Text(dateText)
+                            .font(.system(size: 22, weight: .bold).width(.expanded))
+                            .kerning(-0.6)
+                            .foregroundStyle(.white)
+                    }
+                }
+                .padding(.top, 8)
+
+                ZStack {
+                    HomeDots()
+                        .frame(height: 210)
+                        .mask(
+                            RadialGradient(colors: [.black, .black.opacity(0.6), .clear], center: .center, startRadius: 20, endRadius: 210)
+                        )
+                    VStack(spacing: -6) {
+                        Text("VÍTEJ")
+                        Text(name.uppercased())
+                    }
+                    .font(.system(size: 52, weight: .black).width(.expanded))
+                    .kerning(-2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                    .foregroundStyle(ProfileChrome.gradient)
+                    .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
+                    .padding(.horizontal, 20)
+                }
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var dateText: String {
+        let date = Date()
+        let parts = Calendar.current.dateComponents([.day, .month, .weekday], from: date)
+        let months = ["led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"]
+        let days = ["ne", "po", "út", "st", "čt", "pá", "so"]
+        let month = months[max(1, min(12, parts.month ?? 1)) - 1]
+        let weekday = days[max(1, min(7, parts.weekday ?? 1)) - 1]
+        return "\(parts.day ?? 1). \(month), \(weekday)"
+    }
+}
+
+/// Vějíř tenkých čárek po obou stranách data, jako stupnice na oblouku.
+private struct HomeTicks: View {
+    var body: some View {
+        Canvas { context, size in
+            // Plochý oblouk z velkého kruhu: čárky začínají těsně u data a rozbíhají se k okrajům.
+            let radius: CGFloat = 560
+            let center = CGPoint(x: size.width / 2, y: size.height * 0.42 + radius)
+            for side in [-1.0, 1.0] {
+                for step in 0..<22 {
+                    let angle = (7.5 + Double(step) * 0.72) * .pi / 180 * side
+                    let fade = 1 - Double(step) / 24
+                    let inner = radius - 8
+                    let outer = radius + 22
+                    var path = Path()
+                    path.move(to: CGPoint(x: center.x + sin(angle) * inner, y: center.y - cos(angle) * inner))
+                    path.addLine(to: CGPoint(x: center.x + sin(angle) * outer, y: center.y - cos(angle) * outer))
+                    context.stroke(path, with: .color(.white.opacity(0.5 * fade)), lineWidth: 2.4)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Jemný rastr teček za pozdravem.
+private struct HomeDots: View {
+    var body: some View {
+        Canvas { context, size in
+            let spacing: CGFloat = 9
+            var y: CGFloat = spacing / 2
+            while y < size.height {
+                var x: CGFloat = spacing / 2
+                while x < size.width {
+                    context.fill(Path(roundedRect: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4), cornerRadius: 0.5), with: .color(.white.opacity(0.09)))
+                    x += spacing
+                }
+                y += spacing
+            }
+        }
+        .drawingGroup()
+        .accessibilityHidden(true)
+    }
+}
+
+/// Barva značky nahoře: žlutá z rohů, dolů přechází do černé.
+private struct HomeHeroBackground: View {
+    /// O kolik přesahuje nad začátek obsahu, pod horní lištu a stavový řádek.
+    static let overhang: CGFloat = 130
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            LinearGradient(
+                stops: [
+                    .init(color: Theme.brand, location: 0),
+                    .init(color: Color(red: 0.93, green: 0.82, blue: 0.0), location: 0.12),
+                    .init(color: Color(red: 0.62, green: 0.5, blue: 0.0), location: 0.3),
+                    .init(color: Color(red: 0.24, green: 0.18, blue: 0.0), location: 0.48),
+                    .init(color: Color(red: 0.06, green: 0.05, blue: 0.0), location: 0.62),
+                    .init(color: .black, location: 0.72)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            RadialGradient(colors: [Color(red: 1, green: 0.55, blue: 0.0).opacity(0.5), .clear], center: UnitPoint(x: 0.9, y: 0.18), startRadius: 0, endRadius: 240)
+        }
+        .frame(height: 640)
+        .frame(maxWidth: .infinity)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Aktivita v měsíci: čtvereček za každý den, rozsvícený, když se hrálo nebo trénovalo.
+private struct HomeActivityCard: View {
+    @EnvironmentObject private var store: AppStore
+
+    var body: some View {
+        let calendar = Calendar.current
+        let now = Date()
+        let range = calendar.range(of: .day, in: .month, for: now) ?? 1..<31
+        let today = calendar.component(.day, from: now)
+        let active = activeDays(calendar: calendar, now: now)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 11)
+        let months = ["LED", "ÚNO", "BŘE", "DUB", "KVĚ", "ČVN", "ČVC", "SRP", "ZÁŘ", "ŘÍJ", "LIS", "PRO"]
+        let month = months[max(1, min(12, calendar.component(.month, from: now))) - 1]
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text("AKTIVITA")
+                    .font(.system(size: 14, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.55))
+                Spacer()
+                Text("\(month) · \(dayWord(active.count))")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(Array(range), id: \.self) { day in
+                    let lit = active.contains(day)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(lit ? Theme.brand : Color(white: 0.13))
+                        if day == today {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Theme.brand, lineWidth: 2)
+                            Text("\(day)")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(lit ? Theme.onAccent : Theme.brand)
+                        }
+                    }
+                    .aspectRatio(1, contentMode: .fit)
+                }
+            }
+            Text(active.contains(today) ? "Dnešní čtvereček svítí. Jen tak dál." : "Každá hra rozsvítí čtvereček. Dnešní čeká.")
+                .font(.system(size: 15))
+                .foregroundStyle(.white.opacity(0.45))
+        }
+        .padding(20)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Aktivita tento měsíc, \(dayWord(active.count))")
+    }
+
+    /// Dny v tomhle měsíci, kdy hráč dohrál zápas nebo trénink.
+    private func activeDays(calendar: Calendar, now: Date) -> Set<Int> {
+        guard let me = store.profile?.id else { return [] }
+        var days = Set<Int>()
+        for match in store.matches where match.players.contains(where: { $0.id == me }) {
+            let date = match.completedAt ?? match.createdAt
+            if calendar.isDate(date, equalTo: now, toGranularity: .month) { days.insert(calendar.component(.day, from: date)) }
+        }
+        for session in store.trainingHistory where session.owner == me {
+            guard let date = session.finishedAt else { continue }
+            if calendar.isDate(date, equalTo: now, toGranularity: .month) { days.insert(calendar.component(.day, from: date)) }
+        }
+        return days
+    }
+
+    private func dayWord(_ count: Int) -> String {
+        switch count {
+        case 1: return "1 den"
+        case 2...4: return "\(count) dny"
+        default: return "\(count) dní"
+        }
+    }
+}
+
+private struct HomeRow: View {
+    var symbol: String
+    var title: String
+    var value: String?
+    var highlight = false
+    var isLast = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 54)
+                .padding(.trailing, 6)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(size: 17))
+                .foregroundStyle(.white)
+            Spacer(minLength: 12)
+            if let value {
+                Text(value)
+                    .font(.system(size: 17))
+                    .monospacedDigit()
+                    .foregroundStyle(highlight ? Theme.brand : .white.opacity(0.45))
+                    .padding(.trailing, 20)
+            }
+            Image(systemName: "arrowtriangle.right.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.55))
+                .padding(.trailing, 22)
+        }
+        .frame(height: 60)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if !isLast {
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 60)
+            }
+        }
+    }
+}
+
+private struct HomeRowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.07 : 0))
+    }
+}
+
+private struct HomePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
