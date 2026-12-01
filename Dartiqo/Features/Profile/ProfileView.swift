@@ -1,1634 +1,874 @@
 import SwiftUI
-import Charts
 
-/// Hráčský profil se statistikami. Nastavení je na vlastní záložce.
+/// Profil hráče. Otevírá se zoomem z avataru na domovské obrazovce.
+/// Nahoře velký avatar a jméno, pod tím seznam stránek profilu.
+/// Stav tahu a rozsvícení drží tenhle pohled, obsah jsou samostatné části,
+/// které se při tahu ani při animaci nepřepočítávají.
 struct ProfileView: View {
     @EnvironmentObject private var store: AppStore
-    @State private var mode: GameMode = .x01
-    @State private var period: StatsPeriod = .all
-    @State private var customFrom = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
-    @State private var customTo = Date()
-    @State private var showRange = false
-
-    private var playedDays: Set<Date> {
-        Set(store.matches.filter { $0.config.mode == mode }.map { Calendar.current.startOfDay(for: $0.completedAt ?? $0.createdAt) })
-    }
-
-    private var periodTitle: String {
-        guard period == .custom else { return period.title }
-        let from = min(customFrom, customTo), to = max(customFrom, customTo)
-        if Calendar.current.isDate(from, inSameDayAs: to) { return from.formatted(.dateTime.day().month()) }
-        return "\(from.formatted(.dateTime.day().month())) – \(to.formatted(.dateTime.day().month()))"
-    }
-
-    private var stats: PlayerStats {
-        guard let id = store.profile?.id else { return PlayerStats() }
-        return PlayerStats.make(matches: store.matches, playerID: id, mode: mode, range: period.range(from: customFrom, to: customTo))
-    }
+    @Environment(ProfileZoom.self) private var zoom
+    /// Obsah je odscrollovaný úplně nahoru, jen tehdy tah dolů zavírá profil.
+    @State private var atTop = true
+    /// Rozhodnutí pro právě běžící tah: nil = ještě nevíme, true = zavírá profil, false = scroll.
+    @State private var dragClosing: Bool?
+    /// Běží tah prstem. Systém ho umí zrušit bez onEnded, pak se karta musí vrátit.
+    @GestureState private var fingerDown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Po doletu zoomu se pozadí i avatar rozsvítí barvou značky.
+    @State private var lit = false
+    /// Celá záře naskakuje rovnoměrně, roh vpravo nahoře k tomu krátce blikne dřív. Měřeno z předlohy.
+    @State private var glowShown = false
+    @State private var cornerFlash = false
+    /// Záblesk teček kolem avataru, který se pak rozplyne do stran.
+    /// Po rozsvícení od avataru pravidelně odjíždí vlna rozsvícených teček.
+    @State private var pulsing = false
+    /// Čísla do řádků, spočítaná jednou při otevření.
+    @State private var summary: ProfileSummary?
 
     var body: some View {
-        let stats = stats
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                playerCard(stats)
-                playTime
-                if stats.isEmpty {
-                    ContentUnavailableView("Zatím tu nic není",
-                                           systemImage: "chart.bar.xaxis",
-                                           description: Text("Dokonči zápas v režimu \(mode.shortTitle) za zvolené období a čísla se objeví tady."))
-                } else {
-                    form(stats)
-                    keyNumbers(stats)
-                    if mode == .x01 {
-                        scoring(stats)
-                        if stats.checkout.hasData {
-                            block("Zavírání", symbol: "checkmark.seal.fill") {
-                                CheckoutStatsView(stats: stats.checkout).surface()
-                            }
-                        }
-                    }
-                    board(stats)
-                    records(stats)
-                    career(stats)
+        ZStack(alignment: .top) {
+            Color.black
+                .ignoresSafeArea()
+            ProfileHeroBackground(shown: glowShown, flash: cornerFlash)
+                .ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 0) {
+                    ProfileHero(
+                        lit: lit,
+                        pulsing: pulsing && zoom.rootVisible && !zoom.dragging
+                    )
+                        .padding(.bottom, 34)
+                    ProfileRows(summary: summary ?? zoom.summary ?? .empty)
                 }
-                peopleShortcuts
-                milestones
+                .padding(.bottom, 40)
+                .frame(maxWidth: 700)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
+            .scrollIndicators(.hidden)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top <= 1
+            } action: { _, top in
+                atTop = top
+            }
+            .scrollDisabled(zoom.dragging)
+            .simultaneousGesture(dismissDrag)
         }
-        .screen()
-        .navigationTitle("Profil")
-        .navigationSubtitle("\(mode.shortTitle) · \(periodTitle)")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    Picker("Hra", selection: $mode) {
-                        ForEach(GameMode.allCases) { Label($0.shortTitle, systemImage: $0.symbol).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    Label("Hra: \(mode.shortTitle)", systemImage: mode.symbol)
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Období", selection: $period) {
-                        ForEach(StatsPeriod.allCases.filter { $0 != .custom }) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                    Section {
-                        Button { showRange = true } label: {
-                            Label(period == .custom ? "Vlastní: \(periodTitle)" : "Vlastní rozsah…", systemImage: period == .custom ? "checkmark" : "calendar.badge.clock")
-                        }
-                    }
-                } label: {
-                    Label("Období: \(periodTitle)", systemImage: "calendar")
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    SettingsView()
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel("Nastavení")
+        .coordinateSpace(.named(ProfileDotGrid.space))
+        .toolbarVisibility(.hidden, for: .navigationBar)
+        .onAppear {
+            zoom.rootVisible = true
+            if summary == nil { summary = zoom.summary ?? ProfileSummary.make(store) }
+        }
+        .onDisappear { zoom.rootVisible = false }
+        .onChange(of: fingerDown) { _, down in
+            if !down {
+                dragClosing = nil
+                zoom.dragCancelled()
             }
         }
-        .sheet(isPresented: $showRange) {
-            DateRangeSheet(from: customFrom, to: customTo, playedDays: playedDays) { from, to in
-                customFrom = from
-                customTo = to
-                period = .custom
-            }
-            .presentationDetents([.large])
-        }
-        .sensoryFeedback(.selection, trigger: mode)
-        .sensoryFeedback(.selection, trigger: period)
         .navigationDestination(isPresented: $store.openFriends) {
             FriendsView()
         }
+        .task { await lightUp() }
+        .task { await store.refreshAccountFriends() }
     }
 
-    // MARK: Karta hráče
-
-    private func playerCard(_ stats: PlayerStats) -> some View {
-        let progress = store.levelProgress
-        return VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 14) {
-                avatarRing(progress: progress.fraction)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(store.profile?.name ?? "Hráč")
-                        .font(.title2.bold())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if let username = store.profile?.username, !username.isEmpty {
-                        Text("@\(username)")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .lineLimit(1)
-                    }
-                    Label(rank.title, systemImage: rank.icon)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.brandBlack)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Theme.brand, in: Capsule())
-                        .labelStyle(.titleAndIcon)
+    /// Tah dolů, když je obsah nahoře: karta jde za prstem a po puštění se buď zavře do avataru, nebo odpruží zpátky.
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($fingerDown) { _, down, _ in down = true }
+            .onChanged { value in
+                if dragClosing == nil {
+                    let t = value.translation
+                    dragClosing = atTop && t.height > 0 && t.height > abs(t.width)
                 }
-                Spacer(minLength: 8)
-                VStack(spacing: 1) {
-                    Text("LVL")
-                        .font(.system(size: 10, weight: .heavy))
-                        .foregroundStyle(Theme.brandBlack.opacity(0.5))
-                    Text("\(store.level)")
-                        .font(.system(size: 26, weight: .heavy))
-                        .foregroundStyle(Theme.brandBlack)
-                        .monospacedDigit()
-                }
-                .frame(width: 58, height: 58)
-                .background(Theme.brand, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Level \(store.level)")
+                guard dragClosing == true else { return }
+                zoom.dragChanged(start: value.startLocation, translation: value.translation)
             }
-
-            VStack(alignment: .leading, spacing: 7) {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.12))
-                        Capsule()
-                            .fill(Theme.brand)
-                            .frame(width: max(8, proxy.size.width * progress.fraction))
-                    }
+            .onEnded { value in
+                defer { dragClosing = nil }
+                guard dragClosing == true else { return }
+                if zoom.dragEnded(translation: value.translation, predicted: value.predictedEndTranslation) {
+                    store.tapHaptic()
+                    store.showProfile = false
                 }
-                .frame(height: 6)
-                .accessibilityHidden(true)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(progress.intoLevel) / \(progress.needed) XP")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.78))
-                    Text("do levelu \(store.level + 1)")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.45))
-                }
-                completionRow
             }
+    }
 
-            HStack(alignment: .bottom, spacing: 0) {
-                headline(String(format: "%.1f", stats.average), mode == .x01 ? "průměr" : "bodů / kolo")
-                Spacer()
-                headline(percent(stats.winRate), "výher")
-                Spacer()
-                VStack(alignment: .trailing, spacing: 6) {
-                    HStack(spacing: 5) {
-                        let recent = Array(stats.timeline.suffix(5))
-                        ForEach(0..<5, id: \.self) { index in
-                            let offset = index - (5 - recent.count)
-                            Circle()
-                                .fill(offset >= 0 ? (recent[offset].won ? Theme.brand : Color.white.opacity(0.18)) : .clear)
-                                .strokeBorder(Color.white.opacity(0.28), lineWidth: offset >= 0 ? 0 : 1)
-                                .frame(width: 11, height: 11)
-                        }
-                    }
-                    Text("forma").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.45))
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Forma: \(stats.timeline.suffix(5).filter(\.won).count) výher z posledních \(min(5, stats.timeline.count))")
+    /// Stejné pořadí jako v předloze: zoom doletí, kolem avataru blikne rastr teček,
+    /// barva se rozleje z pravého horního rohu a tečky se rozplynou.
+    private func lightUp() async {
+        guard !lit else { return }
+        if reduceMotion {
+            withAnimation(.easeInOut(duration: 0.4)) {
+                lit = true
+                glowShown = true
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            return
         }
-        .padding(18)
-        .background { playerCardBackground }
-        .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .contain)
+        // Předloha: barva naskočí ~0,1 s po doletu zoomu. Levý okraj roste rovnoměrně
+        // (0,1 s → 14 %, 0,6 s → 39 %, 1,1 s → 72 %, 1,6 s → 100 %), pravý horní roh je napřed
+        // (0,1 s → 51 %, 0,6 s → 81 %). Žádná putující hrana.
+        try? await Task.sleep(for: .milliseconds(380))
+        // První vlna teček vyjede od avataru hned se světlem, jako v předloze, pak se opakuje.
+        pulsing = true
+        withAnimation(.timingCurve(0.3, 0.15, 0.55, 1, duration: 1.9)) { glowShown = true }
+        withAnimation(.easeOut(duration: 0.18)) { cornerFlash = true }
+        withAnimation(.easeInOut(duration: 1.5)) { lit = true }
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            withAnimation(.easeInOut(duration: 1.4)) { cornerFlash = false }
+        }
+    }
+}
+
+// MARK: - Hlavička
+
+private struct ProfileHero: View {
+    @EnvironmentObject private var store: AppStore
+    var lit: Bool
+    var pulsing: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                // Tečky jedou i pod avatarem, ať je vidět, jak se lámou ve skle.
+                ProfileDotPulse(active: pulsing, hole: 0)
+                    .frame(width: 680, height: 680)
+                    .frame(width: 110, height: 110)
+                ProfileGlassBadge(size: 110, lit: lit)
+            }
+            .padding(.bottom, 32)
+            Text(store.profile?.name ?? "Hráč")
+                .font(.system(size: 44, weight: .black).width(.expanded))
+                .kerning(-1.4)
+                .foregroundStyle(ProfileChrome.gradient)
+                .lineLimit(1)
+                .minimumScaleFactor(0.45)
+                .padding(.horizontal, 24)
+            Text(memberSince)
+                .font(.system(size: 14, weight: .regular))
+                .kerning(0.4)
+                .foregroundStyle(.white.opacity(0.42))
+                .padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 40)
+        .accessibilityElement(children: .combine)
     }
 
-    private func avatarRing(progress: Double) -> some View {
+    private var memberSince: String {
+        let date = store.profile?.createdAt ?? Date()
+        let months = ["ledna", "února", "března", "dubna", "května", "června",
+                      "července", "srpna", "září", "října", "listopadu", "prosince"]
+        let parts = Calendar.current.dateComponents([.month, .year], from: date)
+        let month = months[max(1, min(12, parts.month ?? 1)) - 1]
+        return "V Dartiqo od \(month) \(parts.year ?? 2026)"
+    }
+}
+
+// MARK: - Řádky
+
+/// Hodnoty řádků profilu. Počítají se jednou, ne při každém překreslení:
+/// projít všechny hody a vzájemné zápasy je drahé a při animaci by to škubalo.
+struct ProfileSummary: Equatable {
+    var average = "—"
+    var milestones: [Milestone] = []
+    var headToHead: String?
+    var level = 1
+    var xp = ""
+    var completion = "—"
+    var streak = "—"
+
+    static let empty = ProfileSummary()
+
+    @MainActor
+    static func make(_ store: AppStore) -> ProfileSummary {
+        var summary = ProfileSummary()
+        let visits = store.ownVisits
+        let darts = visits.reduce(0) { $0 + $1.darts.count }
+        if darts > 0 {
+            let average = Double(visits.reduce(0) { $0 + $1.credited }) * 3 / Double(darts)
+            summary.average = "Ø " + String(format: "%.1f", average)
+        }
+        let bestCheckout = visits.filter(\.checkout).map(\.credited).max() ?? 0
+        let matched180 = visits.contains { $0.credited == 180 }
+        let trained180 = store.trainingHistory.contains { ($0.result?.oneEighties ?? 0) > 0 }
+        var items: [Milestone] = [
+            Milestone(title: "První zápas", symbol: "shoeprints.fill", done: !store.matches.isEmpty),
+            Milestone(title: "První výhra", symbol: "trophy.fill", done: store.wins > 0),
+            Milestone(title: "Maximum 180", symbol: "flame.fill", done: matched180 || trained180),
+            Milestone(title: "Zavření 100+", symbol: "sparkles", done: bestCheckout >= 100),
+            Milestone(title: "20 zápasů", symbol: "medal.fill", done: store.matches.count >= 20)
+        ]
+        items += TrainingAchievements.keys.map { key in
+            Milestone(title: TrainingAchievements.title(key), symbol: TrainingAchievements.symbol(key), done: store.trainingUnlocked(key))
+        }
+        summary.milestones = items
+        if let me = store.profile?.id {
+            let rivals = HeadToHead.rivals(from: store.matches, me: me)
+            if !rivals.isEmpty {
+                summary.headToHead = "\(rivals.reduce(0) { $0 + $1.myWins }) : \(rivals.reduce(0) { $0 + $1.theirWins })"
+            }
+        }
+        let progress = PlayerLevel.progress(forXP: store.xp)
+        summary.level = PlayerLevel.level(forXP: store.xp)
+        summary.xp = "\(progress.intoLevel) / \(progress.needed) XP"
+        if let rate = store.matchCompletion.percent {
+            summary.completion = "\(Int(rate.rounded())) %"
+        }
+        let days = store.trainingStreak
+        switch days {
+        case 0: summary.streak = "—"
+        case 1: summary.streak = "1 den"
+        case 2...4: summary.streak = "\(days) dny"
+        default: summary.streak = "\(days) dní"
+        }
+        return summary
+    }
+}
+
+private struct ProfileRows: View {
+    @EnvironmentObject private var store: AppStore
+    var summary: ProfileSummary
+
+    var body: some View {
+        let milestones = summary.milestones
+        VStack(spacing: 0) {
+            ProfileGroup {
+                ProfileLink(symbol: "star.fill", title: "Statistiky a rekordy", value: summary.average) {
+                    PlayerStatsView()
+                }
+                ProfileLink(symbol: "rosette", title: "Milníky", value: "\(milestones.filter(\.done).count)/\(milestones.count)") {
+                    MilestonesView(items: milestones)
+                }
+                ProfileLink(symbol: "person.2.fill", title: "Kamarádi", value: friendsValue, valueTint: store.incomingFriendRequests > 0 ? Theme.brand : nil) {
+                    FriendsView()
+                }
+                ProfileLink(symbol: "person.line.dotted.person.fill", title: "Head-to-Head", value: summary.headToHead) {
+                    HeadToHeadListView()
+                }
+                ProfileLink(symbol: "gearshape.fill", title: "Nastavení", value: nil, isLast: true) {
+                    SettingsView()
+                }
+            }
+
+            ProfileSectionHeader("Přehled")
+                .padding(.top, 32)
+            ProfileGroup {
+                ProfileInfoRow(symbol: "bolt.fill", title: "Level \(summary.level)", value: summary.xp)
+                ProfileInfoRow(symbol: "flag.checkered", title: "Dokončené zápasy", value: summary.completion)
+                ProfileInfoRow(symbol: "flame.fill", title: "Série tréninku", value: summary.streak, isLast: true)
+            }
+        }
+    }
+
+    private var friendsValue: String? {
+        let incoming = store.incomingFriendRequests
+        switch incoming {
+        case 0: return nil
+        case 1: return "1 žádost"
+        case 2...4: return "\(incoming) žádosti"
+        default: return "\(incoming) žádostí"
+        }
+    }
+}
+
+// MARK: - Avatar
+
+/// Profilová fotka dekódovaná jednou a připravená k vykreslení.
+/// Dekódovat JPEG v každém překreslení bylo vidět jako čekání na fotku.
+@MainActor
+enum ProfilePhoto {
+    private static var cached: (data: Data, image: UIImage)?
+
+    static func image(_ data: Data?) -> UIImage? {
+        guard let data else { return nil }
+        if let cached, cached.data == data { return cached.image }
+        guard let decoded = UIImage(data: data) else { return nil }
+        let image = decoded.preparingForDisplay() ?? decoded
+        cached = (data, image)
+        return image
+    }
+}
+
+/// Kulatý avatar profilu: průsvitné kolečko v barvě značky, tečkovaný paprsek uvnitř,
+/// skleněný okraj a iniciály. Stejný vzhled na domovské obrazovce i v profilu, aby zoom navazoval.
+struct ProfileBadge: View {
+    @EnvironmentObject private var store: AppStore
+    var size: CGFloat
+    /// Nerozsvícený avatar je neutrální šedé sklo s jasnými tečkami, rozsvícený dostane barvu značky.
+    var lit = true
+
+    var body: some View {
+        let photo = ProfilePhoto.image(store.profile?.photoJPEG)
         ZStack {
-            Circle()
-                .stroke(Color.white.opacity(0.12), lineWidth: 4)
-            Circle()
-                .trim(from: 0, to: max(progress > 0 ? 0.04 : 0, min(1, progress)))
-                .stroke(Theme.brand, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            Avatar(name: store.profile?.name ?? "", size: 64, photo: store.profile?.photoJPEG)
-                .overlay(Circle().strokeBorder(Color.black.opacity(0.45), lineWidth: 2))
+            if let photo {
+                Image(uiImage: photo)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Circle()
+                    .fill(Color.black)
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color.white.opacity(0.10), Color.white.opacity(0.18), Color.white.opacity(0.26)],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: size / 2
+                        )
+                    )
+                    .opacity(lit ? 0 : 1)
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Theme.brand.opacity(0.16), Theme.brand.opacity(0.34), Theme.brand.opacity(0.52)],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: size / 2
+                        )
+                    )
+                    .opacity(lit ? 1 : 0)
+                if size >= 60 {
+                    ProfileBadgeRays()
+                        .padding(size * 0.06)
+                        .opacity(lit ? 0.35 : 1)
+                }
+                Text(initials)
+                    .font(.system(size: size * 0.34, weight: .black).width(.expanded))
+                    .kerning(-size * 0.012)
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.35), radius: size * 0.03, y: size * 0.01)
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    .padding(.horizontal, size * 0.12)
+            }
         }
-        .frame(width: 76, height: 76)
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay {
+            Circle()
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(0.6), .white.opacity(0.08), Theme.brand.opacity(0.25), .white.opacity(0.35)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: max(1, size * 0.014)
+                )
+        }
+        .shadow(color: Theme.brand.opacity(size >= 60 ? 0.22 : 0), radius: size * 0.2)
         .accessibilityHidden(true)
     }
 
-    private var playerCardBackground: some View {
-        RoundedRectangle(cornerRadius: 28, style: .continuous)
-            .fill(Theme.heroWash)
-            .overlay(alignment: .topLeading) {
-                Circle()
-                    .fill(Theme.brand.opacity(0.16))
-                    .frame(width: 140, height: 140)
-                    .blur(radius: 36)
-                    .offset(x: -36, y: -48)
-                    .accessibilityHidden(true)
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+    private var initials: String { Self.initials(store.profile?.name) }
+
+    static func initials(_ name: String?) -> String {
+        let words = (name ?? "").split(whereSeparator: \.isWhitespace)
+        let letters = words.prefix(2).compactMap(\.first).map { String($0).uppercased() }
+        return letters.isEmpty ? "?" : letters.joined()
     }
+}
 
-    private var peopleShortcuts: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Lidé", systemImage: "person.2.fill")
-                .font(.headline)
-                .labelStyle(BlockLabelStyle())
-            HStack(spacing: 12) {
-                FriendsProfileEntry()
-                HeadToHeadProfileEntry()
-            }
-        }
-    }
+/// Velký avatar v profilu: skleněná bublina s iniciálami jako v liště.
+/// Sklo láme a odráží všechno pod sebou, záři i pulzující tečky.
+struct ProfileGlassBadge: View {
+    @EnvironmentObject private var store: AppStore
+    var size: CGFloat
+    /// Nerozsvícené sklo je čiré, rozsvícené dostane nádech barvy značky.
+    var lit = true
+    /// V liště se sklo při dotyku nafoukne jako v předloze.
+    var interactive = false
 
-    private var completionRow: some View {
-        let ledger = store.matchCompletion
-        return Text(completionDetail(ledger))
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(.white.opacity(0.45))
-            .accessibilityLabel(completionAccessibility(ledger))
-    }
-
-    private func completionDetail(_ ledger: MatchCompletionLedger) -> String {
-        guard let rate = ledger.percent else { return "Dokončeno —" }
-        return "Dokončeno \(Int(rate.rounded())) % · \(ledger.completed) z \(ledger.decided)"
-    }
-
-    private func completionAccessibility(_ ledger: MatchCompletionLedger) -> String {
-        guard let rate = ledger.percent else { return "Dokončené zápasy: zatím žádný" }
-        return "Dokončené zápasy: \(Int(rate.rounded())) procent, \(ledger.completed) z \(ledger.decided)."
-    }
-
-    private func headline(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(value)
-                .font(.system(size: 28, weight: .heavy))
-                .foregroundStyle(.white)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(label)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.white.opacity(0.45))
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var rank: (title: String, icon: String) {
-        switch store.level {
-        case ..<3: return ("Začátečník", "leaf.fill")
-        case 3..<6: return ("Hráč", "target")
-        case 6..<10: return ("Pokročilý", "flame.fill")
-        default: return ("Expert", "crown.fill")
-        }
-    }
-
-    // MARK: Forma
-
-    @ViewBuilder
-    private func form(_ stats: PlayerStats) -> some View {
-        let points = Array(stats.timeline.suffix(20))
-        if points.count >= 2 {
-            let recent = points.suffix(5).map(\.average)
-            let earlier = points.dropLast(5).suffix(5).map(\.average)
-            let delta = earlier.isEmpty ? nil : recent.reduce(0, +) / Double(recent.count) - earlier.reduce(0, +) / Double(earlier.count)
-            block("Forma", symbol: "waveform.path.ecg", trailing: delta.map { String(format: "%+.1f", $0) }, trailingTint: (delta ?? 0) >= 0 ? Theme.positive : .red) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Chart(Array(points.enumerated()), id: \.element.id) { index, point in
-                        AreaMark(x: .value("Zápas", index), y: .value("Průměr", point.average))
-                            .foregroundStyle(LinearGradient(colors: [Theme.positive.opacity(0.35), Theme.positive.opacity(0)], startPoint: .top, endPoint: .bottom))
-                            .interpolationMethod(.catmullRom)
-                        LineMark(x: .value("Zápas", index), y: .value("Průměr", point.average))
-                            .foregroundStyle(Theme.positive)
-                            .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                            .interpolationMethod(.catmullRom)
+    var body: some View {
+        let photo = ProfilePhoto.image(store.profile?.photoJPEG)
+        ZStack {
+            if let photo {
+                // Fotka uvnitř bubliny, kolem ní zůstane skleněný prstenec, ve kterém se lámou tečky.
+                Image(uiImage: photo)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size * 0.84, height: size * 0.84)
+                    .clipShape(Circle())
+                    .overlay {
+                        Circle()
+                            .strokeBorder(.white.opacity(0.35), lineWidth: 1)
                     }
-                    .chartXAxis(.hidden)
-                    .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }
-                    .frame(height: 140)
-                    Text(delta == nil ? "Posledních \(points.count) zápasů" : "Posledních 5 zápasů oproti 5 předchozím")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .surface()
+                    .shadow(color: .black.opacity(0.35), radius: size * 0.04, y: size * 0.015)
+            } else {
+                Text(ProfileBadge.initials(store.profile?.name))
+                    .font(.system(size: size * 0.34, weight: .black).width(.expanded))
+                    .kerning(-size * 0.012)
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.3), radius: size * 0.03, y: size * 0.01)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .padding(.horizontal, size * 0.12)
             }
         }
+        .frame(width: size, height: size)
+        // Čiré sklo: nerozmazává, jen láme a odráží, takže tečky pod ním zůstanou vidět.
+        .glassEffect(.clear.tint(Theme.brand.opacity(lit ? 0.08 : 0)).interactive(interactive), in: .circle)
+        .animation(.easeInOut(duration: 1.5), value: lit)
+        .accessibilityHidden(true)
     }
+}
 
-    // MARK: Klíčová čísla
+/// Avatar na domovské obrazovce, ze kterého profil vyjíždí. Sám hlásí svou polohu
+/// a schová se, když je profil otevřený. Domovská obrazovka se kvůli tomu nepřekresluje.
+struct ProfileZoomSourceBadge: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(ProfileZoom.self) private var zoom
+    var source: ProfileZoom.Source
+    var size: CGFloat
+    /// Skleněná bublina v liště. Schová se spolu s avatarem, ať po zavření nezůstane prázdné kolečko.
+    var glass = false
 
-    private func keyNumbers(_ stats: PlayerStats) -> some View {
-        block("Klíčová čísla", symbol: "number") {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                if mode == .x01 {
-                    metric(String(format: "%.1f", stats.first9Average), "Prvních 9", "průměr úvodních tří kol", "9.square.fill", .blue)
-                    metric(stats.checkout.percentage.map(percent) ?? "—", "Checkout", "\(stats.checkout.hits) z \(stats.checkout.attempts) pokusů", "scope", Theme.positive)
-                } else {
-                    metric("\(stats.bestVisit)", "Nejlepší kolo", "v jedné návštěvě", "star.square.fill", .blue)
-                    metric("\(stats.points)", "Body", "celkem v režimu", "sum", Theme.positive)
-                }
-                metric(stats.decidingRate.map(percent) ?? "—", "Rozhodující legy", "\(stats.decidingWon) z \(stats.decidingLegs) vyhráno", "bolt.square.fill", .orange)
-                metric("\(stats.legsWon)/\(stats.legsPlayed)", "Legy", "vyhrané / odehrané", "flag.square.fill", .purple)
-            }
-        }
-    }
-
-    private func metric(_ value: String, _ title: String, _ detail: String, _ icon: String, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value)
-                    .font(.system(.title2).weight(.bold))
-                    .monospacedDigit()
+    var body: some View {
+        Group {
+            if glass && ProfilePhoto.image(store.profile?.photoJPEG) != nil {
+                // V liště stejně jako v profilu: fotka ve skleněné bublině.
+                ProfileGlassBadge(size: size, interactive: true)
+            } else if glass {
+                // Bez fotky skleněná bublina s iniciálami, jako v předloze.
+                Text(ProfileBadge.initials(store.profile?.name))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(width: size, height: size)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            } else {
+                ProfileBadge(size: size)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: Skórování
-
-    private func scoring(_ stats: PlayerStats) -> some View {
-        let bands: [(String, Int, Color)] = [
-            ("180", stats.n180, Color(red: 0.95, green: 0.28, blue: 0.28)),
-            ("140+", stats.n140, .orange),
-            ("100+", stats.n100, Color(red: 0.95, green: 0.78, blue: 0.15)),
-            ("80+", stats.n80, Color(red: 0.55, green: 0.85, blue: 0.35)),
-            ("60+", stats.n60, Theme.positive),
-            ("40+", stats.n40, Color(red: 0.25, green: 0.72, blue: 0.78)),
-            ("20+", stats.n20, Color(red: 0.35, green: 0.52, blue: 0.92)),
-            ("pod 20", stats.nUnder20, Color.secondary.opacity(0.4)),
-        ]
-        let total = max(1, stats.visits)
-        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8),
-                       GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-        return block("Skórování", symbol: "chart.bar.fill", trailing: "\(stats.visits) kol") {
-            VStack(alignment: .leading, spacing: 14) {
-                GeometryReader { proxy in
-                    HStack(spacing: 2) {
-                        ForEach(bands, id: \.0) { band in
-                            if band.1 > 0 {
-                                Rectangle()
-                                    .fill(band.2)
-                                    .frame(width: max(3, (proxy.size.width - CGFloat(bands.count)) * CGFloat(band.1) / CGFloat(total)))
-                            }
-                        }
-                    }
-                    .clipShape(Capsule())
-                }
-                .frame(height: 14)
-                .accessibilityHidden(true)
-
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(bands, id: \.0) { band in
-                        VStack(spacing: 3) {
-                            Text("\(band.1)")
-                                .font(.system(.headline).weight(.bold))
-                                .monospacedDigit()
-                            HStack(spacing: 4) {
-                                Circle().fill(band.2).frame(width: 7, height: 7)
-                                Text(band.0)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel("\(band.0): \(band.1)")
-                    }
-                }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                zoom.sources[source] = frame
             }
-            .surface()
-        }
+            // Avatar zůstává pořád na místě. Karta ho při otevření zakryje a při zavření do něj zapadne,
+            // takže po zavření není ani jeden snímek prázdný.
     }
+}
 
-    // MARK: Terč
-
-    @ViewBuilder
-    private func board(_ stats: PlayerStats) -> some View {
-        if !stats.positioned.isEmpty {
-            block("Kam házíš", symbol: "target") {
-                VStack(alignment: .leading, spacing: 12) {
-                    SegmentRoseChart(darts: stats.positioned, title: "Podíl zásahů")
-                    NavigationLink {
-                        HeatmapView(darts: stats.positioned, title: "\(mode.shortTitle) · \(periodTitle)")
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "scope")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.accent)
-                                .frame(width: 36, height: 36)
-                                .background(Theme.accent.opacity(0.12), in: Circle())
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Přesná místa")
-                                    .font(.subheadline.weight(.semibold))
-                                Text("\(stats.positioned.count) šipek na terči")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .surface()
-                    }
-                    .buttonStyle(.plain)
+/// Tečky v paprscích uvnitř avataru.
+private struct ProfileBadgeRays: View {
+    var body: some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = min(size.width, size.height) / 2
+            let rays = 44
+            for ray in 0..<rays {
+                let angle = Double(ray) / Double(rays) * 2 * .pi
+                for step in 0..<6 {
+                    let distance = radius * (0.38 + Double(step) * 0.11)
+                    let point = CGPoint(x: center.x + cos(angle) * distance, y: center.y + sin(angle) * distance)
+                    let dot = radius * 0.022
+                    let alpha = 0.10 + Double(step) * 0.04
+                    context.fill(
+                        Path(ellipseIn: CGRect(x: point.x - dot, y: point.y - dot, width: dot * 2, height: dot * 2)),
+                        with: .color(.white.opacity(alpha))
+                    )
                 }
             }
         }
+        .accessibilityHidden(true)
     }
+}
 
-    // MARK: Rekordy
+// MARK: - Pozadí
 
-    @ViewBuilder
-    private func records(_ stats: PlayerStats) -> some View {
-        let items = recordItems(stats)
-        if !items.isEmpty {
-            block("Rekordy", symbol: "rosette") {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
-                        ForEach(items, id: \.title) { item in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Image(systemName: item.icon)
-                                    .font(.title2)
-                                    .foregroundStyle(item.tint)
-                                Spacer(minLength: 0)
-                                Text(item.value)
-                                    .font(.system(.title).weight(.heavy))
-                                    .monospacedDigit()
-                                Text(item.title)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(width: 128, height: 136, alignment: .leading)
-                            .surface()
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                    .scrollTargetLayout()
-                }
-                .scrollIndicators(.hidden)
-                .scrollTargetBehavior(.viewAligned)
-                .scrollClipDisabled()
-            }
-        }
-    }
+/// Záře v barvě značky z pravého horního rohu, světelný oblouk a jemný rastr teček.
+private struct ProfileHeroBackground: View {
+    var shown: Bool
+    var flash: Bool
 
-    private func recordItems(_ stats: PlayerStats) -> [(title: String, value: String, icon: String, tint: Color)] {
-        var items: [(title: String, value: String, icon: String, tint: Color)] = []
-        if let best = stats.bestMatchAverage, best > 0 { items.append(("Průměr zápasu", String(format: "%.1f", best), "chart.line.uptrend.xyaxis", .blue)) }
-        if stats.bestVisit > 0 { items.append(("Nejlepší kolo", "\(stats.bestVisit)", "flame.fill", .red)) }
-        if stats.checkout.highest > 0 { items.append(("Nejvyšší zavření", "\(stats.checkout.highest)", "checkmark.seal.fill", Theme.positive)) }
-        if let legDarts = stats.bestLegDarts { items.append(("Šipek na leg", "\(legDarts)", "stopwatch.fill", .orange)) }
-        return items
-    }
-
-    // MARK: Kariéra
-
-    private func career(_ stats: PlayerStats) -> some View {
-        block("Celkem", symbol: "sum") {
-            Grid(horizontalSpacing: 0, verticalSpacing: 16) {
-                GridRow {
-                    total("\(stats.matches)", "zápasů")
-                    total("\(stats.wins)", "výher")
-                    total("\(stats.legsPlayed)", "legů")
-                }
-                Divider()
-                GridRow {
-                    total("\(stats.darts)", "šipek")
-                    total("\(stats.visits)", "kol")
-                    total("\(stats.points)", "bodů")
-                }
-            }
-            .surface()
-        }
-    }
-
-    private func total(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.system(.title3).weight(.bold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: Milníky
-
-    // MARK: Čas
-
-    private var playTimeSoloSegments: [PlayTime.SoloSegment] {
-        store.trainingHistory.compactMap { session in
-            guard let end = session.finishedAt else { return nil }
-            let seconds = max(0, end.timeIntervalSince(session.startedAt))
-            guard seconds > 0 else { return nil }
-            let title = TrainingCatalog.find(session.definitionID)?.title ?? session.definitionID
-            return PlayTime.SoloSegment(id: session.id, endedAt: end, seconds: seconds, title: "Trénink · \(title)")
-        }
-    }
-
-    @ViewBuilder
-    private var playTime: some View {
-        if let id = store.profile?.id {
-            let range = period.range(from: customFrom, to: customTo)
-            let solo = playTimeSoloSegments
-            let time = PlayTime.make(matches: store.matches, playerID: id, range: range, solo: solo)
-            let yearStart = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
-            let yearTime = PlayTime.make(
-                matches: store.matches,
-                playerID: id,
-                range: yearStart..<Date().addingTimeInterval(86_400),
-                solo: solo
+    var body: some View {
+        ZStack(alignment: .top) {
+            glow
+                .opacity(shown ? 1 : 0)
+            // Roh vpravo nahoře se rozsvítí dřív než zbytek, pak splyne s celou září.
+            RadialGradient(
+                stops: [
+                    .init(color: Theme.brand.opacity(0.58), location: 0),
+                    .init(color: Theme.brand.opacity(0.28), location: 0.5),
+                    .init(color: .clear, location: 1)
+                ],
+                center: UnitPoint(x: 1, y: -0.034),
+                startRadius: 0,
+                endRadius: 280
             )
-            if time.matchCount > 0 || yearTime.matchCount > 0 {
-                let shown = time.matchCount > 0 ? time : yearTime
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 10) {
-                        Label("Čas u terče", systemImage: "clock.fill")
-                            .font(.headline)
-                            .labelStyle(BlockLabelStyle())
-                        Spacer(minLength: 8)
-                        Text("všechny režimy")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        NavigationLink {
-                            PlayTimeDetailView(
-                                time: shown,
-                                yearTime: yearTime,
-                                range: range,
-                                periodTitle: periodTitle
-                            )
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text("Detail")
-                                    .font(.subheadline.weight(.semibold))
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.bold))
-                            }
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Theme.accent.opacity(0.12), in: Capsule())
-                        }
-                        .accessibilityLabel("Detail času u terče")
-                    }
-                    PlayTimeCard(time: shown, periodTitle: periodTitle)
-                }
-            }
-        }
-    }
-
-    private var milestones: some View {
-        let bestCheckout = store.ownVisits.filter(\.checkout).map(\.credited).max() ?? 0
-        let trained180 = store.trainingHistory.reduce(0) { $0 + ($1.result?.oneEighties ?? 0) }
-        var items: [(String, String, Bool)] = [
-            ("První zápas", "shoeprints.fill", !store.matches.isEmpty),
-            ("První výhra", "trophy.fill", store.wins > 0),
-            ("Maximum 180", "flame.fill", store.n180 + trained180 > 0),
-            ("Zavření 100+", "sparkles", bestCheckout >= 100),
-            ("20 zápasů", "medal.fill", store.matches.count >= 20)
-        ]
-        items += TrainingAchievements.keys.map { key in
-            (TrainingAchievements.title(key), TrainingAchievements.symbol(key), store.trainingUnlocked(key))
-        }
-        return block("Milníky", symbol: "star.circle.fill", trailing: "\(items.filter(\.2).count)/\(items.count)") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(items, id: \.0) { item in
-                        VStack(spacing: 8) {
-                            Image(systemName: item.2 ? item.1 : "lock.fill")
-                                .font(.title3)
-                                .foregroundStyle(item.2 ? Theme.onAccent : .secondary)
-                                .frame(width: 50, height: 50)
-                                .background(item.2 ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Color.primary.opacity(0.07)), in: Circle())
-                            Text(item.0)
-                                .font(.caption2.weight(.medium))
-                                .multilineTextAlignment(.center)
-                                .foregroundStyle(item.2 ? .primary : .secondary)
-                                .frame(width: 72)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityValue(item.2 ? "Splněno" : "Zamčeno")
-                    }
-                }
-            }
-            .surface()
-        }
-    }
-
-    // MARK: Stavební prvky
-
-    private func percent(_ value: Double) -> String { "\(Int(value.rounded())) %" }
-
-    private func block<Content: View>(_ title: String, symbol: String, trailing: String? = nil, trailingTint: Color = .secondary, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(title, systemImage: symbol)
-                    .font(.headline)
-                    .labelStyle(BlockLabelStyle())
-                Spacer()
-                if let trailing {
-                    Text(trailing)
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(trailingTint)
-                }
-            }
-            content()
-        }
-    }
-}
-
-private func playTimeTint(_ kind: PlayTime.Kind) -> Color {
-    switch kind {
-    case .training: return Theme.positive
-    case .bots: return .orange
-    case .friends: return .blue
-    case .online: return .cyan
-    }
-}
-
-private func playTimeWindow(range: Range<Date>?, maxDays: Int = 31) -> (end: Date, count: Int) {
-    let now = Date()
-    guard let range, range.upperBound < .distantFuture else { return (now, min(maxDays, 14)) }
-    let end = min(now, range.upperBound.addingTimeInterval(-1))
-    let days = Calendar.current.dateComponents([.day], from: range.lowerBound, to: range.upperBound).day ?? 14
-    return (end, min(maxDays, max(7, days)))
-}
-
-/// Náhled času u terče v profilu (detail je přes tlačítko v hlavičce sekce).
-private struct PlayTimeCard: View {
-    var time: PlayTime
-    var periodTitle: String
-
-    var body: some View {
-        let kinds = PlayTime.Kind.allCases.filter { (time.seconds[$0] ?? 0) > 0 }
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 16) {
-                ZStack {
-                    Chart(kinds) { kind in
-                        SectorMark(angle: .value("Čas", time.seconds[kind] ?? 0), innerRadius: .ratio(0.68), angularInset: 2)
-                            .cornerRadius(4)
-                            .foregroundStyle(playTimeTint(kind))
-                    }
-                    VStack(spacing: 0) {
-                        PlayTimeLabel(seconds: time.total, layout: .ring(large: false))
-                            .frame(maxWidth: 66)
-                        Text("celkem").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(width: 104, height: 104)
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(PlayTime.Kind.allCases) { kind in
-                        let seconds = time.seconds[kind] ?? 0
-                        HStack(spacing: 8) {
-                            Circle().fill(playTimeTint(kind).opacity(seconds > 0 ? 1 : 0.25)).frame(width: 8, height: 8)
-                            Text(kind.title).font(.subheadline.weight(.semibold))
-                            Spacer(minLength: 4)
-                            Text(PlayTime.format(seconds))
-                                .font(.system(.subheadline).weight(.bold))
-                                .monospacedDigit()
-                                .foregroundStyle(seconds > 0 ? .primary : .secondary)
-                        }
-                    }
-                }
-            }
-
-            HStack(spacing: 0) {
-                playTimeFact(PlayTime.format(time.perMatch), "na hru")
-                Divider().frame(height: 28)
-                playTimeFact(PlayTime.format(time.longest), "nejdelší")
-                Divider().frame(height: 28)
-                playTimeFact("\(time.activeDays)", time.activeDays == 1 ? "den" : "dní")
-            }
-            .padding(.vertical, 8)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .surface()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Čas u terče \(PlayTime.format(time.total)), \(periodTitle)")
-    }
-}
-
-/// Kompletní přehled času u terče za zvolené období.
-private struct PlayTimeDetailView: View {
-    var time: PlayTime
-    var yearTime: PlayTime
-    var range: Range<Date>?
-    var periodTitle: String
-
-    private var window: (end: Date, count: Int) { playTimeWindow(range: range, maxDays: 60) }
-
-    private var weekdayRows: [(name: String, seconds: TimeInterval)] {
-        let symbols = Calendar.current.shortWeekdaySymbols
-        // Calendar: 1 = neděle … přeuspořádat na po–ne.
-        let order = Array(2...7) + [1]
-        return order.compactMap { day in
-            guard day - 1 < symbols.count else { return nil }
-            return (symbols[day - 1].capitalized, time.byWeekday[day] ?? 0)
-        }
-    }
-
-    var body: some View {
-        let kinds = PlayTime.Kind.allCases.filter { (time.seconds[$0] ?? 0) > 0 }
-        let days = time.days(ending: window.end, count: window.count)
-        let modes = GameMode.allCases.filter { (time.byMode[$0] ?? 0) > 0 }
-        let yearGrid = yearTime.contributionGrid(weeks: 53)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                hero(kinds: kinds)
-
-                PlayTimeActivityCalendar(grid: yearGrid)
-
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    detailMetric(PlayTime.format(time.perMatch), "Průměr na hru", "clock")
-                    detailMetric(PlayTime.format(time.perActiveDay), "Průměr na den", "sun.max.fill")
-                    detailMetric(PlayTime.format(time.longest), "Nejdelší hra", "arrow.up.right")
-                    detailMetric(PlayTime.format(time.shortest), "Nejkratší hra", "arrow.down.right")
-                    detailMetric("\(time.matchCount)", time.matchCount == 1 ? "Hra" : "Her", "flag.fill")
-                    detailMetric("\(time.activeDays)", time.activeDays == 1 ? "Den u terče" : "Dní u terče", "calendar")
-                }
-
-                if let busy = time.busiestDay {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("Nejrušnější den", systemImage: "flame.fill")
-                            .font(.headline)
-                        Text("\(busy.date.formatted(date: .complete, time: .omitted)) · \(PlayTime.format(busy.seconds))")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .surface()
-                }
-
-                kindBreakdown
-
-                if !modes.isEmpty {
-                    modeBreakdown(modes)
-                }
-
-                weekdayBreakdown
-
-                dailyChart(days: days)
-
-                if !time.longestMatches.isEmpty {
-                    longestList
-                }
-
-                Text("\(periodTitle). Čas běží, dokud máš otevřenou hru. Pauza, odchod ze hry a appka na pozadí se nepočítají.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(16)
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
-        }
-        .screen()
-        .navigationTitle("Čas u terče")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationSubtitle(periodTitle)
-    }
-
-    private func hero(kinds: [PlayTime.Kind]) -> some View {
-        HStack(spacing: 18) {
-            ZStack {
-                Chart(kinds) { kind in
-                    SectorMark(angle: .value("Čas", time.seconds[kind] ?? 0), innerRadius: .ratio(0.7), angularInset: 2)
-                        .cornerRadius(4)
-                        .foregroundStyle(playTimeTint(kind))
-                }
-                VStack(spacing: 1) {
-                    PlayTimeLabel(seconds: time.total, layout: .ring(large: true))
-                        .frame(maxWidth: 92)
-                    Text("celkem")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 140, height: 140)
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Jak hraješ")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                ForEach(PlayTime.Kind.allCases) { kind in
-                    let seconds = time.seconds[kind] ?? 0
-                    HStack(spacing: 8) {
-                        Circle().fill(playTimeTint(kind).opacity(seconds > 0 ? 1 : 0.25)).frame(width: 9, height: 9)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(kind.title).font(.subheadline.weight(.semibold))
-                            Text(kind.detail)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 4)
-                        Text("\(Int((time.share(kind) * 100).rounded())) %")
-                            .font(.caption.weight(.bold))
-                            .monospacedDigit()
-                            .foregroundStyle(seconds > 0 ? .primary : .secondary)
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Theme.stroke, lineWidth: 0.5)
-        )
-    }
-
-    private var kindBreakdown: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Podle soupeře").font(.headline)
-            ForEach(PlayTime.Kind.allCases) { kind in
-                let seconds = time.seconds[kind] ?? 0
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Label(kind.title, systemImage: kind.symbol)
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text(PlayTime.format(seconds))
-                            .font(.subheadline.weight(.bold))
-                            .monospacedDigit()
-                    }
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.08))
-                            Capsule()
-                                .fill(playTimeTint(kind))
-                                .frame(width: seconds > 0 ? max(6, geo.size.width * time.share(kind)) : 0)
-                        }
-                    }
-                    .frame(height: 8)
-                    Text("\(time.matches[kind] ?? 0) her · \(Int((time.share(kind) * 100).rounded())) %")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .surface()
-    }
-
-    private func modeBreakdown(_ modes: [GameMode]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Podle režimu").font(.headline)
-            ForEach(modes) { mode in
-                let seconds = time.byMode[mode] ?? 0
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Label(mode.shortTitle, systemImage: mode.symbol)
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text(PlayTime.format(seconds))
-                            .font(.subheadline.weight(.bold))
-                            .monospacedDigit()
-                    }
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.08))
-                            Capsule()
-                                .fill(Theme.accent)
-                                .frame(width: max(6, geo.size.width * time.share(mode: mode)))
-                        }
-                    }
-                    .frame(height: 8)
-                    Text("\(time.matchesByMode[mode] ?? 0) her · \(Int((time.share(mode: mode) * 100).rounded())) %")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .surface()
-    }
-
-    private var weekdayBreakdown: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Podle dne v týdnu").font(.headline)
-            Chart(weekdayRows, id: \.name) { row in
-                BarMark(
-                    x: .value("Den", row.name),
-                    y: .value("Minuty", row.seconds / 60)
+            .opacity(flash ? 1 : 0)
+            ProfileDotGrid(color: .black.opacity(0.32))
+                .mask(
+                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.6), location: 0.45), .init(color: .clear, location: 0.75)], startPoint: .top, endPoint: .bottom)
                 )
-                .foregroundStyle(row.seconds > 0 ? Theme.positive : Color.primary.opacity(0.08))
-                .cornerRadius(4)
+        }
+        .frame(height: 620)
+        .frame(maxWidth: .infinity)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Měřeno z předlohy: nejsilnější barva vpravo nahoře, celá horní část barevná,
+    /// pod jménem vlevo už černo a vpravo jen dozvuk.
+    private var glow: some View {
+        ZStack(alignment: .top) {
+            // Naměřeno z pixelů předlohy: eliptická záře z pravého horního rohu, 1,47× širší než vyšší.
+            // Pravý okraj: y 40 = 0,90, y 200 = 0,47, y 300 = 0,22, y 380 = 0,08. Levý okraj: y 40 = 0,36, y 200 = 0,09.
+            RadialGradient(
+                stops: [
+                    .init(color: Theme.brand, location: 0),
+                    .init(color: Theme.brand.opacity(0.9), location: 0.13),
+                    .init(color: Theme.brand.opacity(0.47), location: 0.424),
+                    .init(color: Theme.brand.opacity(0.22), location: 0.608),
+                    .init(color: Theme.brand.opacity(0.08), location: 0.754),
+                    .init(color: Theme.brand.opacity(0.03), location: 0.88),
+                    .init(color: .clear, location: 0.98)
+                ],
+                center: UnitPoint(x: 1, y: -0.034),
+                startRadius: 0,
+                endRadius: 800
+            )
+            .frame(height: 911)
+            .scaleEffect(x: 1, y: 1 / 1.47, anchor: .top)
+            .frame(height: 620, alignment: .top)
+        }
+    }
+}
+
+/// Rastr čtverečků jako v předloze: rozteč 7 pt, čtvereček ~2,2 pt.
+private struct ProfileDotGrid: View {
+    var color: Color
+    var dot: CGFloat = 1.6
+    /// Každý čtvereček jinak jasný a jinak velký, jako mihotání v předloze.
+    var varied = false
+    static let spacing: CGFloat = 7
+    /// Souřadnice profilu. Na rozdíl od globálních se nemění, když se karta zmenšuje.
+    static let space = "profileDotGrid"
+
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .named(Self.space)).origin
+            let tile = ProfileDotTile.image(color: color, dot: dot, varied: varied)
+            let period = tile.size.width
+            // Hotová dlaždice vyplněná vzorem. Tisíce čtverečků po jednom by se kreslily pomalu.
+            Rectangle()
+                .fill(ImagePaint(image: Image(uiImage: tile)))
+                .frame(width: proxy.size.width + period * 2, height: proxy.size.height + period * 2)
+                .offset(x: -Self.phase(origin.x, period), y: -Self.phase(origin.y, period))
+        }
+        .clipped()
+    }
+
+    /// Posun dlaždice, aby čtverečky ležely na stejné mřížce v pozadí i ve vlně kolem avataru.
+    private static func phase(_ value: CGFloat, _ period: CGFloat) -> CGFloat {
+        value - (value / period).rounded(.down) * period
+    }
+}
+
+/// Dlaždice rastru, vyrobená jednou pro každou barvu a velikost.
+/// Pestrá dlaždice má 12 × 12 čtverečků s náhodným jasem a velikostí, ať se vzor neopakuje nápadně.
+@MainActor
+private enum ProfileDotTile {
+    private static var cache: [String: UIImage] = [:]
+
+    static func image(color: Color, dot: CGFloat, varied: Bool) -> UIImage {
+        let key = "\(color.description)-\(dot)-\(varied)"
+        if let image = cache[key] { return image }
+        let spacing = ProfileDotGrid.spacing
+        let cells = varied ? 12 : 1
+        let side = spacing * CGFloat(cells)
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func random() -> CGFloat {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return CGFloat(seed >> 40) / CGFloat(1 << 24)
+        }
+        let image = renderer.image { context in
+            let base = UIColor(color)
+            for row in 0..<cells {
+                for column in 0..<cells {
+                    let size = varied ? dot * (0.72 + 0.28 * random()) : dot
+                    let alpha = varied ? 0.3 + 0.7 * random() : 1
+                    base.withAlphaComponent(base.cgColor.alpha * alpha).setFill()
+                    let center = CGPoint(x: (CGFloat(column) + 0.5) * spacing, y: (CGFloat(row) + 0.5) * spacing)
+                    let square = CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)
+                    UIBezierPath(roundedRect: square, cornerRadius: size * 0.18).fill()
+                }
             }
-            .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let minutes = value.as(Double.self) { Text("\(Int(minutes)) min") }
+        }
+        cache[key] = image
+        return image
+    }
+}
+
+/// Vlna rozsvícených čtverečků, která od avataru vyjede ven a dohasne. Opakuje se, dokud je profil otevřený.
+/// Tvar prstence a rychlost jsou z předlohy (~80 pt/s, prstenec ~24 pt). Do každého směru ale dojede
+/// jinak daleko a každá další vlna má jiný tvar, ať to pulzuje živě a ne jako kruh od pravítka.
+/// Překresluje se jen maska nad hotovým rastrem.
+private struct ProfileDotPulse: View {
+    var active: Bool
+    /// Poloměr avataru. Uvnitř se čtverečky nekreslí.
+    var hole: CGFloat
+    @State private var start = Date()
+
+    /// Nová vlna každé 3 s.
+    private static let period: TimeInterval = 3.0
+    private static let speed: CGFloat = 85
+    /// Nejkratší a nejdelší dosah vlny od středu avataru.
+    private static let minReach: CGFloat = 150
+    private static let maxReach: CGFloat = 290
+    /// Počet výsečí, ze kterých se prstenec skládá.
+    private static let slices = 60
+    /// Gaussův profil prstence, sigma ~12 pt.
+    private static let profile: [(CGFloat, Double)] = [(-36, 0), (-24, 0.14), (-12, 0.6), (0, 1), (12, 0.6), (24, 0.14), (36, 0)]
+
+    var body: some View {
+        ProfileDotGrid(color: .white, dot: 2.2, varied: true)
+            .mask {
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !active)) { context in
+                    Canvas { canvas, size in
+                        drawRing(in: &canvas, size: size, date: context.date)
                     }
                 }
             }
-            .frame(height: 150)
-            .accessibilityLabel("Čas podle dne v týdnu")
-
-            if let top = weekdayRows.max(by: { $0.seconds < $1.seconds }), top.seconds > 0 {
-                Text("Nejvíc hraješ \(top.name.lowercased()) · \(PlayTime.format(top.seconds))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            .mask {
+                Rectangle()
+                    .overlay(Circle().frame(width: hole * 2, height: hole * 2).blendMode(.destinationOut))
+                    .compositingGroup()
             }
-        }
-        .surface()
+            .opacity(active ? 1 : 0)
+            .animation(.easeOut(duration: 0.3), value: active)
+            .onChange(of: active) { _, on in
+                if on { start = Date() }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
-    private func dailyChart(days: [PlayTime.Day]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Po dnech").font(.headline)
-                Spacer()
-                Text("posledních \(window.count) dní")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+    private func drawRing(in canvas: inout GraphicsContext, size: CGSize, date: Date) {
+        let elapsed = max(0, date.timeIntervalSince(start))
+        let wave = Int(elapsed / Self.period)
+        let time = CGFloat(elapsed.truncatingRemainder(dividingBy: Self.period))
+        let radius = hole + 3 + Self.speed * time
+        let fadeIn = min(1, time / 0.12)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let outer = radius + 36
+        let step = 2 * Double.pi / Double(Self.slices)
+        for slice in 0..<Self.slices {
+            let from = Double(slice) * step
+            let reach = Self.reach(angle: from + step / 2, wave: wave)
+            // Do ~55 % dosahu plná síla, pak rychle slábne (předloha: 108 pt → 0,7, 128 pt → 0,2 při dosahu ~150 pt).
+            let calm = reach * 0.55
+            let strength = Double(fadeIn) * (radius <= calm ? 1 : Double(exp(-(radius - calm) / (reach * 0.16))))
+            guard strength > 0.01 else { continue }
+            var wedge = Path()
+            wedge.move(to: center)
+            wedge.addArc(center: center, radius: outer, startAngle: .radians(from), endAngle: .radians(from + step + 0.004), clockwise: false)
+            wedge.closeSubpath()
+            let stops = Self.profile.map { offset, weight in
+                Gradient.Stop(color: .black.opacity(strength * weight), location: max(0, (radius + offset) / outer))
             }
-            Chart(days) { day in
-                BarMark(x: .value("Den", day.date, unit: .day), y: .value("Minuty", day.seconds / 60))
-                    .foregroundStyle(playTimeTint(day.kind))
-                    .cornerRadius(3)
-            }
-            .chartLegend(.hidden)
-            .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let minutes = value.as(Double.self) { Text("\(Int(minutes)) min") }
-                    }
-                }
-            }
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .day, count: window.count > 21 ? 7 : (window.count > 10 ? 3 : 2))) { _ in
-                    AxisValueLabel(format: .dateTime.day().month(.defaultDigits))
-                }
-            }
-            .frame(height: 160)
-            .accessibilityLabel("Čas po dnech za posledních \(window.count) dní")
+            canvas.fill(wedge, with: .radialGradient(Gradient(stops: stops), center: center, startRadius: 0, endRadius: outer))
         }
-        .surface()
     }
 
-    private var longestList: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Nejdelší hry").font(.headline)
-            ForEach(Array(time.longestMatches.enumerated()), id: \.element.id) { index, item in
-                HStack(spacing: 12) {
-                    Text("\(index + 1)")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                        Text(item.date.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    Text(PlayTime.format(item.seconds))
-                        .font(.subheadline.weight(.bold))
-                        .monospacedDigit()
-                }
-                if index < time.longestMatches.count - 1 {
-                    Divider().opacity(0.5)
-                }
-            }
+    /// Dosah vlny v daném směru. Plynule se mění dokola a pro každou vlnu jinak.
+    private static func reach(angle: Double, wave: Int) -> CGFloat {
+        var seed = UInt64(truncatingIfNeeded: wave &* 2_654_435_761) &+ 0x9E37_79B9
+        func random() -> Double {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(seed >> 11) / Double(1 << 53)
         }
-        .surface()
+        let shape = 0.5 * sin(2 * angle + random() * 2 * .pi)
+            + 0.3 * sin(3 * angle + random() * 2 * .pi)
+            + 0.2 * sin(5 * angle + random() * 2 * .pi)
+        let unit = (shape + 1) / 2
+        return minReach + CGFloat(unit) * (maxReach - minReach)
     }
+}
 
-    private func detailMetric(_ value: String, _ title: String, _ symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+/// Chromový přechod pro velké jméno.
+enum ProfileChrome {
+    static let gradient = LinearGradient(
+        stops: [
+            .init(color: Color(white: 0.97), location: 0),
+            .init(color: Color(white: 0.82), location: 0.45),
+            .init(color: Color(white: 0.62), location: 0.55),
+            .init(color: Color(white: 0.46), location: 1)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+}
+
+// MARK: - Seznam
+
+private struct ProfileGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            content
+        }
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+}
+
+private struct ProfileSectionHeader: View {
+    var title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(.system(size: 13, weight: .semibold))
+            .kerning(1.2)
+            .foregroundStyle(.white.opacity(0.42))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 25)
+            .padding(.bottom, 12)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct ProfileLink<Destination: View>: View {
+    var symbol: String
+    var title: String
+    var value: String?
+    var valueTint: Color?
+    var isLast = false
+    @ViewBuilder var destination: Destination
+
+    var body: some View {
+        NavigationLink {
+            destination
+        } label: {
+            ProfileRowLabel(symbol: symbol, title: title, value: value, valueTint: valueTint, chevron: true, isLast: isLast)
+        }
+        .buttonStyle(ProfileRowButtonStyle())
+    }
+}
+
+private struct ProfileInfoRow: View {
+    var symbol: String
+    var title: String
+    var value: String
+    var isLast = false
+
+    var body: some View {
+        ProfileRowLabel(symbol: symbol, title: title, value: value, valueTint: nil, chevron: false, isLast: isLast)
+            .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ProfileRowLabel: View {
+    @Environment(\.displayScale) private var displayScale
+    var symbol: String
+    var title: String
+    var value: String?
+    var valueTint: Color?
+    var chevron: Bool
+    var isLast: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
             Image(systemName: symbol)
-                .font(.title3)
-                .foregroundStyle(Theme.accent)
-            Text(value)
-                .font(.system(.title3).weight(.bold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 54)
+                .padding(.trailing, 6)
+                .accessibilityHidden(true)
             Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private func playTimeFact(_ value: String, _ label: String) -> some View {
-    VStack(spacing: 2) {
-        Text(value)
-            .font(.system(.headline).weight(.bold))
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-        Text(label).font(.caption2).foregroundStyle(.secondary)
-    }
-    .frame(maxWidth: .infinity)
-    .accessibilityElement(children: .combine)
-}
-
-/// Mapa aktivity u terče — čitelné čtverce, měsíce jako skupiny, vejde se do šířky.
-private struct PlayTimeActivityCalendar: View {
-    var grid: PlayTime.ContributionGrid
-
-    private let cell: CGFloat = 12
-    private let gap: CGFloat = 3
-    private let gutter: CGFloat = 28
-    private var stride: CGFloat { cell + gap }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Aktivita u terče")
-                        .font(.headline)
-                    Text("Každé políčko je jeden den")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("\(grid.activeDays)")
-                    .font(.system(.title2).weight(.bold))
+                .font(.system(size: 17))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 12)
+            if let value {
+                Text(value)
+                    .font(.system(size: 17))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.positive)
-                + Text(" dní")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(valueTint ?? .white.opacity(0.45))
+                    .lineLimit(1)
+                    .padding(.trailing, chevron ? 20 : 22)
             }
-
-            GeometryReader { geo in
-                let available = max(0, geo.size.width - gutter)
-                let fit = max(12, Int(floor((available + gap) / stride)))
-                let weeks = Array(grid.weeks.suffix(min(fit, grid.weeks.count)))
-                let offset = grid.weeks.count - weeks.count
-                heatmap(weeks: weeks, indexOffset: offset)
-                    .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-            }
-            .frame(height: 18 + cell * 7 + gap * 6)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Aktivita u terče, \(grid.activeDays) aktivních dní")
-
-            monthBars
-
-            HStack(spacing: 5) {
-                Text("Méně")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                ForEach(0..<5, id: \.self) { level in
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(fill(level))
-                        .frame(width: 12, height: 12)
-                }
-                Text("Více")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Text("zobrazeno \(visibleHint)")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+            if chevron {
+                Image(systemName: "arrowtriangle.right.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .padding(.trailing, 22)
+                    .accessibilityHidden(true)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Theme.stroke, lineWidth: 0.5)
-        )
-    }
-
-    private var visibleHint: String {
-        "poslední týdny"
-    }
-
-    /// Součet minut po měsících za celý rok v mřížce.
-    private var monthBars: some View {
-        let rows = yearMonthTotals
-        let maxSeconds = max(rows.map(\.seconds).max() ?? 1, 1)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Po měsících")
-                .font(.subheadline.weight(.semibold))
-            HStack(alignment: .bottom, spacing: 4) {
-                ForEach(rows, id: \.title) { row in
-                    VStack(spacing: 4) {
-                        Capsule()
-                            .fill(row.seconds > 0 ? Theme.positive : Color.primary.opacity(0.08))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: max(4, 56 * CGFloat(row.seconds / maxSeconds)))
-                        Text(row.title)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("\(row.title): \(PlayTime.format(row.seconds))")
-                }
-            }
-            .frame(height: 78)
-        }
-    }
-
-    private var yearMonthTotals: [(title: String, seconds: TimeInterval)] {
-        let names = ["led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"]
-        var totals = Array(repeating: TimeInterval(0), count: 12)
-        let calendar = Calendar.current
-        for week in grid.weeks {
-            for day in week.days where day.seconds > 0 {
-                let month = calendar.component(.month, from: day.date)
-                if (1...12).contains(month) { totals[month - 1] += day.seconds }
+        .frame(height: 60)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if !isLast {
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(height: 1 / displayScale)
+                    .padding(.leading, 60)
             }
         }
-        guard let first = grid.weeks.first?.days.first?.date else {
-            return (0..<12).map { (names[$0], totals[$0]) }
-        }
-        let startMonth = calendar.component(.month, from: first)
-        return (0..<12).map { offset in
-            let index = (startMonth - 1 + offset) % 12
-            return (names[index], totals[index])
-        }
-    }
-
-    private func heatmap(weeks: [PlayTime.ContributionWeek], indexOffset: Int) -> some View {
-        let groups = monthGroups(weeks: weeks, indexOffset: indexOffset)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 0) {
-                Color.clear.frame(width: gutter)
-                HStack(spacing: 0) {
-                    ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                        Text(group.title)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: CGFloat(group.count) * stride - gap, alignment: .leading)
-                    }
-                }
-            }
-            .frame(height: 16)
-
-            HStack(alignment: .top, spacing: gap) {
-                VStack(spacing: gap) {
-                    ForEach(["Po", "Út", "St", "Čt", "Pá", "So", "Ne"], id: \.self) { label in
-                        Text(["Po", "St", "Pá"].contains(label) ? label : "")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: gutter - gap, height: cell, alignment: .trailing)
-                    }
-                }
-                HStack(spacing: gap) {
-                    ForEach(weeks) { week in
-                        VStack(spacing: gap) {
-                            ForEach(week.days) { day in
-                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                    .fill(fill(day.level))
-                                    .frame(width: cell, height: cell)
-                                    .accessibilityLabel(dayLabel(day))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private struct MonthGroup: Equatable {
-        var title: String
-        var count: Int
-    }
-
-    private func monthGroups(weeks: [PlayTime.ContributionWeek], indexOffset: Int) -> [MonthGroup] {
-        let lookup = Dictionary(uniqueKeysWithValues: grid.monthLabels.map { ($0.weekIndex, $0.title) })
-        var groups: [MonthGroup] = []
-        for i in weeks.indices {
-            let absolute = indexOffset + i
-            if let title = lookup[absolute] {
-                groups.append(MonthGroup(title: title, count: 1))
-            } else if var last = groups.last {
-                last.count += 1
-                groups[groups.count - 1] = last
-            } else {
-                groups.append(MonthGroup(title: "", count: 1))
-            }
-        }
-        return groups
-    }
-
-    private func fill(_ level: Int) -> Color {
-        switch level {
-        case 1: return Theme.positive.opacity(0.3)
-        case 2: return Theme.positive.opacity(0.5)
-        case 3: return Theme.positive.opacity(0.75)
-        case 4: return Theme.positive
-        default: return Color.primary.opacity(0.08)
-        }
-    }
-
-    private func dayLabel(_ day: PlayTime.ContributionCell) -> String {
-        let date = day.date.formatted(date: .abbreviated, time: .omitted)
-        if day.seconds <= 0 { return "\(date): bez hry" }
-        return "\(date): \(PlayTime.format(day.seconds))"
     }
 }
 
-private struct BlockLabelStyle: LabelStyle {
+private struct ProfileRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.icon
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-            configuration.title
-        }
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.07 : 0))
+            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.25), value: configuration.isPressed)
     }
 }
 
-/// Celá mapa dopadů s rozpadem podle typu pole.
-struct HeatmapView: View {
-    let darts: [Dart]
-    let title: String
-    @State private var zoomed = false
+// MARK: - Milníky
+
+struct Milestone: Identifiable, Equatable {
+    var title: String
+    var symbol: String
+    var done: Bool
+    var id: String { title }
+}
+
+struct MilestonesView: View {
+    var items: [Milestone]
 
     var body: some View {
-        let triples = darts.filter { $0.multiplier == 3 }.count
-        let doubles = darts.filter { $0.multiplier == 2 && $0.segment != 25 }.count
-        let bulls = darts.filter { $0.segment == 25 }.count
-        let misses = darts.filter { $0.segment == 0 }.count
-        let singles = darts.count - triples - doubles - bulls - misses
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                SegmentRoseChart(darts: darts, title: "Podíl zásahů")
-                ZoomableDartboard(marks: darts, zoomed: $zoomed)
-                    .padding(8)
-                    .background(BoardFace.plate, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .environment(\.colorScheme, .dark)
-                Text("Přesná místa. Roztáhni prsty nebo dvakrát klepni pro detail segmentu.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-
-                VStack(spacing: 12) {
-                    share("Triple", triples, .red)
-                    share("Double", doubles, Theme.positive)
-                    share("Single", singles, .blue)
-                    share("Bull", bulls, .orange)
-                    share("Vedle", misses, .secondary)
-                }
-                .surface()
-
-                Text("Nejčastější pole").font(.headline)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(Self.topFields(darts), id: \.label) { field in
-                        HStack {
-                            Text(field.label).font(.headline)
-                            Spacer()
-                            Text("\(field.count)×")
-                                .font(.subheadline)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        .surface()
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12)], spacing: 20) {
+                ForEach(items) { item in
+                    VStack(spacing: 10) {
+                        Image(systemName: item.done ? item.symbol : "lock.fill")
+                            .font(.title2)
+                            .foregroundStyle(item.done ? Theme.onAccent : .secondary)
+                            .frame(width: 64, height: 64)
+                            .background(item.done ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Color.primary.opacity(0.07)), in: Circle())
+                        Text(item.title)
+                            .font(.caption.weight(.medium))
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(item.done ? .primary : .secondary)
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(item.done ? "Splněno" : "Zamčeno")
                 }
             }
             .padding(16)
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
         }
-        .scrollDisabled(zoomed)
         .screen()
-        .navigationTitle("Mapa dopadů")
-        .navigationSubtitle(title)
+        .navigationTitle("Milníky")
+        .navigationSubtitle("\(items.filter(\.done).count) z \(items.count) splněno")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func share(_ label: String, _ count: Int, _ tint: Color) -> some View {
-        let fraction = Double(count) / Double(max(1, darts.count))
-        return HStack(spacing: 12) {
-            Text(label).font(.subheadline.weight(.medium)).frame(width: 56, alignment: .leading)
-            ProgressView(value: fraction).tint(tint)
-            Text("\(Int((fraction * 100).rounded())) %")
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .frame(width: 48, alignment: .trailing)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    static func topFields(_ darts: [Dart]) -> [(label: String, count: Int)] {
-        var counts: [String: Int] = [:]
-        for dart in darts { counts[dart.label, default: 0] += 1 }
-        let fields: [(label: String, count: Int)] = counts.map { (label: $0.key, count: $0.value) }
-        let sorted = fields.sorted { lhs, rhs in
-            lhs.count == rhs.count ? lhs.label < rhs.label : lhs.count > rhs.count
-        }
-        return Array(sorted.prefix(8))
-    }
-}
-
-/// Výběr vlastního rozsahu: první klepnutí je začátek, druhé konec.
-private struct DateRangeSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var start: Date?
-    @State private var end: Date?
-    @State private var month: Date
-    let playedDays: Set<Date>
-    let onApply: (Date, Date) -> Void
-
-    private let calendar = Calendar.current
-    private var today: Date { calendar.startOfDay(for: Date()) }
-
-    init(from: Date, to: Date, playedDays: Set<Date>, onApply: @escaping (Date, Date) -> Void) {
-        let cal = Calendar.current
-        let lower = cal.startOfDay(for: min(from, to)), upper = cal.startOfDay(for: max(from, to))
-        _start = State(initialValue: lower)
-        _end = State(initialValue: upper)
-        _month = State(initialValue: cal.dateInterval(of: .month, for: upper)?.start ?? upper)
-        self.playedDays = playedDays
-        self.onApply = onApply
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    summary
-                    presets
-                    calendarCard
-                }
-                .padding(16)
-            }
-            .screen()
-            .navigationTitle("Vlastní rozsah")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Zrušit", systemImage: "xmark") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Použít", systemImage: "checkmark") {
-                        guard let start else { return }
-                        onApply(start, end ?? start)
-                        dismiss()
-                    }
-                    .disabled(start == nil)
-                }
-            }
-            .sensoryFeedback(.selection, trigger: start)
-            .sensoryFeedback(.selection, trigger: end)
-        }
-    }
-
-    // MARK: Souhrn
-
-    private var summary: some View {
-        HStack(spacing: 0) {
-            edge("Od", start, active: end != nil || start == nil)
-            Image(systemName: "arrow.right")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-            edge("Do", end ?? start, active: start != nil && end == nil)
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 0) {
-                Text("\(dayCount)")
-                    .font(.system(.title).weight(.bold))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                Text(dayCount == 1 ? "den" : dayCount < 5 ? "dny" : "dní")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .surface()
-        .animation(.snappy, value: dayCount)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func edge(_ title: String, _ date: Date?, active: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(active ? Theme.accent : .secondary)
-            Text(date?.formatted(.dateTime.day().month(.abbreviated).year()) ?? "Vyber den")
-                .font(.headline)
-                .foregroundStyle(date == nil ? .secondary : .primary)
-        }
-    }
-
-    private var dayCount: Int {
-        guard let start else { return 0 }
-        let last = end ?? start
-        return (calendar.dateComponents([.day], from: start, to: last).day ?? 0) + 1
-    }
-
-    // MARK: Rychlé volby
-
-    private var presets: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                preset("Tento týden") { interval(.weekOfYear, offset: 0) }
-                preset("Minulý týden") { interval(.weekOfYear, offset: -1) }
-                preset("Tento měsíc") { interval(.month, offset: 0) }
-                preset("Minulý měsíc") { interval(.month, offset: -1) }
-                preset("Letos") { interval(.year, offset: 0) }
-            }
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-    }
-
-    private func preset(_ title: String, range: @escaping () -> (Date, Date)?) -> some View {
-        let value = range()
-        let selected = value.map { $0.0 == start && $0.1 == (end ?? start) } ?? false
-        return Button {
-            guard let value else { return }
-            withAnimation(.snappy) {
-                start = value.0
-                end = value.1
-                month = calendar.dateInterval(of: .month, for: value.1)?.start ?? value.1
-            }
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(selected ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.card), in: Capsule())
-                .foregroundStyle(selected ? Theme.onAccent : .primary)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// Celé období (týden, měsíc, rok) posunuté o `offset`, oříznuté na dnešek.
-    private func interval(_ unit: Calendar.Component, offset: Int) -> (Date, Date)? {
-        guard let anchor = calendar.date(byAdding: unit, value: offset, to: today),
-              let period = calendar.dateInterval(of: unit, for: anchor) else { return nil }
-        let last = calendar.date(byAdding: .day, value: -1, to: period.end) ?? period.start
-        return (period.start, min(last, today))
-    }
-
-    // MARK: Kalendář
-
-    private var calendarCard: some View {
-        let canGoForward = month < (calendar.dateInterval(of: .month, for: today)?.start ?? today)
-        return VStack(spacing: 12) {
-            HStack {
-                Text(month.formatted(.dateTime.month(.wide).year()).capitalized)
-                    .font(.headline)
-                    .contentTransition(.numericText())
-                Spacer()
-                Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left").frame(width: 36, height: 36) }
-                    .accessibilityLabel("Předchozí měsíc")
-                Button { shiftMonth(1) } label: { Image(systemName: "chevron.right").frame(width: 36, height: 36) }
-                    .disabled(!canGoForward)
-                    .accessibilityLabel("Další měsíc")
-            }
-            .font(.body.weight(.semibold))
-            .tint(Theme.accent)
-
-            let symbols = weekdaySymbols
-            HStack(spacing: 0) {
-                ForEach(symbols.indices, id: \.self) { index in
-                    Text(symbols[index])
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 6) {
-                ForEach(Array(monthCells.enumerated()), id: \.offset) { _, day in
-                    if let day { dayCell(day) } else { Color.clear.frame(height: 44) }
-                }
-            }
-            .id(month)
-            .transition(.opacity)
-
-            if !playedDays.isEmpty {
-                HStack(spacing: 6) {
-                    Circle().fill(Theme.positive).frame(width: 6, height: 6)
-                    Text("den, kdy jsi hrál").font(.caption).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .surface()
-        .gesture(DragGesture(minimumDistance: 30).onEnded { value in
-            if value.translation.width < -40, canGoForward { shiftMonth(1) }
-            if value.translation.width > 40 { shiftMonth(-1) }
-        })
-    }
-
-    private func dayCell(_ day: Date) -> some View {
-        let future = day > today
-        let isStart = day == start
-        let isEnd = day == (end ?? start)
-        let inRange = start.map { day >= $0 && day <= (end ?? $0) } ?? false
-        let endpoint = isStart || isEnd
-        let lower = start, upper = end
-        return Button { select(day) } label: {
-            ZStack {
-                if inRange, let lower, let upper, lower != upper {
-                    HStack(spacing: 0) {
-                        Rectangle().fill(day == lower ? .clear : Theme.brand.opacity(0.28))
-                        Rectangle().fill(day == upper ? .clear : Theme.brand.opacity(0.28))
-                    }
-                    .frame(height: 40)
-                }
-                if endpoint {
-                    Circle().fill(Theme.accentFill).frame(width: 40, height: 40)
-                } else if calendar.isDate(day, inSameDayAs: today) {
-                    Circle().strokeBorder(Theme.accent, lineWidth: 1.5).frame(width: 40, height: 40)
-                }
-                Text("\(calendar.component(.day, from: day))")
-                    .font(.body.weight(endpoint ? .bold : .regular))
-                    .monospacedDigit()
-                    .foregroundStyle(endpoint ? Theme.onAccent : future ? Color.secondary.opacity(0.5) : .primary)
-                if playedDays.contains(day) {
-                    Circle()
-                        .fill(endpoint ? Theme.onAccent : Theme.positive)
-                        .frame(width: 5, height: 5)
-                        .offset(y: 13)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(future)
-        .accessibilityLabel(day.formatted(date: .long, time: .omitted))
-        .accessibilityValue(endpoint ? (isStart ? "Začátek rozsahu" : "Konec rozsahu") : inRange ? "V rozsahu" : "")
-        .accessibilityAddTraits(endpoint ? .isSelected : [])
-    }
-
-    private func select(_ day: Date) {
-        withAnimation(.snappy(duration: 0.25)) {
-            if let start, end == nil, day >= start {
-                end = day
-            } else {
-                start = day
-                end = nil
-            }
-        }
-    }
-
-    private func shiftMonth(_ value: Int) {
-        guard let next = calendar.date(byAdding: .month, value: value, to: month) else { return }
-        withAnimation(.snappy) { month = next }
-    }
-
-    private var weekdaySymbols: [String] {
-        let symbols = calendar.veryShortStandaloneWeekdaySymbols
-        let first = calendar.firstWeekday - 1
-        return Array(symbols[first...] + symbols[..<first])
-    }
-
-    /// Dny měsíce zarovnané podle prvního dne týdne; `nil` = prázdné pole.
-    private var monthCells: [Date?] {
-        guard let range = calendar.range(of: .day, in: .month, for: month) else { return [] }
-        let weekday = calendar.component(.weekday, from: month)
-        let leading = (weekday - calendar.firstWeekday + 7) % 7
-        let days = range.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: month) }
-        return Array(repeating: nil, count: leading) + days.map { Optional($0) }
     }
 }
 
 #if DEBUG
 #Preview {
-    NavigationStack { ProfileView() }.dartiqoPreview()
+    NavigationStack { ProfileView() }
+        .environment(\.colorScheme, .dark)
+        .environment(ProfileZoom())
+        .dartiqoPreview()
 }
 #endif

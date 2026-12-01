@@ -122,7 +122,7 @@ struct JSONDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 enum AppSection: Hashable {
-    case home, play, training, games, profile
+    case home, play, training, games
 }
 
 /// Kdy se má po návratu z pozadí ukázat zámek s biometrií.
@@ -175,6 +175,8 @@ enum InactivityLock {
     @Published var incomingFriendRequests = 0
     /// Klepnutí na push o kamarádech otevře jejich stránku.
     @Published var openFriends = false
+    /// Profil přes celou obrazovku, otevřený zoomem z avataru na domovské obrazovce.
+    @Published var showProfile = false
     /// Průvodce z karty Hrát lokálně zakryje spodní lištu rozehraného zápasu.
     @Published var localSetupCoversBar = false
     /// Nová hodnota zavře zápas i průvodce a vrátí čistou domovskou obrazovku.

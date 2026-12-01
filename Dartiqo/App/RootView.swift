@@ -93,6 +93,7 @@ struct RootView: View {
 struct MainTabView: View {
     @EnvironmentObject private var store: AppStore
     @State private var resumeMatch = false
+    @State private var profileZoom = ProfileZoom()
 
     var body: some View {
         TabView(selection: $store.section) {
@@ -115,9 +116,6 @@ struct MainTabView: View {
             NavigationStack { HistoryView() }
                 .tabItem { Label("Moje hry", systemImage: "clock.arrow.circlepath") }
                 .tag(AppSection.games)
-            NavigationStack { ProfileView() }
-                .tabItem { Label("Profil", systemImage: "person.crop.circle") }
-                .tag(AppSection.profile)
         }
         .tabViewBottomAccessory(isEnabled: store.activeMatch != nil && store.section != .play && !store.localSetupCoversBar) {
             if let match = store.activeMatch {
@@ -127,12 +125,15 @@ struct MainTabView: View {
                 }
             }
         }
+        .overlay { ProfileZoomHost() }
+        .environment(profileZoom)
         .fullScreenCover(isPresented: $resumeMatch) {
             NavigationStack { MatchView() }
                 .environmentObject(store)
         }
         .onChange(of: store.homeGeneration) { _, _ in
             resumeMatch = false
+            store.showProfile = false
             store.localSetupCoversBar = false
         }
         .onChange(of: store.activeMatch == nil) { _, gone in

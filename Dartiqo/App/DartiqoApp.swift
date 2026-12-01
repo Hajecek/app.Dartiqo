@@ -86,7 +86,8 @@ import SwiftUI
         if open { PushRegistrar.pendingRoute = nil }
         guard type == "friend.request" || type == "friend.accepted" else { return }
         if open {
-            store.section = .profile
+            store.section = .home
+            store.showProfile = true
             store.openFriends = true
         }
         Task { await store.refreshAccountFriends() }

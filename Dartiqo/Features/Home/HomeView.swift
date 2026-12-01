@@ -13,6 +13,8 @@ struct HomeView: View {
     @State private var quickSetup: SetupDraft?
     @State private var openQuickSetup = false
     @State private var launchQuickMatch = false
+    /// Jen zápis zdroje zoomu. Čtení `visible` drží malé podřízené pohledy, ať se při otevírání profilu nepřekresluje celá domovská obrazovka.
+    @Environment(ProfileZoom.self) private var profileZoom
 
     private let canvas = Color.black
 
@@ -43,8 +45,25 @@ struct HomeView: View {
                 dailyToolbarButton
                 streakToolbarButton
             }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    openProfile(from: .toolbar)
+                } label: {
+                    ProfileZoomSourceBadge(source: .toolbar, size: 44, glass: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Profil")
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .task(id: "\(store.profile?.id.uuidString ?? "")-\(store.matches.count)-\(store.trainingHistory.count)") {
+            // Čísla do profilu se spočítají v klidu, ne v okamžiku klepnutí na avatar.
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            profileZoom.summary = ProfileSummary.make(store)
+        }
         .fullScreenCover(isPresented: $showOnline) {
             OnlineHomeView()
                 .environmentObject(store)
@@ -123,15 +142,20 @@ struct HomeView: View {
         .accessibilityLabel(left == 0 ? "Denní výzva, splněno" : "Denní výzva, \(done) z \(tasks.count)")
     }
 
+    private func openProfile(from source: ProfileZoom.Source) {
+        guard !store.showProfile else { return }
+        profileZoom.source = source
+        store.tapHaptic()
+        store.showProfile = true
+    }
+
     private var profileRow: some View {
         let progress = store.levelProgress
-        return NavigationLink {
-            ProfileView()
+        return Button {
+            openProfile(from: .card)
         } label: {
             HStack(spacing: 14) {
-                Avatar(name: store.profile?.name ?? "", size: 76, photo: store.profile?.photoJPEG)
-                    .environment(\.colorScheme, .dark)
-                    .overlay(Circle().stroke(Theme.brand, lineWidth: 2))
+                ProfileZoomSourceBadge(source: .card, size: 76)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(store.profile?.name ?? "Hráč")
                         .font(.title3.bold())
@@ -1194,6 +1218,6 @@ private struct FeaturePreview: View {
 
 #if DEBUG
 #Preview {
-    NavigationStack { HomeView() }.dartiqoPreview(PreviewSupport.store(activeMatch: true))
+    NavigationStack { HomeView() }.environment(ProfileZoom()).dartiqoPreview(PreviewSupport.store(activeMatch: true))
 }
 #endif
