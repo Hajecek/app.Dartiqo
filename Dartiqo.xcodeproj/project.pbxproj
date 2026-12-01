@@ -463,6 +463,7 @@
 			buildSettings = {
 				APS_ENVIRONMENT = development;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Night AppIcon-Ember AppIcon-Chrome AppIcon-Gold AppIcon-Ocean AppIcon-Mint AppIcon-Violet AppIcon-Chalk AppIcon-Shadow";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Dartiqo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
@@ -505,6 +506,7 @@
 			buildSettings = {
 				APS_ENVIRONMENT = production;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Night AppIcon-Ember AppIcon-Chrome AppIcon-Gold AppIcon-Ocean AppIcon-Mint AppIcon-Violet AppIcon-Chalk AppIcon-Shadow";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Dartiqo.entitlements;
 				CODE_SIGN_STYLE = Automatic;

@@ -47,6 +47,9 @@ struct SettingsView: View {
                             Text("Podle systému").tag("system")
                         }
                     }
+                    SettingsLink(symbol: "app.badge.fill", title: "Ikona aplikace", value: DartiqoIcon.current.title) {
+                        AppIconPicker()
+                    }
                     SettingsLink(symbol: "camera.viewfinder", title: "Kalibrace terče", value: calibrationValue, isLast: true) {
                         SettingsFormPage(title: "Autoscore") { CalibrationSettingsSection() }
                     }
