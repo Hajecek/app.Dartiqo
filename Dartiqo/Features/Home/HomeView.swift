@@ -21,7 +21,13 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                HomeHero(name: store.profile?.name ?? "Hráč", average: store.ownVisits.isEmpty ? nil : store.average)
+                HomeHero(
+                    name: store.profile?.name ?? "Hráč",
+                    average: store.ownVisits.isEmpty ? nil : store.average,
+                    wins: store.wins,
+                    matches: store.matches.count,
+                    level: store.level
+                )
                     .padding(.bottom, 26)
                 VStack(spacing: 14) {
                     Button {
@@ -185,11 +191,12 @@ struct HomeView: View {
         store.showProfile = true
     }
 
-    /// Další části aplikace jako tmavá skupina řádků ve stylu profilu.
+    /// Další části aplikace jako samostatné dlaždice ve dvou sloupcích.
     private var moreGroup: some View {
         let tasks = TrainingDaily.tasks(in: store.trainingHistory, profile: store.profile?.id)
         let done = tasks.filter(\.done).count
         let streak = store.trainingStreak
+        let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
         return VStack(alignment: .leading, spacing: 0) {
             Text("DALŠÍ")
                 .font(.system(size: 13, weight: .semibold))
@@ -197,29 +204,29 @@ struct HomeView: View {
                 .foregroundStyle(.white.opacity(0.42))
                 .padding(.horizontal, 25)
                 .padding(.bottom, 12)
-            VStack(spacing: 0) {
+            LazyVGrid(columns: columns, spacing: 12) {
                 NavigationLink { TrainingCenterView() } label: {
-                    HomeRow(symbol: "scope", title: "Trénovat", value: nil)
+                    HomeTile(symbol: "scope", title: "Trénovat", detail: "Přesnost a rekordy")
                 }
                 Button { showOnline = true } label: {
-                    HomeRow(symbol: "globe", title: "Hrát online", value: nil)
+                    HomeTile(symbol: "globe", title: "Online", detail: "Lobby a kamarádi")
                 }
                 NavigationLink { CareerHomeView() } label: {
-                    HomeRow(symbol: "trophy.fill", title: "Kariéra", value: nil)
+                    HomeTile(symbol: "trophy.fill", title: "Kariéra", detail: "Až po Tour Card")
                 }
                 Button { preview = .tournaments } label: {
-                    HomeRow(symbol: "flag.2.crossed.fill", title: "Turnaje", value: "Brzy")
+                    HomeTile(symbol: "flag.2.crossed.fill", title: "Turnaje", detail: "Už brzy", locked: true)
                 }
                 Button { showDaily = true } label: {
-                    HomeRow(symbol: "flag.fill", title: "Denní výzva", value: tasks.isEmpty ? nil : "\(done)/\(tasks.count)", highlight: !tasks.isEmpty && done < tasks.count)
+                    HomeTile(symbol: "flag.fill", title: "Denní výzva", detail: tasks.isEmpty ? "Dnes nic" : "\(done) z \(tasks.count) splněno",
+                             progress: tasks.isEmpty ? nil : Double(done) / Double(tasks.count))
                 }
                 Button { showStreak = true } label: {
-                    HomeRow(symbol: "flame.fill", title: "Série", value: streak == 0 ? "—" : trainingDayCount(streak), highlight: streak > 0, isLast: true)
+                    HomeTile(symbol: "flame.fill", title: "Série", detail: streak == 0 ? "Začni dnes" : "\(trainingDayCount(streak)) v řadě",
+                             value: streak > 0 ? "\(streak)" : nil)
                 }
             }
-            .buttonStyle(HomeRowPressStyle())
-            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .buttonStyle(HomePressStyle())
             .padding(.horizontal, 20)
         }
     }
@@ -1303,25 +1310,12 @@ private struct FeaturePreview: View {
 private struct HomeHero: View {
     var name: String
     var average: Double?
+    var wins: Int
+    var matches: Int
+    var level: Int
 
     var body: some View {
         ZStack(alignment: .top) {
-            // Průměr jako velké číslo v tmavém boxu, schované napůl pod horní lištou.
-            if let average {
-                Text(String(format: "%.2f", average))
-                    .font(.system(size: 50, weight: .light, design: .monospaced))
-                    .kerning(-1.5)
-                    .foregroundStyle(.white.opacity(0.92))
-                    .padding(.leading, 26)
-                    .padding(.trailing, 46)
-                    .frame(height: 96, alignment: .bottom)
-                    .padding(.bottom, 4)
-                    .background(Color.black.opacity(0.62), in: UnevenRoundedRectangle(bottomLeadingRadius: 10))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .offset(y: -112)
-                    .accessibilityLabel("Průměr \(String(format: "%.1f", average))")
-            }
-
             VStack(spacing: 0) {
                 ZStack {
                     HomeTicks()
@@ -1358,9 +1352,66 @@ private struct HomeHero: View {
                     .padding(.horizontal, 20)
                 }
                 .padding(.top, 4)
+
+                statsPanel
+                    .padding(.horizontal, 20)
+                    .padding(.top, -6)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Průměr zakomponovaný do horního panelu: velké číslo vlevo, výhry a level vedle, skleněný podklad.
+    private var statsPanel: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("Ø")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                    Text(average.map { String(format: "%.1f", $0) } ?? "—")
+                        .font(.system(size: 40, weight: .black).width(.expanded))
+                        .kerning(-1.2)
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                }
+                Text("PRŮMĚR")
+                    .font(.system(size: 11, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            Spacer(minLength: 12)
+            Rectangle()
+                .fill(Color.white.opacity(0.12))
+                .frame(width: 1, height: 44)
+            stat(matches > 0 ? "\(Int((Double(wins) / Double(matches) * 100).rounded())) %" : "—", "VÝHRY")
+                .frame(width: 84)
+            Rectangle()
+                .fill(Color.white.opacity(0.12))
+                .frame(width: 1, height: 44)
+            stat("\(level)", "LEVEL")
+                .frame(width: 70)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Průměr \(average.map { String(format: "%.1f", $0) } ?? "zatím žádný"), level \(level)")
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(.system(size: 20, weight: .heavy))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(label)
+                .font(.system(size: 11, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.5))
+        }
     }
 
     private var dateText: String {
@@ -1418,10 +1469,12 @@ private struct HomeDots: View {
     }
 }
 
-/// Barva značky nahoře: žlutá z rohů, dolů přechází do černé.
+/// Barva značky nahoře: žlutá dolů přechází do černé, přes ni pomalu plují a dýchají dvě záře.
 private struct HomeHeroBackground: View {
     /// O kolik přesahuje nad začátek obsahu, pod horní lištu a stavový řádek.
     static let overhang: CGFloat = 130
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drift = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -1437,12 +1490,30 @@ private struct HomeHeroBackground: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-            RadialGradient(colors: [Color(red: 1, green: 0.55, blue: 0.0).opacity(0.5), .clear], center: UnitPoint(x: 0.9, y: 0.18), startRadius: 0, endRadius: 240)
+            // Oranžová záře vpravo: pomalu se posouvá a zvětšuje.
+            Circle()
+                .fill(Color(red: 1, green: 0.5, blue: 0.0).opacity(0.55))
+                .frame(width: 320, height: 320)
+                .blur(radius: 70)
+                .scaleEffect(drift ? 1.25 : 0.9)
+                .offset(x: drift ? 150 : 90, y: drift ? 150 : 60)
+            // Světlá záře vlevo: jde proti ní.
+            Circle()
+                .fill(Color(red: 1, green: 1, blue: 0.55).opacity(0.5))
+                .frame(width: 260, height: 260)
+                .blur(radius: 60)
+                .scaleEffect(drift ? 0.85 : 1.2)
+                .offset(x: drift ? -150 : -80, y: drift ? 40 : 140)
         }
         .frame(height: 640)
         .frame(maxWidth: .infinity)
+        .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) { drift = true }
+        }
     }
 }
 
@@ -1518,6 +1589,88 @@ private struct HomeActivityCard: View {
         case 2...4: return "\(count) dny"
         default: return "\(count) dní"
         }
+    }
+}
+
+/// Dlaždice na domovské obrazovce: ikona ve žlutém kruhu, název, popis, velká vybledlá ikona v rohu.
+private struct HomeTile: View {
+    var symbol: String
+    var title: String
+    var detail: String
+    var value: String? = nil
+    var progress: Double? = nil
+    var locked = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(locked ? .white.opacity(0.6) : Theme.onAccent)
+                    .frame(width: 42, height: 42)
+                    .background(locked ? AnyShapeStyle(Color.white.opacity(0.1)) : AnyShapeStyle(Theme.brand), in: Circle())
+                Spacer(minLength: 4)
+                if locked {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.5))
+                } else if let value {
+                    Text(value)
+                        .font(.system(size: 26, weight: .black).width(.expanded))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.brand)
+                }
+            }
+            Spacer(minLength: 18)
+            Text(title)
+                .font(.system(size: 19, weight: .heavy).width(.expanded))
+                .kerning(-0.4)
+                .foregroundStyle(locked ? .white.opacity(0.6) : .white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(detail)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.45))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.top, 2)
+            if let progress {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.1))
+                        Capsule().fill(Theme.brand)
+                            .frame(width: progress == 0 ? 0 : max(5, proxy.size.width * progress))
+                    }
+                }
+                .frame(height: 4)
+                .padding(.top, 10)
+            }
+        }
+        .padding(16)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 156, alignment: .topLeading)
+        .background {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(
+                    LinearGradient(colors: [Color(white: 0.12), Color(white: 0.07)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                )
+                // Velká vybledlá ikona v rohu. Pevný rámeček, ať nikdy neroztáhne dlaždici.
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: symbol)
+                        .resizable()
+                        .scaledToFit()
+                        .fontWeight(.bold)
+                        .foregroundStyle(Color.white.opacity(0.04))
+                        .frame(width: 96, height: 96)
+                        .offset(x: 18, y: 16)
+                }
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+            )
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
