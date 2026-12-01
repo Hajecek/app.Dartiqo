@@ -16,7 +16,7 @@ struct CareerRankingsView: View {
                     Section {
                         HStack(spacing: 14) {
                             Text(verbatim: "#\(user.position)")
-                                .font(.system(size: 34, weight: .bold, design: .rounded))
+                                .font(.system(size: 34, weight: .bold))
                                 .monospacedDigit()
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Tvoje pozice").font(.subheadline.weight(.semibold))

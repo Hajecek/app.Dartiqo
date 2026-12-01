@@ -76,7 +76,7 @@ struct HeadToHeadListView: View {
                         .tracking(0.8)
                         .foregroundStyle(.secondary)
                     Text("\(totalWins) : \(totalLosses)")
-                        .font(.system(size: 40, weight: .heavy, design: .rounded))
+                        .font(.system(size: 40, weight: .heavy))
                         .monospacedDigit()
                         .foregroundStyle(standingTint)
                     Text(tied ? "Vyrovnáno" : (totalWins > totalLosses ? "Vedeš" : "Prohráváš"))
@@ -612,7 +612,7 @@ struct HeadToHeadStandingView: View {
                 } else {
                     VStack(spacing: 4) {
                         Text(series.recordLine)
-                            .font(.system(size: compact ? 34 : 40, weight: .heavy, design: .rounded))
+                            .font(.system(size: compact ? 34 : 40, weight: .heavy))
                             .monospacedDigit()
                             .foregroundStyle(myTint)
                         Text(series.standingTitle.uppercased())
@@ -685,7 +685,7 @@ struct HeadToHeadStandingView: View {
                 Circle().fill(leadAmber.opacity(style == .ceremony ? 0.18 : 0.12))
                 Circle().strokeBorder(leadAmber.opacity(0.7), lineWidth: 1.5)
                 Text("VS")
-                    .font(.system(size: compact ? 15 : 17, weight: .heavy, design: .rounded))
+                    .font(.system(size: compact ? 15 : 17, weight: .heavy))
                     .foregroundStyle(leadAmber)
             }
             .frame(width: mark, height: mark)
@@ -1070,7 +1070,7 @@ struct HeadToHeadStandingView: View {
                             .lineLimit(1)
                     }
                     Text(mine)
-                        .font(.system(size: 26, weight: .heavy, design: .rounded))
+                        .font(.system(size: 26, weight: .heavy))
                         .monospacedDigit()
                         .foregroundStyle(mineLead ? Theme.positive : (theirLead ? Color.red.opacity(0.85) : .primary))
                         .minimumScaleFactor(0.7)
@@ -1093,7 +1093,7 @@ struct HeadToHeadStandingView: View {
                         )
                     }
                     Text(theirs)
-                        .font(.system(size: 26, weight: .heavy, design: .rounded))
+                        .font(.system(size: 26, weight: .heavy))
                         .monospacedDigit()
                         .foregroundStyle(theirLead ? Theme.positive : (mineLead ? Color.secondary : .primary))
                         .minimumScaleFactor(0.7)
@@ -1307,7 +1307,7 @@ private struct RivalRow: View {
                     .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
                 if let level = series.opponentBotLevel {
                     Text("Lv.\(level)")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.black)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)

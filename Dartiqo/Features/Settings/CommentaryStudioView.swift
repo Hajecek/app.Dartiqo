@@ -291,7 +291,7 @@ struct CommentaryRecordView: View {
     private var cueHeader: some View {
         VStack(spacing: 4) {
             Text(cue.title)
-                .font(.system(size: cue.title.count > 8 ? 34 : 52, weight: .heavy, design: .rounded))
+                .font(.system(size: cue.title.count > 8 ? 34 : 52, weight: .heavy))
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
             Text(cue.prompt)
@@ -314,7 +314,7 @@ struct CommentaryRecordView: View {
             .frame(height: 40)
 
             Text(clockText)
-                .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.system(size: 28, weight: .bold).monospacedDigit())
                 .contentTransition(.numericText())
                 .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: clockText)
 

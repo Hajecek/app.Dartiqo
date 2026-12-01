@@ -57,7 +57,7 @@ struct CheckoutStatsView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(stats.percentage.map { String(format: "%.1f %%", $0) } ?? "—")
-                    .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    .font(.system(.largeTitle).weight(.bold))
                     .monospacedDigit()
                     .foregroundStyle(tint)
                 Text("úspěšnost na double")
@@ -67,7 +67,7 @@ struct CheckoutStatsView: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 Text("\(stats.hits) / \(stats.attempts)")
-                    .font(.system(.title3, design: .rounded).weight(.bold))
+                    .font(.system(.title3).weight(.bold))
                     .monospacedDigit()
                 Text("zavření / šipky na double")
                     .font(.caption)
@@ -84,10 +84,10 @@ struct CheckoutStatsView: View {
                 .foregroundStyle(color)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(stat.label)
-                    .font(.system(.title, design: .rounded).weight(.heavy))
+                    .font(.system(.title).weight(.heavy))
                 Spacer(minLength: 4)
                 Text("\(Int(stat.percentage.rounded())) %")
-                    .font(.system(.title3, design: .rounded).weight(.bold))
+                    .font(.system(.title3).weight(.bold))
                     .monospacedDigit()
                     .foregroundStyle(color)
             }
@@ -143,7 +143,7 @@ struct CheckoutStatsView: View {
     private func cell(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
-                .font(.system(.title3, design: .rounded).weight(.bold))
+                .font(.system(.title3).weight(.bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

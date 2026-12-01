@@ -25,6 +25,14 @@ struct CareerOverviewView: View {
                     } else if let d = s.pendingDecision {
                         CareerDecisionCard(decision: d)
                     }
+                    if s.career.calibration == "pending" {
+                        Label("Tvoje úroveň je zatím odhad. Po prvních 3 zápasech, které dohraješ šipku po šipce, se síla soupeřů nastaví podle tvého skutečného průměru.", systemImage: "dial.medium")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
                     rankings(s)
                     upcoming(s)
                     newsCard
@@ -32,11 +40,14 @@ struct CareerOverviewView: View {
                     ContentUnavailableView("Kariéru se nepodařilo načíst", systemImage: "exclamationmark.triangle", description: Text(error))
                         .padding(.top, 80)
                 } else {
-                    ProgressView().padding(.top, 160)
+                    ProgressView().padding(.top, 160).transition(.opacity)
                 }
             }
+            // Plná šířka i během načítání: jinak se ScrollView i barevné pozadí stáhnou na šířku ProgressView
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
+            .animation(.easeOut(duration: 0.25), value: store.state != nil)
         }
         .background(alignment: .top) { OverviewBackdrop() }
         .background(Color(uiColor: .systemBackground))
@@ -277,6 +288,7 @@ private struct OverviewBackdrop: View {
             )
             RadialGradient(colors: [Theme.brand.opacity(0.28), .clear], center: .topLeading, startRadius: 10, endRadius: 340)
         }
+        .frame(maxWidth: .infinity)
         .frame(height: 480)
         .ignoresSafeArea(edges: .top)
         .accessibilityHidden(true)
@@ -486,7 +498,7 @@ struct CareerDateBadge: View {
                 .font(.caption2.weight(.bold))
                 .textCase(.uppercase)
             Text(verbatim: parts.count == 3 ? "\(parts[2])" : "–")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.system(size: 30, weight: .bold))
                 .monospacedDigit()
             Text(verbatim: parts.count == 3 ? months[parts[1] - 1] : "")
                 .font(.caption2.weight(.semibold))
@@ -696,7 +708,7 @@ private struct RankingRow: View {
                     HStack(spacing: 6) {
                         CareerMovement(value: rank.previousPosition.map { $0 - rank.position }, compact: true)
                         Text(verbatim: "#\(rank.position)")
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .font(.system(size: 20, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(.primary)
                     }

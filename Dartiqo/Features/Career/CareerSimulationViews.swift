@@ -432,9 +432,9 @@ struct CareerMatchResult: View {
             } else {
             VStack(spacing: 2) {
                 Text("\(leg.darts)")
-                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    .font(.subheadline.weight(.bold))
                     .monospacedDigit()
-                Text("šip.").font(.system(size: 9, weight: .medium, design: .rounded)).opacity(0.7)
+                Text("šip.").font(.system(size: 9, weight: .medium)).opacity(0.7)
             }
             .foregroundStyle(isMine ? Color.black : Color.black.opacity(0.85))
             .frame(maxWidth: .infinity, minHeight: 46)

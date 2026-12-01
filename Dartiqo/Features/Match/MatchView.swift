@@ -1670,7 +1670,7 @@ struct MatchView: View {
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(score.statValue)
-                        .font(.system(.title2, design: .rounded).weight(.bold))
+                        .font(.system(.title2).weight(.bold))
                         .monospacedDigit()
                         .foregroundStyle(MatchColors.green)
                     Text(score.statTitle == "Ø" ? "průměr" : score.statTitle)
@@ -3942,7 +3942,7 @@ struct MatchView: View {
                     .background(MatchColors.ink.opacity(0.12), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(positive ? "+\(xp.total) XP" : "\(xp.total) XP")
-                        .font(.system(.title2, design: .rounded).weight(.heavy))
+                        .font(.system(.title2).weight(.heavy))
                         .monospacedDigit()
                         .foregroundStyle(MatchColors.ink)
                     Text(xp.reasons.first ?? "Klepni pro rozpis XP")
@@ -4032,7 +4032,7 @@ struct MatchView: View {
             ForEach(game.players.indices, id: \.self) { i in
                 if i > 0 {
                     Text(":")
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(.white.opacity(0.3))
                         .padding(.horizontal, 6)
                 }
@@ -4041,7 +4041,7 @@ struct MatchView: View {
                     playerAvatar(game, index: i, size: 36)
                     let primary = game.config.playsSets ? game.states[i].sets : game.states[i].legs
                     Text("\(primary)")
-                        .font(.system(size: 44, weight: .bold, design: .rounded))
+                        .font(.system(size: 44, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(game.winner == i ? MatchColors.amber : .white)
                     Text(game.config.playsSets
@@ -4114,7 +4114,7 @@ struct MatchView: View {
                     if game.config.mode == .x01 {
                         VStack(alignment: .trailing, spacing: 0) {
                             Text(String(format: "%.1f", game.average(for: index)))
-                                .font(.system(.title, design: .rounded).weight(.bold))
+                                .font(.system(.title).weight(.bold))
                                 .monospacedDigit()
                                 .foregroundStyle(MatchColors.green)
                             Text("průměr")
@@ -4540,7 +4540,7 @@ struct MatchView: View {
     private func resultChip(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
-                .font(.system(.title3, design: .rounded).weight(.bold))
+                .font(.system(.title3).weight(.bold))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -5047,7 +5047,7 @@ private struct LegCeremonyView: View {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.6))
             Text("\(ceremony.checkoutScore)")
-                .font(.system(size: 64, weight: .bold, design: .rounded))
+                .font(.system(size: 64, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(accent)
             if !ceremony.checkoutDarts.isEmpty {
@@ -5138,7 +5138,7 @@ private struct LegCeremonyView: View {
                 .accessibilityHidden(true)
             }
             Text("\(value)")
-                .font(.system(ceremony.playsSets ? .title3 : .title2, design: .rounded).weight(.bold))
+                .font(.system(ceremony.playsSets ? .title3 : .title2).weight(.bold))
                 .monospacedDigit()
                 .foregroundStyle(tint)
                 .frame(minWidth: ceremony.playsSets ? 16 : 28, alignment: .trailing)

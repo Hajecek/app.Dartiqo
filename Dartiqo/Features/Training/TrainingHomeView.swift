@@ -60,7 +60,7 @@ struct TrainingHomeView: View {
                     progress
                     VStack(alignment: .leading, spacing: 6) {
                         Text(headline)
-                            .font(.system(size: 32, weight: .bold, design: .rounded))
+                            .font(.system(size: 32, weight: .bold))
                         Text(subtitle)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -269,7 +269,7 @@ struct TrainingHomeView: View {
                     else if !on { numbers.insert(number) }
                 } label: {
                     Text(number == 25 ? "B" : "\(number)")
-                        .font(.system(.headline, design: .rounded, weight: .bold))
+                        .font(.system(.headline, weight: .bold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(on ? Color.black : Color.primary)
                         .background(on ? Theme.brand : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))

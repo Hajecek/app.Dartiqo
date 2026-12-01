@@ -253,6 +253,13 @@ struct CareerPlayerDetail: Decodable {
         var fatigue: Int?
         var source: String?
         var sourceNote: String?
+        /// Skutečné hodnoty PDC, když je kariéra přepočtená obtížností.
+        var real: Real?
+        struct Real: Decodable {
+            var threeDartAverage: Double
+            var first9Average: Double?
+            var checkoutPct: Double
+        }
     }
     struct CareerStats: Decodable {
         var titles: Int

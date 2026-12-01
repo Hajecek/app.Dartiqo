@@ -145,7 +145,7 @@ struct HomeView: View {
                             .font(.title2.weight(.bold))
                             .accessibilityHidden(true)
                         Text(averageText)
-                            .font(.system(size: 36, weight: .bold, design: .rounded))
+                            .font(.system(size: 36, weight: .bold))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -794,7 +794,7 @@ private struct DailyChallengeSheet: View {
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(complete ? "Hotovo" : "\(done)")
-                    .font(.system(size: complete ? 42 : 58, weight: .bold, design: .rounded))
+                    .font(.system(size: complete ? 42 : 58, weight: .bold))
                     .foregroundStyle(.black)
                 if !complete {
                     Text("/ \(tasks.count)")
@@ -985,7 +985,7 @@ private struct StreakSheet: View {
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(streak)")
-                    .font(.system(size: 58, weight: .bold, design: .rounded))
+                    .font(.system(size: 58, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(.black)
                 Text(streak == 1 ? "den" : (2...4).contains(streak) ? "dny" : "dní")

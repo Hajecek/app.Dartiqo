@@ -143,10 +143,10 @@ struct ProfileView: View {
                 Spacer(minLength: 8)
                 VStack(spacing: 1) {
                     Text("LVL")
-                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .font(.system(size: 10, weight: .heavy))
                         .foregroundStyle(Theme.brandBlack.opacity(0.5))
                     Text("\(store.level)")
-                        .font(.system(size: 26, weight: .heavy, design: .rounded))
+                        .font(.system(size: 26, weight: .heavy))
                         .foregroundStyle(Theme.brandBlack)
                         .monospacedDigit()
                 }
@@ -275,7 +275,7 @@ struct ProfileView: View {
     private func headline(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(value)
-                .font(.system(size: 28, weight: .heavy, design: .rounded))
+                .font(.system(size: 28, weight: .heavy))
                 .foregroundStyle(.white)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -354,7 +354,7 @@ struct ProfileView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(value)
-                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .font(.system(.title2).weight(.bold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -404,7 +404,7 @@ struct ProfileView: View {
                     ForEach(bands, id: \.0) { band in
                         VStack(spacing: 3) {
                             Text("\(band.1)")
-                                .font(.system(.headline, design: .rounded).weight(.bold))
+                                .font(.system(.headline).weight(.bold))
                                 .monospacedDigit()
                             HStack(spacing: 4) {
                                 Circle().fill(band.2).frame(width: 7, height: 7)
@@ -480,7 +480,7 @@ struct ProfileView: View {
                                     .foregroundStyle(item.tint)
                                 Spacer(minLength: 0)
                                 Text(item.value)
-                                    .font(.system(.title, design: .rounded).weight(.heavy))
+                                    .font(.system(.title).weight(.heavy))
                                     .monospacedDigit()
                                 Text(item.title)
                                     .font(.caption.weight(.medium))
@@ -533,7 +533,7 @@ struct ProfileView: View {
     private func total(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
             Text(value)
-                .font(.system(.title3, design: .rounded).weight(.bold))
+                .font(.system(.title3).weight(.bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -718,7 +718,7 @@ private struct PlayTimeCard: View {
                             Text(kind.title).font(.subheadline.weight(.semibold))
                             Spacer(minLength: 4)
                             Text(PlayTime.format(seconds))
-                                .font(.system(.subheadline, design: .rounded).weight(.bold))
+                                .font(.system(.subheadline).weight(.bold))
                                 .monospacedDigit()
                                 .foregroundStyle(seconds > 0 ? .primary : .secondary)
                         }
@@ -1037,7 +1037,7 @@ private struct PlayTimeDetailView: View {
                 .font(.title3)
                 .foregroundStyle(Theme.accent)
             Text(value)
-                .font(.system(.title3, design: .rounded).weight(.bold))
+                .font(.system(.title3).weight(.bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -1054,7 +1054,7 @@ private struct PlayTimeDetailView: View {
 private func playTimeFact(_ value: String, _ label: String) -> some View {
     VStack(spacing: 2) {
         Text(value)
-            .font(.system(.headline, design: .rounded).weight(.bold))
+            .font(.system(.headline).weight(.bold))
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.6)
@@ -1085,7 +1085,7 @@ private struct PlayTimeActivityCalendar: View {
                 }
                 Spacer()
                 Text("\(grid.activeDays)")
-                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .font(.system(.title2).weight(.bold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.positive)
                 + Text(" dní")
@@ -1425,7 +1425,7 @@ private struct DateRangeSheet: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 0) {
                 Text("\(dayCount)")
-                    .font(.system(.title, design: .rounded).weight(.bold))
+                    .font(.system(.title).weight(.bold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                 Text(dayCount == 1 ? "den" : dayCount < 5 ? "dny" : "dní")

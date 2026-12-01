@@ -36,7 +36,7 @@ struct BotPortrait: View {
 
             if showsLevelBadge {
                 Text("\(info.id)")
-                    .font(.system(size: max(11, size * 0.16), weight: .heavy, design: .rounded))
+                    .font(.system(size: max(11, size * 0.16), weight: .heavy))
                     .monospacedDigit()
                     .foregroundStyle(Color.black)
                     .padding(.horizontal, max(6, size * 0.08))

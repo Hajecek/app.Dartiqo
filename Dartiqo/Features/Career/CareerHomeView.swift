@@ -140,13 +140,12 @@ struct CareerCreateView: View {
         ("qschool", "Startuješ před Q-School s cílem získat Tour Card."),
         ("tour_card", "Máš Tour Card na dvě sezóny a hraješ ProTour."),
     ]
-    private let abilities: [(String, String, String)] = [
-        ("dartiqo_stats", "Moje statistiky z Dartiqo", "Průměr, checkout a 180 z tvých dohraných X01 zápasů. Uloží se jako snímek."),
-        ("beginner", "Začínající hráč", "Průměr kolem 42, checkout 16 %."),
-        ("advanced", "Pokročilý hráč", "Průměr kolem 66, checkout 28 %."),
-        ("professional", "Profesionál", "Průměr kolem 90, checkout 38 %."),
-        ("custom", "Vlastní nastavení", "Zadáš si průměr a checkout sám."),
+    /// Rozpětí průměru pro vlastní odhad: popisek a průměr, se kterým kariéra začne.
+    private let ranges: [(String, Double)] = [
+        ("do 35", 30), ("35–45", 40), ("45–55", 50), ("55–65", 60), ("65–75", 70), ("75–85", 80), ("85–95", 90), ("95+", 100),
     ]
+    @State private var preview: CareerAPI.AbilityPreview?
+    @State private var refine = false
 
     var body: some View {
         Form {
@@ -172,20 +171,25 @@ struct CareerCreateView: View {
                     choiceRow(title: CareerText.level(key), detail: desc, selected: draft.startLevel == key) { draft.startLevel = key }
                 }
             } header: { Text("Start kariéry") }
-            Section("Schopnosti") {
-                ForEach(abilities, id: \.0) { key, title, desc in
-                    choiceRow(title: title, detail: desc, selected: draft.abilityMode == key) { draft.abilityMode = key }
+            Section {
+                Picker("Zdroj úrovně", selection: $draft.abilityMode) {
+                    Text("Z odehraných zápasů").tag("dartiqo_stats")
+                    Text("Zvolím sám").tag("custom")
                 }
-                if draft.abilityMode == "custom" {
-                    LabeledContent("Průměr") { TextField("55", value: $draft.customAverage, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
-                    LabeledContent("Prvních 9") { TextField("60", value: $draft.customFirst9, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
-                    LabeledContent("Checkout %") { TextField("25", value: $draft.customCheckout, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
+                .pickerStyle(.segmented)
+                if draft.abilityMode == "dartiqo_stats" {
+                    statsSource
+                } else {
+                    rangeChooser
                 }
-            }
+            } header: { Text("Tvoje úroveň") }
             Section("Hra") {
                 Picker("Obtížnost", selection: $draft.difficulty) {
-                    Text("Lehká").tag("easy"); Text("Normální").tag("normal"); Text("Těžká").tag("hard"); Text("Legenda").tag("legend")
+                    Text("Snadná").tag("easy"); Text("Normální").tag("normal"); Text("Těžká").tag("hard"); Text("Legenda").tag("legend")
                 }
+                Text(Self.difficultyNote(draft.difficulty))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 Picker("Typ kariéry", selection: $draft.careerType) {
                     Text("Realistická").tag("realistic"); Text("Volná (sandbox)").tag("sandbox")
                 }
@@ -212,6 +216,76 @@ struct CareerCreateView: View {
             }
         }
         .interactiveDismissDisabled(saving)
+        .task { await loadPreview() }
+        .onChange(of: draft.abilityMode) { _, mode in
+            // Bez dost odehraných zápasů zůstává jen vlastní odhad
+            if mode == "dartiqo_stats", let preview, !preview.usable { draft.abilityMode = "custom" }
+        }
+    }
+
+    /// Náhled toho, co se vezme z odehraných zápasů.
+    @ViewBuilder private var statsSource: some View {
+        if let preview {
+            if preview.usable, let avg = preview.average {
+                LabeledContent("Z tvých zápasů") {
+                    Text("\(preview.matches) zápasů · průměr \(Self.decimal(avg))" + (preview.checkoutPct.map { " · checkout \(Self.decimal($0)) %" } ?? ""))
+                }
+                Text("Síla soupeřů se nastaví podle tvého průměru hned od začátku.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        } else {
+            HStack { ProgressView(); Text("Načítám tvoje zápasy…").foregroundStyle(.secondary) }
+        }
+    }
+
+    /// Vlastní odhad: rozpětí průměru, checkout se dopočítá, ruční úprava je schovaná.
+    @ViewBuilder private var rangeChooser: some View {
+        if let preview, !preview.usable {
+            Label(preview.matches == 0 ? "Zatím nemáš odehrané zápasy, vyber, jak zhruba házíš." : "Máš jen \(preview.matches) \(preview.matches == 1 ? "zápas" : "zápasy"), potřebuješ aspoň \(preview.needed). Vyber, jak zhruba házíš.", systemImage: "info.circle")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            ForEach(ranges, id: \.0) { label, mid in
+                let selected = abs(draft.customAverage - mid) < 0.01
+                Button { pick(mid) } label: {
+                    Text(label)
+                        .font(.subheadline.weight(selected ? .semibold : .regular))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .foregroundStyle(selected ? .black : .primary)
+                        .background(selected ? Theme.brand : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 4)
+        Text("Začneš s průměrem \(Self.decimal(draft.customAverage)) a checkoutem \(Self.decimal(draft.customCheckout)) %." + (draft.difficulty == "legend" ? "" : " Po prvních 3 dohraných zápasech se síla soupeřů doladí podle tvých šipek."))
+            .font(.footnote).foregroundStyle(.secondary)
+        DisclosureGroup("Upřesnit", isExpanded: $refine) {
+            LabeledContent("Průměr") { TextField("55", value: $draft.customAverage, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
+            LabeledContent("Prvních 9") { TextField("60", value: $draft.customFirst9, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
+            LabeledContent("Checkout %") { TextField("25", value: $draft.customCheckout, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
+        }
+    }
+
+    private func pick(_ average: Double) {
+        draft.customAverage = average
+        draft.customFirst9 = (average * 1.06).rounded()
+        // Stejný odhad checkoutu jako na serveru (PlayerProfileFactory::checkoutFor)
+        draft.customCheckout = max(8, min(45, 8 + (average - 35) * 0.5)).rounded()
+    }
+
+    private func loadPreview() async {
+        guard preview == nil, let api = CareerAPI() else { return }
+        if let p = try? await api.abilityPreview() {
+            preview = p
+            if !p.usable { draft.abilityMode = "custom" }
+        }
+    }
+
+    private static func decimal(_ value: Double) -> String {
+        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",")
     }
 
     private func choiceRow(title: String, detail: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -240,6 +314,15 @@ struct CareerCreateView: View {
             onCreated(created.id)
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    static func difficultyNote(_ difficulty: String) -> String {
+        switch difficulty {
+        case "easy": "Soupeři hrají o něco slabší průměr než ty."
+        case "hard": "Soupeři jsou o kus silnější než ty, nejvýš jako ve skutečném PDC."
+        case "legend": "Skutečné průměry PDC."
+        default: "Běžný hráč Tour Card hraje zhruba tvůj průměr."
         }
     }
 }

@@ -98,7 +98,7 @@ struct DoubleTrainingSetupView: View {
         let stat = insights[segment]
         return HStack(spacing: 16) {
             Text(label)
-                .font(.system(size: segment == 25 ? 22 : 28, weight: .heavy, design: .rounded))
+                .font(.system(size: segment == 25 ? 22 : 28, weight: .heavy))
                 .foregroundStyle(.black)
                 .minimumScaleFactor(0.6)
                 .frame(width: 76, height: 76)

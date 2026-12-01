@@ -1059,7 +1059,7 @@ struct FriendRecordView: View {
                         Text(record.standing).foregroundStyle(.secondary)
                     } else {
                         Text("\(record.mutual.wins) : \(record.mutual.losses)")
-                            .font(.system(size: 40, weight: .bold, design: .rounded))
+                            .font(.system(size: 40, weight: .bold))
                             .monospacedDigit()
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(record.standing).foregroundStyle(.secondary)

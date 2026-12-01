@@ -225,7 +225,7 @@ struct SegmentRoseChart: View {
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(caption)
             Text(slice.map { percent($0.share) } ?? "—")
-                .font(.system(.title3, design: .rounded).weight(.bold))
+                .font(.system(.title3).weight(.bold))
                 .monospacedDigit()
                 .foregroundStyle(tint)
         }
@@ -301,7 +301,7 @@ struct SegmentRoseChart: View {
             let color: Color = isSelected ? Color.primary : (isBest ? doubleBed.color : Color.primary.opacity(0.72))
             context.draw(
                 Text("\(slice.segment)")
-                    .font(.system(size: max(11, radius * 0.072), weight: isSelected || isBest ? .heavy : .bold, design: .rounded))
+                    .font(.system(size: max(11, radius * 0.072), weight: isSelected || isBest ? .heavy : .bold))
                     .foregroundColor(color),
                 at: spot
             )
