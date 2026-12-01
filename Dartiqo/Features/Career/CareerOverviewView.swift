@@ -40,11 +40,14 @@ struct CareerOverviewView: View {
                     ContentUnavailableView("Kariéru se nepodařilo načíst", systemImage: "exclamationmark.triangle", description: Text(error))
                         .padding(.top, 80)
                 } else {
-                    ProgressView().padding(.top, 160)
+                    ProgressView().padding(.top, 160).transition(.opacity)
                 }
             }
+            // Plná šířka i během načítání: jinak se ScrollView i barevné pozadí stáhnou na šířku ProgressView
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
+            .animation(.easeOut(duration: 0.25), value: store.state != nil)
         }
         .background(alignment: .top) { OverviewBackdrop() }
         .background(Color(uiColor: .systemBackground))
@@ -285,6 +288,7 @@ private struct OverviewBackdrop: View {
             )
             RadialGradient(colors: [Theme.brand.opacity(0.28), .clear], center: .topLeading, startRadius: 10, endRadius: 340)
         }
+        .frame(maxWidth: .infinity)
         .frame(height: 480)
         .ignoresSafeArea(edges: .top)
         .accessibilityHidden(true)

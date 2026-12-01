@@ -22,11 +22,14 @@ struct CareerMoneyView: View {
                     ContentUnavailableView("Finance se nepodařilo načíst", systemImage: "exclamationmark.triangle", description: Text(error))
                         .padding(.top, 80)
                 } else {
-                    ProgressView().padding(.top, 160)
+                    ProgressView().padding(.top, 160).transition(.opacity)
                 }
             }
+            // Plná šířka i během načítání: jinak se ScrollView i barevné pozadí stáhnou na šířku ProgressView
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
+            .animation(.easeOut(duration: 0.25), value: finance != nil)
         }
         .background(alignment: .top) { MoneyBackdrop() }
         .background(Color(uiColor: .systemBackground))
@@ -436,6 +439,7 @@ private struct MoneyBackdrop: View {
             )
             RadialGradient(colors: [Theme.brand.opacity(0.22), .clear], center: .topTrailing, startRadius: 10, endRadius: 320)
         }
+        .frame(maxWidth: .infinity)
         .frame(height: 520)
         .ignoresSafeArea(edges: .top)
         .accessibilityHidden(true)
