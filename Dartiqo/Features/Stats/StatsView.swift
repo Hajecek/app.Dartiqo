@@ -1467,47 +1467,106 @@ private struct MatchHistoryRow: View {
     }
 }
 
+/// Výsledková tabulka v detailu zápasu: pořadí, hráč, sety, legy a průměr. Vítěz má žlutý řádek,
+/// tvůj řádek nese štítek TY. Stejná podoba jako tabulka na konci zápasu.
 private struct MatchScoreline: View {
     @EnvironmentObject private var store: AppStore
     let match: Match
-    var dark = false
+    let profileID: UUID?
+
+    private var order: [Int] {
+        match.players.indices.sorted { a, b in
+            if match.winner == a { return true }
+            if match.winner == b { return false }
+            if match.config.playsSets, match.states[a].sets != match.states[b].sets {
+                return match.states[a].sets > match.states[b].sets
+            }
+            return match.states[a].legs > match.states[b].legs
+        }
+    }
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(match.players.indices, id: \.self) { index in
-                if index > 0 {
-                    Text(":")
-                        .font(.system(.title2).weight(.bold))
-                        .foregroundStyle(dark ? Color.white.opacity(0.25) : Color.secondary.opacity(0.55))
-                        .padding(.horizontal, 4)
-                        .accessibilityHidden(true)
-                }
-                VStack(spacing: 4) {
-                    Avatar(
-                        name: match.players[index].name,
-                        bot: match.players[index].botLevel != nil,
-                        size: 34,
-                        photo: store.photo(for: match.players[index].id),
-                        asset: match.players[index].botLevel.map { BotLevel.get($0).photo }
-                    )
-                    .overlay(Circle().strokeBorder(match.winner == index ? (dark ? Theme.brand : Theme.positive) : .clear, lineWidth: 2))
-                    Text("\(tally(index))")
-                        .font(.system(size: match.players.count > 2 ? 28 : 40, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(match.winner == index ? (dark ? Theme.brand : Theme.positive) : (dark ? .white : .primary))
-                    Text(match.players[index].name)
-                        .font(.caption)
-                        .foregroundStyle(dark ? .white.opacity(0.6) : .secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                .frame(maxWidth: .infinity)
+        let sets = match.config.playsSets
+        let x01 = match.config.mode == .x01
+        VStack(spacing: 4) {
+            HStack(spacing: 0) {
+                Text("HRÁČ")
+                Spacer(minLength: 8)
+                if sets { Text("SETY").frame(width: 46) }
+                Text("LEGY").frame(width: 46)
+                if x01 { Text("PRŮMĚR").frame(width: 62, alignment: .trailing) }
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .kerning(1)
+            .foregroundStyle(.white.opacity(0.42))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+
+            ForEach(Array(order.enumerated()), id: \.element) { place, index in
+                row(index, place: place + 1, sets: sets, x01: x01)
             }
         }
     }
 
-    private func tally(_ index: Int) -> Int {
-        match.config.playsSets ? match.states[index].sets : match.states[index].legs
+    private func row(_ index: Int, place: Int, sets: Bool, x01: Bool) -> some View {
+        let player = match.players[index]
+        let won = match.winner == index
+        let ink: Color = won ? .black : .white
+        return HStack(spacing: 0) {
+            Text("\(place)")
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(ink.opacity(0.45))
+                .frame(width: 18, alignment: .leading)
+            Avatar(
+                name: player.name,
+                bot: player.botLevel != nil,
+                size: 34,
+                photo: store.photo(for: player.id),
+                asset: player.botLevel.map { BotLevel.get($0).photo }
+            )
+            .padding(.trailing, 10)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(player.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if player.id == profileID {
+                    Text("TY")
+                        .font(.system(size: 9, weight: .heavy))
+                        .kerning(0.6)
+                        .foregroundStyle(won ? Theme.brand : .black)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(won ? Color.black : Theme.brand, in: Capsule())
+                }
+            }
+            Spacer(minLength: 6)
+            if sets { cell("\(match.states[index].sets)", ink: ink) }
+            cell("\(match.states[index].legs)", ink: ink)
+            if x01 {
+                Text(String(format: "%.1f", match.average(for: index)))
+                    .font(.system(size: 17, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(ink.opacity(0.8))
+                    .frame(width: 62, alignment: .trailing)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 62)
+        .background(
+            won ? Theme.brand : Color.white.opacity(0.04),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    private func cell(_ value: String, ink: Color) -> some View {
+        Text(value)
+            .font(.system(size: 24, weight: .black).width(.expanded))
+            .monospacedDigit()
+            .foregroundStyle(ink)
+            .frame(width: 46)
     }
 }
 
@@ -1749,27 +1808,27 @@ struct MatchDetailView: View {
     }
 
     private var detailHero: some View {
-        let result = outcome(match, profileID: profileID)
-        return VStack(spacing: 16) {
+        VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "trophy.fill")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.brand)
-                Text("SKÓRE")
+                Text("VÝSLEDKOVÁ TABULKA")
                     .font(.system(size: 12, weight: .semibold))
                     .kerning(1.2)
                     .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
-                Image(systemName: result.badgeSymbol)
-                    .font(.system(size: 9, weight: .black))
-                    .foregroundStyle(result.onFill)
-                    .frame(width: 20, height: 20)
-                    .background(result.color, in: Circle())
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Skóre")
-            MatchScoreline(match: match, dark: true)
-            HStack(spacing: 10) {
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
+
+            MatchScoreline(match: match, profileID: profileID)
+
+            HStack(spacing: 14) {
                 Label(match.config.mode.shortTitle, systemImage: match.config.mode.symbol)
                 Text(match.config.lengthLine)
                     .lineLimit(1)
@@ -1779,10 +1838,15 @@ struct MatchDetailView: View {
                     Label(PlayTime.format(match.playedDuration), systemImage: "clock")
                 }
             }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.white.opacity(0.5))
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, 14)
         }
-        .historyHero(result.color)
+        .padding(6)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
     }
 
     private func section<Content: View>(_ title: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
