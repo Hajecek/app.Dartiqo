@@ -1534,6 +1534,13 @@ private enum BoardLens: String, CaseIterable, Identifiable {
         case .fields: return "Pole"
         }
     }
+    var symbol: String {
+        switch self {
+        case .heat: return "flame.fill"
+        case .impacts: return "circle.dotted.and.circle"
+        case .fields: return "square.grid.3x3.fill"
+        }
+    }
 }
 
 /// Barva hráče v grafech a lištách. První hráč má akcent, ať je čitelný i ve světlém režimu.
@@ -1871,7 +1878,7 @@ struct MatchDetailView: View {
         let leg = raceLeg.flatMap { legs.contains($0) ? $0 : nil } ?? legs.last ?? 1
         return VStack(alignment: .leading, spacing: 14) {
             if legs.count > 1 {
-                LegChips(legs: legs, selection: Binding<Int?>(get: { leg }, set: { raceLeg = $0 }))
+                LegChips(legs: legs, selection: Binding<Int?>(get: { leg }, set: { raceLeg = $0 }), winnerTint: legTint)
             }
             LegRaceChart(match: match, leg: leg)
             HStack(spacing: 14) {
@@ -2019,6 +2026,11 @@ struct MatchDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Barva vítěze legu pro proužek pod číslem ve výběru legů.
+    private func legTint(_ leg: Int) -> Color? {
+        winnerForLeg(leg, lastLeg: legs.last).map(playerTint)
     }
 
     private func winnerForLeg(_ leg: Int, lastLeg: Int?) -> Int? {
@@ -2322,12 +2334,16 @@ struct MatchDetailView: View {
                 )
                 .historyCard()
             } else {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 16) {
+                    BoardLensPicker(selection: $boardLens)
                     if legs.count > 1 {
-                        LegChips(legs: legs, selection: $boardLeg, allTitle: "Celý zápas")
+                        Rectangle()
+                            .fill(Color.white.opacity(0.08))
+                            .frame(height: 1)
+                        LegChips(legs: legs, selection: $boardLeg, allTitle: "Celý zápas", winnerTint: legTint)
                     }
-                    HistoryTabs(items: BoardLens.allCases, selection: $boardLens, title: \.title, height: 34)
                 }
+                .historyCard()
 
                 boardCard(darts)
                 boardFacts(darts)
@@ -2460,7 +2476,8 @@ struct MatchDetailView: View {
         let darts = match.visits.reduce(0) { $0 + $1.darts.count }
         return VStack(alignment: .leading, spacing: 22) {
             if legs.count > 1 {
-                LegChips(legs: legs, selection: $visitsLeg, allTitle: "Všechny legy")
+                LegChips(legs: legs, selection: $visitsLeg, allTitle: "Všechny legy", winnerTint: legTint)
+                    .historyCard()
             }
             HStack(spacing: 0) {
                 flowFact("\(match.visits.count)", czech(match.visits.count, "kolo", "kola", "kol"))
@@ -2568,37 +2585,145 @@ private struct BarList: View {
     }
 }
 
+/// Výběr legu jako dráha dlaždic: číslo legu a pod ním proužek v barvě hráče, který leg vyhrál.
+/// Žlutá výplň přejíždí pod vybranou dlaždici.
 private struct LegChips: View {
     let legs: [Int]
     @Binding var selection: Int?
     var allTitle: String?
+    var winnerTint: (Int) -> Color? = { _ in nil }
+    @Namespace private var marker
+
+    private var caption: String {
+        if let selection { return "Leg \(selection) z \(legs.count)" }
+        return allTitle ?? ""
+    }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                if let allTitle {
-                    chip(allTitle, selected: selection == nil) { selection = nil }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("LEGY")
+                    .foregroundStyle(.white.opacity(0.42))
+                Spacer(minLength: 8)
+                Text(caption.uppercased())
+                    .foregroundStyle(.white.opacity(0.75))
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: caption)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .kerning(1.1)
+            .monospacedDigit()
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        if allTitle != nil {
+                            tile(nil) { selected in
+                                Image(systemName: "square.stack.3d.up.fill")
+                                    .font(.system(size: 16, weight: .semibold))
+                                Text("VŠE")
+                                    .font(.system(size: 9, weight: .heavy))
+                                    .kerning(0.6)
+                                    .opacity(selected ? 1 : 0.6)
+                            }
+                            .id(-1)
+                        }
+                        ForEach(legs, id: \.self) { leg in
+                            tile(leg) { selected in
+                                Text("\(leg)")
+                                    .font(.system(size: 20, weight: .heavy).width(.expanded))
+                                    .monospacedDigit()
+                                Capsule()
+                                    .fill(selected ? Color.black.opacity(0.75) : (winnerTint(leg) ?? Color.white.opacity(0.18)))
+                                    .frame(width: 16, height: 3)
+                            }
+                            .id(leg)
+                        }
+                    }
+                    .padding(.vertical, 1)
                 }
-                ForEach(legs, id: \.self) { leg in
-                    chip("Leg \(leg)", selected: selection == leg) { selection = leg }
+                .onChange(of: selection) { _, value in
+                    withAnimation(.snappy) { proxy.scrollTo(value ?? -1, anchor: .center) }
                 }
             }
         }
         .sensoryFeedback(.selection, trigger: selection)
     }
 
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 13)
-                .padding(.vertical, 7)
-                .foregroundStyle(selected ? Theme.onAccent : .primary)
-                .background(selected ? Theme.accentFill : Color(white: 0.085), in: Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.07), lineWidth: selected ? 0 : 0.5))
+    private func tile<Label: View>(_ leg: Int?, @ViewBuilder label: (Bool) -> Label) -> some View {
+        let selected = selection == leg
+        return Button {
+            withAnimation(.snappy(duration: 0.3)) { selection = leg }
+        } label: {
+            VStack(spacing: 6) { label(selected) }
+                .foregroundStyle(selected ? Color.black : Color.white)
+                .frame(width: 48, height: 58)
+                .background {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .fill(Color.white.opacity(0.06))
+                        if selected {
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .fill(Theme.brand)
+                                .matchedGeometryEffect(id: "leg", in: marker)
+                        }
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(leg.map { "Leg \($0)" } ?? (allTitle ?? "Vše"))
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Způsob kreslení terče: tři dlaždice s ikonou, vybraná je žlutá.
+private struct BoardLensPicker: View {
+    @Binding var selection: BoardLens
+    @Namespace private var marker
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("ZOBRAZENÍ")
+                .font(.system(size: 11, weight: .semibold))
+                .kerning(1.1)
+                .foregroundStyle(.white.opacity(0.42))
+            HStack(spacing: 8) {
+                ForEach(BoardLens.allCases) { lens in
+                    let selected = lens == selection
+                    Button {
+                        withAnimation(.snappy(duration: 0.3)) { selection = lens }
+                    } label: {
+                        VStack(spacing: 7) {
+                            Image(systemName: lens.symbol)
+                                .font(.system(size: 18, weight: .semibold))
+                                .symbolEffect(.bounce, value: selected)
+                            Text(lens.title)
+                                .font(.system(size: 13, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        .foregroundStyle(selected ? Color.black : Color.white.opacity(0.75))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 68)
+                        .background {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(Color.white.opacity(0.06))
+                                if selected {
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(Theme.brand)
+                                        .matchedGeometryEffect(id: "lens", in: marker)
+                                }
+                            }
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
     }
 }
 

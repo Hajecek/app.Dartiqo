@@ -3884,10 +3884,12 @@ struct MatchView: View {
                         .modifier(ResultRise(shown: resultShown, delay: 0.08, reduceMotion: reduceMotion))
                 }
                 if !order.isEmpty {
-                    Text("Hráči")
-                        .font(.title3.bold())
-                        .foregroundStyle(.white)
-                        .padding(.top, 8)
+                    Text("HRÁČI")
+                        .font(.system(size: 13, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundStyle(.white.opacity(0.42))
+                        .padding(.horizontal, 5)
+                        .padding(.top, 14)
                         .modifier(ResultRise(shown: resultShown, delay: 0.14, reduceMotion: reduceMotion))
                     ForEach(Array(order.enumerated()), id: \.element) { offset, i in
                         resultPlayerReport(game, index: i)
@@ -3970,109 +3972,125 @@ struct MatchView: View {
 
     private func resultHeroBanner(_ game: Match) -> some View {
         let winner = game.winner
-        return VStack(spacing: 14) {
-            ZStack {
-                if let winner {
-                    playerAvatar(game, index: winner, size: 84)
-                        .overlay(Circle().strokeBorder(MatchColors.amber, lineWidth: 3))
-                    Image(systemName: "trophy.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(MatchColors.ink)
-                        .padding(7)
-                        .background(MatchColors.amber, in: Circle())
-                        .offset(x: 30, y: 30)
-                } else {
-                    Circle()
-                        .fill(MatchColors.amber.opacity(0.18))
-                        .frame(width: 92, height: 92)
-                    Circle()
-                        .fill(LinearGradient(colors: [MatchColors.amber, MatchColors.coral], startPoint: .top, endPoint: .bottom))
-                        .frame(width: 68, height: 68)
-                    Image(systemName: "equal")
-                        .font(.system(size: 30, weight: .semibold))
-                        .foregroundStyle(MatchColors.ink)
-                }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: winner == nil ? "equal.circle.fill" : "trophy.fill")
+                Text("Konec zápasu · \(game.config.mode.title)".uppercased())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .accessibilityHidden(true)
-            VStack(spacing: 4) {
-                Text(winner == nil ? "Remíza" : "Vítěz zápasu")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MatchColors.amber)
-                Text(winner.map { game.players[$0].name } ?? "Vyrovnaná hra")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
-                Text("\(game.config.mode.title) · \(game.config.summary)")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .multilineTextAlignment(.center)
-            }
+            .font(.system(size: 13, weight: .semibold))
+            .kerning(1.2)
+            .foregroundStyle(Theme.brand)
+
+            Text(winner.map { game.players[$0].name } ?? "Remíza")
+                .font(.system(size: 42, weight: .black).width(.expanded))
+                .kerning(-1.2)
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .minimumScaleFactor(0.5)
+                .padding(.top, 10)
+            Text(winner == nil ? "Vyrovnaná hra" : "vyhrává zápas")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.55))
+            Text(game.config.summary)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.4))
+                .padding(.top, 4)
+
             resultScoreline(game)
-                .padding(.top, 6)
+                .padding(.top, 22)
         }
-        .padding(.vertical, 28)
-        .padding(.horizontal, 20)
-        .frame(maxWidth: .infinity)
-        .background {
-            ZStack {
-                Color.white.opacity(0.05)
-                RadialGradient(colors: [MatchColors.amber.opacity(0.28), .clear], center: .top, startRadius: 0, endRadius: 320)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
         .accessibilityElement(children: .combine)
     }
 
+    /// Tabulka na konci zápasu: pořadí, hráč, sety, legy a průměr. Vítěz má žlutý řádek.
     private func resultScoreline(_ game: Match) -> some View {
-        let showsCompletion = game.players.indices.contains { completionCaption(game, player: $0) != nil }
-        return HStack(alignment: .center, spacing: 0) {
-            ForEach(game.players.indices, id: \.self) { i in
-                if i > 0 {
-                    Text(":")
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.3))
-                        .padding(.horizontal, 6)
-                }
-                VStack(spacing: 4) {
-                    let caption = completionCaption(game, player: i)
-                    playerAvatar(game, index: i, size: 36)
-                    let primary = game.config.playsSets ? game.states[i].sets : game.states[i].legs
-                    Text("\(primary)")
-                        .font(.system(size: 44, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(game.winner == i ? MatchColors.amber : .white)
-                    Text(game.config.playsSets
-                         ? czechWord(primary, one: "set", few: "sety", many: "setů")
-                         : czechWord(primary, one: "leg", few: "legy", many: "legů"))
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.45))
-                    if game.config.playsSets {
-                        Text("\(czechCount(game.states[i].legs, one: "leg", few: "legy", many: "legů")) v setu")
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.72))
-                    }
-                    Text(game.players[i].name)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.6))
-                        .lineLimit(1)
-                    if showsCompletion {
-                        Text(caption ?? " ")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(MatchColors.green)
+        let order = game.players.indices.sorted { a, b in
+            if game.winner == a { return true }
+            if game.winner == b { return false }
+            if game.config.playsSets, game.states[a].sets != game.states[b].sets {
+                return game.states[a].sets > game.states[b].sets
+            }
+            return game.states[a].legs > game.states[b].legs
+        }
+        let sets = game.config.playsSets
+        let x01 = game.config.mode == .x01
+        return VStack(spacing: 4) {
+            HStack(spacing: 0) {
+                Text("HRÁČ")
+                Spacer(minLength: 8)
+                if sets { Text("SETY").frame(width: 50) }
+                Text("LEGY").frame(width: 50)
+                if x01 { Text("PRŮMĚR").frame(width: 66, alignment: .trailing) }
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .kerning(1)
+            .foregroundStyle(.white.opacity(0.42))
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+
+            ForEach(Array(order.enumerated()), id: \.element) { place, i in
+                let won = game.winner == i
+                let ink: Color = won ? .black : .white
+                HStack(spacing: 0) {
+                    Text("\(place + 1)")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(ink.opacity(0.45))
+                        .frame(width: 18, alignment: .leading)
+                    playerAvatar(game, index: i, size: 34)
+                        .padding(.trailing, 10)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(game.players[i].name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(ink)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .opacity(caption == nil ? 0 : 1)
-                            .accessibilityHidden(caption == nil)
+                            .minimumScaleFactor(0.75)
+                        if let caption = completionCaption(game, player: i) {
+                            Text(caption)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(won ? Color.black.opacity(0.6) : MatchColors.green)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                    }
+                    Spacer(minLength: 6)
+                    if sets { scoreCell("\(game.states[i].sets)", ink: ink, width: 50) }
+                    scoreCell("\(game.states[i].legs)", ink: ink, width: 50)
+                    if x01 {
+                        Text(String(format: "%.1f", game.average(for: i)))
+                            .font(.system(size: 17, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(ink.opacity(0.8))
+                            .frame(width: 66, alignment: .trailing)
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 60)
+                .background {
+                    if won {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.brand)
+                    } else {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.04))
+                    }
+                }
+                .accessibilityElement(children: .combine)
             }
         }
-        .frame(maxWidth: 360)
+        .padding(6)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
+    }
+
+    private func scoreCell(_ value: String, ink: Color, width: CGFloat) -> some View {
+        Text(value)
+            .font(.system(size: 24, weight: .black).width(.expanded))
+            .monospacedDigit()
+            .foregroundStyle(ink)
+            .frame(width: width)
     }
 
     private func resultPlayerReport(_ game: Match, index: Int, card: Bool = true) -> some View {
