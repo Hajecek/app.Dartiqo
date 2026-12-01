@@ -1467,44 +1467,44 @@ private struct MatchHistoryRow: View {
     }
 }
 
-/// Skóre zápasu dvou hráčů jako banner v barvě výsledku: zelený výhra, červený prohra,
-/// oranžový remíza. Za čísly prosvítají profilovky obou hráčů.
+/// Skóre zápasu dvou hráčů: tmavá karta s jemným nádechem barvy výsledku (zelená výhra,
+/// červená prohra, oranžová remíza). Obrovská čísla skóre jsou v pozadí, přes ně profilovky a jména.
 private struct MatchScoreBanner: View {
     @EnvironmentObject private var store: AppStore
     let match: Match
     let outcome: GameOutcome
 
-    private let height: CGFloat = 236
+    private let height: CGFloat = 232
 
     private var tint: Color {
         switch outcome {
-        case .win: return Color(red: 0.11, green: 0.70, blue: 0.36)
-        case .loss: return Color(red: 0.88, green: 0.19, blue: 0.20)
-        case .draw: return Color(red: 0.98, green: 0.55, blue: 0.10)
-        case .practice: return Color(white: 0.32)
+        case .win: return Color(red: 0.25, green: 0.85, blue: 0.48)
+        case .loss: return Color(red: 1.0, green: 0.33, blue: 0.33)
+        case .draw: return Color(red: 1.0, green: 0.62, blue: 0.2)
+        case .practice: return Color(white: 0.7)
         }
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         ZStack {
-            LinearGradient(colors: [tint, tint.mix(with: .black, by: 0.45)], startPoint: .top, endPoint: .bottom)
+            Color(white: 0.085)
+            RadialGradient(colors: [tint.opacity(0.22), .clear], center: .top, startRadius: 0, endRadius: 300)
+
+            // Velká čísla v pozadí
             HStack(spacing: 0) {
-                portrait(0, fadeTo: .trailing)
-                portrait(1, fadeTo: .leading)
+                backNumber(0)
+                backNumber(1)
             }
-            LinearGradient(
-                stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.55), location: 1)],
-                startPoint: .top, endPoint: .bottom
-            )
+            .offset(y: -18)
 
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: 0) {
                     side(0)
                     Text(":")
-                        .font(.system(size: 56, weight: .heavy))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .offset(y: -12)
+                        .font(.system(size: 34, weight: .heavy))
+                        .foregroundStyle(tint.opacity(0.8))
+                        .offset(y: -14)
                         .accessibilityHidden(true)
                     side(1)
                 }
@@ -1520,73 +1520,62 @@ private struct MatchScoreBanner: View {
                         Label(PlayTime.format(match.playedDuration), systemImage: "clock")
                     }
                 }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
                 .padding(.horizontal, 18)
                 .frame(height: 44)
-                .background(Color.black.opacity(0.25))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
+                }
             }
         }
         .frame(height: height)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        .overlay(shape.strokeBorder(tint.opacity(0.25), lineWidth: 1))
         .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(match.players[0].name) \(tally(0)), \(match.players[1].name) \(tally(1))")
     }
 
     private func tally(_ index: Int) -> Int {
         match.config.playsSets ? match.states[index].sets : match.states[index].legs
     }
 
+    private func backNumber(_ index: Int) -> some View {
+        Text("\(tally(index))")
+            .font(.system(size: 190, weight: .black).width(.expanded))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.4)
+            .foregroundStyle(
+                LinearGradient(colors: [tint.opacity(0.34), tint.opacity(0.06)], startPoint: .top, endPoint: .bottom)
+            )
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+    }
+
     private func side(_ index: Int) -> some View {
-        VStack(spacing: 4) {
-            Text("\(tally(index))")
-                .font(.system(size: 92, weight: .black).width(.expanded))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
-            Text(match.players[index].name)
+        let player = match.players[index]
+        let won = match.winner == index
+        return VStack(spacing: 10) {
+            Avatar(
+                name: player.name,
+                bot: player.botLevel != nil,
+                size: 68,
+                photo: store.photo(for: player.id),
+                asset: player.botLevel.map { BotLevel.get($0).photo }
+            )
+            .overlay(Circle().strokeBorder(won ? tint : Color.white.opacity(0.15), lineWidth: won ? 3 : 1.5))
+            .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
+            Text(player.name)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
+                .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 10)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 6)
-    }
-
-    /// Profilovka hráče přes polovinu banneru, ke středu se ztrácí.
-    @ViewBuilder
-    private func portrait(_ index: Int, fadeTo edge: UnitPoint) -> some View {
-        let player = match.players[index]
-        let fade = LinearGradient(
-            stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.35), .init(color: .clear, location: 1)],
-            startPoint: edge == .trailing ? .leading : .trailing,
-            endPoint: edge
-        )
-        Color.clear
-        .frame(maxWidth: .infinity)
-        .frame(height: height)
-        .overlay {
-            if let asset = player.botLevel.map({ BotLevel.get($0).photo }) {
-                Image(asset).resizable().scaledToFill()
-            } else if let image = ProfilePhoto.image(store.photo(for: player.id)) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Text(String(player.name.prefix(1)).uppercased())
-                    .font(.system(size: 160, weight: .black).width(.expanded))
-                    .foregroundStyle(.white.opacity(0.18))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .clipped()
-        .saturation(0.35)
-        .opacity(0.5)
-        .mask(fade)
-        .accessibilityHidden(true)
+        .padding(.top, 4)
     }
 }
 
