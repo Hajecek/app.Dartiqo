@@ -141,7 +141,7 @@ struct CareerCreateView: View {
         ("tour_card", "Máš Tour Card na dvě sezóny a hraješ ProTour."),
     ]
     private let abilities: [(String, String, String)] = [
-        ("dartiqo_stats", "Moje statistiky z Dartiqo", "Průměr, checkout a 180 z tvých dohraných X01 zápasů. Uloží se jako snímek."),
+        ("dartiqo_stats", "Moje statistiky z Dartiqo", "Průměr, checkout a 180 z tvých dohraných X01 zápasů. Bez aspoň 3 zápasů začneš začátečnickým odhadem."),
         ("beginner", "Začínající hráč", "Průměr kolem 42, checkout 16 %."),
         ("advanced", "Pokročilý hráč", "Průměr kolem 66, checkout 28 %."),
         ("professional", "Profesionál", "Průměr kolem 90, checkout 38 %."),
@@ -186,7 +186,7 @@ struct CareerCreateView: View {
                 Picker("Obtížnost", selection: $draft.difficulty) {
                     Text("Snadná").tag("easy"); Text("Normální").tag("normal"); Text("Těžká").tag("hard"); Text("Legenda").tag("legend")
                 }
-                Text(Self.difficultyNote(draft.difficulty))
+                Text(Self.difficultyNote(draft.difficulty) + (draft.difficulty != "legend" && draft.abilityMode != "dartiqo_stats" ? " Síla soupeřů se doladí podle tvých prvních 3 dohraných zápasů." : ""))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Picker("Typ kariéry", selection: $draft.careerType) {

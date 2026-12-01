@@ -223,6 +223,8 @@ struct CareerState: Decodable {
         var stateVersion: Int
         var startLevel: String
         var difficulty: String
+        /// "pending" = úroveň je zatím odhad, doladí se podle prvních dohraných zápasů.
+        var calibration: String?
     }
     struct Attributes: Decodable {
         var threeDartAverage: Double

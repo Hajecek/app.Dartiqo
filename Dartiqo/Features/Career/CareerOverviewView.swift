@@ -25,6 +25,14 @@ struct CareerOverviewView: View {
                     } else if let d = s.pendingDecision {
                         CareerDecisionCard(decision: d)
                     }
+                    if s.career.calibration == "pending" {
+                        Label("Tvoje úroveň je zatím odhad. Po prvních 3 zápasech, které dohraješ šipku po šipce, se síla soupeřů nastaví podle tvého skutečného průměru.", systemImage: "dial.medium")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
                     rankings(s)
                     upcoming(s)
                     newsCard
