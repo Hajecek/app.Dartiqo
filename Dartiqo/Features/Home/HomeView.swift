@@ -1662,77 +1662,143 @@ private struct HomeHeroBackground: View {
     }
 }
 
-/// Aktivita v měsíci: čtvereček za každý den, rozsvícený, když se hrálo nebo trénovalo.
+/// Aktivita v měsíci jako kalendář: týden od pondělí, den svítí tím víc, čím víc se ten den hrálo.
 private struct HomeActivityCard: View {
     @EnvironmentObject private var store: AppStore
 
+    private static let months = ["LEDEN", "ÚNOR", "BŘEZEN", "DUBEN", "KVĚTEN", "ČERVEN",
+                                 "ČERVENEC", "SRPEN", "ZÁŘÍ", "ŘÍJEN", "LISTOPAD", "PROSINEC"]
+    private static let weekdays = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]
+
+    /// Kalendář s týdnem od pondělí.
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        return calendar
+    }()
+
     var body: some View {
-        let calendar = Calendar.current
+        let calendar = Self.calendar
         let now = Date()
-        let range = calendar.range(of: .day, in: .month, for: now) ?? 1..<31
+        let days = calendar.range(of: .day, in: .month, for: now)?.count ?? 30
         let today = calendar.component(.day, from: now)
-        let active = activeDays(calendar: calendar, now: now)
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 11)
-        let months = ["LED", "ÚNO", "BŘE", "DUB", "KVĚ", "ČVN", "ČVC", "SRP", "ZÁŘ", "ŘÍJ", "LIS", "PRO"]
-        let month = months[max(1, min(12, calendar.component(.month, from: now))) - 1]
+        let first = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
+        // Kolik prázdných políček před prvním dnem, týden začíná pondělím.
+        let lead = (calendar.component(.weekday, from: first) + 5) % 7
+        let counts = activity(calendar: calendar, now: now)
+        let active = counts.count
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: 7)
+        let month = Self.months[max(1, min(12, calendar.component(.month, from: now))) - 1]
+
         VStack(alignment: .leading, spacing: 18) {
-            HStack {
+            HStack(spacing: 8) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.brand)
                 Text("AKTIVITA")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .kerning(1.2)
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.6))
                 Spacer()
-                Text("\(month) · \(dayWord(active.count))")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
+                Text(month)
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.4))
             }
-            LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(Array(range), id: \.self) { day in
-                    let lit = active.contains(day)
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(lit ? Theme.brand : Color(white: 0.13))
-                        if day == today {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Theme.brand, lineWidth: 2)
-                            Text("\(day)")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(lit ? Theme.onAccent : Theme.brand)
-                        }
-                    }
-                    .aspectRatio(1, contentMode: .fit)
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(active)")
+                    .font(.system(size: 44, weight: .black).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(active > 0 ? Theme.brand : .white)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(dayWord(active))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("z \(days) v tomhle měsíci")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.45))
                 }
             }
-            Text(active.contains(today) ? "Dnešní čtvereček svítí. Jen tak dál." : "Každá hra rozsvítí čtvereček. Dnešní čeká.")
-                .font(.system(size: 15))
-                .foregroundStyle(.white.opacity(0.45))
+
+            VStack(spacing: 8) {
+                LazyVGrid(columns: columns, spacing: 7) {
+                    ForEach(Self.weekdays, id: \.self) { day in
+                        Text(day)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.35))
+                    }
+                }
+                LazyVGrid(columns: columns, spacing: 6) {
+                    ForEach(0..<lead, id: \.self) { _ in
+                        Color.clear.frame(height: 34)
+                    }
+                    ForEach(1...days, id: \.self) { day in
+                        cell(day: day, count: counts[day] ?? 0, today: day == today, future: day > today)
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(counts[today] != nil ? Theme.brand : Color.white.opacity(0.25))
+                    .frame(width: 8, height: 8)
+                Text(counts[today] != nil ? "Dnes už máš odehráno. Jen tak dál." : "Každá hra rozsvítí den. Dnešní čeká.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
         }
         .padding(20)
-        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.05), lineWidth: 1)
+        )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Aktivita tento měsíc, \(dayWord(active.count))")
+        .accessibilityLabel("Aktivita, \(month.lowercased()), \(dayWord(active)) z \(days)")
     }
 
-    /// Dny v tomhle měsíci, kdy hráč dohrál zápas nebo trénink.
-    private func activeDays(calendar: Calendar, now: Date) -> Set<Int> {
-        guard let me = store.profile?.id else { return [] }
-        var days = Set<Int>()
+    /// Jeden den: číslo, výplň podle počtu her, dnešek se žlutým kroužkem, budoucí dny ztlumené.
+    private func cell(day: Int, count: Int, today: Bool, future: Bool) -> some View {
+        let level = min(3, count)
+        let fill: Color = level == 0 ? Color(white: future ? 0.09 : 0.13) : Theme.brand.opacity([0, 0.45, 0.75, 1][level])
+        return ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(fill)
+            if today {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Theme.brand, lineWidth: 2)
+            }
+            Text("\(day)")
+                .font(.system(size: 12, weight: today || level > 0 ? .bold : .medium))
+                .monospacedDigit()
+                .foregroundStyle(level > 1 ? Theme.onAccent : (today ? Theme.brand : .white.opacity(future ? 0.22 : 0.45)))
+        }
+        .frame(height: 34)
+    }
+
+    /// Počet dohraných zápasů a tréninků za každý den tohoto měsíce.
+    private func activity(calendar: Calendar, now: Date) -> [Int: Int] {
+        guard let me = store.profile?.id else { return [:] }
+        var counts: [Int: Int] = [:]
         for match in store.matches where match.players.contains(where: { $0.id == me }) {
             let date = match.completedAt ?? match.createdAt
-            if calendar.isDate(date, equalTo: now, toGranularity: .month) { days.insert(calendar.component(.day, from: date)) }
+            if calendar.isDate(date, equalTo: now, toGranularity: .month) {
+                counts[calendar.component(.day, from: date), default: 0] += 1
+            }
         }
         for session in store.trainingHistory where session.owner == me {
-            guard let date = session.finishedAt else { continue }
-            if calendar.isDate(date, equalTo: now, toGranularity: .month) { days.insert(calendar.component(.day, from: date)) }
+            guard let date = session.finishedAt, calendar.isDate(date, equalTo: now, toGranularity: .month) else { continue }
+            counts[calendar.component(.day, from: date), default: 0] += 1
         }
-        return days
+        return counts
     }
 
     private func dayWord(_ count: Int) -> String {
         switch count {
-        case 1: return "1 den"
-        case 2...4: return "\(count) dny"
-        default: return "\(count) dní"
+        case 1: return "aktivní den"
+        case 2...4: return "aktivní dny"
+        default: return "aktivních dní"
         }
     }
 }
