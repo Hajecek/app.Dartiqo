@@ -86,7 +86,7 @@ struct HomeView: View {
                     .renderingMode(.template)
                     .scaledToFit()
                     .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 52, height: 52)
                     .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
                     .accessibilityLabel("Dartiqo")
                     .accessibilityAddTraits(.isHeader)
