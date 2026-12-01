@@ -40,8 +40,6 @@ struct AppIconPicker: View {
 
     private var icons: [DartiqoIcon] { DartiqoIcon.all }
 
-    /// Číslo ve widgetu na displeji: průměr hráče se dvěma desetinnými místy.
-    private var averageValue: String { String(format: "%.2f", store.average) }
     private var selected: DartiqoIcon { icons.first { $0.id == selection } ?? icons[0] }
 
     /// Rozložení podle předlohy, v bodech na obrazovce vysoké 874 bodů. Na jiných výškách se škáluje.
@@ -50,7 +48,7 @@ struct AppIconPicker: View {
             let size = proxy.size
             let k = size.height / 874
             ZStack(alignment: .topLeading) {
-                PhoneBody(size: size, value: averageValue)
+                PhoneBody(size: size)
                 IconCarousel(icons: icons, selection: $selection, size: size)
                     // Ikony jsou jen na displeji telefonu, vlevo za rámem mizí.
                     .mask(
@@ -74,11 +72,11 @@ struct AppIconPicker: View {
                         .lineLimit(2)
                         .padding(.horizontal, 40)
                         .padding(.top, 8)
-                    action
-                        .padding(.top, 14)
+                    status
+                        .padding(.top, 16)
                 }
                 .frame(width: size.width)
-                .position(x: size.width / 2, y: 672 * k)
+                .position(x: size.width / 2, y: 702 * k)
             }
             .frame(width: size.width, height: size.height)
         }
@@ -87,6 +85,22 @@ struct AppIconPicker: View {
         .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .bottomBar) {
+                Button {
+                    apply(selected)
+                } label: {
+                    Text(selection == current ? "Používáš tuhle ikonu" : (applying ? "Měním…" : "Použít ikonu \(selected.title)"))
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(Theme.brand)
+                .foregroundStyle(Theme.onAccent)
+                .disabled(selection == current || applying)
+            }
+        }
+        .toolbarVisibility(.visible, for: .bottomBar)
         .environment(\.colorScheme, .dark)
         .sensoryFeedback(.selection, trigger: selection)
         .alert("Ikonu se nepodařilo změnit", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -108,8 +122,9 @@ struct AppIconPicker: View {
         .accessibilityHidden(true)
     }
 
+    /// Pod popisem jen stav. Potvrzení je ve spodní liště.
     @ViewBuilder
-    private var action: some View {
+    private var status: some View {
         if selection == current {
             HStack(spacing: 8) {
                 Circle()
@@ -123,18 +138,8 @@ struct AppIconPicker: View {
             .frame(height: 30)
             .background(Color(white: 0.09), in: Capsule())
         } else {
-            Button {
-                apply(selected)
-            } label: {
-                Text(applying ? "Měním…" : "Použít ikonu")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.onAccent)
-                    .padding(.horizontal, 20)
-                    .frame(height: 30)
-                    .background(Theme.brand, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(applying)
+            // Stejná výška jako stavová kapsle, ať text neposkakuje.
+            Color.clear.frame(height: 30)
         }
     }
 
@@ -163,7 +168,6 @@ struct AppIconPicker: View {
 /// anténa 224–240, tlačítka 390–450 a od 515, telefon dohasíná mezi 450 a 600.
 private struct PhoneBody: View {
     var size: CGSize
-    var value: String
 
     var body: some View {
         let kx = size.width / 402
@@ -266,20 +270,6 @@ private struct PhoneBody: View {
                 context.fill(Path(roundedRect: rect(58, 515, 8, 120), cornerRadius: 4 * kx), with: .color(gray(0.36)))
             }
 
-            // Widget s velkým číslem: tvůj průměr.
-            ZStack {
-                RoundedRectangle(cornerRadius: 12 * kx, style: .continuous)
-                    .fill(
-                        LinearGradient(colors: [Color(white: 0.03), Color(white: 0.0)], startPoint: .leading, endPoint: .trailing)
-                    )
-                Text(value)
-                    .font(.system(size: 54 * ky, weight: .light, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.95))
-                    .kerning(-1)
-                    .position(x: (281 - 168) * kx, y: 40 * ky)
-            }
-            .frame(width: 260 * kx, height: 80 * ky)
-            .offset(x: 168 * kx, y: 125 * ky)
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         // Celý telefon dohasíná jako v předloze: plný do ~450, na 500 asi 60 %, na 600 nic.
