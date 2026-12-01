@@ -28,6 +28,19 @@ struct CareerAPI {
         try await request(CareerCreated.self, "api/v1/careers", body: draft.payload, idempotencyKey: draft.key)
     }
 
+    /// Co by se vzalo z odehraných zápasů v Dartiqo (jen vlastní data, nic neukládá).
+    func abilityPreview() async throws -> AbilityPreview {
+        try await request(AbilityPreview.self, "api/v1/careers/ability-preview", method: "GET")
+    }
+
+    struct AbilityPreview: Decodable {
+        var matches: Int
+        var average: Double?
+        var checkoutPct: Double?
+        var usable: Bool
+        var needed: Int
+    }
+
     func state(_ id: String) async throws -> CareerState {
         try await request(StateResponse.self, "api/v1/careers/\(id)", method: "GET").state
     }
@@ -472,9 +485,9 @@ struct CareerDraft {
     var abilityMode = "dartiqo_stats"
     var difficulty = "normal"
     var careerType = "realistic"
-    var customAverage = 55.0
-    var customFirst9 = 60.0
-    var customCheckout = 25.0
+    var customAverage = 50.0
+    var customFirst9 = 53.0
+    var customCheckout = 16.0
     var name = ""
 
     var payload: [String: Any] {
