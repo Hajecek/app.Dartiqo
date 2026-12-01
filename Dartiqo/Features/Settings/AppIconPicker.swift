@@ -48,13 +48,24 @@ struct AppIconPicker: View {
             let size = proxy.size
             let k = size.height / 874
             ZStack(alignment: .topLeading) {
-                PhoneBody(size: size)
-                IconCarousel(icons: icons, selection: $selection, size: size)
-                    // Ikony jsou jen na displeji telefonu, vlevo za rámem mizí.
-                    .mask(
-                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 112 / 402), .init(color: .black, location: 135 / 402)], startPoint: .leading, endPoint: .trailing)
-                    )
-                    .position(x: size.width / 2, y: 314 * k)
+                // Telefon a ikony jsou jedna scéna se stejným natočením, ať ikony leží na displeji.
+                ZStack(alignment: .topLeading) {
+                    PhoneBody(size: size)
+                    IconCarousel(icons: icons, selection: $selection, size: size)
+                        // Ikony jsou jen na displeji telefonu, vlevo za rámem mizí.
+                        .mask(
+                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 112 / 402), .init(color: .black, location: 135 / 402)], startPoint: .leading, endPoint: .trailing)
+                        )
+                        .position(x: size.width / 2, y: 314 * k)
+                }
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                // Pohled zleva: levý bok blíž, displej ubíhá doprava do hloubky.
+                .rotation3DEffect(
+                    .degrees(16),
+                    axis: (x: 0, y: 1, z: 0),
+                    anchor: UnitPoint(x: 55 / 402, y: 0.4),
+                    perspective: 0.55
+                )
                 dots
                     .position(x: size.width / 2, y: 593 * k)
                 VStack(spacing: 0) {
@@ -249,22 +260,22 @@ private struct PhoneBody: View {
                 context.stroke(front, with: .color(.black), lineWidth: 1.5 * kx)
 
                 // Displej: skoro černý, vlevo nahoře rozsvícený na ~0,10.
-                let screen = Path(roundedRect: rect(102, 100, 400, 700), cornerRadius: 78 * kx, style: .continuous)
+                let screen = Path(roundedRect: rect(87, 101, 394, 690), cornerRadius: 87 * kx, style: .continuous)
                 context.fill(screen, with: .color(gray(0.006)))
                 context.drawLayer { layer in
                     layer.clip(to: screen)
-                    layer.fill(Path(rect(102, 100, 160, 400)), with: .linearGradient(
+                    layer.fill(Path(rect(87, 101, 175, 400)), with: .linearGradient(
                         Gradient(stops: [
                             .init(color: gray(0.08), location: 0),
-                            .init(color: gray(0.08), location: (150 - 102) / 160),
-                            .init(color: gray(0.08).opacity(0.25), location: (185 - 102) / 160),
-                            .init(color: .clear, location: (230 - 102) / 160)
+                            .init(color: gray(0.08), location: (150 - 87) / 175),
+                            .init(color: gray(0.08).opacity(0.25), location: (185 - 87) / 175),
+                            .init(color: .clear, location: (230 - 87) / 175)
                         ]),
-                        startPoint: CGPoint(x: 102 * kx, y: 0),
+                        startPoint: CGPoint(x: 87 * kx, y: 0),
                         endPoint: CGPoint(x: 262 * kx, y: 0)
                     ))
                     layer.blendMode = .destinationIn
-                    layer.fill(Path(rect(102, 100, 160, 400)), with: .linearGradient(
+                    layer.fill(Path(rect(87, 101, 175, 400)), with: .linearGradient(
                         Gradient(stops: [
                             .init(color: .black, location: 0),
                             .init(color: .black, location: (370 - 100) / 400),
@@ -430,7 +441,7 @@ private struct GlossyIcon: View {
                 .frame(height: side * 0.22)
                 .foregroundStyle(.white)
         }
-        .rotation3DEffect(.degrees(6), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+
     }
 }
 
