@@ -6,6 +6,7 @@ struct RootView: View {
     @ObservedObject private var account = DartiqoAccount.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var launching = true
+    @State private var launchLeaving = false
     @State private var minimumElapsed = false
 
     var body: some View {
@@ -15,18 +16,23 @@ struct RootView: View {
                     if hidesContentInBackground { PrivacyCover() }
                 }
             if launching {
-                LaunchView()
-                    .transition(.opacity)
+                LaunchView(leaving: launchLeaving) { launching = false }
                     .zIndex(1)
             }
         }
         .task {
-            try? await Task.sleep(for: .milliseconds(1900))
+            // Ikona se zaostří za 0,6 s a ještě chvíli ostře drží, než se rozpadne.
+            try? await Task.sleep(for: .milliseconds(850))
             minimumElapsed = true
         }
         .onChange(of: minimumElapsed && contentReady, initial: true) { _, done in
-            guard done, launching else { return }
-            withAnimation(.easeInOut(duration: 0.45)) { launching = false }
+            guard done, launching, !launchLeaving else { return }
+            // Pod úvodem se teď poprvé kreslí obsah. Rozpad počká, až to proběhne,
+            // jinak by se prach na začátku zasekl.
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                launchLeaving = true
+            }
         }
     }
 
