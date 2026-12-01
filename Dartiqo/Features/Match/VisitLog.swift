@@ -350,7 +350,7 @@ private struct ThrowRow: View {
         VStack(alignment: .trailing, spacing: 1) {
             if let visit {
                 Text(visit.bust ? "BUST" : "\(visit.credited)")
-                    .font(.system(.title3, design: .rounded).weight(.bold))
+                    .font(.system(.title3).weight(.bold))
                     .monospacedDigit()
                     .foregroundStyle(throwScoreColor(visit))
                     .lineLimit(1)
@@ -527,7 +527,7 @@ struct VisitDetailView: View {
     private func metric(_ value: String, _ label: String) -> some View {
         VStack(spacing: 4) {
             Text(value)
-                .font(.system(.title2, design: .rounded).weight(.bold))
+                .font(.system(.title2).weight(.bold))
                 .monospacedDigit()
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
@@ -560,7 +560,7 @@ private struct VisitScore: View {
                 Text("\(visit.credited)").foregroundStyle(visit.credited == 180 ? .red : .primary)
             }
         }
-        .font(.system(size: size, weight: .bold, design: .rounded))
+        .font(.system(size: size, weight: .bold))
         .monospacedDigit()
     }
 }

@@ -23,7 +23,7 @@ struct PlayTimeLabel: View {
                 }
             } else {
                 Text(PlayTime.format(seconds))
-                    .font(.system(minutesFont, design: .rounded).weight(minutesWeight))
+                    .font(.system(minutesFont).weight(minutesWeight))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -62,14 +62,14 @@ struct PlayTimeLabel: View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 1) {
                 Text("\(parts.hours)")
-                    .font(.system(large ? .title : .title3, design: .rounded).weight(.heavy))
+                    .font(.system(large ? .title : .title3).weight(.heavy))
                 Text("h")
-                    .font(.system(large ? .footnote : .caption2, design: .rounded).weight(.bold))
+                    .font(.system(large ? .footnote : .caption2).weight(.bold))
                     .foregroundStyle(.secondary)
             }
             if parts.minutes > 0 {
                 Text("\(parts.minutes) min")
-                    .font(.system(large ? .subheadline : .caption2, design: .rounded).weight(.bold))
+                    .font(.system(large ? .subheadline : .caption2).weight(.bold))
                     .foregroundStyle(.secondary)
             }
         }
@@ -81,7 +81,7 @@ struct PlayTimeLabel: View {
     private func amount(_ value: String, unit: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
             Text(value)
-                .font(.system(.title3, design: .rounded).weight(.bold))
+                .font(.system(.title3).weight(.bold))
             Text(unit)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.secondary)

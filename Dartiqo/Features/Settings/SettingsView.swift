@@ -312,12 +312,12 @@ struct XPBreakdownSheet: View {
                             .background(tint, in: Circle())
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(total > 0 ? "+\(total)" : "\(total)")
-                                .font(.system(size: 56, weight: .heavy, design: .rounded))
+                                .font(.system(size: 56, weight: .heavy))
                                 .monospacedDigit()
                                 .foregroundStyle(tint)
                                 .contentTransition(.numericText())
                             Text("XP")
-                                .font(.system(size: 22, weight: .bold, design: .rounded))
+                                .font(.system(size: 22, weight: .bold))
                                 .foregroundStyle(tint.opacity(0.72))
                                 .padding(.bottom, 6)
                         }

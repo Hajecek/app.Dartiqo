@@ -519,7 +519,7 @@ struct TrainingPlayView: View {
                     .background(TrainingColors.ink.opacity(0.12), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(total > 0 ? "+\(total) XP" : total == 0 ? "0 XP" : "\(total) XP")
-                        .font(.system(.title2, design: .rounded).weight(.heavy))
+                        .font(.system(.title2).weight(.heavy))
                         .monospacedDigit()
                         .foregroundStyle(TrainingColors.ink)
                     Text(xpBreakdown.hasAward ? "Klepni — za co přesně padlo XP" : "XP za tuhle hru už je zapsané")
@@ -571,7 +571,7 @@ struct TrainingPlayView: View {
     private func resultChip(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
-                .font(.system(.title3, design: .rounded).weight(.bold))
+                .font(.system(.title3).weight(.bold))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .lineLimit(1)

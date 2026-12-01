@@ -13,7 +13,7 @@ struct PlayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 Eyebrow(text: "Match room")
-                Text("Jak dnes\nzahraješ?").font(.system(size: 38, weight: .bold, design: .rounded))
+                Text("Jak dnes\nzahraješ?").font(.system(size: 38, weight: .bold))
                 Text("Vyber hru. Sestav soupeře. Hraj po svém.").foregroundStyle(.secondary)
                 ForEach(GameMode.allCases) { mode in
                     NavigationLink { SetupView(mode: mode, pickGame: false) } label: {
@@ -1229,7 +1229,7 @@ struct SetupView: View {
         .overlay {
             if cells == 2 {
                 Text("VS")
-                    .font(.system(size: 15, weight: .black, design: .rounded))
+                    .font(.system(size: 15, weight: .black))
                     .foregroundStyle(Theme.onAccent)
                     .frame(width: 44, height: 44)
                     .background(Theme.accentFill, in: Circle())
@@ -1888,7 +1888,7 @@ struct SetupView: View {
                 TextField("Skóre", text: $scoreText)
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.center)
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .font(.system(size: 40, weight: .bold))
                     .monospacedDigit()
                     .padding(.vertical, 8)
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1964,7 +1964,7 @@ struct SetupView: View {
                 ), in: MatchOptions.dartLimitRounds) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("\(limit / 3) kol")
-                            .font(.system(.title2, design: .rounded).weight(.bold))
+                            .font(.system(.title2).weight(.bold))
                             .monospacedDigit()
                             .contentTransition(.numericText(value: Double(limit)))
                         Text("\(limit) šipek na hráče").font(.caption).foregroundStyle(.secondary)
@@ -2009,7 +2009,7 @@ struct SetupView: View {
                         toggleCricketNumber(number)
                     } label: {
                         Text(number == 25 ? "B" : "\(number)")
-                            .font(.system(.subheadline, design: .rounded, weight: .bold))
+                            .font(.system(.subheadline, weight: .bold))
                             .monospacedDigit()
                             .frame(maxWidth: .infinity, minHeight: 42)
                             .foregroundStyle(on ? Color.black : Color.primary)
@@ -2275,7 +2275,7 @@ struct SetupView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                         Text("\(seatStart(index))")
-                            .font(.system(.title3, design: .rounded).weight(.bold))
+                            .font(.system(.title3).weight(.bold))
                             .monospacedDigit()
                             .foregroundStyle(custom ? Theme.action : .primary)
                             .contentTransition(.numericText(value: Double(seatStart(index))))
@@ -3170,7 +3170,7 @@ struct ChoiceCard: View {
 struct ChoicePill: View {
     var title: String; var selected: Bool; var action: () -> Void
     var body: some View {
-        Button(action: action) { Text(title).font(.system(.subheadline, design: .rounded, weight: .bold)).frame(maxWidth: .infinity).frame(minHeight: 44).foregroundStyle(selected ? Theme.onAccent : .primary).background(selected ? Theme.accentFill : Theme.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+        Button(action: action) { Text(title).font(.system(.subheadline, weight: .bold)).frame(maxWidth: .infinity).frame(minHeight: 44).foregroundStyle(selected ? Theme.onAccent : .primary).background(selected ? Theme.accentFill : Theme.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -3220,7 +3220,7 @@ struct RuleTiles<ID: Hashable>: View {
                 Button { onSelect(option.id) } label: {
                     VStack(alignment: alignment, spacing: 3) {
                         Text(option.title)
-                            .font(.system(.headline, design: .rounded, weight: .bold))
+                            .font(.system(.headline, weight: .bold))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -3276,7 +3276,7 @@ struct ScoreEntryField: View {
                 TextField("\(placeholder)", text: $text)
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.center)
-                    .font(.system(.title3, design: .rounded, weight: .bold))
+                    .font(.system(.title3, weight: .bold))
                     .monospacedDigit()
                     .focused($focused)
                     .frame(width: 104, height: 46)
@@ -3321,7 +3321,7 @@ struct CountStepper: View {
             HStack(spacing: 0) {
                 stepButton("minus", enabled: canDecrease, label: "Méně") { onStep(-1) }
                 Text("\(value)")
-                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .font(.system(.title2, weight: .bold))
                     .monospacedDigit()
                     .frame(minWidth: 52)
                     .contentTransition(.numericText(value: Double(value)))

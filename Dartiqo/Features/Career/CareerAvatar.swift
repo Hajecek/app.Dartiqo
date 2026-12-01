@@ -38,7 +38,7 @@ struct CareerAvatar: View {
         return ZStack {
             Circle().fill(Color(hue: hue, saturation: 0.35, brightness: 0.38))
             Text(text)
-                .font(.system(size: size * 0.38, weight: .semibold, design: .rounded))
+                .font(.system(size: size * 0.38, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.92))
         }
     }

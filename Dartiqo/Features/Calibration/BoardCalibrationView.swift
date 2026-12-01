@@ -54,7 +54,7 @@ struct BoardFitCanvas: View {
                     }
                     for spot in mapper.numberSpots() {
                         context.draw(
-                            Text(spot.label).font(.system(size: max(9, calibration.radius * size.width * 0.06), weight: .heavy, design: .rounded))
+                            Text(spot.label).font(.system(size: max(9, calibration.radius * size.width * 0.06), weight: .heavy))
                                 .foregroundColor(spot.label == "20" ? Theme.brand : .white),
                             at: point(spot.point)
                         )
@@ -75,7 +75,7 @@ struct BoardFitCanvas: View {
                 }
                 if showsTwenty, !showsWires, let top = mapper.imagePoint(boardX: 0, boardY: -1.1) {
                     context.draw(
-                        Text("20").font(.system(size: max(11, calibration.radius * size.width * 0.07), weight: .heavy, design: .rounded))
+                        Text("20").font(.system(size: max(11, calibration.radius * size.width * 0.07), weight: .heavy))
                             .foregroundColor(Theme.brand),
                         at: point(top)
                     )
@@ -90,7 +90,7 @@ struct BoardFitCanvas: View {
                         if labelsKeyPoints, index > 0 {
                             context.draw(
                                 Text(CalibrationPoints.labels[index])
-                                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                    .font(.system(size: 10, weight: .heavy))
                                     .foregroundColor(Theme.brand),
                                 at: CGPoint(x: center.x, y: center.y - 15)
                             )
@@ -115,7 +115,7 @@ struct BoardFitCanvas: View {
                 context.stroke(dot, with: .color(.black), lineWidth: 1.5)
                 context.draw(
                     Text(mark.label)
-                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .font(.system(size: 12, weight: .heavy))
                         .foregroundColor(.white),
                     at: CGPoint(x: point.x, y: point.y - 14)
                 )
@@ -747,7 +747,7 @@ struct CalibrationPointEditor: View {
             Circle().stroke(color, lineWidth: 2).frame(width: 18, height: 18)
             Circle().fill(color).frame(width: 3, height: 3)
             Text(CalibrationPoints.labels[index])
-                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .font(.system(size: 11, weight: .heavy))
                 .foregroundStyle(active ? .black : .white)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)

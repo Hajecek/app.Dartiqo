@@ -92,7 +92,7 @@ enum BoardFace {
             let aimed = segment == aimedSegment
             context.draw(
                 Text("\(segment)")
-                    .font(.system(size: max(11, radius * 0.075), weight: aimed ? .heavy : .bold, design: .rounded))
+                    .font(.system(size: max(11, radius * 0.075), weight: aimed ? .heavy : .bold))
                     .foregroundColor(aimed ? aimColor : .white),
                 at: point
             )
@@ -258,7 +258,7 @@ struct TouchDartboard: View {
                     context.stroke(Path(ellipseIn: core), with: .color(.black.opacity(0.55)), lineWidth: 1)
                     if showMarkNumbers {
                         context.draw(
-                            Text("\(i + 1)").font(.system(size: 9, weight: .bold, design: .rounded)).foregroundColor(.white),
+                            Text("\(i + 1)").font(.system(size: 9, weight: .bold)).foregroundColor(.white),
                             at: CGPoint(x: p.x, y: p.y - 14)
                         )
                     }

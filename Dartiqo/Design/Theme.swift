@@ -4,18 +4,18 @@ import UIKit
 /// SF Rounded. Velikosti drží Dynamic Type tam, kde jde o text rozhraní.
 enum AppFont {
     static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: size, weight: weight)
     }
     static func title(_ size: CGFloat = 22, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: size, weight: weight)
     }
     static func body(_ size: CGFloat = 17, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: size, weight: weight)
     }
     static func caption(_ size: CGFloat = 13, weight: Font.Weight = .medium) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: size, weight: weight)
     }
-    static var score: Font { .system(size: 56, weight: .bold, design: .rounded) }
+    static var score: Font { .system(size: 56, weight: .bold) }
 }
 
 /// Dartiqo — značková žlutá #FEFC03 a černá, zelená jen pro úspěch.
@@ -152,7 +152,7 @@ struct Avatar: View {
                     .foregroundStyle(Theme.positive)
             } else {
                 Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
+                    .font(.system(size: size * 0.4, weight: .semibold))
                     .foregroundStyle(Theme.accent)
             }
         }

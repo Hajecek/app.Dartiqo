@@ -666,7 +666,7 @@ private struct HistoryStatCell: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(value)
-                    .font(.system(.title3, design: .rounded).weight(.bold))
+                    .font(.system(.title3).weight(.bold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -736,7 +736,7 @@ private struct RateRing: View {
             }
             VStack(spacing: 0) {
                 Text(text)
-                    .font(.system(size: 22, weight: .heavy, design: .rounded))
+                    .font(.system(size: 22, weight: .heavy))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -805,7 +805,7 @@ private struct SummaryHero: View {
                                 .fill(part.color)
                                 .frame(width: 7, height: 7)
                             Text("\(part.count)")
-                                .font(.system(.subheadline, design: .rounded).weight(.bold))
+                                .font(.system(.subheadline).weight(.bold))
                                 .monospacedDigit()
                             Text(part.label)
                                 .font(.caption)
@@ -962,12 +962,12 @@ private struct HistoryRowCard<Leading: View, Score: View>: View {
 
             VStack(alignment: .trailing, spacing: 4) {
                 score
-                    .font(.system(.title3, design: .rounded).weight(.bold))
+                    .font(.system(.title3).weight(.bold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(status.uppercased())
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .font(.system(size: 10, weight: .bold))
                     .tracking(0.6)
                     .foregroundStyle(outcome.ink)
                     .lineLimit(1)
@@ -1327,7 +1327,7 @@ private struct MatchScoreline: View {
             ForEach(match.players.indices, id: \.self) { index in
                 if index > 0 {
                     Text(":")
-                        .font(.system(.title2, design: .rounded).weight(.bold))
+                        .font(.system(.title2).weight(.bold))
                         .foregroundStyle(dark ? Color.white.opacity(0.25) : Color.secondary.opacity(0.55))
                         .padding(.horizontal, 4)
                         .accessibilityHidden(true)
@@ -1342,7 +1342,7 @@ private struct MatchScoreline: View {
                     )
                     .overlay(Circle().strokeBorder(match.winner == index ? (dark ? Theme.brand : Theme.positive) : .clear, lineWidth: 2))
                     Text("\(tally(index))")
-                        .font(.system(size: match.players.count > 2 ? 28 : 40, weight: .bold, design: .rounded))
+                        .font(.system(size: match.players.count > 2 ? 28 : 40, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(match.winner == index ? (dark ? Theme.brand : Theme.positive) : (dark ? .white : .primary))
                     Text(match.players[index].name)
@@ -1766,7 +1766,7 @@ struct MatchDetailView: View {
         return HStack(alignment: .top, spacing: 12) {
             VStack(spacing: 0) {
                 Text("\(leg)")
-                    .font(.system(.subheadline, design: .rounded).weight(.heavy))
+                    .font(.system(.subheadline).weight(.heavy))
                     .monospacedDigit()
                     .frame(width: 32, height: 32)
                     .background((winner.map(playerTint) ?? Color.secondary).opacity(0.22), in: Circle())
@@ -1798,7 +1798,7 @@ struct MatchDetailView: View {
                     }
                     Spacer(minLength: 8)
                     Text(runningScore(through: leg))
-                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                        .font(.system(.subheadline).weight(.bold))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
@@ -1855,7 +1855,7 @@ struct MatchDetailView: View {
     private func flowFact(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
             Text(value)
-                .font(.system(.headline, design: .rounded).weight(.bold))
+                .font(.system(.headline).weight(.bold))
                 .monospacedDigit()
             Text(label)
                 .font(.caption2)
@@ -1968,7 +1968,7 @@ struct MatchDetailView: View {
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(String(format: "%.1f", line.average))
-                        .font(.system(size: 34, weight: .heavy, design: .rounded))
+                        .font(.system(size: 34, weight: .heavy))
                         .monospacedDigit()
                         .foregroundStyle(Theme.positive)
                     Text(match.config.mode == .x01 ? "průměr" : "bodů na kolo")
@@ -2133,7 +2133,7 @@ struct MatchDetailView: View {
                     .font(.subheadline.weight(.bold))
                     .frame(width: 78, alignment: .trailing)
                 }
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                .font(.system(.subheadline).weight(.semibold))
                 .monospacedDigit()
                 .padding(.vertical, 10)
                 .accessibilityElement(children: .combine)
@@ -2278,7 +2278,7 @@ struct MatchDetailView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(field.label == "MISS" ? "Vedle" : field.label)
-                            .font(.system(.title3, design: .rounded).weight(.bold))
+                            .font(.system(.title3).weight(.bold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                         Spacer(minLength: 2)
@@ -2399,7 +2399,7 @@ private struct BarList: View {
                     }
                     .frame(height: 10)
                     Text("\(item.count)")
-                        .font(.system(.subheadline, design: .rounded).weight(.bold))
+                        .font(.system(.subheadline).weight(.bold))
                         .monospacedDigit()
                         .frame(width: 30, alignment: .trailing)
                     Text("\(Int((Double(item.count) / Double(max(total, 1)) * 100).rounded())) %")
@@ -2460,7 +2460,7 @@ private struct DuelCard: View {
             HStack(alignment: .center) {
                 head(0)
                 Text("VS")
-                    .font(.system(.caption, design: .rounded).weight(.black))
+                    .font(.system(.caption).weight(.black))
                     .foregroundStyle(.tertiary)
                 head(1)
             }
@@ -2511,7 +2511,7 @@ private struct DuelCard: View {
         return HStack(spacing: 5) {
             if lead, slot == 1 { leaderMark(slot) }
             Text(row.text(slot))
-                .font(.system(.headline, design: .rounded).weight(lead ? .heavy : .semibold))
+                .font(.system(.headline).weight(lead ? .heavy : .semibold))
                 .monospacedDigit()
                 .foregroundStyle(lead ? Color.primary : Color.secondary)
             if lead, slot == 0 { leaderMark(slot) }
@@ -2578,7 +2578,7 @@ private struct CompareTable: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(match.players.indices, id: \.self) { index in
                         Text(row.text(index))
-                            .font(.system(.subheadline, design: .rounded).weight(row.leader == index ? .heavy : .medium))
+                            .font(.system(.subheadline).weight(row.leader == index ? .heavy : .medium))
                             .monospacedDigit()
                             .foregroundStyle(row.leader == index ? Color.primary : Color.secondary)
                             .frame(width: 62)
@@ -2750,7 +2750,7 @@ private struct DartChip: View {
 
     var body: some View {
         Text(dart.segment == 0 ? "Vedle" : dart.label)
-            .font(.system(size: 12, weight: .bold, design: .rounded))
+            .font(.system(size: 12, weight: .bold))
             .monospacedDigit()
             .lineLimit(1)
             .frame(minWidth: 36)
@@ -2803,7 +2803,7 @@ private struct VisitRowView: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(visit.bust ? "BUST" : "\(visit.credited)")
-                    .font(.system(.title3, design: .rounded).weight(.bold))
+                    .font(.system(.title3).weight(.bold))
                     .monospacedDigit()
                     .foregroundStyle(scoreColor)
                 if match.config.mode == .x01 {
@@ -2840,7 +2840,7 @@ private struct VisitRowView: View {
 
     private func badge(_ title: String, _ color: Color) -> some View {
         Text(title)
-            .font(.system(size: 9, weight: .heavy, design: .rounded))
+            .font(.system(size: 9, weight: .heavy))
             .tracking(0.4)
             .foregroundStyle(color)
             .padding(.horizontal, 6)

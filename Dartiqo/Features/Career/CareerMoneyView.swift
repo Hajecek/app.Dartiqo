@@ -54,7 +54,7 @@ struct CareerMoneyView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.75))
                 Text(CareerText.money(f.balance))
-                    .font(.system(size: 48, weight: .bold, design: .rounded))
+                    .font(.system(size: 48, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(f.balance < 0 ? Color(red: 1, green: 0.55, blue: 0.5) : .white)
                     .minimumScaleFactor(0.5)
@@ -534,7 +534,7 @@ private struct SponsorMonogram: View {
     var body: some View {
         let hue = Double(name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % 360) / 360
         Text(String(name.split(separator: " ").compactMap(\.first).prefix(2)).uppercased())
-            .font(.system(size: 17, weight: .heavy, design: .rounded))
+            .font(.system(size: 17, weight: .heavy))
             .foregroundStyle(.white)
             .frame(width: 46, height: 46)
             .background(

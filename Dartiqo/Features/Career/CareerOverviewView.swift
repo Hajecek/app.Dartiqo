@@ -498,7 +498,7 @@ struct CareerDateBadge: View {
                 .font(.caption2.weight(.bold))
                 .textCase(.uppercase)
             Text(verbatim: parts.count == 3 ? "\(parts[2])" : "–")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.system(size: 30, weight: .bold))
                 .monospacedDigit()
             Text(verbatim: parts.count == 3 ? months[parts[1] - 1] : "")
                 .font(.caption2.weight(.semibold))
@@ -708,7 +708,7 @@ private struct RankingRow: View {
                     HStack(spacing: 6) {
                         CareerMovement(value: rank.previousPosition.map { $0 - rank.position }, compact: true)
                         Text(verbatim: "#\(rank.position)")
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .font(.system(size: 20, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(.primary)
                     }
