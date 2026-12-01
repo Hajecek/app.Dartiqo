@@ -253,12 +253,11 @@ private struct ProfileRows: View {
         VStack(spacing: 0) {
             ProfileStatsCard(summary: summary)
                 .padding(.bottom, 14)
+            ProfileFriendsCard()
+                .padding(.bottom, 14)
             ProfileGroup {
                 ProfileLink(symbol: "rosette", title: "Milníky", value: "\(milestones.filter(\.done).count)/\(milestones.count)") {
                     MilestonesView(items: milestones)
-                }
-                ProfileLink(symbol: "person.2.fill", title: "Kamarádi", value: friendsValue, valueTint: store.incomingFriendRequests > 0 ? Theme.brand : nil) {
-                    FriendsView()
                 }
                 ProfileLink(symbol: "person.line.dotted.person.fill", title: "Head-to-Head", value: summary.headToHead) {
                     HeadToHeadListView()
@@ -275,16 +274,6 @@ private struct ProfileRows: View {
                 ProfileInfoRow(symbol: "flag.checkered", title: "Dokončené zápasy", value: summary.completion)
                 ProfileInfoRow(symbol: "flame.fill", title: "Série tréninku", value: summary.streak, isLast: true)
             }
-        }
-    }
-
-    private var friendsValue: String? {
-        let incoming = store.incomingFriendRequests
-        switch incoming {
-        case 0: return nil
-        case 1: return "1 žádost"
-        case 2...4: return "\(incoming) žádosti"
-        default: return "\(incoming) žádostí"
         }
     }
 }
@@ -388,6 +377,188 @@ private struct ProfileStatsCard: View {
     }
 }
 
+/// Kamarádi jako karta: jejich avatary vedle sebe, počet a čekající žádosti.
+private struct ProfileFriendsCard: View {
+    @EnvironmentObject private var store: AppStore
+
+    private static let shown = 5
+    private static let face: CGFloat = 46
+
+    var body: some View {
+        let friends = store.friends
+        let incoming = store.incomingFriendRequests
+        NavigationLink {
+            FriendsView()
+        } label: {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                    Text("KAMARÁDI")
+                        .font(.system(size: 13, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundStyle(.white.opacity(0.6))
+                    if !friends.isEmpty {
+                        Text("\(friends.count)")
+                            .font(.system(size: 13))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.35))
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrowtriangle.right.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                if friends.isEmpty {
+                    empty
+                } else {
+                    HStack(spacing: 14) {
+                        faces(friends)
+                        names(friends)
+                    }
+                }
+                if incoming > 0 {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(Theme.brand)
+                            .frame(width: 8, height: 8)
+                        Text(requestsText(incoming))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                    }
+                } else if let last = friends.first(where: { $0.lastPlayed != nil }), let date = last.lastPlayed {
+                    Text("Naposledy s \(last.name) · \(date.formatted(.relative(presentation: .named)))")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.4))
+                        .lineLimit(1)
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 20)
+        }
+        .buttonStyle(ProfileCardButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibility(friends: friends.count, incoming: incoming))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// Avatary se zasouvají přes sebe, každý s černým okrajem, ať jsou od sebe vidět.
+    private func faces(_ friends: [Friend]) -> some View {
+        let visible = Array(friends.prefix(Self.shown))
+        let rest = friends.count - visible.count
+        return HStack(spacing: -12) {
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, friend in
+                FriendFace(friend: friend, size: Self.face)
+                    .zIndex(Double(Self.shown - index))
+            }
+            if rest > 0 {
+                Text("+\(rest)")
+                    .font(.system(size: 15, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .frame(width: Self.face, height: Self.face)
+                    .background(Color(white: 0.2), in: Circle())
+                    .overlay(Circle().strokeBorder(Color(white: 0.085), lineWidth: 3))
+            }
+        }
+    }
+
+    /// Jména vedle avatarů: jeden kamarád i s přezdívkou, víc kamarádů výčtem.
+    private func names(_ friends: [Friend]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if friends.count == 1, let friend = friends.first {
+                Text(friend.name)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                if let username = friend.username, !username.isEmpty {
+                    Text("@\(username)")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+            } else {
+                Text(friends.prefix(2).map(\.name).joined(separator: ", "))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                if friends.count > 2 {
+                    Text("a \(friends.count - 2) \(friends.count - 2 == 1 ? "další" : "dalších")")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+            }
+        }
+        .lineLimit(1)
+    }
+
+    private var empty: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "person.badge.plus")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Theme.onAccent)
+                .frame(width: Self.face, height: Self.face)
+                .background(Theme.brand, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Přidej kamaráda")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("Hledej podle jména nebo přezdívky")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+        }
+    }
+
+    private func requestsText(_ count: Int) -> String {
+        switch count {
+        case 1: return "1 žádost čeká"
+        case 2...4: return "\(count) žádosti čekají"
+        default: return "\(count) žádostí čeká"
+        }
+    }
+
+    private func accessibility(friends: Int, incoming: Int) -> String {
+        var text = friends == 0 ? "Kamarádi, zatím žádní" : "Kamarádi, \(friends)"
+        if incoming > 0 { text += ". \(requestsText(incoming))" }
+        return text
+    }
+}
+
+/// Kulatý avatar kamaráda: fotka, jinak iniciály na barevném podkladu.
+private struct FriendFace: View {
+    @EnvironmentObject private var store: AppStore
+    var friend: Friend
+    var size: CGFloat
+
+    var body: some View {
+        ZStack {
+            if let data = friend.photoJPEG ?? store.photo(for: friend.id), let image = ProfilePhoto.thumbnail(data, key: friend.id) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Circle().fill(tint)
+                Text(ProfileBadge.initials(friend.name))
+                    .font(.system(size: size * 0.36, weight: .bold))
+                    .foregroundStyle(.black.opacity(0.75))
+                    .minimumScaleFactor(0.6)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Color(white: 0.085), lineWidth: 3))
+        .accessibilityHidden(true)
+    }
+
+    /// Stálá barva podle jména, ať má každý kamarád svou.
+    private var tint: Color {
+        let index = friend.name.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return Theme.playerColor(index)
+    }
+}
+
 private struct ProfileCardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -404,6 +575,17 @@ private struct ProfileCardButtonStyle: ButtonStyle {
 @MainActor
 enum ProfilePhoto {
     private static var cached: (data: Data, image: UIImage)?
+
+    private static var thumbnails: [UUID: (data: Data, image: UIImage)] = [:]
+
+    /// Malé fotky kamarádů, dekódované jednou.
+    static func thumbnail(_ data: Data, key: UUID) -> UIImage? {
+        if let cached = thumbnails[key], cached.data == data { return cached.image }
+        guard let decoded = UIImage(data: data) else { return nil }
+        let image = decoded.preparingThumbnail(of: CGSize(width: 140, height: 140)) ?? decoded
+        thumbnails[key] = (data, image)
+        return image
+    }
 
     static func image(_ data: Data?) -> UIImage? {
         guard let data else { return nil }
