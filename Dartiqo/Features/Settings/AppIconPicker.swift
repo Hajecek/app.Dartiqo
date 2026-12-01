@@ -41,37 +41,45 @@ struct AppIconPicker: View {
     private var icons: [DartiqoIcon] { DartiqoIcon.all }
     private var selected: DartiqoIcon { icons.first { $0.id == selection } ?? icons[0] }
 
+    /// Rozložení podle předlohy, v bodech na obrazovce vysoké 874 bodů. Na jiných výškách se škáluje.
     var body: some View {
-        VStack(spacing: 0) {
-            TabView(selection: $selection) {
-                ForEach(icons) { icon in
-                    PhoneMockup(icon: icon)
-                        .tag(icon.id)
+        GeometryReader { proxy in
+            let size = proxy.size
+            let k = size.height / 874
+            ZStack(alignment: .topLeading) {
+                PhoneBody(size: size)
+                IconCarousel(icons: icons, selection: $selection, size: size)
+                    // Ikony jsou jen na displeji telefonu, vlevo za rámem mizí.
+                    .mask(
+                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.3), .init(color: .black, location: 0.36)], startPoint: .leading, endPoint: .trailing)
+                    )
+                    .position(x: size.width / 2, y: 322 * k)
+                dots
+                    .position(x: size.width / 2, y: 593 * k)
+                VStack(spacing: 0) {
+                    Text(selected.title)
+                        .font(.system(size: 38, weight: .black).width(.expanded))
+                        .kerning(-1.1)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .contentTransition(.opacity)
+                    Text(selected.detail)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .padding(.horizontal, 40)
+                        .padding(.top, 8)
+                    action
+                        .padding(.top, 14)
                 }
+                .frame(width: size.width)
+                .position(x: size.width / 2, y: 672 * k)
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(maxHeight: .infinity)
-
-            dots
-                .padding(.bottom, 30)
-
-            Text(selected.title)
-                .font(.system(size: 44, weight: .black).width(.expanded))
-                .kerning(-1.2)
-                .foregroundStyle(.white)
-                .contentTransition(.opacity)
-            Text(selected.detail)
-                .font(.system(size: 16))
-                .foregroundStyle(.white.opacity(0.55))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-                .padding(.top, 8)
-                .frame(minHeight: 48, alignment: .top)
-
-            action
-                .padding(.top, 14)
-                .padding(.bottom, 40)
+            .frame(width: size.width, height: size.height)
         }
+        .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.2), value: selection)
         .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -86,11 +94,11 @@ struct AppIconPicker: View {
     }
 
     private var dots: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 6) {
             ForEach(icons) { icon in
                 Capsule()
-                    .fill(icon.id == selection ? Color.white : Color.white.opacity(0.3))
-                    .frame(width: icon.id == selection ? 22 : 7, height: 7)
+                    .fill(icon.id == selection ? Color.white : Color.white.opacity(0.28))
+                    .frame(width: icon.id == selection ? 18 : 6, height: 6)
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selection)
@@ -103,23 +111,23 @@ struct AppIconPicker: View {
             HStack(spacing: 8) {
                 Circle()
                     .fill(Color.white)
-                    .frame(width: 7, height: 7)
+                    .frame(width: 6, height: 6)
                 Text("Tvoje ikona")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
             }
-            .padding(.horizontal, 18)
-            .frame(height: 44)
-            .background(Color(white: 0.1), in: Capsule())
+            .padding(.horizontal, 16)
+            .frame(height: 34)
+            .background(Color(white: 0.09), in: Capsule())
         } else {
             Button {
                 apply(selected)
             } label: {
                 Text(applying ? "Měním…" : "Použít ikonu")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.onAccent)
-                    .padding(.horizontal, 26)
-                    .frame(height: 44)
+                    .padding(.horizontal, 20)
+                    .frame(height: 34)
                     .background(Theme.brand, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -147,58 +155,156 @@ struct AppIconPicker: View {
     }
 }
 
-/// Bok telefonu s domovskou obrazovkou a velkou ikonou s popiskem.
-private struct PhoneMockup: View {
-    var icon: DartiqoIcon
+/// Telefon z předlohy: titanový rám natočený do perspektivy, tlačítka na levém boku,
+/// velký zaoblený roh, přesahuje doprava a nahoru a dole mizí do tmy.
+private struct PhoneBody: View {
+    var size: CGSize
 
     var body: some View {
-        GeometryReader { proxy in
-            let height = proxy.size.height
-            let width = height * 0.62
-            ZStack {
-                RoundedRectangle(cornerRadius: width * 0.16, style: .continuous)
-                    .fill(Color(white: 0.04))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: width * 0.16, style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(colors: [Color(white: 0.5), Color(white: 0.12), Color(white: 0.3)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                lineWidth: 5
-                            )
-                    }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: width * 0.13, style: .continuous)
-                            .fill(
-                                RadialGradient(colors: [Color(white: 0.12), .black], center: .center, startRadius: 0, endRadius: width * 0.7)
-                            )
-                            .padding(10)
-                    }
-                    .frame(width: width, height: height * 1.05)
-                    .offset(x: width * 0.28, y: height * 0.05)
-                    .mask(
-                        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.7), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+        let k = size.height / 874
+        let width = size.width * 1.05
+        let height = 640 * k
+        let radius = 74 * k
+        ZStack(alignment: .topLeading) {
+            // Rám: světlá hrana vlevo nahoře, tmavne dolů a doprava.
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color(white: 0.42), location: 0),
+                            .init(color: Color(white: 0.16), location: 0.12),
+                            .init(color: Color(white: 0.07), location: 0.4),
+                            .init(color: Color(white: 0.04), location: 1)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
                     )
-                    .mask(
-                        // Telefon mizí doprava do tmy, žádná ostrá hrana.
-                        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.62), .init(color: .clear, location: 0.86)], startPoint: .leading, endPoint: .trailing)
-                    )
-
-                VStack(spacing: 10) {
-                    Image(icon.preview)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: width * 0.4, height: width * 0.4)
-                        .clipShape(RoundedRectangle(cornerRadius: width * 0.4 * 0.225, style: .continuous))
-                        .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
-                    Text("Dartiqo")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.white)
-                }
-                .offset(x: width * 0.02, y: -height * 0.02)
+                )
+            // Odlesk na hraně rámu.
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(colors: [Color(white: 0.75).opacity(0.9), Color(white: 0.3).opacity(0.4), .clear], startPoint: .topLeading, endPoint: .center),
+                    lineWidth: 1.5
+                )
+            // Proužek antény na boku.
+            Rectangle()
+                .fill(Color.black.opacity(0.75))
+                .frame(width: 26 * k, height: 5 * k)
+                .offset(x: 0, y: 140 * k)
+            // Displej.
+            RoundedRectangle(cornerRadius: radius - 12 * k, style: .continuous)
+                .fill(
+                    RadialGradient(colors: [Color(white: 0.11), Color(white: 0.03), .black], center: UnitPoint(x: 0.45, y: 0.3), startRadius: 0, endRadius: width * 0.75)
+                )
+                .padding(12 * k)
+            // Tlačítka na levém boku.
+            VStack(spacing: 34 * k) {
+                Capsule().fill(Color(white: 0.2)).frame(width: 5 * k, height: 62 * k)
+                Capsule().fill(Color(white: 0.2)).frame(width: 5 * k, height: 80 * k)
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
+            .offset(x: -3 * k, y: 300 * k)
         }
+        .frame(width: width, height: height)
+        .rotation3DEffect(.degrees(16), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.55)
+        // Předloha: telefon dohasne těsně nad tečkami (~580 bodů).
+        .mask(
+            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5), .init(color: .clear, location: 0.78)], startPoint: .top, endPoint: .bottom)
+        )
+        .offset(x: 56 * k, y: 83 * k)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Ikony uvnitř telefonu: vybraná ostře uprostřed, sousední vedle rozostřené jako v hloubce ostrosti.
+private struct IconCarousel: View {
+    var icons: [DartiqoIcon]
+    @Binding var selection: String
+    var size: CGSize
+    @GestureState private var drag: CGFloat = 0
+
+    var body: some View {
+        let k = size.height / 874
+        let spacing = 138 * k
+        let index = CGFloat(icons.firstIndex { $0.id == selection } ?? 0)
+        let position = index - drag / spacing
+        ZStack {
+            ForEach(Array(icons.enumerated()), id: \.element.id) { offset, icon in
+                let distance = CGFloat(offset) - position
+                if abs(distance) < 2.2 {
+                    GlossyIcon(icon: icon, side: 94 * k)
+                        .scaleEffect(1 - min(1, abs(distance)) * 0.06)
+                        .blur(radius: min(1, abs(distance)) * 7)
+                        .opacity(1 - min(1, abs(distance)) * 0.45)
+                        .offset(x: distance * spacing)
+                        .zIndex(-Double(abs(distance)))
+                }
+            }
+        }
+        .frame(width: size.width, height: 200 * k)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture()
+                .updating($drag) { value, state, _ in state = value.translation.width }
+                .onEnded { value in
+                    // Jedno tažení posune nejvýš o jednu ikonu, ať se nic nepřeskočí.
+                    let moved = -(value.predictedEndTranslation.width) / spacing
+                    let step = moved > 0.3 ? 1 : (moved < -0.3 ? -1 : 0)
+                    let target = Int(index) + step
+                    let clamped = max(0, min(icons.count - 1, target))
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                        selection = icons[clamped].id
+                    }
+                }
+        )
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: selection)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Ikona \(icon.title)")
+        .accessibilityLabel("Ikona \(icons.first { $0.id == selection }?.title ?? "")")
+        .accessibilityAdjustableAction { direction in
+            let current = Int(index)
+            let next = direction == .increment ? current + 1 : current - 1
+            if icons.indices.contains(next) { selection = icons[next].id }
+        }
+    }
+}
+
+/// Ikona s objemem: odlesk zleva shora, tmavší spodní hrana a hluboký stín.
+private struct GlossyIcon: View {
+    var icon: DartiqoIcon
+    var side: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: side * 0.225, style: .continuous)
+        VStack(spacing: side * 0.13) {
+            Image(icon.preview)
+                .resizable()
+                .scaledToFill()
+                .frame(width: side, height: side)
+                .overlay {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(0.28), location: 0),
+                            .init(color: .white.opacity(0.06), location: 0.35),
+                            .init(color: .clear, location: 0.55),
+                            .init(color: .black.opacity(0.28), location: 1)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(
+                        LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.05), .black.opacity(0.4)], startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1
+                    )
+                }
+                .shadow(color: .black.opacity(0.7), radius: side * 0.12, y: side * 0.1)
+            Text("Dartiqo")
+                .font(.system(size: side * 0.19, weight: .medium))
+                .foregroundStyle(.white)
+        }
+        .rotation3DEffect(.degrees(10), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
     }
 }
 
