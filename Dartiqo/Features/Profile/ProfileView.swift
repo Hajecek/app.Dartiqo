@@ -288,6 +288,7 @@ private struct ProfileRows: View {
                 }
             }
             .padding(.top, 32)
+            ProfileFooter()
         }
     }
 }
