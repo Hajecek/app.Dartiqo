@@ -35,6 +35,8 @@ struct AppIconPicker: View {
     @EnvironmentObject private var store: AppStore
     @State private var selection = DartiqoIcon.current.id
     @State private var current = DartiqoIcon.current.id
+    /// Směr posledního přepnutí: 1 = na další ikonu, -1 = na předchozí. Text podle něj odjíždí na správnou stranu.
+    @State private var direction: CGFloat = 1
     @State private var applying = false
     @State private var error: String?
 
@@ -51,7 +53,7 @@ struct AppIconPicker: View {
                 // Telefon a ikony jsou jedna scéna se stejným natočením, ať ikony leží na displeji.
                 ZStack(alignment: .topLeading) {
                     PhoneBody(size: size)
-                    IconCarousel(icons: icons, selection: $selection, size: size)
+                    IconCarousel(icons: icons, selection: $selection, direction: $direction, size: size)
                         // Ikony jsou jen na displeji telefonu, vlevo za rámem mizí.
                         .mask(
                             LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 112 / 402), .init(color: .black, location: 135 / 402)], startPoint: .leading, endPoint: .trailing)
@@ -69,20 +71,35 @@ struct AppIconPicker: View {
                 dots
                     .position(x: size.width / 2, y: 593 * k)
                 VStack(spacing: 0) {
-                    Text(selected.title)
-                        .font(.system(size: 38, weight: .black).width(.expanded))
-                        .kerning(-1.1)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .contentTransition(.opacity)
-                    Text(selected.detail)
-                        .font(.system(size: 15))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .padding(.horizontal, 40)
-                        .padding(.top, 8)
+                    // Název a popis se při přepnutí vymění posunem ve směru tažení.
+                    ZStack {
+                        VStack(spacing: 0) {
+                            Text(selected.title)
+                                .font(.system(size: 38, weight: .black).width(.expanded))
+                                .kerning(-1.1)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                            Text(selected.detail)
+                                .font(.system(size: 15))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .padding(.horizontal, 40)
+                                .padding(.top, 8)
+                        }
+                        .id(selection)
+                        // Starý text rychle zmizí, nový přijede až potom. Nikdy nejsou vidět oba naráz.
+                        .transition(.asymmetric(
+                            insertion: .offset(x: 28 * direction)
+                                .combined(with: .opacity)
+                                .animation(.spring(response: 0.32, dampingFraction: 0.9).delay(0.11)),
+                            removal: .opacity
+                                .animation(.easeIn(duration: 0.1))
+                        ))
+                    }
+                    .frame(height: 86, alignment: .top)
+                    .clipped()
                     status
                         .padding(.top, 16)
                 }
@@ -92,7 +109,8 @@ struct AppIconPicker: View {
             .frame(width: size.width, height: size.height)
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.2), value: selection)
+        .animation(.spring(response: 0.36, dampingFraction: 0.9), value: selection)
+
         .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -167,6 +185,7 @@ struct AppIconPicker: View {
     /// Posune výběr na klasickou ikonu. Potvrzuje se stejně jako ostatní.
     private func resetToClassic() {
         withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+            direction = -1
             selection = DartiqoIcon.all[0].id
         }
     }
@@ -356,6 +375,7 @@ private struct PhoneBody: View {
 private struct IconCarousel: View {
     var icons: [DartiqoIcon]
     @Binding var selection: String
+    @Binding var direction: CGFloat
     var size: CGSize
     @GestureState private var drag: CGFloat = 0
 
@@ -389,6 +409,7 @@ private struct IconCarousel: View {
                     let target = Int(index) + step
                     let clamped = max(0, min(icons.count - 1, target))
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                        direction = clamped >= Int(index) ? 1 : -1
                         selection = icons[clamped].id
                     }
                 }
@@ -396,10 +417,13 @@ private struct IconCarousel: View {
         .animation(.spring(response: 0.42, dampingFraction: 0.86), value: selection)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ikona \(icons.first { $0.id == selection }?.title ?? "")")
-        .accessibilityAdjustableAction { direction in
+        .accessibilityAdjustableAction { adjustment in
             let current = Int(index)
-            let next = direction == .increment ? current + 1 : current - 1
-            if icons.indices.contains(next) { selection = icons[next].id }
+            let next = adjustment == .increment ? current + 1 : current - 1
+            if icons.indices.contains(next) {
+                direction = next >= current ? 1 : -1
+                selection = icons[next].id
+            }
         }
     }
 }
