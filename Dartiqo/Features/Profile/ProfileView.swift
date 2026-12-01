@@ -25,6 +25,8 @@ struct ProfileView: View {
     @State private var pulsing = false
     /// Výběr avataru po klepnutí na fotku.
     @State private var showAvatar = false
+    /// Kde je fotka v profilu, ať z ní karta avataru vyroste.
+    @State private var avatarFrame: CGRect = .zero
     /// Čísla do řádků, spočítaná jednou při otevření.
     @State private var summary: ProfileSummary?
 
@@ -42,7 +44,8 @@ struct ProfileView: View {
                         onAvatarTap: {
                             store.tapHaptic()
                             showAvatar = true
-                        }
+                        },
+                        onAvatarFrame: { avatarFrame = $0 }
                     )
                         .padding(.bottom, 34)
                     ProfileRows(summary: summary ?? zoom.summary ?? .empty)
@@ -61,7 +64,7 @@ struct ProfileView: View {
             .simultaneousGesture(dismissDrag)
 
             if showAvatar {
-                AvatarPicker(isPresented: $showAvatar)
+                AvatarPicker(isPresented: $showAvatar, source: avatarFrame)
                     .zIndex(10)
             }
         }
@@ -152,6 +155,7 @@ private struct ProfileHero: View {
     var lit: Bool
     var pulsing: Bool
     var onAvatarTap: () -> Void = {}
+    var onAvatarFrame: (CGRect) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -163,6 +167,7 @@ private struct ProfileHero: View {
                 Button(action: onAvatarTap) {
                     ProfileGlassBadge(size: 110, lit: lit)
                         .contentShape(Circle())
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onAvatarFrame($0) }
                 }
                 .buttonStyle(AvatarPressStyle())
                 .accessibilityLabel("Změnit avatar")

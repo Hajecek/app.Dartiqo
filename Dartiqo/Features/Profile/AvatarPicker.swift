@@ -38,6 +38,15 @@ struct AvatarOption: Identifiable, Equatable {
 struct AvatarPicker: View {
     @EnvironmentObject private var store: AppStore
     @Binding var isPresented: Bool
+    /// Poloha avataru v profilu na obrazovce. Karta z něj vyroste a zpátky se do něj stáhne.
+    var source: CGRect
+    /// 0 = kolečko avataru v profilu, 1 = celá karta.
+    @State private var morph: CGFloat = 0
+    /// Rozmazání profilu za kartou.
+    @State private var blurred = false
+    /// Poloha hotové karty, změřená z rozvržení.
+    @State private var cardFrame: CGRect = .zero
+    @State private var closing = false
     /// Avatar zarovnaný uprostřed scrollu.
     @State private var scrollID: String?
     /// Plynulá poloha scrollu v počtu avatarů, z ní se počítá zvětšení a jas.
@@ -68,23 +77,46 @@ struct AvatarPicker: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
+            // Poloha avataru převedená do souřadnic téhle vrstvy.
+            let origin = proxy.frame(in: .global).origin
+            let from = source.offsetBy(dx: -origin.x, dy: -origin.y)
             ZStack(alignment: .bottom) {
                 // Rozmazané a ztmavené pozadí profilu.
                 Rectangle()
                     .fill(.ultraThinMaterial)
                     .overlay(Color.black.opacity(0.45))
                     .ignoresSafeArea()
-                    .opacity(shown ? 1 : 0)
+                    .opacity(blurred ? 1 : 0)
                     .onTapGesture { close() }
                     .accessibilityHidden(true)
 
+                // Hotová karta se jen rozvrhne a změří. Kreslí ji morf níž.
                 card(width: size.width)
                     .padding(.horizontal, 9)
                     .padding(.bottom, 9)
-                    .offset(y: shown ? 0 : 560)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("avatarPicker")) } action: { frame in
+                        cardFrame = frame.insetBy(dx: 9, dy: 0).offsetBy(dx: 0, dy: 0)
+                        cardFrame.size.height -= 9
+                        if !shown && !closing { open() }
+                    }
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+
+                if cardFrame != .zero {
+                    AvatarMorph(progress: morph, from: from, to: cardFrame) {
+                        card(width: size.width)
+                    } avatar: {
+                        AvatarFace(option: selected, focus: 1, picked: picked)
+                    }
+                    .allowsHitTesting(shown && !closing)
+                }
             }
-            .ignoresSafeArea()
+            .frame(width: size.width, height: size.height)
+            .coordinateSpace(.named("avatarPicker"))
         }
+        // Vrstva přes celou obrazovku, ať rozostření i karta sahají až k dolnímu okraji.
+        .ignoresSafeArea()
         .background(ShakeDetector { randomize() })
         .photosPicker(isPresented: $showingLibrary, selection: $pickerItem, matching: .images)
         .onChange(of: pickerItem) { _, item in
@@ -98,7 +130,6 @@ struct AvatarPicker: View {
         }
         .onAppear {
             scrollID = options[startIndex].id
-            withAnimation(.spring(response: 0.46, dampingFraction: 0.86)) { shown = true }
         }
         .sensoryFeedback(.selection, trigger: scrollID)
     }
@@ -203,14 +234,6 @@ struct AvatarPicker: View {
                 .padding(.bottom, 30)
         }
         .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 46, style: .continuous)
-                .fill(Color(white: 0.09))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 46, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-                )
-        )
         .environment(\.colorScheme, .dark)
     }
 
@@ -295,11 +318,23 @@ struct AvatarPicker: View {
         withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { scrollID = list[next].id }
     }
 
+    /// Podle předlohy: kolečko avataru vyjede dolů a rozteče se do karty s lehkým dokmitem.
+    private func open() {
+        shown = true
+        withAnimation(.easeOut(duration: 0.22)) { blurred = true }
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.78)) { morph = 1 }
+    }
+
+    /// Zpátky: obsah zmizí, karta se stáhne do kolečka, to odletí k fotce v profilu, pak se rozostření rozplyne.
     private func close() {
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.9)) {
-            shown = false
+        guard !closing else { return }
+        closing = true
+        withAnimation(.spring(response: 0.46, dampingFraction: 0.92)) {
+            morph = 0
         } completion: {
-            isPresented = false
+            withAnimation(.easeOut(duration: 0.28)) { blurred = false } completion: {
+                isPresented = false
+            }
         }
     }
 }
@@ -415,5 +450,81 @@ private struct ShakeDetector: UIViewRepresentable {
         override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
             if motion == .motionShake { onShake?() }
         }
+    }
+}
+
+/// Tvar mezi kolečkem avataru a kartou. Rámeček, poloměr rohů a obsah se počítají z jednoho čísla,
+/// takže kolečko plynule vyjede, rozteče se do karty a zase se do kolečka stáhne.
+private struct AvatarMorph<Card: View, Avatar: View>: View, Animatable {
+    var progress: CGFloat
+    var from: CGRect
+    var to: CGRect
+    @ViewBuilder var card: Card
+    @ViewBuilder var avatar: Avatar
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        // Ve videu jde kolečko nejdřív dolů a teprve pak se roztáhne do šířky.
+        let p = min(1.06, max(-0.02, progress))
+        let grow = smooth((p - 0.12) / 0.88)
+        let travel = smooth(p / 0.7)
+        let side = from.width + (min(to.width, to.height) * 0.62 - from.width) * min(1, travel) * (1 - grow)
+        let ball = CGRect(
+            x: from.midX + (to.midX - from.midX) * travel - side / 2,
+            y: from.midY + (to.midY - 40 - from.midY) * travel - side / 2,
+            width: side,
+            height: side
+        )
+        let frame = CGRect(
+            x: ball.minX + (to.minX - ball.minX) * grow,
+            y: ball.minY + (to.minY - ball.minY) * grow,
+            width: ball.width + (to.width - ball.width) * grow,
+            height: ball.height + (to.height - ball.height) * grow
+        )
+        // Dokmit pružiny nad 1 jen trochu přifoukne kartu, nepřesune ji.
+        let overshoot = max(0, progress - 1)
+        let shown = frame.insetBy(dx: -overshoot * 30, dy: -overshoot * 30)
+        let radius = min(shown.width, shown.height) / 2 * (1 - grow) + 46 * grow
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let contentAlpha = smooth((progress - 0.62) / 0.3)
+        let avatarAlpha = 1 - smooth((progress - 0.15) / 0.35)
+
+        ZStack(alignment: .topLeading) {
+            shape
+                .fill(Color(white: 0.09))
+                .overlay(shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                .shadow(color: .black.opacity(0.4 * Double(grow)), radius: 30, y: 10)
+                .frame(width: shown.width, height: shown.height)
+                .offset(x: shown.minX, y: shown.minY)
+
+            avatar
+                .scaleEffect(max(0.2, side / 142))
+                .frame(width: shown.width, height: shown.height)
+                .offset(x: shown.minX, y: shown.minY)
+                .opacity(avatarAlpha)
+
+            card
+                .frame(width: to.width + 18)
+                .padding(.horizontal, -9)
+                .scaleEffect(0.94 + 0.06 * contentAlpha, anchor: .top)
+                .offset(x: to.minX, y: to.minY)
+                .opacity(contentAlpha)
+                .mask {
+                    shape
+                        .frame(width: shown.width, height: shown.height)
+                        .offset(x: shown.minX, y: shown.minY)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func smooth(_ x: CGFloat) -> CGFloat {
+        let t = min(1, max(0, x))
+        return t * t * (3 - 2 * t)
     }
 }
