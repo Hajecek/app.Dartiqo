@@ -51,7 +51,7 @@ struct SettingsView: View {
                         AppIconPicker()
                     }
                     SettingsLink(symbol: "camera.viewfinder", title: "Kalibrace terče", value: calibrationValue, isLast: true) {
-                        SettingsFormPage(title: "Autoscore") { CalibrationSettingsSection() }
+                        CalibrationPage()
                     }
                 }
 
@@ -244,6 +244,149 @@ struct SettingsView: View {
         guard store.boardMapper != nil else { return "Není" }
         if let quality = store.boardCalibration?.quality { return "\(Int((quality * 100).rounded())) %" }
         return "Hotovo"
+    }
+}
+
+// MARK: - Kalibrace terče
+
+/// Autoscore: stav kalibrace terče, úspěšnost kamery a akce. Ve stejném stylu jako nastavení.
+private struct CalibrationPage: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var confirmClear = false
+
+    private var calibration: BoardCalibration? { store.boardCalibration }
+    private var mapped: Bool { store.boardMapper != nil }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Kalibrace")
+                    .font(.system(size: 46, weight: .black).width(.expanded))
+                    .kerning(-1.4)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                    .accessibilityAddTraits(.isHeader)
+
+                statusCard
+                    .padding(.horizontal, 20)
+                    .padding(.top, 22)
+
+                SettingsGroup {
+                    SettingsLink(symbol: "camera.viewfinder", title: mapped ? "Kalibrovat znovu" : "Nastavit terč", value: nil, isLast: true) {
+                        BoardCalibrationView(initial: store.boardCalibration)
+                    }
+                }
+                .padding(.top, 14)
+
+                if let calibration, mapped {
+                    SettingsHeader("Kamera")
+                    SettingsGroup {
+                        SettingsInfoRow(symbol: "scope", title: "Rozpoznání", value: calibration.isManual == true ? "Ručně" : "Automaticky")
+                        if let accuracy = store.cameraAccuracy {
+                            SettingsInfoRow(symbol: "target", title: "Úspěšnost hodů", value: "\(Int((accuracy.rate * 100).rounded())) %")
+                        } else if calibration.isCameraMapped {
+                            SettingsInfoRow(symbol: "target", title: "Úspěšnost hodů", value: "Zatím bez hodů")
+                        }
+                        if let date = calibration.calibratedAt {
+                            SettingsInfoRow(symbol: "calendar", title: "Nastaveno", value: date.formatted(.dateTime.day().month().year()))
+                        }
+                        SettingsInfoRow(symbol: "brain", title: "Naučeno z oprav", value: "\(store.learnedCorrections)", isLast: true)
+                    }
+                    if let accuracy = store.cameraAccuracy {
+                        SettingsFootnote("Úspěšnost je z posledních \(accuracy.count) hodů, které nebylo potřeba opravit.")
+                    }
+                }
+
+                if calibration != nil {
+                    SettingsHeader("Údržba")
+                    SettingsGroup {
+                        if store.learnedCorrections > 0 {
+                            SettingsButtonRow(symbol: "arrow.counterclockwise", title: "Zapomenout opravy") {
+                                store.forgetLearning()
+                                store.feedback()
+                            }
+                        }
+                        SettingsButtonRow(symbol: "trash.fill", title: "Vymazat kalibraci", destructive: true, isLast: true) {
+                            confirmClear = true
+                        }
+                    }
+                }
+
+                SettingsFootnote("Kamera najde terč podle barev segmentů a uloží mapu. Když ho nenajde, nastavíš ho ručně pěti body. V zápase zvol zápis Kamera. Když hod opravíš klepnutím, mapa se z opravy doučí. Nová kalibrace začíná učení od nuly.")
+                    .padding(.top, 14)
+            }
+            .padding(.bottom, 48)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .background(Color.black.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
+        .confirmationDialog("Vymazat kalibraci terče?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Vymazat", role: .destructive) { store.clearBoardCalibration() }
+            Button("Zrušit", role: .cancel) {}
+        } message: {
+            Text("Zápis kamerou bude potřeba znovu nastavit.")
+        }
+    }
+
+    /// Velký stav: jak dobře mapa sedí, nebo že terč ještě není nastavený.
+    private var statusCard: some View {
+        let quality = mapped ? calibration?.quality : nil
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                Text("AUTOSCORE")
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(headline(quality))
+                    .font(.system(size: 34, weight: .heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(mapped ? tint(quality ?? 1) : .white)
+                Text(mapped ? (quality == nil ? "terč je nastavený" : "shoda mapy") : "terč není nastavený")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            if let quality {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.1))
+                        Capsule()
+                            .fill(tint(quality))
+                            .frame(width: max(6, proxy.size.width * min(1, max(0, quality))))
+                    }
+                }
+                .frame(height: 5)
+            }
+            Text(mapped ? "Kamera v zápase zapisuje hody sama. Oprav ty, které netrefí, a mapa se zpřesní." : "Namiř telefon na terč a kamera ho najde podle barev. Pak bude zapisovat hody za tebe.")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.45))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func headline(_ quality: Double?) -> String {
+        guard mapped else { return "Není" }
+        guard let quality else { return "Hotovo" }
+        return "\(Int((quality * 100).rounded())) %"
+    }
+
+    private func tint(_ value: Double) -> Color {
+        value >= 0.75 ? Theme.brand : value >= 0.5 ? .orange : Color(red: 1, green: 0.36, blue: 0.33)
     }
 }
 
