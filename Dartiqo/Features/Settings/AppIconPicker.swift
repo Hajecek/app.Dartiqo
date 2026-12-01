@@ -370,6 +370,8 @@ private struct IconCarousel: View {
                 if abs(distance) < 2.2 {
                     // Předloha: soused je o ~10 % menší a rozostřený, ale stejně jasný.
                     GlossyIcon(icon: icon, side: 96 * k)
+                        // Ikona leží na displeji natočeném jako telefon: levá hrana blíž, pravá ubíhá do hloubky.
+                        .rotation3DEffect(.degrees(24), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.45)
                         .scaleEffect(1 - min(1, abs(distance)) * 0.1)
                         .blur(radius: min(1, abs(distance)) * 5)
                         .offset(x: distance * spacing)
