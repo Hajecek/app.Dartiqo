@@ -20,117 +20,123 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 18) {
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        ZStack(alignment: .bottomTrailing) {
-                            Avatar(name: store.profile?.name ?? "", size: 70, photo: store.profile?.photoJPEG)
-                            Image(systemName: "pencil")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Theme.onAccent)
-                                .frame(width: 26, height: 26)
-                                .background(Theme.accentFill, in: Circle())
-                                .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Nastavení")
+                    .font(.system(size: 46, weight: .black).width(.expanded))
+                    .kerning(-1.4)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                    .padding(.bottom, 26)
+                    .accessibilityAddTraits(.isHeader)
+
+                profile
+
+                SettingsHeader("Obecné")
+                SettingsGroup {
+                    SettingsLink(symbol: "person.badge.key.fill", title: "Dartiqo účet", value: accountValue, valueTint: account.user != nil ? Theme.positive : nil) {
+                        AccountView()
+                    }
+                    SettingsMenuRow(symbol: "circle.lefthalf.filled", title: "Vzhled", value: appearanceTitle) {
+                        Picker("Vzhled", selection: $store.data.appearance) {
+                            Text("Tmavý").tag("dark")
+                            Text("Světlý").tag("light")
+                            Text("Podle systému").tag("system")
                         }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Změnit profilovou fotku")
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(store.profile?.name ?? "Hráč").font(.title2.bold())
-                        if let handle = store.profile?.username, !handle.isEmpty {
-                            Text("@\(handle)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.action)
+                    SettingsLink(symbol: "camera.viewfinder", title: "Kalibrace terče", value: calibrationValue, isLast: true) {
+                        SettingsFormPage(title: "Autoscore") { CalibrationSettingsSection() }
+                    }
+                }
+
+                SettingsHeader("Přizpůsobení")
+                SettingsGroup {
+                    SettingsToggleRow(symbol: "iphone.radiowaves.left.and.right", title: "Haptická odezva", isOn: $store.data.haptics)
+                    SettingsToggleRow(symbol: "speaker.wave.2.fill", title: "Hlasové hlášení skóre", isOn: $store.data.voice)
+                    SettingsLink(symbol: "waveform.and.mic", title: "Komentátor", value: store.commentator.title) {
+                        SettingsFormPage(title: "Komentátor") {
+                            Section {
+                                ForEach(Commentator.allCases) { item in
+                                    CommentatorOptionRow(item: item)
+                                }
+                                NavigationLink {
+                                    CommentaryLibraryView()
+                                } label: {
+                                    CommentaryStudioLink()
+                                }
+                            } footer: {
+                                Text("Hlášení čte dosažené skóre nahlas. Vlastní komentátor pustí tvoje nahrávky, chybějící situace dočte výchozí hlas. Hlasový zápis (mikrofon v zápase) je zvlášť — řekneš šipku nebo součet kola.")
+                            }
                         }
-                        Text("Level \(store.level) · \(store.xp) XP").font(.subheadline).foregroundStyle(.secondary)
-                        Text(store.ownVisits.isEmpty ? "Průměr —" : String(format: "Průměr %.1f", store.average))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                    }
+                    SettingsToggleRow(symbol: "cpu", title: "Adaptivní bot", isOn: Binding(
+                        get: { store.data.adaptiveAI != false },
+                        set: { store.data.adaptiveAI = $0; store.save() }
+                    ), isLast: true)
+                }
+                SettingsFootnote("Adaptivní bot mezi zápasy srovná obtížnost s tvými posledními legy.")
+
+                SettingsHeader("Soukromí")
+                SettingsGroup {
+                    SettingsToggleRow(symbol: "faceid", title: "Zámek aplikace", isOn: Binding(
+                        get: { store.data.biometricLock },
+                        set: { value in
+                            if value { Task { await store.authenticate(enabling: true) } } else { store.disableBiometricLock() }
+                        }
+                    ), isLast: !store.data.biometricLock)
+                    if store.data.biometricLock {
+                        SettingsMenuRow(symbol: "timer", title: "Zamknout po", value: graceTitle, isLast: true) {
+                            Picker("Po době na pozadí", selection: Binding(get: { lockGraceSelection }, set: { store.setLockGrace($0) })) {
+                                Text("Hned").tag(0)
+                                Text("30 sekund").tag(30)
+                                Text("1 minuta").tag(60)
+                                Text("5 minut").tag(300)
+                            }
+                        }
                     }
                 }
-                .padding(.vertical, 12)
-                if store.profile?.photoJPEG != nil {
-                    Button("Odebrat fotku", role: .destructive) { store.setPhoto(nil) }
+                SettingsFootnote(store.authError ?? "Po zvolené době na pozadí se objeví zámek. Odemkne ho Face ID, Touch ID nebo kód zařízení.")
+
+                SettingsHeader("Data a nápověda")
+                SettingsGroup {
+                    SettingsButtonRow(symbol: "square.and.arrow.up", title: "Exportovat data (JSON)") {
+                        do { document = try store.export(); exporting = true } catch { exportError = error.localizedDescription }
+                    }
+                    SettingsLink(symbol: "book.fill", title: "Pravidla a ovládání", value: nil) { RulesView() }
+                    SettingsLink(symbol: "star.circle.fill", title: "Za co dostávám XP", value: nil) { XPInfoView() }
+                    SettingsInfoRow(symbol: "antenna.radiowaves.left.and.right", title: "Provoz", value: account.user != nil ? "Online" : "Offline", isLast: true)
                 }
-                HStack {
-                    TextField("Přezdívka", text: $name).textContentType(.nickname)
-                    Button("Uložit") { store.rename(name); store.feedback() }
-                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            } header: {
-                Text("Hráčský profil")
-            } footer: {
-                Text("Přezdívka se ukazuje v zápasech. Username a e-mail patří k účtu na webu.")
-            }
-            Section {
-                NavigationLink {
-                    AccountView()
-                } label: {
-                    HStack {
-                        Label("Dartiqo účet", systemImage: "person.badge.key")
-                        Spacer()
-                        Text(account.user.map { "@\($0.username)" } ?? (account.isGuest ? "Bez účtu" : ""))
-                            .font(.caption)
-                            .foregroundStyle(account.user != nil ? Theme.mint : .secondary)
+
+                SettingsHeader("Účet")
+                SettingsGroup {
+                    if account.isGuest {
+                        SettingsButtonRow(symbol: "person.crop.circle.badge.plus", title: "Přihlásit se k účtu") {
+                            store.signOut(); account.leaveGuest()
+                        }
+                    } else {
+                        SettingsButtonRow(symbol: "rectangle.portrait.and.arrow.right", title: "Odhlásit se", destructive: true) {
+                            confirmLogout = true
+                        }
+                    }
+                    SettingsButtonRow(symbol: "trash.fill", title: "Smazat hry v telefonu", destructive: true, isLast: true) {
+                        deletion = true
                     }
                 }
-            } header: {
-                Text("Online")
-            } footer: {
-                Text("Po přihlášení se rozehraný zápas živě ukáže na webu Dartiqo.")
             }
-            Section {
-                Picker("Vzhled", selection: $store.data.appearance) { Text("Tmavý").tag("dark"); Text("Světlý").tag("light"); Text("Podle systému").tag("system") }
-                Toggle("Haptická odezva", isOn: $store.data.haptics).tint(Theme.mint)
-                Toggle("Hlasové hlášení skóre", isOn: $store.data.voice).tint(Theme.mint)
-                ForEach(Commentator.allCases) { item in
-                    CommentatorOptionRow(item: item)
-                }
-                NavigationLink {
-                    CommentaryLibraryView()
-                } label: {
-                    CommentaryStudioLink()
-                }
-                Toggle("Adaptivní bot", isOn: Binding(
-                    get: { store.data.adaptiveAI != false },
-                    set: { store.data.adaptiveAI = $0; store.save() }
-                )).tint(Theme.mint)
-            } header: {
-                Text("Přizpůsobení")
-            } footer: {
-                Text("Hlášení čte dosažené skóre nahlas. Vlastní komentátor pustí tvoje nahrávky, chybějící situace dočte výchozí hlas. Hlasový zápis (mikrofon v zápase) je zvlášť — řekneš šipku nebo součet kola. Adaptivní bot mezi zápasy srovná obtížnost s tvými posledními legy. Vypnutí ho nechá na ručně zvolené úrovni.")
-            }
-            CalibrationSettingsSection()
-            Section {
-                Toggle("Ověřit mě při návratu do aplikace", isOn: Binding(get: { store.data.biometricLock }, set: { value in if value { Task { await store.authenticate(enabling: true) } } else { store.disableBiometricLock() } })).tint(Theme.mint)
-                if store.data.biometricLock {
-                    Picker("Po době na pozadí", selection: Binding(get: { lockGraceSelection }, set: { store.setLockGrace($0) })) {
-                        Text("Hned").tag(0)
-                        Text("30 sekund").tag(30)
-                        Text("1 minuta").tag(60)
-                        Text("5 minut").tag(300)
-                    }
-                }
-                if let error = store.authError { Text(error).font(.caption).foregroundStyle(.secondary) }
-            } header: { Text("Soukromí") } footer: { Text("Po zvolené době na pozadí se objeví zámek. Odemkne ho Face ID, Touch ID nebo kód zařízení. Krátké přepnutí hru nepřeruší.") }
-            Section {
-                Button { do { document = try store.export(); exporting = true } catch { exportError = error.localizedDescription } } label: { Label("Exportovat všechna data (JSON)", systemImage: "square.and.arrow.up") }
-                Text("Export obsahuje všechny místní profily, historii a rozehrané zápasy. Obnovení dat probíhá ze zálohy zařízení; import JSON není součástí této verze.").font(.caption).foregroundStyle(.secondary)
-            } header: { Text("Tvoje data") }
-            Section {
-                NavigationLink("Pravidla a ovládání") { RulesView() }
-                NavigationLink("Za co dostávám XP") { XPInfoView() }
-                LabeledContent("Verze", value: "1.2.0")
-                LabeledContent("Provoz", value: account.user != nil ? "Online" : "Offline")
-            }
-            Section {
-                if account.isGuest {
-                    Button("Přihlásit se k účtu") { store.signOut(); account.leaveGuest() }
-                } else {
-                    Button("Odhlásit se", role: .destructive) { confirmLogout = true }
-                }
-                Button("Smazat hry tohoto účtu v telefonu", role: .destructive) { deletion = true }
-            }
-        }.navigationTitle("Nastavení").onAppear {
+            .padding(.bottom, 48)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.black.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
+        .onAppear {
             name = store.profile?.name ?? ""
         }
             .logoutConfirmation(isPresented: $confirmLogout)
@@ -152,7 +158,326 @@ struct SettingsView: View {
             .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "Dartiqo-export") { result in if case .failure(let error) = result { exportError = error.localizedDescription } }
             .alert("Export dat", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("OK") {} } message: { Text(exportError ?? "") }
     }
+
+    /// Fotka a přezdívka na začátku nastavení.
+    private var profile: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsHeader("Profil")
+            SettingsGroup {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    HStack(spacing: 14) {
+                        Avatar(name: store.profile?.name ?? "", size: 52, photo: store.profile?.photoJPEG)
+                            .environment(\.colorScheme, .dark)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Profilová fotka")
+                                .font(.system(size: 17))
+                                .foregroundStyle(.white)
+                            Text(store.profile?.photoJPEG == nil ? "Přidat fotku" : "Změnit fotku")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "arrowtriangle.right.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .padding(.trailing, 4)
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 76)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SettingsPressStyle())
+                .overlay(alignment: .bottom) { SettingsDivider() }
+                .accessibilityLabel("Změnit profilovou fotku")
+                if store.profile?.photoJPEG != nil {
+                    SettingsButtonRow(symbol: "person.crop.circle.badge.minus", title: "Odebrat fotku", destructive: true) {
+                        store.setPhoto(nil)
+                    }
+                }
+                HStack(spacing: 0) {
+                    Image(systemName: "character.cursor.ibeam")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 54)
+                        .padding(.trailing, 6)
+                    TextField("Přezdívka", text: $name)
+                        .textContentType(.nickname)
+                        .font(.system(size: 17))
+                        .foregroundStyle(.white)
+                        .submitLabel(.done)
+                        .onSubmit(saveName)
+                    let changed = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name != (store.profile?.name ?? "")
+                    Button("Uložit", action: saveName)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(changed ? Theme.onAccent : .white.opacity(0.35))
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(changed ? Theme.brand : Color.white.opacity(0.08), in: Capsule())
+                        .disabled(!changed)
+                        .padding(.trailing, 16)
+                }
+                .frame(height: 64)
+            }
+            SettingsFootnote("Přezdívka se ukazuje v zápasech. Username a e-mail patří k účtu na webu.")
+        }
+    }
+
+    private func saveName() {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        store.rename(name)
+        store.feedback()
+    }
+
+    private var accountValue: String? {
+        if let user = account.user { return "@\(user.username)" }
+        return account.isGuest ? "Bez účtu" : nil
+    }
+
+    private var appearanceTitle: String {
+        switch store.data.appearance {
+        case "light": return "Světlý"
+        case "system": return "Systém"
+        default: return "Tmavý"
+        }
+    }
+
+    private var graceTitle: String {
+        switch lockGraceSelection {
+        case 0: return "Hned"
+        case 30: return "30 s"
+        case 60: return "1 min"
+        default: return "5 min"
+        }
+    }
+
+    private var calibrationValue: String {
+        guard store.boardMapper != nil else { return "Není" }
+        if let quality = store.boardCalibration?.quality { return "\(Int((quality * 100).rounded())) %" }
+        return "Hotovo"
+    }
 }
+
+// MARK: - Stavební prvky nastavení
+
+/// Podstránka se systémovým formulářem, pro části s bohatším obsahem (kalibrace, komentátor).
+private struct SettingsFormPage<Content: View>: View {
+    var title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Form { content }
+            .scrollContentBackground(.hidden)
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+private struct SettingsHeader: View {
+    var title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(.system(size: 13, weight: .semibold))
+            .kerning(1.2)
+            .foregroundStyle(.white.opacity(0.42))
+            .padding(.horizontal, 25)
+            .padding(.top, 30)
+            .padding(.bottom, 12)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct SettingsFootnote: View {
+    var text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(.white.opacity(0.35))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 25)
+            .padding(.top, 10)
+    }
+}
+
+private struct SettingsGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(.horizontal, 20)
+    }
+}
+
+private struct SettingsDivider: View {
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.08))
+            .frame(height: 1 / displayScale)
+            .padding(.leading, 60)
+    }
+}
+
+/// Ikona, název a vpravo hodnota nebo ovladač. Společný tvar všech řádků.
+private struct SettingsRowLayout<Trailing: View>: View {
+    var symbol: String
+    var title: String
+    var tint: Color = .white
+    var isLast: Bool
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 54)
+                .padding(.trailing, 6)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(size: 17))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 12)
+            trailing
+        }
+        .frame(height: 64)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if !isLast { SettingsDivider() }
+        }
+    }
+}
+
+private struct SettingsValue: View {
+    var value: String?
+    var tint: Color?
+
+    var body: some View {
+        HStack(spacing: 20) {
+            if let value {
+                Text(value)
+                    .font(.system(size: 17))
+                    .monospacedDigit()
+                    .foregroundStyle(tint ?? .white.opacity(0.45))
+                    .lineLimit(1)
+            }
+            Image(systemName: "arrowtriangle.right.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.55))
+        }
+        .padding(.trailing, 22)
+    }
+}
+
+private struct SettingsLink<Destination: View>: View {
+    var symbol: String
+    var title: String
+    var value: String?
+    var valueTint: Color?
+    var isLast = false
+    @ViewBuilder var destination: Destination
+
+    var body: some View {
+        NavigationLink {
+            destination
+        } label: {
+            SettingsRowLayout(symbol: symbol, title: title, isLast: isLast) {
+                SettingsValue(value: value, tint: valueTint)
+            }
+        }
+        .buttonStyle(SettingsPressStyle())
+    }
+}
+
+private struct SettingsMenuRow<Choices: View>: View {
+    var symbol: String
+    var title: String
+    var value: String
+    var isLast = false
+    @ViewBuilder var choices: Choices
+
+    var body: some View {
+        Menu {
+            choices
+        } label: {
+            SettingsRowLayout(symbol: symbol, title: title, isLast: isLast) {
+                SettingsValue(value: value, tint: nil)
+            }
+        }
+        .buttonStyle(SettingsPressStyle())
+        .accessibilityLabel("\(title), \(value)")
+    }
+}
+
+private struct SettingsToggleRow: View {
+    var symbol: String
+    var title: String
+    @Binding var isOn: Bool
+    var isLast = false
+
+    var body: some View {
+        SettingsRowLayout(symbol: symbol, title: title, isLast: isLast) {
+            Toggle(title, isOn: $isOn)
+                .labelsHidden()
+                .tint(Color(red: 0.12, green: 0.72, blue: 0.33))
+                .padding(.trailing, 18)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct SettingsButtonRow: View {
+    var symbol: String
+    var title: String
+    var destructive = false
+    var isLast = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            SettingsRowLayout(symbol: symbol, title: title, tint: destructive ? Color(red: 1, green: 0.36, blue: 0.33) : .white, isLast: isLast) {
+                EmptyView()
+            }
+        }
+        .buttonStyle(SettingsPressStyle())
+    }
+}
+
+private struct SettingsInfoRow: View {
+    var symbol: String
+    var title: String
+    var value: String
+    var isLast = false
+
+    var body: some View {
+        SettingsRowLayout(symbol: symbol, title: title, isLast: isLast) {
+            Text(value)
+                .font(.system(size: 17))
+                .foregroundStyle(.white.opacity(0.45))
+                .padding(.trailing, 22)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct SettingsPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.07 : 0))
+            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.25), value: configuration.isPressed)
+    }
+}
+
 struct RulesView: View {
     var body: some View {
         List {
