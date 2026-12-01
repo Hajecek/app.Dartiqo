@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 
 /// Profil hráče. Otevírá se zoomem z avataru na domovské obrazovce.
 /// Nahoře velký avatar a jméno, pod tím seznam stránek profilu.
@@ -173,6 +174,13 @@ private struct ProfileHero: View {
 /// projít všechny hody a vzájemné zápasy je drahé a při animaci by to škubalo.
 struct ProfileSummary: Equatable {
     var average = "—"
+    /// Karta statistik X01 za celou dobu.
+    var winRate = "—"
+    var oneEighties = "0"
+    var highestCheckout = "—"
+    var matches = 0
+    /// Průměry posledních zápasů pro graf formy, nejstarší první.
+    var form: [Double] = []
     var milestones: [Milestone] = []
     var headToHead: String?
     var level = 1
@@ -211,6 +219,14 @@ struct ProfileSummary: Equatable {
                 summary.headToHead = "\(rivals.reduce(0) { $0 + $1.myWins }) : \(rivals.reduce(0) { $0 + $1.theirWins })"
             }
         }
+        if let me = store.profile?.id {
+            let stats = PlayerStats.make(matches: store.matches, playerID: me, mode: .x01, range: nil)
+            summary.matches = stats.matches
+            if stats.competitiveMatches > 0 { summary.winRate = "\(Int(stats.winRate.rounded())) %" }
+            summary.oneEighties = "\(stats.n180)"
+            if stats.checkout.highest > 0 { summary.highestCheckout = "\(stats.checkout.highest)" }
+            summary.form = stats.timeline.suffix(14).map(\.average)
+        }
         let progress = PlayerLevel.progress(forXP: store.xp)
         summary.level = PlayerLevel.level(forXP: store.xp)
         summary.xp = "\(progress.intoLevel) / \(progress.needed) XP"
@@ -235,10 +251,9 @@ private struct ProfileRows: View {
     var body: some View {
         let milestones = summary.milestones
         VStack(spacing: 0) {
+            ProfileStatsCard(summary: summary)
+                .padding(.bottom, 14)
             ProfileGroup {
-                ProfileLink(symbol: "star.fill", title: "Statistiky a rekordy", value: summary.average) {
-                    PlayerStatsView()
-                }
                 ProfileLink(symbol: "rosette", title: "Milníky", value: "\(milestones.filter(\.done).count)/\(milestones.count)") {
                     MilestonesView(items: milestones)
                 }
@@ -271,6 +286,114 @@ private struct ProfileRows: View {
         case 2...4: return "\(incoming) žádosti"
         default: return "\(incoming) žádostí"
         }
+    }
+}
+
+// MARK: - Karta statistik
+
+/// Statistiky hned na očích: hlavní čísla a graf formy. Klepnutí otevře všechny statistiky.
+private struct ProfileStatsCard: View {
+    var summary: ProfileSummary
+
+    var body: some View {
+        NavigationLink {
+            PlayerStatsView()
+        } label: {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 8) {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                    Text("STATISTIKY")
+                        .font(.system(size: 13, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundStyle(.white.opacity(0.6))
+                    Text("X01 · \(summary.matches) \(matchWord)")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.35))
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrowtriangle.right.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    figure(summary.average.replacingOccurrences(of: "Ø ", with: ""), "průměr", highlight: true)
+                    figure(summary.winRate, "výhry")
+                    figure(summary.oneEighties, "180")
+                    figure(summary.highestCheckout, "max. zavření")
+                }
+                if summary.form.count >= 2 {
+                    formChart
+                }
+            }
+            .padding(18)
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 20)
+        }
+        .buttonStyle(ProfileCardButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Statistiky. Průměr \(summary.average), výhry \(summary.winRate), 180 \(summary.oneEighties)×, nejvyšší zavření \(summary.highestCheckout).")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var matchWord: String {
+        switch summary.matches {
+        case 1: return "zápas"
+        case 2...4: return "zápasy"
+        default: return "zápasů"
+        }
+    }
+
+    private func figure(_ value: String, _ label: String, highlight: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value)
+                .font(.system(size: highlight ? 28 : 22, weight: .heavy))
+                .monospacedDigit()
+                .foregroundStyle(highlight ? Theme.brand : .white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.45))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var formChart: some View {
+        let points = Array(summary.form.enumerated())
+        let low = (summary.form.min() ?? 0) - 4
+        let high = (summary.form.max() ?? 0) + 4
+        return VStack(alignment: .leading, spacing: 6) {
+            Chart(points, id: \.offset) { index, value in
+                AreaMark(x: .value("Zápas", index), yStart: .value("Spodek", low), yEnd: .value("Průměr", value))
+                    .foregroundStyle(LinearGradient(colors: [Theme.brand.opacity(0.32), Theme.brand.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.catmullRom)
+                LineMark(x: .value("Zápas", index), y: .value("Průměr", value))
+                    .foregroundStyle(Theme.brand)
+                    .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                    .interpolationMethod(.catmullRom)
+            }
+            .chartXAxis(.hidden)
+            .chartYAxis(.hidden)
+            .chartYScale(domain: low...high)
+            .frame(height: 54)
+            Text("Forma · posledních \(summary.form.count) zápasů")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.35))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ProfileCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: configuration.isPressed)
     }
 }
 
