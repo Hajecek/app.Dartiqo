@@ -1,27 +1,27 @@
 # Graph Report - home-screen-profile-redesign-87c5d7  (2026-12-02)
 
 ## Corpus Check
-- 192 files · ~268,885 words
+- 192 files · ~269,160 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 12 file(s) not represented in the graph (top: .plist 6, (none) 1, .entitlements 1)
 
 ## Summary
-- 5739 nodes · 17362 edges · 208 communities (181 shown, 27 thin omitted)
-- Extraction: 90% EXTRACTED · 10% INFERRED · 0% AMBIGUOUS · INFERRED: 1678 edges (avg confidence: 0.85)
+- 5739 nodes · 17370 edges · 194 communities (174 shown, 20 thin omitted)
+- Extraction: 90% EXTRACTED · 10% INFERRED · 0% AMBIGUOUS · INFERRED: 1679 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `b8d559a6`
+- Built from commit: `31ab59f3`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - TrainingCenterView
-- MatchView
+- .applyVisitHold
 - AppStore
 - Dart
 - SegmentRoseChart
-- Identifiable
+- Equatable
 - SetupView
 - CareerStore
 - NormPoint
@@ -31,16 +31,16 @@
 - FriendLink
 - ManualScorePad
 - DartWatch
-- ScoringSurface
-- Int
+- TrainingPlayView
+- CareerPlayerDetail
 - BotPlayingStyle
-- Bool
+- Int
 - BoardCalibrationTests
 - VisitLog
-- View
+- CoinTossView
 - CareerOverviewView.swift
 - DartiqoAccount
-- MatchDetailView
+- Int
 - BoardTrack
 - TrainingPlayView
 - CareerMoneyView
@@ -48,33 +48,33 @@
 - CameraSession
 - CareerMatchResult
 - SetupView.swift
-- View
-- String
+- .caption
+- CareerAPI
 - TrainingHomeView
 - TrainingKind
 - Aim
-- StatsView.swift
+- .body
 - LegCeremonyView
 - .make
-- Visit
+- GameConfig
 - .award
-- SetupDraft
-- .makePacket
+- MatchSavedSplash
+- FriendsView
 - HeadToHeadStandingView
 - OnlineMatchLink
 - CareerText
 - Int
 - Checkout
-- BotChoice
-- CommentaryCue
+- CareerCreateView
+- ClipFilter
 - RivalRow
 - HistoryView
 - BotProfile
 - TrainingGoal
 - VoiceScoreListener
-- OnlineSession
+- OnlineMatch
 - BoardDetector
-- Theme
+- SetupStep
 - HeadToHead
 - BotPickerSheet
 - ProfileZoom
@@ -91,24 +91,24 @@
 - DecidingLegStarterView
 - CelebrationFillGIF
 - CheckoutStats
-- Int
+- View
 - ClassicTrainingSetupView
 - CommentaryTakeRecorder
 - .data
 - Coordinator
 - HeadToHeadPregameView
-- MatchScoreBanner
+- Transaction
 - Profile
 - DartSample
-- OnlineRules
+- OnlineHomeView
 - FriendEditView
 - GhostKind
 - ContributionGrid
 - BullOffView
-- Opening
+- TrainingGoal
 - OnlineRoomView
 - .adoptLocalServer
-- .shouldPlay
+- OptionSwitcher
 - LiveMatchState
 - ScoringSetup
 - MatchCompletionLedger
@@ -116,53 +116,53 @@
 - MatchLiveActivity
 - DirectoryPerson
 - Commentator
-- ThrowRow
+- CareerRankingPage
 - MatchLiveActivityWidget.swift
 - MatchTabAccessory
 - RivalKey
 - DateRangeSheet
-- MatchUpload
+- TrainingCatalog
 - FriendRecordView
-- Avatar
-- .body
+- .pauseHero
+- CommentaryCueTests
 - AvatarPicker
 - .feedback
 - Int
-- ProfileZoomPlacement
+- VoiceScoreListener.swift
 - LoginView.swift
 - CodingKeys
 - AverageScope
 - AppIconPicker
 - MakersNoteView.swift
-- HistoryResultFilter
+- CodingKeys
 - MatchLiveActivityViews.swift
-- HomeView.swift
+- .tapHaptic
 - ScoreEntryError
 - ProfileSummary
 - InactivityLockTests
 - TrainingSetupView
 - Probe
-- ZoomableDartboard
+- TrainingFeedback
 - SettingsView.swift
 - CommentaryLibrary
 - GameMode
 - .custom
 - LobbyCard
-- PlayerStatsSheetController
-- Bool
+- PopGestureLock
+- CheckoutStatsView
 - LaunchView
 - HistoryRowPlace
 - ContentState
 - .reading
 - OnlineHistoryRecord
-- VisitDetailView
-- CompareRow
+- .match
+- AvatarFace
 - PlayTimeActivityCalendar
-- GameConfig
+- CodingKeys
 - CodingKeys
 - BotLevel
-- RootView
-- VoiceScoreParser
+- PlayerStatsSheetController
+- String
 - PlayTimeLabel
 - PreviewSupport
 - Theme.swift
@@ -173,25 +173,24 @@
 - Match
 - Kind
 - SwiftUI
-- TrainingInfoSheet
+- H2HOutcome
 - HomeHero
 - QuickPlaySheet
-- Color
+- Status
 - ProfileBadge
-- XCTestCase
+- AvatarMorph
 - StatsPeriod
-- HistoryModeFilter
+- Kind
 - ButtonStyle
 - StreakSheet
-- TapOrHoldOverlay
+- ShakeView
 - CommentaryCue
-- OnlineJoinView
-- Phase
+- OnlineSession
+- OnlineMatchDecodeTests.swift
 - LogoutConfirmation
-- BotStatistics
 - Equatable
 - .chart
-- BlockLabelStyle
+- PlayerStatsView.swift
 - MatchDetailPage
 - CodingKeys
 - .player
@@ -199,26 +198,14 @@
 - SettingsView
 - Level
 - MatchSettingsSheet
-- .parse
 - ProfileView
 - MatchLiveActivityWidget
-- GhostCategory
 - CodingKeys
-- MatchDisplay
-- ProfileCardButtonStyle
 - ProfileDotPulse
-- ProfileView.swift
 - ProfileFriendsCard
-- OnlineMatchDecodeTests
-- TrainingClipPlayer
 - CaseIterable
 - Phase
 - BotPortrait
-- Mode
-- Setting
-- .aim
-- MatchOptions.swift
-- VoiceScoreCommand
 - GameOutcome
 - MatchScoreboard
 - MatchClock
@@ -229,7 +216,7 @@
 2. `AppStore` - 295 edges
 3. `MatchView` - 232 edges
 4. `SetupView` - 170 edges
-5. `Theme` - 85 edges
+5. `Theme` - 86 edges
 6. `OutRule` - 80 edges
 7. `StoredData` - 79 edges
 8. `GameConfig` - 74 edges
@@ -237,161 +224,161 @@
 10. `TrainingPlayView` - 67 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `.body` --calls--> `Transaction`  [INFERRED]
+  Dartiqo/Features/Career/CareerAvatar.swift → Dartiqo/Data/Online/CareerModels.swift
+- `.body` --calls--> `Transaction`  [INFERRED]
+  Dartiqo/Features/Play/SetupView.swift → Dartiqo/Data/Online/CareerModels.swift
 - `.body` --calls--> `MatchView`  [INFERRED]
   Dartiqo/Features/Online/OnlineRoomView.swift → Dartiqo/Features/Match/MatchView.swift
-- `Scene` --references--> `Double`  [EXTRACTED]
-  DartiqoTests/BoardCalibrationTests.swift → Dartiqo/Core/Board/BoardCalibration.swift
 - `CompactScore` --references--> `String`  [EXTRACTED]
   DartiqoLiveActivity/MatchLiveActivityWidget.swift → Dartiqo/Features/Career/CareerTournamentView.swift
-- `.checkoutRemaining` --references--> `TrainingProjection`  [INFERRED]
-  Dartiqo/Features/Training/TrainingPlayView.swift → Dartiqo/Core/Training/TrainingModels.swift
-- `MatchActivityAttributes` --references--> `String`  [EXTRACTED]
-  DartiqoLiveActivity/MatchLiveActivityViews.swift → Dartiqo/Features/Career/CareerTournamentView.swift
+- `.winnerMark` --calls--> `Avatar`  [INFERRED]
+  Dartiqo/Features/Match/MatchView.swift → Dartiqo/Design/Theme.swift
 
 ## Import Cycles
 - None detected.
 
-## Communities (208 total, 27 thin omitted)
+## Communities (194 total, 20 thin omitted)
 
 ### Community 0 - "TrainingCenterView"
 Cohesion: 0.14
-Nodes (13): TrainingLaunch, .id, TrainingSuggestion, .id, TrainingSuggestions, TrainingSetupDestination, .body, TrainingCenterView (+5 more)
+Nodes (13): TrainingSuggestion, .id, TrainingCategory, .tileColors, TrainingCenterView, .divider, .header, .progressCard (+5 more)
 
-### Community 1 - "MatchView"
-Cohesion: 0.04
-Nodes (31): Transaction, .id, CameraHit, MatchView, .appIsActive, .body, .botTaskKey, .ceremonyChromeGap (+23 more)
+### Community 1 - ".applyVisitHold"
+Cohesion: 0.11
+Nodes (4): .body, .matchPrompts, .matchToolbar, .screen
 
 ### Community 2 - "AppStore"
 Cohesion: 0.05
-Nodes (35): .body, AppStore, .activeMatch, .activeTrainingSession, .boardCalibration, .boardMapper, .commentator, .currentTrainingPlan (+27 more)
+Nodes (30): MainTabView, .content, AppStore, .activeMatch, .activeTrainingSession, .boardCalibration, .boardMapper, .commentator (+22 more)
 
 ### Community 3 - "Dart"
-Cohesion: 0.05
+Cohesion: 0.06
 Nodes (13): MatchOptions, .activeCricketNumbers, Dart, .id, .isValid, .label, .score, .targets (+5 more)
 
 ### Community 4 - "SegmentRoseChart"
 Cohesion: 0.07
 Nodes (25): triples, singles, Path, .body, BoardFace, BoardInteractionModifier, TouchDartboard, .body (+17 more)
 
-### Community 5 - "Identifiable"
-Cohesion: 0.05
-Nodes (51): H2HFormPoint, TrainingCatalog, .showcase, .showcaseGames, TrainingShelf, .definitions, .dailyPool, TrainingPlans (+43 more)
+### Community 5 - "Equatable"
+Cohesion: 0.07
+Nodes (53): H2HFormPoint, ClockStyle, any, .id, .title, AchievementUnlock, AimTally, .id (+45 more)
 
 ### Community 6 - "SetupView"
-Cohesion: 0.05
-Nodes (48): OptionSwitcher, .body, .chips, SetupView, .advanceHint, .advanceSymbol, .advanceTitle, .canAdvance (+40 more)
+Cohesion: 0.03
+Nodes (64): BotChoice, .isCustom, ResolvedBot, .isCustom, GamePreset, SeatDraft, .ghostSeat, SetupDraft (+56 more)
 
 ### Community 7 - "CareerStore"
-Cohesion: 0.05
-Nodes (32): CareerMetric, .body, CareerProfileView, .body, .cost, .equipmentSection, .rivalsSection, .trophies (+24 more)
+Cohesion: 0.06
+Nodes (25): CareerProfileView, .body, .cost, .equipmentSection, .trophies, CareerShellView, .body, Tab (+17 more)
 
 ### Community 8 - "NormPoint"
-Cohesion: 0.05
-Nodes (28): CalibrationPoints, NormPoint, .isUsable, LumaWindow, VisionFrame, .bufferAspect, .cropsSides, .previewAspect (+20 more)
+Cohesion: 0.06
+Nodes (25): CalibrationPoints, NormPoint, .isUsable, VisionFrame, .bufferAspect, .cropsSides, .previewAspect, BoardCalibrationView (+17 more)
 
 ### Community 9 - "GhostOffer"
 Cohesion: 0.08
-Nodes (26): GhostMode, Row, .finishedAt, GhostOffer, .averageText, .displayName, .id, GhostStyleMemory (+18 more)
+Nodes (25): GhostMode, Row, .finishedAt, GhostOffer, .averageText, .displayName, .id, GhostStyleMemory (+17 more)
 
 ### Community 10 - "Double"
-Cohesion: 0.22
-Nodes (7): BoardRefiner, Crossing, Result, Run, .mid, .thickness, Sampler
+Cohesion: 0.09
+Nodes (14): BoardRings, Double, Homography, LinearSolve, PlaneFit, BoardLabels, BoardRefiner, Crossing (+6 more)
 
 ### Community 11 - "TrainingRun"
-Cohesion: 0.17
-Nodes (15): idealScoringDart(), TrainingAssignment, TrainingFeedback, advance, bust, checkout, halved, hit (+7 more)
+Cohesion: 0.23
+Nodes (6): idealScoringDart(), TrainingAssignment, TrainingProjection, TrainingReplay, TrainingRun, LeaveResult
 
 ### Community 12 - "FriendLink"
-Cohesion: 0.08
-Nodes (24): Eyebrow, .body, FriendActionButton, .body, FriendCopy, FriendDirectory, .ready, FriendInboxView (+16 more)
+Cohesion: 0.13
+Nodes (16): FriendBook, FriendLink, FriendActionButton, .body, FriendDirectory, .ready, FriendInboxView, .body (+8 more)
 
 ### Community 13 - "ManualScorePad"
 Cohesion: 0.06
-Nodes (41): ClockProgressStrip, .accessibilityText, .body, CricketMarksCard, .body, DartEditSheet, .bedName, .body (+33 more)
+Nodes (40): ClockProgressStrip, .accessibilityText, .body, CricketMarksCard, .body, DartEditSheet, .bedName, InstantPressButton (+32 more)
 
 ### Community 14 - "DartWatch"
 Cohesion: 0.08
 Nodes (10): BoardGrid, DartAxis, Pose, DartBlobs, Tip, DartWatch, .isHoldingDart, .isIdle (+2 more)
 
-### Community 15 - "ScoringSurface"
-Cohesion: 0.20
-Nodes (9): ScoringSurface, board, camera, grid, .icon, .id, .title, total (+1 more)
+### Community 15 - "TrainingPlayView"
+Cohesion: 0.05
+Nodes (32): VoiceScoreMode, darts, .id, .title, total, ScoringSurface, board, camera (+24 more)
 
-### Community 16 - "Int"
-Cohesion: 0.07
-Nodes (34): Equipment, .id, CareerHistory, Rival, .id, CareerPlayerDetail, Attributes, Real (+26 more)
+### Community 16 - "CareerPlayerDetail"
+Cohesion: 0.14
+Nodes (13): CareerPlayerDetail, Attributes, Real, CareerStats, PhotoCredit, CareerAvatar, .body, .hue (+5 more)
 
 ### Community 17 - "BotPlayingStyle"
 Cohesion: 0.06
 Nodes (20): Bot, BotCalibrationEngine, BotCalibrationReport, .averageError, .doubleError, BotPlayingStyle, aggressive, balanced (+12 more)
 
-### Community 18 - "Bool"
-Cohesion: 0.08
-Nodes (8): VoiceScoreMode, darts, .id, .title, total, .dartEditCover, TurnSnapshot, .dartTitle
+### Community 18 - "Int"
+Cohesion: 0.17
+Nodes (5): BoardDetailSelection, .id, BoardStats, .total, PanelChip
 
 ### Community 19 - "BoardCalibrationTests"
-Cohesion: 0.08
-Nodes (9): BoardMapper, .isReady, BoardLabels, BoardVision, BoardGeometry, .body, BoardCalibrationTests, Scene (+1 more)
+Cohesion: 0.10
+Nodes (10): BoardMapper, .isReady, .quality, CalibrationQuality, BoardGeometry, .verifySections, .body, BoardCalibrationTests (+2 more)
 
 ### Community 20 - "VisitLog"
-Cohesion: 0.14
-Nodes (13): LegSheet, .id, ThrowLine, Kind, open, visit, VisitLog, .body (+5 more)
+Cohesion: 0.07
+Nodes (32): czechWord(), DartTile, .body, .tileFill, LegSheet, .id, ThrowLine, Kind (+24 more)
 
-### Community 21 - "View"
-Cohesion: 0.13
-Nodes (16): HistoryDetailHeader, .body, HistorySection, .body, HistoryStatCell, .body, HistoryTabs, .body (+8 more)
+### Community 21 - "CoinTossView"
+Cohesion: 0.12
+Nodes (19): Coin3D, .animatableData, .body, .showFront, CoinMedal, .body, coinShowsFront(), CoinTossPlayer (+11 more)
 
 ### Community 22 - "CareerOverviewView.swift"
-Cohesion: 0.07
-Nodes (35): NewsResponse, CareerNewsItem, CareerDateBadge, .body, CareerDateSheet, .body, CareerMeter, .body (+27 more)
+Cohesion: 0.06
+Nodes (38): NewsResponse, CareerNewsItem, .parts, CareerDateBadge, .body, CareerDateSheet, .body, CareerMeter (+30 more)
 
 ### Community 23 - "DartiqoAccount"
-Cohesion: 0.08
-Nodes (8): DartiqoAccount, .api, .isSignedIn, Keys, .liveSharing, TokenStore, MatchSync, .signedOut
+Cohesion: 0.12
+Nodes (6): DartiqoAccount, .api, .isSignedIn, Keys, .liveSharing, MatchSync
 
-### Community 24 - "MatchDetailView"
-Cohesion: 0.13
-Nodes (14): PrimaryButton, BarItem, .id, BarList, .body, czech(), MatchDetailView, .body (+6 more)
+### Community 24 - "Int"
+Cohesion: 0.04
+Nodes (73): BarItem, .id, BarList, .body, BoardLens, fields, heat, .id (+65 more)
 
 ### Community 25 - "BoardTrack"
-Cohesion: 0.12
-Nodes (17): BoardReadiness, aligned, edge, searching, BoardSolution, BoardTrack, .boardAnchors, .hasMap (+9 more)
+Cohesion: 0.09
+Nodes (19): BoardReadiness, aligned, edge, searching, BoardSolution, BoardTrack, .boardAnchors, .hasMap (+11 more)
 
 ### Community 26 - "TrainingPlayView"
-Cohesion: 0.05
-Nodes (28): TrainingEngine, TrainingAction, dart, ready, TrainingConfig, TrainingResult, TrainingSession, ScoringTotal (+20 more)
+Cohesion: 0.08
+Nodes (11): TrainingEngine, TrainingConfig, TrainingRecommendation, .id, TrainingSession, .trainingAccuracy, .trainingPlayed, TrainingHistoryMonth (+3 more)
 
 ### Community 27 - "CareerMoneyView"
 Cohesion: 0.08
-Nodes (31): Charts, CareerFinance, PrizeMoney, Sponsor, CareerMoneyView, .body, Flow, .id (+23 more)
+Nodes (30): CareerFinance, PrizeMoney, Sponsor, CareerMoneyView, .body, Flow, .id, Point (+22 more)
 
 ### Community 28 - "Foundation"
-Cohesion: 0.11
-Nodes (6): BotFormEngine, BotVisitForm, BotGameController, SimulatedDart, DartboardGeometry, DartThrowSimulator
+Cohesion: 0.10
+Nodes (7): BotFormEngine, BotVisitForm, BotGameController, SimulatedDart, Gaussian, DartboardGeometry, DartThrowSimulator
 
 ### Community 29 - "CameraSession"
-Cohesion: 0.07
-Nodes (15): .cameraLayer, CameraPreview, PreviewView, .layerClass, .videoPreviewLayer, CameraSession, .maxZoom, Status (+7 more)
+Cohesion: 0.06
+Nodes (13): VisionMode, calibrate, score, .body, .cameraLayer, CameraPreview, PreviewView, .layerClass (+5 more)
 
 ### Community 30 - "CareerMatchResult"
 Cohesion: 0.07
-Nodes (21): sets, ForecastResponse, CareerForecast, CareerMatchView, .body, CareerMatchResult, .background, .body (+13 more)
+Nodes (20): sets, ForecastResponse, CareerForecast, CareerMatchView, .body, CareerMatchResult, .background, .body (+12 more)
 
 ### Community 31 - "SetupView.swift"
+Cohesion: 0.05
+Nodes (45): ClosedRange, BullPins, .animatableData, .body, Pin, ChoiceCard, ChoicePill, .body (+37 more)
+
+### Community 32 - ".caption"
 Cohesion: 0.08
-Nodes (31): ClosedRange, BullPins, .animatableData, .body, Pin, ChoiceCard, ChoicePill, .body (+23 more)
+Nodes (25): .expanded, AppFont, .score, PrimaryButton, .header, .missing, .card, .body (+17 more)
 
-### Community 32 - "View"
-Cohesion: 0.06
-Nodes (26): .expanded, AppFont, .score, .header, .missing, .card, BoardStats, .total (+18 more)
-
-### Community 33 - "String"
-Cohesion: 0.06
-Nodes (30): CareerAPI, AchievementsResponse, Empty, Failure, ListResponse, CareerAPIError, .errorDescription, CareerDraft (+22 more)
+### Community 33 - "CareerAPI"
+Cohesion: 0.10
+Nodes (9): CareerAPI, Empty, Failure, CareerAPIError, .errorDescription, CareerDraft, .isValid, .payload (+1 more)
 
 ### Community 34 - "TrainingHomeView"
-Cohesion: 0.11
-Nodes (18): TrainingHomeView, .body, .canAdvance, .games, .gameStep, .hasRulesStep, .headline, .isLastStep (+10 more)
+Cohesion: 0.07
+Nodes (33): AVKit, TrainingClip, TrainingClipPage, .body, TrainingClipPlayer, .body, TrainingDemoBeat, TrainingHomeView (+25 more)
 
 ### Community 35 - "TrainingKind"
 Cohesion: 0.04
@@ -401,225 +388,221 @@ Nodes (45): TrainingKind, around, average, bobs27, boss, bullScore, chaos, check
 Cohesion: 0.10
 Nodes (25): easierAccuracy(), easierLimit(), easierLives(), easierNeed(), resolvedLevel(), TrainingDeals, Aim, anyDouble (+17 more)
 
-### Community 37 - "StatsView.swift"
-Cohesion: 0.09
-Nodes (30): BoardLens, fields, heat, .id, impacts, .symbol, .title, BoardLensPicker (+22 more)
-
 ### Community 38 - "LegCeremonyView"
-Cohesion: 0.07
-Nodes (31): CeremonyFade, LegCeremony, LegCeremonyView, .accent, .averageSpoken, .background, .badge, .body (+23 more)
+Cohesion: 0.08
+Nodes (29): LegCeremony, LegCeremonyView, .accent, .averageSpoken, .background, .badge, .body, .checkoutCard (+21 more)
 
 ### Community 39 - ".make"
-Cohesion: 0.24
-Nodes (5): PlayerLevel, .growthLabel, .level, .levelProgress, PlayerLevelTests
+Cohesion: 0.19
+Nodes (6): PlayerLevel, .growthLabel, TrainingAchievements, .level, .levelProgress, PlayerLevelTests
 
-### Community 40 - "Visit"
-Cohesion: 0.10
-Nodes (21): .inputDescription, GameSnapshot, Handicap, .isEmpty, Match, .countsForCompetitiveRecord, .currentPlayer, .currentState (+13 more)
+### Community 40 - "GameConfig"
+Cohesion: 0.04
+Nodes (39): .inputDescription, GameConfig, handicaps, .hasHandicap, .lengthDetail, .lengthLine, .playsSets, .settings (+31 more)
 
 ### Community 41 - ".award"
 Cohesion: 0.07
 Nodes (21): MatchRewards, .averageBands, .checkoutBands, Venue, bot, ghost, local, online (+13 more)
 
-### Community 42 - "SetupDraft"
+### Community 42 - "MatchSavedSplash"
 Cohesion: 0.12
-Nodes (16): ResolvedBot, .isCustom, GamePreset, SetupDraft, .includesMe, .canAddSeat, .canContinue, .coinTossPlayers (+8 more)
+Nodes (11): OneEightyCelebrationOverlay, .body, CameraHit, MatchSavedSplash, .backdrop, .badge, .body, .meshPoints (+3 more)
 
-### Community 43 - ".makePacket"
+### Community 43 - "FriendsView"
 Cohesion: 0.13
-Nodes (11): CoreImage, CoreVideo, ChromaPlane, FrameSnapshot, LumaGrid, VisionMode, calibrate, score (+3 more)
+Nodes (12): FriendCopy, .subtitle, FriendsProfileEntry, .body, .incoming, .incomingLabel, FriendsView, .hub (+4 more)
 
 ### Community 44 - "HeadToHeadStandingView"
 Cohesion: 0.07
-Nodes (24): HeadToHeadStandingView, .body, .cardFill, .debutMark, .debutNote, .header, .headerStroke, .isAhead (+16 more)
+Nodes (27): HeadToHeadStandingView, .body, .cardFill, .debutMark, .debutNote, .header, .headerStroke, .isAhead (+19 more)
 
 ### Community 45 - "OnlineMatchLink"
-Cohesion: 0.06
-Nodes (29): .activeMatch, .botIsThrowing, .holdingBotVisit, OnlineMatchLink, .canUndoCareerDart, CareerBackend, .isCareer, .publicMatchID (+21 more)
+Cohesion: 0.11
+Nodes (10): .activeMatch, .botIsThrowing, .holdingBotVisit, OnlineMatchLink, .canUndoCareerDart, CareerBackend, .isCareer, .publicMatchID (+2 more)
 
 ### Community 46 - "CareerText"
-Cohesion: 0.09
-Nodes (17): CalendarResponse, CareerText, CareerCalendarItem, .isMine, .month, CareerCalendarView, .body, .emptyText (+9 more)
+Cohesion: 0.07
+Nodes (24): CalendarResponse, CareerText, CareerCalendarItem, .isMine, .month, CareerCalendarView, .body, .emptyText (+16 more)
 
 ### Community 47 - "Int"
-Cohesion: 0.17
+Cohesion: 0.22
 Nodes (6): Match, .summary, .playConfig, .rulesSummary, .scorePadNumbers, .config
 
 ### Community 48 - "Checkout"
-Cohesion: 0.17
+Cohesion: 0.16
 Nodes (8): Checkout, AdviceCache, CacheKey, PathBox, RouteBox, SetupBox, SetupHint, straight
 
-### Community 49 - "BotChoice"
-Cohesion: 0.14
-Nodes (7): BotChoice, .isCustom, BotPickerTarget, FriendPickerTarget, .handicapCardSection, .openSeatTile, .rosterStep
+### Community 49 - "CareerCreateView"
+Cohesion: 0.15
+Nodes (8): CareerCreateView, .body, .rangeChooser, .statsSource, CareerHomeView, .body, .list, OpenCareer
 
-### Community 50 - "CommentaryCue"
-Cohesion: 0.08
-Nodes (21): ClipFilter, all, .id, missing, ready, .symbol, .title, CommentaryLibraryView (+13 more)
+### Community 50 - "ClipFilter"
+Cohesion: 0.29
+Nodes (7): ClipFilter, all, .id, missing, ready, .symbol, .title
 
 ### Community 51 - "RivalRow"
 Cohesion: 0.09
-Nodes (28): h2hStandingTint(), HeadToHeadDetailView, .body, .series, HeadToHeadListView, .body, .hubHero, .rivals (+20 more)
+Nodes (27): h2hStandingTint(), HeadToHeadDetailView, .body, .series, HeadToHeadListView, .body, .hubHero, .rivals (+19 more)
 
 ### Community 52 - "HistoryView"
-Cohesion: 0.08
-Nodes (23): CompareTable, czechCount(), HistoryDeleteTarget, .id, match, training, HistoryMonth, HistoryPressStyle (+15 more)
+Cohesion: 0.04
+Nodes (50): .title, HistoryDeleteTarget, .id, match, training, HistoryModeFilter, all, game (+42 more)
 
-### Community 54 - "TrainingGoal"
-Cohesion: 0.16
-Nodes (4): TrainingCoach, TrainingRecommendation, .id, TrainingRNG
+### Community 53 - "BotProfile"
+Cohesion: 0.20
+Nodes (3): BotCheckoutEngine, BotProfile, BotTargetSelector
 
 ### Community 55 - "VoiceScoreListener"
 Cohesion: 0.10
 Nodes (3): RecorderFinishProxy, VoiceScoreListener, .isListening
 
-### Community 56 - "OnlineSession"
-Cohesion: 0.05
-Nodes (31): DartiqoAPI, OnlineBoard, OnlineFailure, .errorDescription, OnlineInvite, .summary, OnlineLobby, OnlineLobbySettings (+23 more)
+### Community 56 - "OnlineMatch"
+Cohesion: 0.11
+Nodes (11): OnlineBoard, .thrownDarts, OnlineMatch, .isHost, .isLive, .isOpen, .isPublic, .you (+3 more)
 
 ### Community 57 - "BoardDetector"
 Cohesion: 0.08
-Nodes (18): BoardFrameAnalyzer, Double, Homography, LinearSolve, BoardDetection, .score, BoardDetector, Number (+10 more)
+Nodes (19): CoreImage, CoreVideo, BoardFrameAnalyzer, ChromaPlane, FrameSnapshot, LumaGrid, VisionPacket, BoardDetection (+11 more)
 
-### Community 58 - "Theme"
-Cohesion: 0.11
-Nodes (16): .body, Theme, .body, .body, .body, SetupStep, game, opening (+8 more)
+### Community 58 - "SetupStep"
+Cohesion: 0.22
+Nodes (6): SetupStep, game, opening, rules, .title, .matchSummary
 
 ### Community 59 - "HeadToHead"
-Cohesion: 0.09
-Nodes (22): H2HOutcome, draw, .id, loss, .short, .title, win, H2HSide (+14 more)
+Cohesion: 0.12
+Nodes (15): H2HSide, .hasNumbers, HeadToHead, .id, .lastMatch, .myWinRate, .played, .recordLine (+7 more)
 
 ### Community 60 - "BotPickerSheet"
-Cohesion: 0.13
-Nodes (13): BotPickerSheet, .adaptiveGuide, .averageText, .checkoutText, .confirmedChoice, .customDials, .heroSubtitle, .heroTitle (+5 more)
+Cohesion: 0.11
+Nodes (17): BotPickerSheet, .abilityCard, .adaptiveGuide, .averageText, .checkoutText, .confirmedChoice, .customDials, .heroSubtitle (+9 more)
 
 ### Community 61 - "ProfileZoom"
-Cohesion: 0.12
-Nodes (13): .body, .actions, .confirmBar, .dismissDrag, ProfileZoom, .fullRect, Source, card (+5 more)
+Cohesion: 0.08
+Nodes (20): .body, .actions, .confirmBar, .dismissDrag, ProfileZoom, .fullRect, Source, card (+12 more)
 
 ### Community 62 - "PlayerStatsView"
-Cohesion: 0.13
-Nodes (12): PlayerStats, .average, .decidingRate, .first9Average, .isEmpty, .winRate, PlayerStatsView, .body (+4 more)
+Cohesion: 0.12
+Nodes (14): PlayerStats, .average, .decidingRate, .first9Average, .isEmpty, MatchPoint, .winRate, PlayerStatsView (+6 more)
 
 ### Community 63 - "PlayTime"
-Cohesion: 0.15
-Nodes (18): PlayTime, .activeDays, .busiestDay, .perActiveDay, .perMatch, .total, PlayTimeCard, .body (+10 more)
+Cohesion: 0.20
+Nodes (10): .monthBars, PlayTimeDetailView, .body, .kindBreakdown, .longestList, .weekdayBreakdown, .weekdayRows, .window (+2 more)
 
 ### Community 64 - "CareerTournamentDetail"
-Cohesion: 0.12
-Nodes (12): CareerTournamentDetail, Qualification, Reference, CareerAvatar, .body, .hue, .initials, Array (+4 more)
+Cohesion: 0.15
+Nodes (8): CareerTournamentDetail, Qualification, Reference, Array, CareerMatchRow, .body, CareerTournamentView, .body
 
 ### Community 65 - "BoardCalibration"
-Cohesion: 0.07
-Nodes (19): BoardAnchors, .outers, BoardCalibration, .anchors, .cameraSpace, .draft, .isCalibrated, .isCameraMapped (+11 more)
+Cohesion: 0.08
+Nodes (16): BoardAnchors, .outers, BoardCalibration, .anchors, .cameraSpace, .draft, .isCalibrated, .isCameraMapped (+8 more)
 
 ### Community 66 - "GhostKind"
-Cohesion: 0.12
-Nodes (16): GhostKind, beatPB, best, .catalog, .category, .detail, .id, last (+8 more)
+Cohesion: 0.08
+Nodes (24): GhostCategory, day, form, .id, match, record, smart, .title (+16 more)
 
 ### Community 67 - "DoubleInsight"
+Cohesion: 0.07
+Nodes (23): DoubleInsight, .id, .label, .percentText, .rate, DoubleTraining, TargetSeriesStats, .goalReachable (+15 more)
+
+### Community 68 - "TapOrHoldControl"
+Cohesion: 0.11
+Nodes (6): TapOrHoldControl, Phase, dragged, held, pressing, TapOrHoldOverlay
+
+### Community 69 - "PushRegistrar"
 Cohesion: 0.09
-Nodes (18): DoubleInsight, .id, .label, .percentText, .rate, DoubleTraining, TargetSeriesStats, .goalReachable (+10 more)
+Nodes (5): Notification.Name, PushRegistrar, FirebaseCore, FirebaseMessaging, UserNotifications
 
 ### Community 70 - "Decodable"
-Cohesion: 0.10
-Nodes (45): AbilityPreview, MatchResponse, StateResponse, CareerCreated, Outcome, .isWin, CareerMatch, .finished (+37 more)
-
-### Community 71 - "Dartiqo"
-Cohesion: 0.16
-Nodes (4): Dartiqo, DartiqoTests, Testing, XCTest
+Cohesion: 0.07
+Nodes (67): AbilityPreview, AchievementsResponse, ListResponse, MatchResponse, StateResponse, CareerCreated, Outcome, .isWin (+59 more)
 
 ### Community 72 - "DecidingLegStarterView"
-Cohesion: 0.11
-Nodes (15): DecidingLegStarterView, .body, Choice, bull, .id, matchOpener, pick, random (+7 more)
-
-### Community 73 - "CelebrationFillGIF"
-Cohesion: 0.17
-Nodes (5): CelebrationFillGIF, Coordinator, OneEightyCelebrationOverlay, .body, ImageIO
+Cohesion: 0.07
+Nodes (26): Avatar, .body, Theme, DecidingLegStarterView, .body, Choice, bull, .id (+18 more)
 
 ### Community 74 - "CheckoutStats"
-Cohesion: 0.08
-Nodes (21): CheckoutStats, .average, .bestDouble, .comparableDoubles, .favourite, .hasData, .highest, .isComparisonReliable (+13 more)
+Cohesion: 0.11
+Nodes (17): CheckoutStats, .average, .bestDouble, .comparableDoubles, .favourite, .hasData, .highest, .isComparisonReliable (+9 more)
 
-### Community 75 - "Int"
-Cohesion: 0.09
-Nodes (5): BoardDetailSelection, .id, MatchColors, .matchCovers, .progressSheet
+### Community 75 - "View"
+Cohesion: 0.05
+Nodes (27): MatchColors, MatchView, .appIsActive, .botTaskKey, .ceremonyChromeGap, .clockRuns, .correctionPresented, .dartEditPresented (+19 more)
 
 ### Community 76 - "ClassicTrainingSetupView"
-Cohesion: 0.19
-Nodes (9): ClassicTrainingSetupView, .body, .descent, .hero, ClassicTrainingSpec, TrainingSettingCard, .body, TrainingStartBar (+1 more)
+Cohesion: 0.12
+Nodes (16): ClassicTrainingSetupView, .body, .descent, .hero, ClassicTrainingSpec, Setting, accuracy, checkoutHint (+8 more)
 
 ### Community 79 - "Coordinator"
-Cohesion: 0.18
+Cohesion: 0.16
 Nodes (4): ContactPicker, Coordinator, Draft, ImportedContact
 
 ### Community 80 - "HeadToHeadPregameView"
 Cohesion: 0.10
 Nodes (15): HeadToHeadPregameView, .accessibilityLabel, .body, .bottomBar, .debutBand, .debutLayout, .duration, .faces (+7 more)
 
-### Community 81 - "MatchScoreBanner"
-Cohesion: 0.43
-Nodes (5): .detailHero, MatchScoreBanner, .body, .tint, outcome()
+### Community 81 - "Transaction"
+Cohesion: 0.15
+Nodes (4): Transaction, .id, TrainingStartBar, .body
 
 ### Community 83 - "DartSample"
-Cohesion: 0.11
+Cohesion: 0.12
 Nodes (8): CoreGraphics, DartLearning, DartSample, .cameraAccuracy, CalibrationDemo, Frame, .isOn, simd
 
-### Community 84 - "OnlineRules"
-Cohesion: 0.13
-Nodes (16): ClockStyle, any, .id, .title, .rules, .playRules, .playRules, OnlineRuleChip (+8 more)
+### Community 84 - "OnlineHomeView"
+Cohesion: 0.11
+Nodes (14): OnlineLobby, .playRules, .playRules, OnlineHomeView, .body, .hall, .hallMenu, .lobbyList (+6 more)
 
 ### Community 85 - "FriendEditView"
 Cohesion: 0.10
-Nodes (17): Contacts, ContactsUI, FriendCreateView, .body, .canSave, Field, email, name (+9 more)
+Nodes (18): Contacts, ContactsUI, fetchedAvatar(), FriendCreateView, .body, .canSave, Field, email (+10 more)
 
 ### Community 86 - "GhostKind"
-Cohesion: 0.10
-Nodes (15): GhostInfoSheet, .body, .intro, GhostPickerSheet, .body, .canConfirm, .catalogOffers, .confirmBar (+7 more)
+Cohesion: 0.11
+Nodes (14): GhostInfoSheet, .body, .intro, GhostPickerSheet, .body, .canConfirm, .catalogOffers, .confirmBar (+6 more)
 
 ### Community 87 - "ContributionGrid"
-Cohesion: 0.15
-Nodes (12): MatchPoint, Components, ContributionCell, .id, ContributionGrid, ContributionWeek, Day, .id (+4 more)
+Cohesion: 0.16
+Nodes (17): PlayTime, .activeDays, .busiestDay, Components, ContributionCell, .id, ContributionGrid, ContributionWeek (+9 more)
 
 ### Community 88 - "BullOffView"
 Cohesion: 0.16
 Nodes (15): bots, BullOffView, .body, .current, .header, .headline, .humanTurn, .pending (+7 more)
 
-### Community 89 - "Opening"
-Cohesion: 0.15
-Nodes (11): Opening, bull, .id, pick, random, OpeningInfoSheet, .body, .rules (+3 more)
+### Community 89 - "TrainingGoal"
+Cohesion: 0.16
+Nodes (11): TrainingPlans, TrainingGoal, average, checkouts, complete, consistency, doubles, .id (+3 more)
 
 ### Community 90 - "OnlineRoomView"
-Cohesion: 0.10
+Cohesion: 0.09
 Nodes (10): LobbyPanel, OnlineLiveMatch, .body, OnlineRoomView, .body, .leaveAction, .leaveTitle, .lobbyChrome (+2 more)
 
-### Community 91 - ".adoptLocalServer"
-Cohesion: 0.22
-Nodes (3): ServerConfig, LocalServerDiscovery, .parts
+### Community 92 - "OptionSwitcher"
+Cohesion: 0.18
+Nodes (13): OptionSwitcher, .body, .chips, .clockGroup, .countUpGroup, .cricketNumbersGroup, .cricketScoringGroup, .inGroup (+5 more)
 
 ### Community 93 - "LiveMatchState"
-Cohesion: 0.18
-Nodes (6): LiveMatchState, PlayerLine, VisitLine, LiveMatchSync, Job, LiveMatchStateTests
+Cohesion: 0.12
+Nodes (15): LiveMatchState, PlayerLine, VisitLine, LiveMatchSync, Job, Array, MatchUpload, Bot (+7 more)
 
 ### Community 95 - "MatchCompletionLedger"
 Cohesion: 0.15
-Nodes (10): MatchCompletionLedger, .abandoned, .completed, .decided, Entry, .percent, .snapshot, MatchCompletionOutcome (+2 more)
+Nodes (12): MatchCompletionLedger, .abandoned, .completed, .decided, Entry, .percent, .snapshot, MatchCompletionOutcome (+4 more)
 
 ### Community 96 - "TrainingXPBreakdown"
-Cohesion: 0.16
+Cohesion: 0.20
 Nodes (8): TrainingRewards, TrainingStreaks, TrainingXPBreakdown, .hasAward, .total, TrainingXPLine, .signedText, .trainingStreak
 
 ### Community 98 - "DirectoryPerson"
-Cohesion: 0.22
+Cohesion: 0.26
 Nodes (6): DirectoryPerson, .fullName, FriendFindView, .body, .localHits, .ready
 
 ### Community 99 - "Commentator"
-Cohesion: 0.11
-Nodes (17): Commentator, custom, .id, system, .title, .body, CommentaryCopy, CommentaryStudioLink (+9 more)
+Cohesion: 0.10
+Nodes (17): .body, CommentaryCopy, CommentaryStudioLink, .body, .count, .fraction, .total, CommentatorOptionRow (+9 more)
 
-### Community 100 - "ThrowRow"
-Cohesion: 0.18
-Nodes (14): czechWord(), DartTile, .body, .tileFill, ThrowRow, .body, .darts, .isOpen (+6 more)
+### Community 100 - "CareerRankingPage"
+Cohesion: 0.23
+Nodes (10): CareerRankingPage, Row, .id, .movement, CareerMovement, .body, CareerRankingRow, .body (+2 more)
 
 ### Community 101 - "MatchLiveActivityWidget.swift"
 Cohesion: 0.15
@@ -630,40 +613,40 @@ Cohesion: 0.20
 Nodes (8): MatchTabAccessory, .accessibilityLabel, .body, .detail, .inline, .liveScore, .matchup, .scoreText
 
 ### Community 103 - "RivalKey"
-Cohesion: 0.19
+Cohesion: 0.20
 Nodes (3): RivalKey, .id, HeadToHeadTests
 
 ### Community 104 - "DateRangeSheet"
-Cohesion: 0.16
-Nodes (9): DateRangeSheet, .body, .calendarCard, .dayCount, .monthCells, .presets, .summary, .today (+1 more)
+Cohesion: 0.17
+Nodes (8): DateRangeSheet, .body, .calendarCard, .dayCount, .presets, .summary, .today, .weekdaySymbols
 
-### Community 105 - "MatchUpload"
-Cohesion: 0.38
-Nodes (9): MatchUpload, Bot, Config, DartLine, Final, Ghost, Handicap, PlayerLine (+1 more)
+### Community 105 - "TrainingCatalog"
+Cohesion: 0.19
+Nodes (7): TrainingCatalog, .showcase, .showcaseGames, TrainingShelf, .definitions, .dailyPool, .soloTrainingIDs
 
 ### Community 106 - "FriendRecordView"
-Cohesion: 0.10
-Nodes (16): FriendBanner, .body, FriendCardModifier, .radius, FriendPersonRow, .body, FriendRecordView, .body (+8 more)
+Cohesion: 0.13
+Nodes (11): FriendBanner, .body, FriendCardModifier, .radius, .notices, FriendRecordView, .body, .name (+3 more)
 
-### Community 107 - "Avatar"
-Cohesion: 0.20
-Nodes (11): Avatar, .header, .body, .body, .body, .playerStrip, MatchScoreline, .body (+3 more)
+### Community 107 - ".pauseHero"
+Cohesion: 0.19
+Nodes (3): CeremonyFade, .matchCovers, .pauseCoverPresented
 
 ### Community 109 - "AvatarPicker"
-Cohesion: 0.08
-Nodes (21): AvatarArtwork, AvatarFace, .body, AvatarMorph, .animatableData, .body, AvatarOption, Kind (+13 more)
+Cohesion: 0.24
+Nodes (7): AvatarOption, AvatarPicker, .body, .index, .options, .selected, .startIndex
 
 ### Community 110 - ".feedback"
 Cohesion: 0.10
-Nodes (18): CommentaryRecordView, .body, .canPlay, .clockText, .cueHeader, .micButton, .micCaption, .owner (+10 more)
+Nodes (18): samples, CommentaryRecordView, .body, .canPlay, .clockText, .cueHeader, .micButton, .micCaption (+10 more)
 
 ### Community 111 - "Int"
 Cohesion: 0.16
 Nodes (10): DuelBoard, .body, MatchActivityAttributes, MatchActivityAttributes.ContentState, .activeScore, .headline, .isDuel, ScoreCard (+2 more)
 
-### Community 112 - "ProfileZoomPlacement"
-Cohesion: 0.23
-Nodes (5): ProfileZoomCard, .body, ProfileZoomClip, ProfileZoomPlacement, .animatableData
+### Community 112 - "VoiceScoreListener.swift"
+Cohesion: 0.22
+Nodes (7): AVFoundation, VoiceListenError, activationFailed, .errorDescription, recognizerUnavailable, recordFailed, Speech
 
 ### Community 113 - "LoginView.swift"
 Cohesion: 0.08
@@ -674,8 +657,8 @@ Cohesion: 0.11
 Nodes (18): CodingKeys, anchors, calibratedAt, camera, cameraAspect, center, homography, isManual (+10 more)
 
 ### Community 115 - "AverageScope"
-Cohesion: 0.20
-Nodes (10): AverageScope, both, .detail, hidden, .id, leg, match, perLeg (+2 more)
+Cohesion: 0.09
+Nodes (22): AverageScope, both, .detail, hidden, .id, leg, match, perLeg (+14 more)
 
 ### Community 116 - "AppIconPicker"
 Cohesion: 0.19
@@ -685,61 +668,69 @@ Nodes (15): AppIconPicker, .body, .dots, .icons, .selected, .status, DartiqoIcon
 Cohesion: 0.15
 Nodes (11): DartiqoAbout, .mailURL, .shortVersion, .version, FooterPressStyle, MakersNoteView, .body, .portrait (+3 more)
 
-### Community 118 - "HistoryResultFilter"
-Cohesion: 0.14
-Nodes (15): HistoryResultFilter, all, .id, losses, .symbol, wins, LegChips, .body (+7 more)
+### Community 118 - "CodingKeys"
+Cohesion: 0.22
+Nodes (9): CodingKeys, doubleIn, format, legsToWin, mode, options, outRule, setsToWin (+1 more)
 
 ### Community 119 - "MatchLiveActivityViews.swift"
 Cohesion: 0.19
 Nodes (14): HintRoute, .body, LiveBadge, .body, .style, MatchFooter, .body, MatchLockScreenView (+6 more)
 
-### Community 120 - "HomeView.swift"
-Cohesion: 0.14
-Nodes (18): AnimatedLogo, .body, FeaturePreview, .body, HomeCell, .body, HomeRing, .body (+10 more)
+### Community 120 - ".tapHaptic"
+Cohesion: 0.19
+Nodes (12): .body, HomeView, .actionGrid, .averageText, .body, .completionText, .profileRow, .streakToolbarButton (+4 more)
 
 ### Community 121 - "ScoreEntryError"
-Cohesion: 0.11
-Nodes (18): ScoreEntryError, .errorDescription, finish, impossible, invalidBust, unsupported, useBust, GameError (+10 more)
+Cohesion: 0.12
+Nodes (15): ScoreEntryError, .errorDescription, finish, impossible, invalidBust, unsupported, useBust, GameError (+7 more)
 
 ### Community 122 - "ProfileSummary"
-Cohesion: 0.18
-Nodes (13): TrainingAchievements, Milestone, .id, MilestonesView, .body, ProfileGroup, .body, .body (+5 more)
+Cohesion: 0.15
+Nodes (18): Milestone, .id, MilestonesView, .body, ProfileCardButtonStyle, ProfileChrome, ProfileGroup, .body (+10 more)
 
 ### Community 123 - "InactivityLockTests"
-Cohesion: 0.21
-Nodes (3): .lockGrace, InactivityLock, InactivityLockTests
+Cohesion: 0.11
+Nodes (11): RootView, .body, .contentReady, .guestBound, .hidesContentInBackground, .needsBiometricGate, .lockGrace, InactivityLock (+3 more)
 
 ### Community 124 - "TrainingSetupView"
-Cohesion: 0.21
-Nodes (5): TrainingSetupView, .body, .cricketDefaults, .ghost, .options
+Cohesion: 0.29
+Nodes (4): TrainingSetupView, .cricketDefaults, .ghost, .options
 
-### Community 126 - "ZoomableDartboard"
-Cohesion: 0.27
-Nodes (6): ScoreboardBottomCutout, .animatableData, ZoomableDartboard, .body, .controls, .stride
+### Community 125 - "Probe"
+Cohesion: 0.12
+Nodes (3): LocalServerDiscovery, Probe, Network
+
+### Community 126 - "TrainingFeedback"
+Cohesion: 0.22
+Nodes (9): TrainingFeedback, advance, bust, checkout, halved, hit, life, miss (+1 more)
 
 ### Community 127 - "SettingsView.swift"
 Cohesion: 0.05
-Nodes (52): CalibrationPage, .body, .calibration, .mapped, .statusCard, CalibrationSettingsSection, .body, CommentatorPage (+44 more)
+Nodes (57): Commentator, custom, .id, system, .title, CalibrationPage, .body, .calibration (+49 more)
 
 ### Community 129 - "GameMode"
-Cohesion: 0.09
-Nodes (16): GameMode, aroundClock, countUp, cricket, .detail, .id, .shortTitle, .symbol (+8 more)
+Cohesion: 0.17
+Nodes (11): GameMode, aroundClock, countUp, cricket, .detail, .id, .shortTitle, .symbol (+3 more)
+
+### Community 130 - ".custom"
+Cohesion: 0.18
+Nodes (4): BotDifficulty, Blend, BotThrowModel, .shownLevel
 
 ### Community 131 - "LobbyCard"
-Cohesion: 0.29
-Nodes (6): HomeHeroBackground, .body, .actionGrid, .wideCards, LobbyCard, .body
+Cohesion: 0.23
+Nodes (7): AnimatedLogo, .body, HomeHeroBackground, .body, .wideCards, LobbyCard, .body
 
-### Community 132 - "PlayerStatsSheetController"
-Cohesion: 0.19
-Nodes (4): PlayerStatsSheetController, PlayerStatsSheetLock, PopGestureLock, Controller
+### Community 133 - "CheckoutStatsView"
+Cohesion: 0.39
+Nodes (3): CheckoutStatsView, .body, .header
 
 ### Community 134 - "LaunchView"
 Cohesion: 0.11
 Nodes (9): LaunchDust, Grain, LaunchIcon, .body, LaunchPreview, .body, LaunchView, .body (+1 more)
 
 ### Community 135 - "HistoryRowPlace"
-Cohesion: 0.15
-Nodes (7): HistoryCardStyle, HistoryGroupRowStyle, HistoryHeroStyle, HistoryRowPlace, .isFirst, .isLast, .shape
+Cohesion: 0.17
+Nodes (6): HistoryCardStyle, HistoryGroupRowStyle, HistoryRowPlace, .isFirst, .isLast, .shape
 
 ### Community 136 - "ContentState"
 Cohesion: 0.16
@@ -750,36 +741,32 @@ Cohesion: 0.30
 Nodes (4): AdaptiveBotEngine, LegSample, AdaptiveReading, .adaptiveReading
 
 ### Community 138 - "OnlineHistoryRecord"
-Cohesion: 0.23
+Cohesion: 0.26
 Nodes (3): OnlineHistoryRecord, Person, Turn
 
-### Community 139 - "VisitDetailView"
-Cohesion: 0.23
-Nodes (6): VisitDetailView, .body, .index, .player, .round, VisitLogPreview
-
-### Community 140 - "CompareRow"
-Cohesion: 0.30
-Nodes (7): CompareRow, .id, .leader, .split, DuelCard, .body, .meta
+### Community 140 - "AvatarFace"
+Cohesion: 0.36
+Nodes (4): AvatarArtwork, AvatarFace, .body, .content
 
 ### Community 141 - "PlayTimeActivityCalendar"
-Cohesion: 0.21
-Nodes (8): HeatmapView, .body, PlayTimeActivityCalendar, .body, .monthBars, MonthGroup, .visibleHint, .yearMonthTotals
+Cohesion: 0.40
+Nodes (4): PlayTimeActivityCalendar, .body, MonthGroup, .visibleHint
 
-### Community 142 - "GameConfig"
-Cohesion: 0.10
-Nodes (14): GameConfig, handicaps, .hasHandicap, .lengthDetail, .lengthLine, .playsSets, .settings, .shownLegs (+6 more)
+### Community 142 - "CodingKeys"
+Cohesion: 0.29
+Nodes (6): CodingKeys, invites, lobbies, lobbyInvites, match, message
 
 ### Community 143 - "CodingKeys"
-Cohesion: 0.08
-Nodes (25): CodingKeys, doubleIn, format, legsToWin, mode, options, outRule, setsToWin (+17 more)
+Cohesion: 0.20
+Nodes (10): CodingKeys, email, first, id, last, matchCompletion, photo, profileRevision (+2 more)
 
 ### Community 144 - "BotLevel"
-Cohesion: 0.17
+Cohesion: 0.15
 Nodes (12): BotLevel, .averageHigh, .averageLow, .checkoutHigh, .checkoutLow, .checkoutText, .maxVisitText, .oneEightiesPerLeg (+4 more)
 
-### Community 145 - "RootView"
-Cohesion: 0.12
-Nodes (14): EnvironmentValues, MainTabView, .body, RootView, .body, .content, .contentReady, .guestBound (+6 more)
+### Community 146 - "String"
+Cohesion: 0.13
+Nodes (10): VoiceScoreCommand, bust, darts, total, VoiceScoreParser, String, .nilIfEmpty, ProfileSectionHeader (+2 more)
 
 ### Community 147 - "PlayTimeLabel"
 Cohesion: 0.18
@@ -790,96 +777,100 @@ Cohesion: 0.16
 Nodes (7): .preview, PreviewSupport, .isXcodePreview, .sampleHeadToHead, .sampleMatch, .sampleTraining, View
 
 ### Community 149 - "Theme.swift"
-Cohesion: 0.16
-Nodes (8): DartboardArt, .body, EmptyCard, .body, StatTile, .body, Surface, View
+Cohesion: 0.14
+Nodes (11): DartboardArt, .body, EmptyCard, .body, Eyebrow, .body, StatTile, .body (+3 more)
 
 ### Community 150 - ".tasks"
-Cohesion: 0.19
-Nodes (10): DailyChallengeSheet, .body, .dailyToolbarButton, TrainingCategory, .tileColors, TrainingDaily, TrainingDailyTask, .id (+2 more)
+Cohesion: 0.23
+Nodes (9): DailyChallengeSheet, .body, HomeCell, .body, .dailyToolbarButton, .moreGroup, TrainingDaily, TrainingDailyTask (+1 more)
 
 ### Community 151 - "SwiftUI"
-Cohesion: 0.08
-Nodes (15): ActivityKit, AVFoundation, Combine, BotThrowModel, Array, Notification.Name, TrainingColors, .resultXPBanner (+7 more)
+Cohesion: 0.16
+Nodes (8): Combine, EnvironmentValues, OneEightyCelebration, TrainingColors, .resultXPBanner, ImageIO, SwiftUI, UIKit
 
 ### Community 152 - "FriendPickerSheet"
 Cohesion: 0.35
 Nodes (5): .asPicked, FriendPickerSheet, .body, .full, PickedFriend
 
 ### Community 154 - "Match"
-Cohesion: 0.09
-Nodes (7): Match, .dartLimitRounds, Match, .currentDarts, .liveProjection, ScoringRules, VisitOutcome
+Cohesion: 0.06
+Nodes (10): ActivityKit, BotStatistics, Match, .dartLimitRounds, Match, .currentDarts, .liveProjection, ScoringRules (+2 more)
 
 ### Community 155 - "Kind"
-Cohesion: 0.22
-Nodes (9): Kind, .detail, friends, .id, online, .symbol, .title, training (+1 more)
+Cohesion: 0.13
+Nodes (11): Kind, .detail, friends, .id, online, .symbol, .title, training (+3 more)
 
 ### Community 156 - "SwiftUI"
-Cohesion: 0.06
-Nodes (22): DartiqoApp, AppSection, games, home, play, training, DartiqoPersonHit, JSONDocument (+14 more)
+Cohesion: 0.07
+Nodes (20): AppSection, games, home, play, training, DartiqoPersonHit, JSONDocument, .readableContentTypes (+12 more)
 
-### Community 157 - "TrainingInfoSheet"
+### Community 157 - "H2HOutcome"
 Cohesion: 0.29
-Nodes (10): AVKit, TrainingClipPage, TrainingDemoBeat, TrainingInfoSheet, .animationPage, .body, .lesson, .shown (+2 more)
+Nodes (7): H2HOutcome, draw, .id, loss, .short, .title, win
 
 ### Community 158 - "HomeHero"
-Cohesion: 0.21
-Nodes (10): CountingNumber, .animatableData, .body, HomeDots, .body, HomeHero, .body, .statsPanel (+2 more)
+Cohesion: 0.14
+Nodes (17): CountingNumber, .animatableData, .body, FeaturePreview, .body, HomeDots, .body, HomeHero (+9 more)
 
 ### Community 159 - "QuickPlaySheet"
-Cohesion: 0.23
+Cohesion: 0.21
 Nodes (6): HomeActivityCard, .body, QuickPlayOption, QuickPlaySheet, .body, .options
 
-### Community 160 - "Color"
-Cohesion: 0.29
-Nodes (7): DartChip, .body, .tint, scoreBandColor(), VisitRowView, .scoreColor, .tag
+### Community 160 - "Status"
+Cohesion: 0.33
+Nodes (6): Status, denied, idle, ready, requesting, unavailable
 
 ### Community 161 - "ProfileBadge"
-Cohesion: 0.26
-Nodes (9): ProfileBadge, .body, .initials, ProfileBadgeRays, .body, ProfileGlassBadge, .body, ProfilePhoto (+1 more)
+Cohesion: 0.22
+Nodes (10): AvatarPressStyle, ProfileBadge, .body, .initials, ProfileBadgeRays, .body, ProfileGlassBadge, .body (+2 more)
+
+### Community 162 - "AvatarMorph"
+Cohesion: 0.47
+Nodes (3): AvatarMorph, .animatableData, .body
 
 ### Community 163 - "StatsPeriod"
 Cohesion: 0.15
 Nodes (12): StatsPeriod, all, custom, .id, month, quarter, .symbol, .title (+4 more)
 
-### Community 164 - "HistoryModeFilter"
-Cohesion: 0.18
-Nodes (11): .title, HistoryModeFilter, all, game, .id, .isTraining, .menuTitle, .symbol (+3 more)
-
-### Community 165 - "ButtonStyle"
-Cohesion: 0.20
-Nodes (4): HomePressStyle, HomeRowPressStyle, TrainingRowPressStyle, TrainingTilePressStyle
+### Community 164 - "Kind"
+Cohesion: 0.40
+Nodes (5): Kind, gallery, initials, photo, symbol
 
 ### Community 166 - "StreakSheet"
-Cohesion: 0.17
-Nodes (12): .dateText, .streakToolbarButton, StreakDay, .id, StreakSheet, .body, .days, .hero (+4 more)
+Cohesion: 0.24
+Nodes (8): .dateText, StreakDay, .id, StreakSheet, .body, .days, .streak, .todayDone
+
+### Community 167 - "ShakeView"
+Cohesion: 0.21
+Nodes (3): ShakeDetector, ShakeView, .canBecomeFirstResponder
 
 ### Community 168 - "CommentaryCue"
 Cohesion: 0.08
-Nodes (17): CommentaryCue, .all, bust, celebration180, checkout, .detail, .id, matchStart (+9 more)
+Nodes (25): CommentaryCue, .all, bust, celebration180, checkout, .detail, .id, matchStart (+17 more)
 
-### Community 169 - "OnlineJoinView"
-Cohesion: 0.20
-Nodes (5): OnlineJoinView, .body, .codeField, .complete, .joinBar
-
-### Community 170 - "Phase"
-Cohesion: 0.50
-Nodes (4): Phase, dragged, held, pressing
+### Community 169 - "OnlineSession"
+Cohesion: 0.11
+Nodes (9): OnlineLobbySettings, .invitesSection, OnlineJoinView, .body, .codeField, .complete, .joinBar, OnlineSession (+1 more)
 
 ### Community 171 - "LogoutConfirmation"
-Cohesion: 0.25
+Cohesion: 0.23
 Nodes (4): AccountView, .body, LogoutConfirmation, View
 
 ### Community 173 - "Equatable"
-Cohesion: 0.06
-Nodes (37): MatchCompletionSnapshot, .decided, SeatDraft, .ghostSeat, AimTally, .id, .rate, TrainingPhase (+29 more)
+Cohesion: 0.08
+Nodes (20): AccountUser, .fullName, AccountXP, APIError, badServer, .errorDescription, network, server (+12 more)
 
 ### Community 174 - ".chart"
-Cohesion: 0.23
-Nodes (8): TrainingChartsView, .body, .points, TrainingDayPoint, .id, TrainingPlanView, .body, .form
+Cohesion: 0.43
+Nodes (5): TrainingChartsView, .body, .points, TrainingDayPoint, .id
+
+### Community 175 - "PlayerStatsView.swift"
+Cohesion: 0.19
+Nodes (8): Charts, BlockLabelStyle, HeatmapView, .body, .playTime, PlayTimeCard, .body, playTimeFact()
 
 ### Community 176 - "MatchDetailPage"
-Cohesion: 0.15
-Nodes (12): HistoryOrder, .id, newest, oldest, .symbol, .title, MatchDetailPage, board (+4 more)
+Cohesion: 0.33
+Nodes (6): MatchDetailPage, board, .id, overview, stats, .title
 
 ### Community 177 - "CodingKeys"
 Cohesion: 0.18
@@ -890,112 +881,80 @@ Cohesion: 0.24
 Nodes (8): LiveBackground, .body, LivePalette, .body, MatchSmallView, .body, MatchStatus, .body
 
 ### Community 179 - "RivalSummary"
-Cohesion: 0.40
-Nodes (4): ProfileHeadToHeadCard, .body, .total, RivalSummary
+Cohesion: 0.29
+Nodes (5): ProfileHeadToHeadCard, .body, .total, ProfilePhoto, RivalSummary
 
 ### Community 180 - "SettingsView"
 Cohesion: 0.20
 Nodes (7): SettingsView, .accountValue, .appearanceTitle, .calibrationValue, .graceTitle, .lockGraceSelection, .profile
 
 ### Community 181 - "Level"
-Cohesion: 0.20
-Nodes (9): .averageText, .tuning, Level, .horizontalDispersion, .id, .singleSigma, .verticalDispersion, .abilityCard (+1 more)
+Cohesion: 0.25
+Nodes (8): .averageText, .tuning, Level, .horizontalDispersion, .id, .singleSigma, .verticalDispersion, .body
 
 ### Community 182 - "MatchSettingsSheet"
 Cohesion: 0.27
 Nodes (5): MatchSettingsSheet, .averageSection, .extraNumbersSection, .scope, .settingsSheet
 
 ### Community 184 - "ProfileView"
-Cohesion: 0.28
-Nodes (5): ProfileHero, .memberSince, ProfileRows, ProfileView, .body
+Cohesion: 0.16
+Nodes (11): ProfileHero, .memberSince, ProfileHeroBackground, .body, .glow, ProfileInfoRow, .body, ProfileRowLabel (+3 more)
 
 ### Community 185 - "MatchLiveActivityWidget"
 Cohesion: 0.22
 Nodes (4): DartiqoLiveActivityBundle, .body, MatchLiveActivityWidget, WidgetKit
 
-### Community 186 - "GhostCategory"
-Cohesion: 0.25
-Nodes (8): GhostCategory, day, form, .id, match, record, smart, .title
-
 ### Community 187 - "CodingKeys"
-Cohesion: 0.25
+Cohesion: 0.18
 Nodes (8): CodingKeys, clockTarget, legs, marks, opened, points, remaining, rounds
 
-### Community 188 - "MatchDisplay"
-Cohesion: 0.25
-Nodes (7): MatchDisplay, .bestVisit, .dartCount, .first9, .lastVisit, .scope, .showsExtraNumbers
-
-### Community 189 - "ProfileCardButtonStyle"
-Cohesion: 0.25
-Nodes (4): AvatarPressStyle, ProfileCardButtonStyle, .body, ProfileRowButtonStyle
-
-### Community 191 - "ProfileView.swift"
-Cohesion: 0.15
-Nodes (16): FriendFace, .body, .tint, ProfileChrome, ProfileDotGrid, .body, ProfileDotTile, ProfileHeroBackground (+8 more)
+### Community 191 - "ProfileDotPulse"
+Cohesion: 0.16
+Nodes (8): FriendFace, .body, .tint, ProfileDotGrid, .body, ProfileDotPulse, .body, ProfileDotTile
 
 ### Community 192 - "ProfileFriendsCard"
-Cohesion: 0.46
-Nodes (3): ProfileFriendsCard, .body, .empty
-
-### Community 194 - "TrainingClipPlayer"
-Cohesion: 0.33
-Nodes (4): TrainingClip, .body, TrainingClipPlayer, .body
+Cohesion: 0.39
+Nodes (4): .yearMonthTotals, ProfileFriendsCard, .body, .empty
 
 ### Community 195 - "CaseIterable"
-Cohesion: 0.29
-Nodes (6): Filter, all, .id, mine, played, upcoming
+Cohesion: 0.05
+Nodes (37): TrainingCategory, accuracy, adaptive, checkout, daily, doubles, endurance, .id (+29 more)
 
 ### Community 196 - "Phase"
 Cohesion: 0.29
 Nodes (7): Phase, askingPermission, idle, listening, preparing, recognizing, unavailable
 
 ### Community 197 - "BotPortrait"
-Cohesion: 0.17
-Nodes (8): .hero, .modeBar, .readingSummary, .roster, BotPortrait, .body, .corner, .info
-
-### Community 198 - "Mode"
 Cohesion: 0.29
-Nodes (7): Mode, adaptive, custom, .id, roster, .symbol, .title
-
-### Community 200 - "Setting"
-Cohesion: 0.29
-Nodes (7): Setting, accuracy, checkoutHint, descent, level, rounds, target
-
-### Community 202 - "MatchOptions.swift"
-Cohesion: 0.33
-Nodes (5): EntryStyle, darts, .id, .title, total
-
-### Community 203 - "VoiceScoreCommand"
-Cohesion: 0.33
-Nodes (4): VoiceScoreCommand, bust, darts, total
+Nodes (5): .hero, BotPortrait, .body, .corner, .info
 
 ### Community 207 - "GameOutcome"
-Cohesion: 0.09
-Nodes (24): GameOutcome, .badgeSymbol, .color, draw, .ink, loss, .onFill, practice (+16 more)
+Cohesion: 0.06
+Nodes (40): GameOutcome, .badgeSymbol, .color, draw, .ink, loss, .onFill, practice (+32 more)
 
 ### Community 213 - "MatchScoreboard"
 Cohesion: 0.50
 Nodes (4): MatchScoreboard, .accessibility, .body, .caption
 
 ## Knowledge Gaps
-- **1080 isolated node(s):** `.divider`, `.body`, `.tileColors`, `.id`, `.appIsActive` (+1075 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1462 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **27 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **1081 isolated node(s):** `target`, `accuracy`, `level`, `checkoutHint`, `descent` (+1076 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1461 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **20 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `String` connect `String` to `TrainingCenterView`, `MatchView`, `AppStore`, `Dart`, `SegmentRoseChart`, `Identifiable`, `SetupView`, `CareerStore`, `NormPoint`, `GhostOffer`, `TrainingRun`, `FriendLink`, `ManualScorePad`, `DartWatch`, `ScoringSurface`, `Int`, `BotPlayingStyle`, `Bool`, `BoardCalibrationTests`, `VisitLog`, `View`, `CareerOverviewView.swift`, `DartiqoAccount`, `MatchDetailView`, `BoardTrack`, `TrainingPlayView`, `CareerMoneyView`, `CareerMatchResult`, `SetupView.swift`, `View`, `TrainingHomeView`, `TrainingKind`, `Aim`, `StatsView.swift`, `LegCeremonyView`, `.make`, `Visit`, `.award`, `SetupDraft`, `HeadToHeadStandingView`, `OnlineMatchLink`, `CareerText`, `Int`, `Checkout`, `BotChoice`, `CommentaryCue`, `RivalRow`, `HistoryView`, `BotProfile`, `TrainingGoal`, `VoiceScoreListener`, `OnlineSession`, `Theme`, `HeadToHead`, `BotPickerSheet`, `PlayerStatsView`, `PlayTime`, `CareerTournamentDetail`, `BoardCalibration`, `GhostKind`, `DoubleInsight`, `PushRegistrar`, `Decodable`, `DecidingLegStarterView`, `CelebrationFillGIF`, `CheckoutStats`, `Int`, `ClassicTrainingSetupView`, `CommentaryTakeRecorder`, `.data`, `Coordinator`, `HeadToHeadPregameView`, `Profile`, `OnlineRules`, `GhostKind`, `ContributionGrid`, `BullOffView`, `Opening`, `OnlineRoomView`, `.adoptLocalServer`, `.shouldPlay`, `LiveMatchState`, `MatchCompletionLedger`, `TrainingXPBreakdown`, `MatchLiveActivity`, `DirectoryPerson`, `Commentator`, `ThrowRow`, `MatchLiveActivityWidget.swift`, `MatchTabAccessory`, `RivalKey`, `DateRangeSheet`, `MatchUpload`, `FriendRecordView`, `Avatar`, `.body`, `AvatarPicker`, `.feedback`, `Int`, `LoginView.swift`, `CodingKeys`, `AverageScope`, `AppIconPicker`, `MakersNoteView.swift`, `HistoryResultFilter`, `MatchLiveActivityViews.swift`, `HomeView.swift`, `ScoreEntryError`, `ProfileSummary`, `TrainingSetupView`, `Probe`, `SettingsView.swift`, `CommentaryLibrary`, `GameMode`, `LobbyCard`, `Bool`, `ContentState`, `OnlineHistoryRecord`, `VisitDetailView`, `CompareRow`, `PlayTimeActivityCalendar`, `GameConfig`, `CodingKeys`, `BotLevel`, `VoiceScoreParser`, `PlayTimeLabel`, `Theme.swift`, `.tasks`, `FriendPickerSheet`, `Kind`, `SwiftUI`, `TrainingInfoSheet`, `HomeHero`, `QuickPlaySheet`, `Color`, `ProfileBadge`, `StatsPeriod`, `HistoryModeFilter`, `StreakSheet`, `CommentaryCue`, `OnlineJoinView`, `Equatable`, `.chart`, `MatchDetailPage`, `CodingKeys`, `.player`, `RivalSummary`, `SettingsView`, `Level`, `.parse`, `ProfileView`, `GhostCategory`, `CodingKeys`, `ProfileView.swift`, `ProfileFriendsCard`, `TrainingClipPlayer`, `CaseIterable`, `Phase`, `BotPortrait`, `Mode`, `MatchOptions.swift`, `VoiceScoreCommand`, `GameOutcome`, `MatchScoreboard`, `MatchClock`?**
-  _High betweenness centrality (0.540) - this node is a cross-community bridge._
+- **Why does `String` connect `String` to `TrainingCenterView`, `AppStore`, `Dart`, `SegmentRoseChart`, `Equatable`, `SetupView`, `CareerStore`, `NormPoint`, `GhostOffer`, `TrainingRun`, `FriendLink`, `ManualScorePad`, `DartWatch`, `TrainingPlayView`, `CareerPlayerDetail`, `BotPlayingStyle`, `Int`, `BoardCalibrationTests`, `VisitLog`, `CoinTossView`, `CareerOverviewView.swift`, `DartiqoAccount`, `Int`, `BoardTrack`, `TrainingPlayView`, `CareerMoneyView`, `CareerMatchResult`, `SetupView.swift`, `.caption`, `CareerAPI`, `TrainingHomeView`, `TrainingKind`, `Aim`, `.body`, `LegCeremonyView`, `.make`, `GameConfig`, `.award`, `FriendsView`, `HeadToHeadStandingView`, `OnlineMatchLink`, `CareerText`, `Int`, `Checkout`, `CareerCreateView`, `ClipFilter`, `RivalRow`, `HistoryView`, `BotProfile`, `TrainingGoal`, `VoiceScoreListener`, `OnlineMatch`, `SetupStep`, `HeadToHead`, `BotPickerSheet`, `PlayerStatsView`, `PlayTime`, `CareerTournamentDetail`, `BoardCalibration`, `GhostKind`, `DoubleInsight`, `PushRegistrar`, `Decodable`, `DecidingLegStarterView`, `CelebrationFillGIF`, `CheckoutStats`, `View`, `ClassicTrainingSetupView`, `CommentaryTakeRecorder`, `.data`, `Coordinator`, `HeadToHeadPregameView`, `Transaction`, `Profile`, `OnlineHomeView`, `FriendEditView`, `GhostKind`, `ContributionGrid`, `BullOffView`, `TrainingGoal`, `OnlineRoomView`, `.adoptLocalServer`, `OptionSwitcher`, `LiveMatchState`, `MatchCompletionLedger`, `TrainingXPBreakdown`, `MatchLiveActivity`, `DirectoryPerson`, `Commentator`, `CareerRankingPage`, `MatchLiveActivityWidget.swift`, `MatchTabAccessory`, `RivalKey`, `DateRangeSheet`, `TrainingCatalog`, `FriendRecordView`, `.pauseHero`, `CommentaryCueTests`, `AvatarPicker`, `.feedback`, `Int`, `VoiceScoreListener.swift`, `LoginView.swift`, `CodingKeys`, `AverageScope`, `AppIconPicker`, `MakersNoteView.swift`, `CodingKeys`, `MatchLiveActivityViews.swift`, `.tapHaptic`, `ScoreEntryError`, `ProfileSummary`, `TrainingSetupView`, `Probe`, `TrainingFeedback`, `SettingsView.swift`, `CommentaryLibrary`, `GameMode`, `.custom`, `LobbyCard`, `CheckoutStatsView`, `ContentState`, `OnlineHistoryRecord`, `AvatarFace`, `PlayTimeActivityCalendar`, `CodingKeys`, `CodingKeys`, `BotLevel`, `PlayTimeLabel`, `Theme.swift`, `.tasks`, `FriendPickerSheet`, `Kind`, `SwiftUI`, `H2HOutcome`, `HomeHero`, `QuickPlaySheet`, `ProfileBadge`, `StatsPeriod`, `Kind`, `StreakSheet`, `CommentaryCue`, `OnlineSession`, `Equatable`, `.chart`, `PlayerStatsView.swift`, `MatchDetailPage`, `CodingKeys`, `.player`, `RivalSummary`, `SettingsView`, `Level`, `ProfileView`, `CodingKeys`, `ProfileDotPulse`, `ProfileFriendsCard`, `CaseIterable`, `Phase`, `GameOutcome`, `MatchScoreboard`, `MatchClock`?**
+  _High betweenness centrality (0.557) - this node is a cross-community bridge._
 - **Are the 114 inferred relationships involving `Dart` (e.g. with `.doubleHitRate()` and `.learn()`) actually correct?**
   _`Dart` has 114 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `.divider`, `.body`, `.tileColors` to the rest of the system?**
-  _1080 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **What connects `target`, `accuracy`, `level` to the rest of the system?**
+  _1081 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `TrainingCenterView` be split into smaller, more focused modules?**
-  _Cohesion score 0.13666666666666666 - nodes in this community are weakly interconnected._
-- **Why does `Dart` connect `Dart` to `MatchView`, `GameMode`, `SegmentRoseChart`, `Identifiable`, `GhostOffer`, `OnlineHistoryRecord`, `TrainingRun`, `VisitDetailView`, `ManualScorePad`, `PlayTimeActivityCalendar`, `BotPlayingStyle`, `VoiceScoreParser`, `BoardCalibrationTests`, `Bool`, `VisitLog`, `View`, `MatchDetailView`, `Match`, `TrainingPlayView`, `Foundation`, `TrainingInfoSheet`, `View`, `String`, `Color`, `XCTestCase`, `Aim`, `StatsView.swift`, `Visit`, `.award`, `Equatable`, `OnlineMatchLink`, `Int`, `Checkout`, `BotProfile`, `.parse`, `OnlineSession`, `BoardDetector`, `HeadToHead`, `PlayerStatsView`, `BoardCalibration`, `OnlineMatchDecodeTests`, `Decodable`, `.aim`, `CheckoutStats`, `VoiceScoreCommand`, `Int`, `HeadToHeadPregameView`, `BullOffView`, `LiveMatchState`, `ScoringSetup`, `ThrowRow`, `RivalKey`, `TrainingSetupView`, `ZoomableDartboard`?**
-  _High betweenness centrality (0.127) - this node is a cross-community bridge._
+  _Cohesion score 0.1383399209486166 - nodes in this community are weakly interconnected._
+- **Why does `Dart` connect `Dart` to `.applyVisitHold`, `SegmentRoseChart`, `Equatable`, `NormPoint`, `GhostOffer`, `Double`, `TrainingRun`, `OnlineHistoryRecord`, `ManualScorePad`, `.match`, `TrainingPlayView`, `BotPlayingStyle`, `String`, `BoardCalibrationTests`, `Int`, `VisitLog`, `Int`, `TrainingPlayView`, `Match`, `Foundation`, `SetupView.swift`, `TrainingHomeView`, `Aim`, `LegCeremonyView`, `GameConfig`, `.award`, `MatchSavedSplash`, `Equatable`, `OnlineMatchLink`, `Int`, `Checkout`, `PlayerStatsView.swift`, `BotProfile`, `OnlineMatch`, `HeadToHead`, `PlayerStatsView`, `BoardCalibration`, `Decodable`, `View`, `HeadToHeadPregameView`, `BullOffView`, `ScoringSetup`, `RivalKey`, `TrainingSetupView`?**
+  _High betweenness centrality (0.116) - this node is a cross-community bridge._
 - **Are the 23 inferred relationships involving `AppStore` (e.g. with `DartiqoApp` and `CommentaryLibrary`) actually correct?**
   _`AppStore` has 23 INFERRED edges - model-reasoned connections that need verification._
-- **Should `MatchView` be split into smaller, more focused modules?**
-  _Cohesion score 0.042502004811547714 - nodes in this community are weakly interconnected._
+- **Should `.applyVisitHold` be split into smaller, more focused modules?**
+  _Cohesion score 0.10666666666666667 - nodes in this community are weakly interconnected._

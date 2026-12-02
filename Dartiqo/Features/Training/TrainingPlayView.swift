@@ -3,7 +3,8 @@ import Combine
 import UIKit
 
 private enum TrainingColors {
-    static let background = Color(red: 0.055, green: 0.10, blue: 0.08)
+    static let background = Color.black
+    static let card = Color(white: 0.085)
     static let coral = Color(red: 1, green: 0.32, blue: 0.20)
     static let ink = Color(red: 0.045, green: 0.10, blue: 0.075)
     static let finish = Color(red: 0.05, green: 0.52, blue: 0.31)
@@ -81,23 +82,26 @@ struct TrainingPlayView: View {
                 if finished {
                     resultScreen
                 } else {
-                Text(projection.task.isEmpty ? definition.title : projection.task)
-                    .font(AppFont.caption(11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.78))
+                Text((projection.task.isEmpty ? definition.title : projection.task).uppercased())
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.1)
+                    .foregroundStyle(.white.opacity(0.6))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, minHeight: 26)
-                    .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .background(TrainingColors.card, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
                 scoreboard
                 if projection.phase == .memorize {
                     promptCard {
                         Text(projection.memory.joined(separator: "  ·  "))
-                            .font(AppFont.display(28))
-                            .foregroundStyle(TrainingColors.ink)
+                            .font(.system(size: 28, weight: .heavy).width(.expanded))
+                            .foregroundStyle(.white)
                             .multilineTextAlignment(.center)
                         Button("Zapamatováno") { act(.ready) }
                             .buttonStyle(.glassProminent)
-                            .tint(TrainingColors.finish)
+                            .tint(Theme.brand)
+                            .foregroundStyle(.black)
                     }
                 } else {
                     if !projection.boardNumbers.isEmpty {
@@ -213,25 +217,32 @@ struct TrainingPlayView: View {
     private func seriesScoreboard(_ stats: TargetSeriesStats) -> some View {
         let percent = "\(Int((stats.rate * 100).rounded())) %"
         return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(definition.title)
-                    .font(AppFont.body(14, weight: .semibold))
+            HStack(spacing: 8) {
+                Image(systemName: "scope")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                    .accessibilityHidden(true)
+                Text(definition.title.uppercased())
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.6))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chart.bar.fill")
-                    .font(AppFont.caption(12, weight: .bold))
-                    .opacity(0.6)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.4))
                     .accessibilityHidden(true)
             }
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(stats.target.label)
-                    .font(AppFont.display(64, weight: .bold))
+                    .font(.system(size: 64, weight: .black).width(.expanded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                 Spacer(minLength: 8)
                 Text(percent)
-                    .font(AppFont.display(34, weight: .bold))
+                    .font(.system(size: 34, weight: .black).width(.expanded))
+                    .foregroundStyle(Theme.brand)
                     .monospacedDigit()
                     .contentTransition(.numericText(value: stats.rate))
                     .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: stats.hits)
@@ -243,13 +254,12 @@ struct TrainingPlayView: View {
                 capsule("cíl \(Int((stats.goal * 100).rounded())) %")
             }
         }
-        .foregroundStyle(TrainingColors.ink)
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 16)
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(TrainingColors.coral, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background { scoreboardBackground }
+        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Cíl \(stats.target.label), úspěšnost \(percent), zásahy \(stats.hits) z \(stats.thrown), zbývá \(stats.left) šipek")
     }
@@ -264,11 +274,19 @@ struct TrainingPlayView: View {
         let busted = isHoldingVisit && projection.feedback == .bust
         let headline = busted ? "BUST" : (projection.target.isEmpty ? projection.scoreText : projection.target)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(definition.title)
-                .font(AppFont.body(14, weight: .semibold))
-                .lineLimit(1)
+            HStack(spacing: 8) {
+                Image(systemName: definition.category.symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                    .accessibilityHidden(true)
+                Text(definition.title.uppercased())
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+            }
             Text(headline)
-                .font(AppFont.display(64, weight: .bold))
+                .font(.system(size: 64, weight: .black).width(.expanded))
                 .monospacedDigit()
                 .minimumScaleFactor(0.4)
                 .lineLimit(1)
@@ -284,20 +302,32 @@ struct TrainingPlayView: View {
                 if let lives = projection.lives { capsule("životy \(lives)") }
             }
         }
-        .foregroundStyle(TrainingColors.ink)
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 16)
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(TrainingColors.coral, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background { scoreboardBackground }
+    }
+
+    /// Tmavá karta skóre s jemnou žlutou září, stejná jako karty jinde v aplikaci.
+    private var scoreboardBackground: some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return ZStack {
+            TrainingColors.card
+            RadialGradient(colors: [Theme.brand.opacity(0.14), .clear], center: .topTrailing, startRadius: 0, endRadius: 280)
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
     }
 
     private func capsule(_ text: String) -> some View {
-        Text(text)
-            .font(AppFont.caption(12, weight: .bold))
+        Text(text.uppercased())
+            .font(.system(size: 11, weight: .semibold))
+            .kerning(0.8)
+            .foregroundStyle(.white.opacity(0.75))
             .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(TrainingColors.ink.opacity(0.12), in: Capsule())
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.08), in: Capsule())
             .contentTransition(.opacity)
     }
 
@@ -444,62 +474,73 @@ struct TrainingPlayView: View {
     private func promptCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 14) { content() }
             .frame(maxWidth: .infinity)
-            .padding(16)
-            .background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(18)
+            .background(TrainingColors.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
     }
 
     private var resultScreen: some View {
         let result = session?.result ?? projection.result
         let success = result?.success == true
-        let accent = success ? Theme.brand : TrainingColors.coral
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(spacing: 16) {
-                ZStack {
-                    Circle()
-                        .fill(accent.opacity(0.18))
-                        .frame(width: 96, height: 96)
-                    Circle()
-                        .fill(accent)
-                        .frame(width: 68, height: 68)
-                    Image(systemName: success ? "checkmark" : "xmark")
-                        .font(.system(size: 30, weight: .bold))
-                        .foregroundStyle(success ? Color.black : Color.white)
+        let tint = success ? Color(red: 0.25, green: 0.85, blue: 0.48) : Color(red: 1.0, green: 0.33, blue: 0.33)
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: success ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    Text("Konec tréninku · \(definition.title)".uppercased())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .accessibilityHidden(true)
-                VStack(spacing: 6) {
-                    Text(success ? "Splněno" : "Nesplněno")
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(.white)
-                    if let summary = result?.summary, !summary.isEmpty {
-                        Text(summary)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.72))
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(Theme.brand)
+                Text(success ? "Splněno" : "Nesplněno")
+                    .font(.system(size: 42, weight: .black).width(.expanded))
+                    .kerning(-1.2)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if let summary = result?.summary, !summary.isEmpty {
+                    Text(summary)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let result {
                     recordLine(result, success: success)
+                        .padding(.top, 6)
                 }
             }
-            .padding(.vertical, 28)
-            .padding(.horizontal, 20)
-            .frame(maxWidth: .infinity)
-            .background {
-                ZStack {
-                    Color.white.opacity(0.05)
-                    RadialGradient(colors: [accent.opacity(0.34), .clear], center: .top, startRadius: 0, endRadius: 280)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
+            .padding(.top, 6)
+            .accessibilityElement(children: .combine)
 
             if let result {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                    ForEach(resultFacts(result), id: \.label) { fact in
-                        resultChip(fact.value, fact.label)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "chart.bar.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                        Text("VÝSLEDEK")
+                            .font(.system(size: 12, weight: .semibold))
+                            .kerning(1.2)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                        ForEach(resultFacts(result), id: \.label) { fact in
+                            resultChip(fact.value, fact.label)
+                        }
                     }
                 }
+                .padding(18)
+                .background {
+                    ZStack(alignment: .topTrailing) {
+                        TrainingColors.card
+                        RadialGradient(colors: [tint.opacity(0.2), .clear], center: .topTrailing, startRadius: 0, endRadius: 280)
+                    }
+                }
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(tint.opacity(0.25), lineWidth: 1))
             }
             if xpBreakdown.hasAward || awarded != 0 || saved {
                 resultXPBanner
@@ -571,14 +612,15 @@ struct TrainingPlayView: View {
     private func resultChip(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
-                .font(.system(.title3).weight(.bold))
+                .font(.system(size: 20, weight: .heavy).width(.expanded))
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.55))
+            Text(label.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .kerning(0.8)
+                .foregroundStyle(.white.opacity(0.45))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
