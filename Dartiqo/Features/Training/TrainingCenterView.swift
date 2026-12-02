@@ -20,18 +20,24 @@ struct TrainingCenterView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 0) {
+                header
                 progressCard
+                    .padding(.horizontal, 20)
+                    .padding(.top, 22)
                 suggestionsSection
                 ForEach(TrainingCatalog.shelves) { shelf in
                     shelfSection(shelf)
                 }
             }
-            .padding(16)
+            .padding(.bottom, 40)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
         }
-        .screen()
-        .navigationTitle("Trénink")
+        .scrollIndicators(.hidden)
+        .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink { XPInfoView() } label: {
@@ -40,6 +46,7 @@ struct TrainingCenterView: View {
                 .accessibilityLabel("Za co dostávám XP")
             }
         }
+        .environment(\.colorScheme, .dark)
         .navigationDestination(item: $launch) { launch in
             TrainingSetupDestination(launch: launch)
         }
@@ -54,53 +61,86 @@ struct TrainingCenterView: View {
         }
     }
 
+    private var header: some View {
+        let games = TrainingCatalog.shelves.reduce(0) { $0 + $1.definitions.count }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Trénink")
+                .font(.system(size: 46, weight: .black).width(.expanded))
+                .kerning(-1.4)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            Text(headerCaption(games: games, shelves: TrainingCatalog.shelves.count).uppercased())
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.42))
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 8)
+    }
+
+    private func headerCaption(games: Int, shelves: Int) -> String {
+        let gameWord = games == 1 ? "hra" : (2...4).contains(games) ? "hry" : "her"
+        let shelfWord = shelves == 1 ? "kategorie" : (2...4).contains(shelves) ? "kategorie" : "kategorií"
+        return "\(games) \(gameWord) · \(shelves) \(shelfWord)"
+    }
+
     // MARK: Doporučené
 
     private var suggestionsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(title: "Doporučeno pro tebe", detail: "Podle tvých statistik", symbol: "sparkles", count: suggestions.count)
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader(title: "Doporučeno pro tebe", symbol: "sparkles", count: suggestions.count)
             if suggestions.isEmpty {
                 placeholder(symbol: "chart.bar.xaxis", text: "Zatím málo dat. Odehraj pár zápasů X01 nebo tréninků a doporučení se objeví.")
             } else {
-                VStack(spacing: 10) {
-                    ForEach(suggestions) { item in
+                VStack(spacing: 0) {
+                    ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, item in
                         Button { launch = item.launch } label: {
-                            suggestionRow(item)
+                            suggestionRow(item, last: index == suggestions.count - 1)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TrainingRowPressStyle())
                     }
                 }
+                .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .padding(.horizontal, 20)
             }
         }
     }
 
-    private func suggestionRow(_ item: TrainingSuggestion) -> some View {
+    private func suggestionRow(_ item: TrainingSuggestion, last: Bool) -> some View {
         HStack(spacing: 14) {
             Image(systemName: item.symbol)
-                .font(.headline.weight(.semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.black)
-                .frame(width: 44, height: 44)
-                .background(Theme.brand, in: Circle())
+                .frame(width: 40, height: 40)
+                .background(Theme.brand, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title)
-                    .font(.headline)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
                 Text(item.reason)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(.tertiary)
+            Image(systemName: "arrowtriangle.right.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.55))
                 .accessibilityHidden(true)
         }
-        .padding(14)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.brand.opacity(0.45), lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(alignment: .bottom) {
+            if !last {
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 72)
+            }
+        }
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
@@ -108,70 +148,93 @@ struct TrainingCenterView: View {
 
     private var progressCard: some View {
         let accuracy = store.trainingAccuracy.map { "\(Int(($0 * 100).rounded())) %" } ?? "—"
-        return VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 12) {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
                 Image(systemName: "flame.fill")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.black)
-                    .frame(width: 48, height: 48)
-                    .background(Theme.brand, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(trainingDayCount(store.trainingStreak))
-                        .font(.system(.title2).weight(.bold))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                    Text(store.trainingStreak > 0 ? "tréninku v řadě" : "Začni sérii prvním tréninkem")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                Text("SÉRIE")
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.6))
                 Spacer(minLength: 8)
                 Text("Level \(store.level)")
-                    .font(.subheadline.weight(.bold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.black)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
                     .background(Theme.brand, in: Capsule())
             }
+
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("\(store.trainingStreak)")
+                    .font(.system(size: 64, weight: .black).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+                Text(trainingDayCount(store.trainingStreak).split(separator: " ").last.map(String.init) ?? "")
+                    .font(.system(size: 20, weight: .heavy).width(.expanded))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            .padding(.top, 10)
+            Text(store.trainingStreak > 0 ? "tréninku v řadě" : "Začni sérii prvním tréninkem")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.5))
+
             HStack(spacing: 0) {
                 stat(accuracy, "přesnost")
                 divider
                 VStack(alignment: .leading, spacing: 2) {
                     PlayTimeLabel(seconds: store.trainingPlayed, layout: .inline)
                         .foregroundStyle(.white)
-                    Text("u terče")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.55))
+                    Text("U TERČE")
+                        .font(.system(size: 10, weight: .semibold))
+                        .kerning(1)
+                        .foregroundStyle(.white.opacity(0.42))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 12)
+                .padding(.leading, 14)
                 divider
                 stat("\(store.trainingWeekXP)", "XP / týden")
-                    .padding(.leading, 12)
+                    .padding(.leading, 14)
+            }
+            .padding(.top, 18)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).offset(y: 4)
+            }
+            .padding(.top, 4)
+        }
+        .padding(20)
+        .background {
+            ZStack(alignment: .topTrailing) {
+                Color(white: 0.085)
+                RadialGradient(colors: [Theme.brand.opacity(0.16), .clear], center: .topTrailing, startRadius: 0, endRadius: 260)
             }
         }
-        .padding(18)
-        .background(Theme.heroWash, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+        .accessibilityElement(children: .combine)
     }
 
     private var divider: some View {
         Rectangle()
-            .fill(.white.opacity(0.12))
-            .frame(width: 1, height: 30)
+            .fill(.white.opacity(0.1))
+            .frame(width: 1, height: 34)
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
-                .font(.system(.title3).weight(.bold))
+                .font(.system(size: 22, weight: .heavy).width(.expanded))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(.white)
-            Text(label)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.55))
+            Text(label.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .kerning(1)
+                .foregroundStyle(.white.opacity(0.42))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -180,8 +243,8 @@ struct TrainingCenterView: View {
 
     private func shelfSection(_ shelf: TrainingShelf) -> some View {
         let games = shelf.definitions
-        return VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(title: shelf.title, detail: shelf.detail, symbol: shelf.symbol, count: games.count)
+        return VStack(alignment: .leading, spacing: 0) {
+            sectionHeader(title: shelf.title, symbol: shelf.symbol, count: games.count)
             if games.isEmpty {
                 placeholder(symbol: "hourglass", text: "Hry se připravují. Přidáváme je postupně.")
             } else {
@@ -190,38 +253,38 @@ struct TrainingCenterView: View {
                         Button { launch = TrainingLaunch(gameID: game.id) } label: {
                             TrainingGameTile(game: game)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TrainingTilePressStyle())
                         .contextMenu {
                             Button("Pravidla", systemImage: "info.circle") { infoGame = game }
                         }
                     }
                 }
+                .padding(.horizontal, 20)
             }
         }
     }
 
-    private func sectionHeader(title: String, detail: String, symbol: String, count: Int) -> some View {
-        HStack(spacing: 10) {
+    private func sectionHeader(title: String, symbol: String, count: Int) -> some View {
+        HStack(spacing: 8) {
             Image(systemName: symbol)
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.black)
-                .frame(width: 32, height: 32)
-                .background(Theme.brand, in: Circle())
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.brand)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.title3.weight(.bold))
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(title.uppercased())
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             if count > 0 {
                 Text("\(count)")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
         }
+        .font(.system(size: 13, weight: .semibold))
+        .kerning(1.2)
+        .foregroundStyle(.white.opacity(0.42))
+        .padding(.horizontal, 25)
+        .padding(.top, 34)
+        .padding(.bottom, 12)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -229,71 +292,99 @@ struct TrainingCenterView: View {
     private func placeholder(symbol: String, text: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
-                .font(.headline)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
                 .accessibilityHidden(true)
             Text(text)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Theme.stroke, style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
         )
+        .padding(.horizontal, 20)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Dlaždice jedné tréninkové hry. Barva a ikona vychází z kategorie.
+private struct TrainingRowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.07 : 0))
+            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.25), value: configuration.isPressed)
+    }
+}
+
+private struct TrainingTilePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+/// Dlaždice jedné tréninkové hry: tmavá jako ostatní karty, barva kategorie jen v ikoně,
+/// jemné záři a velké průsvitné ikoně v rohu.
 private struct TrainingGameTile: View {
     var game: TrainingDefinition
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         let colors = game.category.tileColors
+        let tint = colors.first ?? Theme.brand
         VStack(alignment: .leading, spacing: 4) {
             Image(systemName: game.category.symbol)
-                .font(.headline.weight(.semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 38, height: 38)
-                .background(.white.opacity(0.18), in: Circle())
+                .background(
+                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
                 .accessibilityHidden(true)
-            Spacer(minLength: 14)
+            Spacer(minLength: 16)
             Text(game.title)
-                .font(.headline)
+                .font(.system(size: 17, weight: .heavy).width(.expanded))
+                .kerning(-0.3)
                 .foregroundStyle(.white)
                 .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
             Text(game.summary)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.85))
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.5))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            Label("\(game.minutes) min", systemImage: "clock")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.white.opacity(0.75))
-                .padding(.top, 4)
+            HStack(spacing: 5) {
+                Image(systemName: "clock")
+                Text("\(game.minutes) min".uppercased())
+                    .kerning(0.8)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(tint)
+            .padding(.top, 6)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 176, alignment: .topLeading)
         .background {
             ZStack(alignment: .bottomTrailing) {
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                Color(white: 0.085)
+                RadialGradient(colors: [tint.opacity(0.18), .clear], center: .topLeading, startRadius: 0, endRadius: 180)
                 Image(systemName: game.category.symbol)
-                    .font(.system(size: 90, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.12))
+                    .font(.system(size: 96, weight: .bold))
+                    .foregroundStyle(tint.opacity(0.08))
                     .rotationEffect(.degrees(-12))
-                    .offset(x: 26, y: 26)
+                    .offset(x: 28, y: 28)
                     .accessibilityHidden(true)
             }
         }
         .clipShape(shape)
-        .overlay(shape.stroke(.white.opacity(0.12), lineWidth: 1))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
         .contentShape(shape)
         .accessibilityElement(children: .combine)
     }
