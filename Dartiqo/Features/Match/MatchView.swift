@@ -9,12 +9,7 @@ private struct CameraHit {
 }
 
 enum MatchColors {
-    static let background = Color.black
-    static let card = Color(white: 0.085)
-    /// Barva strany hráče: první žlutá jako aplikace, druhý modrá, další podle palety.
-    static func side(_ index: Int) -> Color {
-        index == 0 ? Theme.brand : Theme.playerColor(index)
-    }
+    static let background = Color(red:0.055,green:0.10,blue:0.08)
     static let coral = Color(red:1,green:0.32,blue:0.20)
     static let amber = Color(red:1,green:0.60,blue:0.10)
     static let ink = Color(red:0.045,green:0.10,blue:0.075)
@@ -1125,7 +1120,7 @@ struct MatchView: View {
         let columns = min(2, game.players.count)
         let rows = stride(from: 0, to: game.players.count, by: columns).map { Array($0..<min($0 + columns, game.players.count)) }
         let activeIndex = isHoldingVisit ? (holdPlayer ?? game.active) : game.active
-        return Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+        return Grid(horizontalSpacing: 0, verticalSpacing: 0) {
             ForEach(rows, id: \.first) { row in
                 GridRow {
                     ForEach(row, id: \.self) { i in
@@ -1135,6 +1130,11 @@ struct MatchView: View {
                 }
             }
         }
+        .clipShape(
+            ScoreboardBottomCutout(
+                centerX: ScoreboardBottomCutout.centerX(activeIndex: activeIndex, columns: columns)
+            )
+        )
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: activeIndex)
     }
 
@@ -1153,10 +1153,8 @@ struct MatchView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         playerAvatar(game, index: index, size: 22)
-                            .overlay(Circle().strokeBorder(MatchColors.side(index), lineWidth: active ? 1.5 : 0))
                         Text(player.name)
                             .font(AppFont.body(14, weight: .semibold))
-                            .foregroundStyle(active ? MatchColors.side(index) : Color.white.opacity(0.7))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if player.botLevel != nil {
@@ -1173,11 +1171,11 @@ struct MatchView: View {
                             .accessibilityLabel("Handicap \(game.config.ruleLine(for: index))")
                     }
                     Text(score.headline)
-                        .font(.system(size: 64, weight: .black).width(.expanded))
+                        .font(AppFont.display(72, weight: .bold))
                         .monospacedDigit()
                         .minimumScaleFactor(0.5)
                         .lineLimit(1)
-                        .foregroundStyle(active ? Color.white : Color.white.opacity(0.45))
+                        .foregroundStyle(active ? Color.white : MatchColors.ink)
                         .contentTransition(score.headline == "BUST" ? .opacity : .numericText(value: score.headlineNumber))
                         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: score.headline)
                         .accessibilityLabel(score.headline == "BUST" ? "Přehoz" : score.headline)
@@ -1198,36 +1196,15 @@ struct MatchView: View {
                     .padding(.bottom, 12)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(MatchColors.ink)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { panelBackground(index: index, active: active) }
+        .background(active ? MatchColors.coral : MatchColors.amber)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: active)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction(.default, openStats)
         .accessibilityHint("Zobrazí statistiky ze zápasu")
         .accessibilityValue(active ? "Na tahu" : "")
-    }
-
-    /// Tmavá karta hráče. Každá strana má svou barvu, na tahu se rozsvítí záře a okraj.
-    private func panelBackground(index: Int, active: Bool) -> some View {
-        let tint = MatchColors.side(index)
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        return ZStack {
-            MatchColors.card
-            LinearGradient(
-                colors: [tint.opacity(active ? 0.30 : 0.08), tint.opacity(active ? 0.06 : 0)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            Rectangle()
-                .fill(tint)
-                .frame(height: 3)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .opacity(active ? 1 : 0.35)
-        }
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(active ? tint.opacity(0.75) : Color.white.opacity(0.06), lineWidth: active ? 1.5 : 1))
     }
 
     /// X01 a Cricket jedou na legy. Kolem hodin a Count Up končí jedním během.
@@ -1366,7 +1343,7 @@ struct MatchView: View {
         }
         .padding(.horizontal, chip.compact ? 7 : 10)
         .padding(.vertical, chip.compact ? 3 : 4)
-        .background(Color.white.opacity(chip.prominent ? 0.16 : 0.08), in: Capsule())
+        .background(MatchColors.ink.opacity(chip.prominent ? 0.22 : 0.12), in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(chip.accessibility)
     }
@@ -1532,7 +1509,9 @@ struct MatchView: View {
         let name = game.players.indices.contains(player) ? game.players[player].name : "Hráč"
         let score = panelScore(game, shown: shown, state: shown.states[player], index: player)
         let onTurn = game.legWinner == nil && !game.finished && game.active == player
-        let tint: Color = MatchColors.side(player)
+        let tint: Color = game.players.count <= 2
+            ? (onTurn ? MatchColors.coral : MatchColors.amber)
+            : Theme.playerColor(player)
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 playerStatsHero(game, player: player, name: name, score: score, onTurn: onTurn, tint: tint)
@@ -1972,7 +1951,13 @@ struct MatchView: View {
     /// Stejné barvy jako karty hráčů, ať číslo patří ke své straně.
     private func progressTint(_ game: Match, player: Int) -> Color {
         guard game.players.indices.contains(player) else { return MatchColors.amber }
-        return MatchColors.side(player)
+        if game.players.count <= 2 {
+            let ceremonyOpen = legCeremony != nil && !ceremonyLeaving
+            let active = (!isHoldingVisit && !ceremonyOpen && game.active == player)
+                || (isHoldingVisit && holdPlayer == player)
+            return active ? MatchColors.coral : MatchColors.amber
+        }
+        return Theme.playerColor(player)
     }
 
     private func progressSignature(_ game: Match) -> String {
