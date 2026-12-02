@@ -1,17 +1,17 @@
 # Graph Report - home-screen-profile-redesign-87c5d7  (2026-12-02)
 
 ## Corpus Check
-- 192 files · ~268,314 words
+- 192 files · ~268,277 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 12 file(s) not represented in the graph (top: .plist 6, (none) 1, .entitlements 1)
 
 ## Summary
 - 5734 nodes · 17334 edges · 211 communities (192 shown, 19 thin omitted)
-- Extraction: 90% EXTRACTED · 10% INFERRED · 0% AMBIGUOUS · INFERRED: 1675 edges (avg confidence: 0.85)
+- Extraction: 90% EXTRACTED · 10% INFERRED · 0% AMBIGUOUS · INFERRED: 1676 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `80b788eb`
+- Built from commit: `4888a70c`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -566,7 +566,7 @@ Cohesion: 0.10
 Nodes (15): HeadToHeadPregameView, .accessibilityLabel, .body, .bottomBar, .debutBand, .debutLayout, .duration, .faces (+7 more)
 
 ### Community 81 - "MatchScoreBanner"
-Cohesion: 0.19
+Cohesion: 0.20
 Nodes (8): HistoryTabs, .body, .body, .detailHero, MatchScoreBanner, .body, .tint, outcome()
 
 ### Community 82 - "Profile"
@@ -1027,14 +1027,14 @@ Nodes (4): MatchScoreboard, .accessibility, .body, .caption
 
 ## Knowledge Gaps
 - **1078 isolated node(s):** `all`, `wins`, `losses`, `.id`, `.symbol` (+1073 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1464 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1465 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **19 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `String` to `AppStore`, `MatchView`, `Decodable`, `Dart`, `SegmentRoseChart`, `TrainingModels.swift`, `SetupView`, `CareerStore`, `NormPoint`, `GhostOffer`, `TrainingRun`, `FriendLink`, `ManualScorePad`, `DartWatch`, `TrainingPlayView`, `Decodable`, `BotPlayingStyle`, `Match`, `VisitLog`, `View`, `CareerOverviewView.swift`, `DartiqoAccount`, `MatchDetailView`, `BoardTrack`, `TrainingSession`, `CareerMoneyView`, `CameraSession`, `CareerMatchResult`, `SetupView.swift`, `.caption`, `TrainingHomeView`, `TrainingKind`, `Aim`, `DartiqoAPI`, `LegCeremonyView`, `Visit`, `.award`, `SetupDraft`, `HeadToHeadStandingView`, `OnlineMatchLink`, `CareerText`, `Int`, `Checkout`, `BotChoice`, `CommentaryCue`, `RivalRow`, `HistoryView`, `BotProfile`, `TrainingGoal`, `VoiceScoreListener`, `OnlineSession`, `TrainingCategory`, `HeadToHead`, `BotPickerSheet`, `PlayerStatsView`, `PlayTime`, `CareerTournamentDetail`, `NormPoint`, `DoubleInsight`, `PushRegistrar`, `.body`, `TrainingDefinition`, `CoinTossView`, `OnlineHomeView`, `CheckoutStats`, `Int`, `ClassicTrainingSetupView`, `CommentaryTakeRecorder`, `CareerAvatar`, `HeadToHeadPregameView`, `MatchScoreBanner`, `Profile`, `OnlineRules`, `GhostKind`, `ContributionGrid`, `BullOffView`, `Theme`, `OnlineRoomView`, `CaseIterable`, `CelebrationFillGIF`, `LiveMatchState`, `MatchCompletionLedger`, `TrainingXPBreakdown`, `MatchLiveActivity`, `View`, `Commentator`, `TrainingCenterView`, `MatchLiveActivityWidget.swift`, `MatchTabAccessory`, `RivalKey`, `DateRangeSheet`, `DirectoryPerson`, `FriendRecordView`, `Coordinator`, `.body`, `AvatarPicker`, `.feedback`, `Int`, `ThrowRow`, `LoginView.swift`, `CodingKeys`, `AverageScope`, `AppIconPicker`, `MakersNoteView.swift`, `HistoryResultFilter`, `MatchLiveActivityViews.swift`, `ButtonStyle`, `ScoreEntryError`, `ProfileSummary`, `Theme`, `Probe`, `.body`, `CommentaryLibrary`, `GameMode`, `.custom`, `.tapHaptic`, `SeatDraft`, `ContentState`, `VisitDetailView`, `CompareRow`, `PlayTimeActivityCalendar`, `GameConfig`, `CodingKeys`, `BotLevel`, `.feedback`, `OnlineHistoryRecord`, `PlayTimeLabel`, `Theme.swift`, `.tasks`, `CodingKeys`, `Commentator`, `Kind`, `HomeHero`, `FriendPickerSheet`, `Color`, `ProfileBadge`, `StatsPeriod`, `HistoryModeFilter`, `BiometryKind`, `StreakSheet`, `CommentaryCueTests`, `.player`, `ClipFilter`, `DartiqoAPI`, `.chart`, `.body`, `CodingKeys`, `SettingsRowLayout`, `RivalSummary`, `SettingsView.swift`, `ProfileView`, `CheckoutStatsView`, `Level`, `CodingKeys`, `SettingsView`, `ProfileView.swift`, `ProfileFriendsCard`, `H2HOutcome`, `HomeActivityCard`, `XPBreakdownRow`, `Mode`, `CalibrationPage`, `VoiceListenError`, `SocialProvider`, `StatsView.swift`, `MatchScoreboard`, `MatchClock`?**
-  _High betweenness centrality (0.511) - this node is a cross-community bridge._
+  _High betweenness centrality (0.507) - this node is a cross-community bridge._
 - **Are the 114 inferred relationships involving `Dart` (e.g. with `.doubleHitRate()` and `.learn()`) actually correct?**
   _`Dart` has 114 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `all`, `wins`, `losses` to the rest of the system?**
@@ -1042,7 +1042,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `AppStore` be split into smaller, more focused modules?**
   _Cohesion score 0.04929292929292929 - nodes in this community are weakly interconnected._
 - **Why does `Double` connect `Double` to `AppStore`, `MatchView`, `Decodable`, `Dart`, `SegmentRoseChart`, `TrainingModels.swift`, `NormPoint`, `GhostOffer`, `TrainingRun`, `FriendLink`, `ManualScorePad`, `DartWatch`, `Decodable`, `BotPlayingStyle`, `BoardCalibrationTests`, `View`, `MatchDetailView`, `BoardTrack`, `CareerMoneyView`, `Foundation`, `CameraSession`, `CareerMatchResult`, `SetupView.swift`, `.caption`, `TrainingKind`, `Aim`, `LegCeremonyView`, `.multiply`, `Visit`, `.award`, `SetupDraft`, `.makePacket`, `HeadToHeadStandingView`, `BotChoice`, `CommentaryCue`, `BotProfile`, `BoardDetector`, `HeadToHead`, `BotPickerSheet`, `PlayerStatsView`, `PlayTime`, `CareerTournamentDetail`, `NormPoint`, `LaunchDust`, `DoubleInsight`, `.body`, `CoinTossView`, `CheckoutStats`, `Int`, `ClassicTrainingSetupView`, `CareerAvatar`, `HeadToHeadPregameView`, `DartSample`, `OnlineRules`, `ContributionGrid`, `LiveMatchState`, `ScoringSetup`, `MatchCompletionLedger`, `Commentator`, `LoginView.swift`, `ButtonStyle`, `ProfileSummary`, `.body`, `.custom`, `SeatDraft`, `LaunchView`, `.reading`, `MatchSavedSplash`, `CompareRow`, `BotLevel`, `HomeHero`, `BotStatistics`, `.chart`, `Level`, `ProfileDotPulse`, `CalibrationPage`, `StatsView.swift`?**
-  _High betweenness centrality (0.153) - this node is a cross-community bridge._
+  _High betweenness centrality (0.130) - this node is a cross-community bridge._
 - **Are the 23 inferred relationships involving `AppStore` (e.g. with `DartiqoApp` and `CommentaryLibrary`) actually correct?**
   _`AppStore` has 23 INFERRED edges - model-reasoned connections that need verification._
 - **Should `MatchView` be split into smaller, more focused modules?**

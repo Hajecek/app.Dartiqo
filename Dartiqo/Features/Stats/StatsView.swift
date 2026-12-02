@@ -1173,34 +1173,77 @@ private func historyDay(_ date: Date) -> String {
 }
 
 /// Hlavička detailu tréninku. Stejný tmavý panel jako bilance a detail zápasu.
+/// Hlavní karta tréninku: tmavá s jemnou barvou výsledku (zelená splněno, červená nesplněno),
+/// výsledek obrovsky v pozadí, přes něj ikona kategorie, název a shrnutí.
 private struct TrainingHero: View {
-    @EnvironmentObject private var store: AppStore
     let session: TrainingSession
 
     private var outcome: GameOutcome { trainingOutcome(session) }
     private var category: TrainingCategory? { trainingCategory(session) }
+    private let height: CGFloat = 220
+
+    private var tint: Color {
+        outcome == .win ? Color(red: 0.25, green: 0.85, blue: 0.48) : Color(red: 1.0, green: 0.33, blue: 0.33)
+    }
+
+    private var scoreText: String {
+        guard let result = session.result else { return "—" }
+        if !result.summary.isEmpty, result.summary.count <= 6 { return result.summary }
+        return "\(result.score)"
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                Avatar(name: store.profile?.name ?? "", size: 52, photo: store.profile?.photoJPEG)
-                    .overlay(Circle().strokeBorder(outcome.color, lineWidth: 2))
-                VStack(alignment: .leading, spacing: 3) {
-                    Label(category?.title ?? "Trénink", systemImage: category?.symbol ?? "figure.strengthtraining.traditional")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(trainingTitle(session))
-                        .font(.title2.bold())
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        ZStack(alignment: .topLeading) {
+            Color(white: 0.085)
+            RadialGradient(colors: [tint.opacity(0.22), .clear], center: .topTrailing, startRadius: 0, endRadius: 320)
+
+            Text(scoreText)
+                .font(.system(size: 170, weight: .black).width(.expanded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.3)
+                .foregroundStyle(
+                    LinearGradient(colors: [tint.opacity(0.34), tint.opacity(0.05)], startPoint: .top, endPoint: .bottom)
+                )
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, 14)
+                .offset(y: 10)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    Image(systemName: category?.symbol ?? "figure.strengthtraining.traditional")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.black)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.brand, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    Text((category?.title ?? "Trénink").uppercased())
+                        .font(.system(size: 12, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 12)
+                Text(trainingTitle(session))
+                    .font(.system(size: 26, weight: .heavy).width(.expanded))
+                    .kerning(-0.5)
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                if let summary = session.result?.summary, !summary.isEmpty {
+                    Text(summary)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(tint)
                         .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                    if let summary = session.result?.summary, !summary.isEmpty {
-                        Text(summary)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                        .padding(.top, 4)
                 }
             }
-            HStack {
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 58)
+
+            HStack(spacing: 14) {
                 if let result = session.result, result.darts > 0 {
                     Label(czechCount(result.darts, "šipka", "šipky", "šipek"), systemImage: "smallcircle.filled.circle")
                 }
@@ -1210,10 +1253,19 @@ private struct TrainingHero: View {
                     Label(PlayTime.format(seconds), systemImage: "clock")
                 }
             }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.white.opacity(0.55))
+            .padding(.horizontal, 20)
+            .frame(height: 44)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .historyHero(outcome.color)
+        .frame(height: height)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(tint.opacity(0.25), lineWidth: 1))
+        .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .combine)
     }
 }
@@ -1276,6 +1328,12 @@ private struct TrainingSessionDetailView: View {
                 TrainingHero(session: session)
                 if let result = session.result {
                     HistorySection(title: "Výsledek", symbol: "chart.bar.fill") { stats(result) }
+                    if !result.visitScores.isEmpty {
+                        HistorySection(title: "Kola", symbol: "chart.bar.xaxis") { trainingRounds(result.visitScores) }
+                    }
+                    if !result.tallies.isEmpty {
+                        HistorySection(title: "Zásahy", symbol: "scope") { trainingAims(result.tallies) }
+                    }
                 }
                 HistorySection(title: "Průběh", symbol: "flag.checkered") { meta }
             }
@@ -1309,97 +1367,131 @@ private struct TrainingSessionDetailView: View {
     }
 
     private func stats(_ result: TrainingResult) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                HistoryStatCell(value: "\(result.score)", label: "Skóre", icon: "sum", tint: Theme.positive)
-                HistoryStatCell(value: "\(result.darts)", label: "Šipek", icon: "smallcircle.filled.circle", tint: .blue)
-                HistoryStatCell(value: "\(Int((result.accuracy * 100).rounded())) %", label: "Přesnost", icon: "scope", tint: Theme.positive)
-                if let average = result.average {
-                    HistoryStatCell(value: String(format: "%.1f", average), label: "Průměr", icon: "chart.line.uptrend.xyaxis", tint: .purple)
-                }
-                if result.oneEighties > 0 {
-                    HistoryStatCell(value: "\(result.oneEighties)", label: "180", icon: "flame.fill", tint: .red)
-                }
-                if result.checkoutAttempts > 0 {
-                    HistoryStatCell(value: "\(result.checkoutHits)/\(result.checkoutAttempts)", label: "Checkout", icon: "checkmark.seal.fill", tint: Theme.positive)
-                }
-                if result.bestStreak > 0 {
-                    HistoryStatCell(value: "\(result.bestStreak)", label: "Série", icon: "bolt.fill", tint: .orange)
-                }
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            HistoryStatCell(value: "\(result.score)", label: "Skóre", icon: "sum", tint: Theme.brand)
+            HistoryStatCell(value: "\(result.darts)", label: "Šipek", icon: "smallcircle.filled.circle", tint: Theme.brand)
+            HistoryStatCell(value: "\(Int((result.accuracy * 100).rounded())) %", label: "Přesnost", icon: "scope", tint: Theme.brand)
+            if let average = result.average {
+                HistoryStatCell(value: String(format: "%.1f", average), label: "Průměr", icon: "chart.line.uptrend.xyaxis", tint: Theme.brand)
             }
-            if !result.summary.isEmpty {
-                Text(result.summary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            if result.oneEighties > 0 {
+                HistoryStatCell(value: "\(result.oneEighties)", label: "180", icon: "flame.fill", tint: Theme.brand)
             }
-            if !result.visitScores.isEmpty {
-                trainingRounds(result.visitScores)
+            if result.checkoutAttempts > 0 {
+                HistoryStatCell(value: "\(result.checkoutHits)/\(result.checkoutAttempts)", label: "Checkout", icon: "checkmark.seal.fill", tint: Theme.brand)
             }
-            if !result.tallies.isEmpty {
-                trainingAims(result.tallies)
+            if result.bestStreak > 0 {
+                HistoryStatCell(value: "\(result.bestStreak)", label: "Série", icon: "bolt.fill", tint: Theme.brand)
             }
         }
         .historyCard()
     }
 
+    /// Sloupce kol: nejlepší kolo žluté, kola 100+ světlá, ostatní tlumená.
     private func trainingRounds(_ scores: [Int]) -> some View {
-        let shown = Array(scores.prefix(18))
+        let shown = Array(scores.prefix(24))
         let peak = max(shown.max() ?? 1, 1)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Kola")
-                .font(.subheadline.weight(.semibold))
+        let best = shown.max() ?? 0
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(best)")
+                    .font(.system(size: 30, weight: .black).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                Text("nejlepší kolo")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.5))
+                Spacer(minLength: 8)
+                Text(czechCount(scores.count, "kolo", "kola", "kol"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.5))
+            }
             HStack(alignment: .bottom, spacing: 4) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, score in
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(score >= 100 ? Color.red.opacity(0.85) : Theme.positive)
-                        .frame(height: max(8, 68 * CGFloat(score) / CGFloat(peak)))
+                        .fill(score == best ? Theme.brand : (score >= 100 ? Color.white.opacity(0.75) : Color.white.opacity(0.22)))
+                        .frame(height: max(6, 84 * CGFloat(score) / CGFloat(peak)))
                         .frame(maxWidth: .infinity)
                         .accessibilityLabel("Kolo \(score)")
                 }
             }
-            .frame(height: 72, alignment: .bottom)
+            .frame(height: 86, alignment: .bottom)
         }
+        .historyCard()
     }
 
     private func trainingAims(_ tallies: [AimTally]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Zásahy")
-                .font(.subheadline.weight(.semibold))
+        VStack(spacing: 14) {
             ForEach(tallies.prefix(8)) { tally in
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Text(tally.key)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 56, alignment: .leading)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, alignment: .leading)
                         .lineLimit(1)
-                    ProgressView(value: tally.rate)
-                        .tint(Theme.positive)
+                        .minimumScaleFactor(0.7)
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.08))
+                            Capsule()
+                                .fill(Theme.brand)
+                                .frame(width: max(6, geo.size.width * tally.rate))
+                        }
+                    }
+                    .frame(height: 8)
                     Text("\(tally.hits)/\(tally.attempts)")
-                        .font(.caption.weight(.semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.55))
                         .frame(width: 52, alignment: .trailing)
                 }
-            }
-        }
-    }
-
-    private var meta: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            LabeledContent("Začátek", value: session.startedAt.formatted(date: .abbreviated, time: .shortened))
-            if let finished = session.finishedAt {
-                LabeledContent("Konec", value: finished.formatted(date: .abbreviated, time: .shortened))
-                LabeledContent("Délka", value: PlayTime.format(trainingDuration(session)))
-            }
-            if let category = definition?.category {
-                LabeledContent("Kategorie", value: category.title)
-            }
-            if session.config.isDaily {
-                LabeledContent("Typ", value: "Denní výzva")
-            } else if session.config.isWeekly {
-                LabeledContent("Typ", value: "Týdenní výzva")
+                .accessibilityElement(children: .combine)
             }
         }
         .historyCard()
+    }
+
+    private var metaRows: [(String, String)] {
+        var rows = [("Začátek", session.startedAt.formatted(date: .abbreviated, time: .shortened))]
+        if let finished = session.finishedAt {
+            rows.append(("Konec", finished.formatted(date: .abbreviated, time: .shortened)))
+            rows.append(("Délka", PlayTime.format(trainingDuration(session))))
+        }
+        if let category = definition?.category { rows.append(("Kategorie", category.title)) }
+        if session.config.isDaily {
+            rows.append(("Typ", "Denní výzva"))
+        } else if session.config.isWeekly {
+            rows.append(("Typ", "Týdenní výzva"))
+        }
+        return rows
+    }
+
+    private var meta: some View {
+        let rows = metaRows
+        return VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                HStack {
+                    Text(row.0)
+                        .foregroundStyle(.white.opacity(0.55))
+                    Spacer(minLength: 12)
+                    Text(row.1)
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                }
+                .font(.system(size: 16))
+                .padding(.horizontal, 18)
+                .frame(height: 52)
+                .overlay(alignment: .bottom) {
+                    if index < rows.count - 1 {
+                        Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 18)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
     }
 }
 
