@@ -83,29 +83,37 @@ struct ClassicTrainingSetupView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 22) {
+                TrainingSetupHeader(
+                    eyebrow: definition.category.title,
+                    title: definition.title
+                )
                 hero
                 if spec.settings.isEmpty {
-                    Label("Hraje se podle klasických pravidel, bez nastavení.", systemImage: "checkmark.seal")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    TrainingSettingCard(title: "Nastavení") {
+                        Label("Hraje se podle klasických pravidel, bez nastavení.", systemImage: "checkmark.seal.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
                 } else {
                     ForEach(spec.settings, id: \.self) { setting(for: $0) }
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
             .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             TrainingStartBar(title: "Hrát") { playing = true }
         }
         .toolbar(.hidden, for: .tabBar)
-        .screen()
-        .navigationTitle(definition.title)
+        .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showInfo = true } label: { Image(systemName: "info.circle") }
@@ -123,37 +131,67 @@ struct ClassicTrainingSetupView: View {
         }
     }
 
+    /// Karta s pravidly: barva kategorie v ikoně a jemné záři, rekord dole.
     private var hero: some View {
         let colors = definition.category.tileColors
+        let tint = colors.first ?? Theme.brand
         let best = store.bestTrainingResult(for: definition.id)
-        return VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: definition.category.symbol)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(.white.opacity(0.18), in: Circle())
-                .accessibilityHidden(true)
-            Text(definition.title)
-                .font(.title2.weight(.bold))
-                .foregroundStyle(.white)
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: definition.category.symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(
+                        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                Text("PRAVIDLA")
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
             Text(definition.rules)
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.88))
+                .font(.system(size: 16))
+                .foregroundStyle(.white.opacity(0.85))
+                .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
             HStack(spacing: 14) {
                 Label("\(definition.minutes) min", systemImage: "clock")
+                Spacer(minLength: 8)
                 if let best, !best.summary.isEmpty {
                     Label("Rekord: \(best.summary)", systemImage: "trophy.fill")
+                        .foregroundStyle(Theme.brand)
                         .lineLimit(1)
+                } else {
+                    Text("Zatím bez rekordu")
                 }
             }
-            .font(.caption.weight(.bold))
-            .foregroundStyle(.white.opacity(0.8))
-            .padding(.top, 2)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.55))
+            .padding(.top, 16)
+            .padding(.top, 14)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).padding(.top, 8)
+            }
         }
-        .padding(18)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background {
+            ZStack(alignment: .bottomTrailing) {
+                Color(white: 0.085)
+                RadialGradient(colors: [tint.opacity(0.18), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+                Image(systemName: definition.category.symbol)
+                    .font(.system(size: 120, weight: .bold))
+                    .foregroundStyle(tint.opacity(0.07))
+                    .rotationEffect(.degrees(-12))
+                    .offset(x: 30, y: 30)
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 
@@ -210,7 +248,7 @@ struct ClassicTrainingSetupView: View {
                     config.targetScore = value
                     if floor > value { config.floorScore = value }
                 }
-                Divider()
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
                 CountStepper(
                     title: "Spodní hranice",
                     value: floor,
@@ -244,7 +282,12 @@ struct ClassicTrainingSetupView: View {
             }
         case .checkoutHint:
             TrainingSettingCard(title: "Checkout") {
-                Toggle("Nápověda checkoutu", isOn: $config.showCheckouts)
+                Toggle(isOn: $config.showCheckouts) {
+                    Text("Nápověda checkoutu")
+                        .font(.system(size: 17))
+                        .foregroundStyle(.white)
+                }
+                .tint(Theme.brand)
             }
         }
     }
@@ -260,19 +303,54 @@ struct ClassicTrainingSetupView: View {
     }
 }
 
+/// Velká hlavička nastavení tréninku: žlutý řádek nahoře a široký nadpis jako jinde v aplikaci.
+struct TrainingSetupHeader: View {
+    var eyebrow: String
+    var title: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(eyebrow.uppercased())
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(Theme.brand)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(title)
+                .font(.system(size: 40, weight: .black).width(.expanded))
+                .kerning(-1.2)
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .minimumScaleFactor(0.55)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(.horizontal, 2)
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Jedna volba nastavení: šedý nadpis velkými písmeny nad tmavou kartou.
 struct TrainingSettingCard<Content: View>: View {
     var title: String
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.headline)
-            content
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title.uppercased())
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.42))
+                .padding(.horizontal, 5)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 14) {
+                content
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
     }
 }
 

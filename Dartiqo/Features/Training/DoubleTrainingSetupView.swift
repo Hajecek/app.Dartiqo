@@ -24,7 +24,8 @@ struct DoubleTrainingSetupView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 22) {
+                TrainingSetupHeader(eyebrow: "Doubly · \(darts) šipek", title: "Trénink doublů")
                 hero
                 TrainingSettingCard(title: "Vyber double") {
                     RuleTiles(
@@ -37,8 +38,8 @@ struct DoubleTrainingSetupView: View {
                         withAnimation(motion) { segment = value }
                     }
                     Text("Pod doublem je tvoje úspěšnost ze zápasů X01 a tréninků.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.45))
                 }
                 TrainingSettingCard(title: "Počet šipek") {
                     RuleTiles(
@@ -55,17 +56,22 @@ struct DoubleTrainingSetupView: View {
                     ) { accuracy = $0 }
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
             .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             TrainingStartBar(title: "Hrát \(label)") { playing = true }
                 .disabled(definition == nil)
         }
         .toolbar(.hidden, for: .tabBar)
-        .screen()
-        .navigationTitle("Trénink doublů")
+        .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showInfo = true } label: { Image(systemName: "info.circle") }
@@ -94,33 +100,52 @@ struct DoubleTrainingSetupView: View {
         insights = DoubleTraining.insights(matches: store.matches, sessions: store.trainingHistory, profileID: store.profile?.id)
     }
 
+    /// Cíl tréninku: tmavá karta, vybraný double obrovsky a průsvitně v pozadí.
     private var hero: some View {
         let stat = insights[segment]
-        return HStack(spacing: 16) {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return ZStack(alignment: .leading) {
+            Color(white: 0.085)
+            RadialGradient(colors: [Theme.brand.opacity(0.16), .clear], center: .topTrailing, startRadius: 0, endRadius: 280)
             Text(label)
-                .font(.system(size: segment == 25 ? 22 : 28, weight: .heavy))
-                .foregroundStyle(.black)
-                .minimumScaleFactor(0.6)
-                .frame(width: 76, height: 76)
-                .background(Theme.brand, in: Circle())
+                .font(.system(size: 150, weight: .black).width(.expanded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .foregroundStyle(
+                    LinearGradient(colors: [Theme.brand.opacity(0.3), Theme.brand.opacity(0.04)], startPoint: .top, endPoint: .bottom)
+                )
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, 12)
+                .offset(y: 8)
                 .contentTransition(.numericText())
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Cíl tréninku")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.6))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                    Text("CÍL TRÉNINKU")
+                        .font(.system(size: 12, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                Spacer(minLength: 10)
                 Text(segment == 25 ? "Bull 50" : "Double \(segment)")
-                    .font(.title2.weight(.bold))
+                    .font(.system(size: 30, weight: .heavy).width(.expanded))
+                    .kerning(-0.6)
                     .foregroundStyle(.white)
+                    .contentTransition(.numericText())
                 Text(stat.map { "\($0.percentText) · \($0.hits) z \($0.attempts) pokusů" } ?? "Zatím bez pokusů")
-                    .font(.subheadline)
+                    .font(.system(size: 15))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .padding(.top, 2)
             }
-            Spacer(minLength: 0)
+            .padding(20)
         }
-        .padding(18)
-        .background(Theme.heroWash, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 1))
+        .frame(height: 168)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
         .animation(motion, value: segment)
         .accessibilityElement(children: .combine)
     }
