@@ -901,11 +901,10 @@ struct SetupView: View {
         case .rules:
             VStack(alignment: .leading, spacing: 16) {
                 rulesStep
-                VStack(alignment: .leading, spacing: 12) {
-                    setupSectionHeader("Předvolba", symbol: "bookmark.fill")
+                VStack(alignment: .leading, spacing: 0) {
+                    ruleHeader("Předvolba", value: nil)
                     presetBlock
                 }
-                .padding(.top, 10)
             }
         case .opening:
             VStack(alignment: .leading, spacing: 16) {
@@ -1746,94 +1745,140 @@ struct SetupView: View {
     }
 
     private var rulesStep: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             pageHeader(
                 "Jak se bude hrát?",
                 hint: isOnline ? onlineRulesHint : "Výchozí nastavení stačí. Změň jen to, co chceš jinak."
             )
             if isOnline {
-                ruleRow("Lobby", icon: onlinePublic ? "globe" : "lock.fill", value: onlinePublic ? "Veřejné" : "Uzavřené") { onlineVisibilityGroup }
-                    .padding(.top, 8)
-            }
-            VStack(spacing: 22) {
-                switch draft.config.mode {
-                case .x01:
-                    ruleRow("Start", icon: "flag.fill", value: "\(draft.config.startingScore)") { scoreGroup }
-                    ruleDivider
-                    ruleRow("Zavření", icon: "checkmark.seal.fill") { outGroup }
-                    ruleDivider
-                    if !isOnline {
-                        ruleRow("Otevření", icon: "lock.open.fill") { inGroup }
-                        ruleDivider
-                    }
-                    ruleRow("Délka zápasu", icon: "trophy.fill") { lengthGroup }
-                    if !isOnline {
-                        ruleDivider
-                        ruleRow("Limit šipek", icon: "timer", value: limitValue) { limitGroup }
-                    }
-                case .cricket:
-                    ruleRow("Body", icon: "plus.forwardslash.minus") { cricketScoringGroup }
-                    ruleDivider
-                    ruleRow("Čísla", icon: "number", value: cricketNumbersValue) { cricketNumbersGroup }
-                    ruleDivider
-                    ruleRow("Délka zápasu", icon: "trophy.fill") { lengthGroup }
-                case .countUp:
-                    ruleRow("Počet kol", icon: "chart.bar.fill", value: "\(draft.config.settings.countUpRounds * 3) šipek") { countUpGroup }
-                case .aroundClock:
-                    ruleRow("Zásah", icon: "clock.fill") { clockGroup }
+                ruleGroup("Lobby", footnote: onlinePublic
+                          ? "Lobby uvidí všichni v seznamu a můžou se rovnou připojit."
+                          : "V seznamu není. Vstoupí jen ten, kdo zná kód, nebo kamarád z pozvánky.") {
+                    RuleMenuRow(
+                        symbol: onlinePublic ? "globe" : "lock.fill",
+                        title: "Viditelnost",
+                        value: onlinePublic ? "Veřejné" : "Uzavřené",
+                        isLast: true,
+                        options: [(id: true, title: "Veřejné"), (id: false, title: "Uzavřené")],
+                        selection: onlinePublic
+                    ) { open in withAnimation(motion) { onlinePublic = open } }
                 }
             }
-            .padding(.top, 8)
+            switch draft.config.mode {
+            case .x01:
+                ruleGroup("Hra", footnote: "\(draft.config.outRule.detail) \(draft.config.doubleIn ? "Body se začnou počítat až od prvního doublu." : "Počítá se každý zásah od první šipky.")") {
+                    RuleMenuRow(
+                        symbol: "flag.fill",
+                        title: "Start",
+                        value: usingExactScore ? "Vlastní" : "\(draft.config.startingScore)",
+                        options: presetScores.map { (id: $0, title: "\($0)") } + [(id: -1, title: "Vlastní")],
+                        selection: usingExactScore ? -1 : draft.config.startingScore
+                    ) { id in
+                        withAnimation(motion) {
+                            if id == -1 {
+                                scoreExact = true
+                            } else {
+                                scoreExact = false
+                                commitScore(id)
+                            }
+                        }
+                    }
+                    if usingExactScore {
+                        RuleRowLayout(symbol: "number", title: "Vlastní start", caption: "Od \(GameConfig.minimumScore) do \(GameConfig.maximumScore)", isLast: false) {
+                            TextField("Skóre", text: $scoreText)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .font(.system(size: 20, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.brand)
+                                .frame(width: 90)
+                                .padding(.trailing, 22)
+                                .onChange(of: scoreText) { _, raw in
+                                    let digits = String(raw.filter(\.isNumber).prefix(4))
+                                    if digits != raw { scoreText = digits; return }
+                                    if let value = Int(digits), (GameConfig.minimumScore...GameConfig.maximumScore).contains(value) {
+                                        draft.config.startingScore = value
+                                    }
+                                }
+                        }
+                        .transition(.opacity)
+                    }
+                    RuleMenuRow(
+                        symbol: "checkmark.seal.fill",
+                        title: "Zavření",
+                        value: draft.config.outRule.shortTitle,
+                        isLast: isOnline,
+                        options: OutRule.allCases.map { (id: $0, title: $0.shortTitle) },
+                        selection: draft.config.outRule
+                    ) { rule in withAnimation(motion) { draft.config.outRule = rule } }
+                    if !isOnline {
+                        RuleMenuRow(
+                            symbol: "lock.open.fill",
+                            title: "Otevření",
+                            value: draft.config.doubleIn ? "Double in" : "Hned",
+                            isLast: true,
+                            options: [(id: false, title: "Hned"), (id: true, title: "Double in")],
+                            selection: draft.config.doubleIn
+                        ) { value in withAnimation(motion) { draft.config.doubleIn = value } }
+                    }
+                }
+                lengthRules
+                if !isOnline {
+                    limitRules
+                }
+            case .cricket:
+                ruleGroup("Hra", footnote: draft.config.settings.cricketNoScore
+                          ? "Vyhrává, kdo první zavře všechna čísla."
+                          : "Zásahy do zavřeného čísla přičítají body, dokud ho soupeř nezavře.") {
+                    RuleMenuRow(
+                        symbol: "plus.forwardslash.minus",
+                        title: "Body",
+                        value: draft.config.settings.cricketNoScore ? "Bez bodů" : "S body",
+                        isLast: true,
+                        options: [(id: false, title: "S body"), (id: true, title: "Bez bodů")],
+                        selection: draft.config.settings.cricketNoScore
+                    ) { value in withAnimation(motion) { options.wrappedValue.cricketNoScore = value } }
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    ruleHeader("Čísla", value: cricketNumbersValue)
+                    cricketNumbersGroup
+                        .padding(16)
+                        .setupCard()
+                }
+                lengthRules
+            case .countUp:
+                ruleGroup("Hra", footnote: "Po posledním kole vyhrává nejvyšší součet.") {
+                    RuleMenuRow(
+                        symbol: "chart.bar.fill",
+                        title: "Počet kol",
+                        value: "\(draft.config.settings.countUpRounds) kol",
+                        isLast: true,
+                        options: roundChoices.map { (id: $0, title: "\($0)") },
+                        selection: draft.config.settings.countUpRounds
+                    ) { rounds in withAnimation(motion) { options.wrappedValue.countUpRounds = rounds } }
+                }
+            case .aroundClock:
+                ruleGroup("Hra", footnote: "\(draft.config.settings.clockStyle.title). Postupně 1–20 a nakonec bull. U doublů a triplů se bull bere jen jako 50.") {
+                    RuleMenuRow(
+                        symbol: "clock.fill",
+                        title: "Zásah",
+                        value: clockStyleTitle(draft.config.settings.clockStyle),
+                        isLast: true,
+                        options: ClockStyle.allCases.map { (id: $0, title: clockStyleTitle($0)) },
+                        selection: draft.config.settings.clockStyle
+                    ) { style in withAnimation(motion) { options.wrappedValue.clockStyle = style } }
+                }
+            }
             if !isOnline, draft.config.mode == .x01, draft.seats.count > 1 {
-                VStack(alignment: .leading, spacing: 12) {
-                    setupSectionHeader("Handicap", symbol: "scalemass.fill")
+                VStack(alignment: .leading, spacing: 0) {
+                    ruleHeader("Handicap", value: nil)
                     handicapCardSection
                 }
-                .padding(.top, 10)
             }
         }
         .animation(sectionMotion, value: showHandicap)
-    }
-
-    /// Pravidla jsou samostatné karty pod sebou, oddělovač už není potřeba.
-    private var ruleDivider: some View {
-        EmptyView()
-    }
-
-    private func ruleRow<Content: View>(_ title: String, icon: String, value: String? = nil, @ViewBuilder content: () -> Content) -> some View {
-        // Jedno pravidlo: šedý nadpis velkými písmeny se žlutou ikonou, pod ním tmavá karta.
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.brand)
-                    .accessibilityHidden(true)
-                Text(title.uppercased())
-                    .font(.system(size: 13, weight: .semibold))
-                    .kerning(1.2)
-                    .foregroundStyle(.white.opacity(0.42))
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if let value {
-                    Text(value.uppercased())
-                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                        .kerning(1)
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
-                }
-            }
-            .padding(.horizontal, 5)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: 12) {
-                content()
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .setupCard()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(motion, value: usingExactScore)
+        .animation(motion, value: usingCustomLimit)
     }
 
     private func ruleNote(_ text: String) -> some View {
@@ -1844,173 +1889,101 @@ struct SetupView: View {
             .contentTransition(.opacity)
     }
 
-    /// Handicap je výjimka. Hodnota je vidět pořád, editor až když ho chceš.
-    private var handicapCardSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                hideKeyboard()
-                withAnimation(sectionMotion) { showHandicap.toggle() }
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "scalemass.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(showHandicap ? Color.black : Theme.brand)
-                        .frame(width: 40, height: 40)
-                        .background(showHandicap ? Theme.brand : Theme.brand.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Upravit handicap")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(.white)
-                        Text(handicapSummary)
-                            .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.5))
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .rotationEffect(.degrees(showHandicap ? 180 : 0))
-                }
-                .padding(16)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(handicapSummary)
-            .accessibilityHint(showHandicap ? "Sbalí handicap" : "Rozbalí handicap")
-            if showHandicap {
-                handicapGroup
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
-                    .transition(.opacity)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(showHandicap ? Theme.brand.opacity(0.5) : Color.white.opacity(0.06), lineWidth: showHandicap ? 1.5 : 1)
-        )
+    private func clockStyleTitle(_ style: ClockStyle) -> String {
+        style == .any ? "Cokoli" : style == .doubles ? "Doubly" : "Triply"
     }
 
-    private var presetBlock: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Toggle(isOn: $savePreset.animation(motion)) {
-                HStack(spacing: 12) {
-                    Image(systemName: savePreset ? "bookmark.fill" : "bookmark")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(savePreset ? Color.black : Theme.brand)
-                        .frame(width: 40, height: 40)
-                        .background(
-                            savePreset ? Theme.brand : Theme.brand.opacity(0.14),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        )
-                        .contentTransition(.symbolEffect(.replace))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Uložit jako předvolbu")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(.white)
-                        Text("Najdeš ji příště hned na výběru hry")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                }
-            }
-            .tint(Theme.brand)
-            if savePreset {
-                TextField("Název předvolby", text: $presetName)
-                    .font(.headline)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 46)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .transition(.opacity)
-            }
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 14)
-        .padding(.vertical, 12)
-        .setupCard()
-    }
-
-
-    private func hideKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
-
-    private var scoreGroup: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            OptionSwitcher(
-                options: presetScores.map { (id: $0, title: "\($0)") } + [(id: -1, title: "Vlastní")],
-                selection: usingExactScore ? -1 : draft.config.startingScore
-            ) { id in
-                withAnimation(motion) {
-                    if id == -1 {
-                        scoreExact = true
-                    } else {
-                        scoreExact = false
-                        commitScore(id)
-                    }
-                }
-            }
-            if usingExactScore {
-                TextField("Skóre", text: $scoreText)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.center)
-                    .font(.system(size: 40, weight: .bold))
+    /// Nadpis skupiny pravidel stejně jako v Nastavení.
+    private func ruleHeader(_ title: String, value: String?) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title.uppercased())
+            Spacer(minLength: 8)
+            if let value {
+                Text(value.uppercased())
                     .monospacedDigit()
-                    .padding(.vertical, 8)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .onChange(of: scoreText) { _, raw in
-                        let digits = String(raw.filter(\.isNumber).prefix(4))
-                        if digits != raw { scoreText = digits; return }
-                        if let value = Int(digits), (GameConfig.minimumScore...GameConfig.maximumScore).contains(value) {
-                            draft.config.startingScore = value
-                        }
-                    }
-                Text("Od \(GameConfig.minimumScore) do \(GameConfig.maximumScore).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .kerning(1.2)
+        .foregroundStyle(.white.opacity(0.42))
+        .padding(.horizontal, 5)
+        .padding(.top, 30)
+        .padding(.bottom, 12)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Skupina řádků v tmavé kartě s poznámkou pod ní, jako v Nastavení.
+    private func ruleGroup<Rows: View>(_ title: String, footnote: String?, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ruleHeader(title, value: nil)
+            VStack(spacing: 0) { rows() }
+                .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            if let footnote {
+                Text(footnote)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.35))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 5)
+                    .padding(.top, 10)
+                    .contentTransition(.opacity)
             }
         }
     }
 
-    private var outGroup: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            OptionSwitcher(
-                options: OutRule.allCases.map { (id: $0, title: $0.shortTitle) },
-                selection: draft.config.outRule
-            ) { rule in
-                withAnimation(motion) { draft.config.outRule = rule }
+    private var lengthRules: some View {
+        let bestOf = draft.config.format == .bestOf
+        let stepSize = bestOf ? 2 : 1
+        let legLimit = bestOf ? 15 : 11
+        return ruleGroup("Délka zápasu", footnote: draft.config.lengthDetail) {
+            RuleMenuRow(
+                symbol: "trophy.fill",
+                title: "Formát",
+                value: bestOf ? "Best of" : "First to",
+                options: [(id: MatchFormat.firstTo, title: "First to"), (id: MatchFormat.bestOf, title: "Best of")],
+                selection: draft.config.format
+            ) { format in
+                withAnimation(motion) {
+                    draft.config.apply(format: format, setsShown: draft.config.shownSets, legsShown: draft.config.shownLegs)
+                }
             }
-            ruleNote(draft.config.outRule.detail)
+            RuleStepperRow(
+                symbol: "square.stack.fill",
+                title: "Sety",
+                caption: draft.config.playsSets ? "Zápas se dělí na sety" : "Bez setů",
+                value: draft.config.shownSets,
+                canDecrease: draft.config.shownSets > 1,
+                canIncrease: draft.config.shownSets + stepSize <= 11,
+                isLast: false
+            ) { delta in
+                withAnimation(motion) {
+                    draft.config.apply(format: draft.config.format, setsShown: draft.config.shownSets + delta * stepSize, legsShown: draft.config.shownLegs)
+                }
+            }
+            RuleStepperRow(
+                symbol: "flag.checkered",
+                title: draft.config.playsSets ? "Legy v setu" : "Legy",
+                caption: bestOf ? "Bere \(draft.config.legsToWin)" : "Na \(draft.config.legsToWin) výher",
+                value: draft.config.shownLegs,
+                canDecrease: draft.config.shownLegs > 1,
+                canIncrease: draft.config.shownLegs + stepSize <= legLimit,
+                isLast: true
+            ) { delta in
+                withAnimation(motion) {
+                    draft.config.apply(format: draft.config.format, setsShown: draft.config.shownSets, legsShown: draft.config.shownLegs + delta * stepSize)
+                }
+            }
         }
     }
 
-    private var inGroup: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            OptionSwitcher(
-                options: [(id: false, title: "Hned"), (id: true, title: "Double in")],
-                selection: draft.config.doubleIn
-            ) { value in
-                withAnimation(motion) { draft.config.doubleIn = value }
-            }
-            ruleNote(draft.config.doubleIn ? "Body se začnou počítat až od prvního doublu." : "Počítá se každý zásah od první šipky.")
-        }
-    }
-
-    private var limitValue: String {
-        guard let limit = draft.config.settings.dartLimit else { return "Vypnuto" }
-        return "\(limit) šipek"
-    }
-
-    private var usingCustomLimit: Bool {
-        guard let limit = draft.config.settings.dartLimit else { return false }
-        return limitCustom || !MatchOptions.dartLimitChoices.contains(limit)
-    }
-
-    private var limitGroup: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            OptionSwitcher(
+    private var limitRules: some View {
+        ruleGroup("Limit šipek", footnote: draft.config.settings.dartLimit.map { "Když leg nikdo nezavře do \($0) šipek na hráče, rozhodne rozhoz na střed. Bližší šipka bere leg." }
+                  ?? "Leg se hraje, dokud ho někdo nezavře.") {
+            RuleMenuRow(
+                symbol: "timer",
+                title: "Limit",
+                value: usingCustomLimit ? "Vlastní" : limitValue,
+                isLast: !usingCustomLimit,
                 options: [(id: 0, title: "Vypnuto")]
                     + MatchOptions.dartLimitChoices.map { (id: $0, title: "\($0)") }
                     + [(id: -1, title: "Vlastní")],
@@ -2026,45 +1999,102 @@ struct SetupView: View {
                 }
             }
             if usingCustomLimit, let limit = draft.config.settings.dartLimit {
-                Stepper(value: Binding(
-                    get: { limit / 3 },
-                    set: { rounds in options.wrappedValue.dartLimit = rounds * 3 }
-                ), in: MatchOptions.dartLimitRounds) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("\(limit / 3) kol")
-                            .font(.system(.title2).weight(.bold))
-                            .monospacedDigit()
-                            .contentTransition(.numericText(value: Double(limit)))
-                        Text("\(limit) šipek na hráče").font(.caption).foregroundStyle(.secondary)
-                    }
+                RuleStepperRow(
+                    symbol: "arrow.triangle.2.circlepath",
+                    title: "Kola",
+                    caption: "\(limit) šipek na hráče",
+                    value: limit / 3,
+                    canDecrease: limit / 3 > MatchOptions.dartLimitRounds.lowerBound,
+                    canIncrease: limit / 3 < MatchOptions.dartLimitRounds.upperBound,
+                    isLast: true
+                ) { delta in
+                    withAnimation(motion) { options.wrappedValue.dartLimit = (limit / 3 + delta) * 3 }
                 }
-                .padding(12)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .accessibilityValue("\(limit / 3) kol, \(limit) šipek")
+                .transition(.opacity)
             }
-            ruleNote(draft.config.settings.dartLimit.map { "Když leg nikdo nezavře do \($0) šipek na hráče, rozhodne rozhoz na střed. Bližší šipka bere leg." }
-                 ?? "Leg se hraje, dokud ho někdo nezavře.")
         }
     }
+
+    /// Handicap je výjimka. Hodnota je vidět pořád, editor až když ho chceš.
+    private var handicapCardSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                hideKeyboard()
+                withAnimation(sectionMotion) { showHandicap.toggle() }
+            } label: {
+                RuleRowLayout(symbol: "scalemass.fill", title: "Handicap", caption: handicapSummary, isLast: !showHandicap) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .rotationEffect(.degrees(showHandicap ? 180 : 0))
+                        .padding(.trailing, 22)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(handicapSummary)
+            .accessibilityHint(showHandicap ? "Sbalí handicap" : "Rozbalí handicap")
+            if showHandicap {
+                handicapGroup
+                    .padding(16)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    private var presetBlock: some View {
+        VStack(spacing: 0) {
+            RuleRowLayout(
+                symbol: savePreset ? "bookmark.fill" : "bookmark",
+                title: "Uložit jako předvolbu",
+                caption: "Najdeš ji příště na výběru hry",
+                isLast: !savePreset
+            ) {
+                Toggle("Uložit jako předvolbu", isOn: $savePreset.animation(motion))
+                    .labelsHidden()
+                    .tint(Theme.brand)
+                    .padding(.trailing, 18)
+            }
+            if savePreset {
+                RuleRowLayout(symbol: "character.cursor.ibeam", title: "Název", isLast: true) {
+                    TextField("Moje předvolba", text: $presetName)
+                        .font(.system(size: 17))
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(Theme.brand)
+                        .padding(.trailing, 22)
+                }
+                .transition(.opacity)
+            }
+        }
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+
+
+
+    private var limitValue: String {
+        guard let limit = draft.config.settings.dartLimit else { return "Vypnuto" }
+        return "\(limit) šipek"
+    }
+
+    private var usingCustomLimit: Bool {
+        guard let limit = draft.config.settings.dartLimit else { return false }
+        return limitCustom || !MatchOptions.dartLimitChoices.contains(limit)
+    }
+
 
     private var cricketNumbersValue: String {
         let numbers = draft.config.settings.activeCricketNumbers
         return numbers == MatchOptions.standardCricketNumbers ? "Klasika" : "\(numbers.count) polí"
     }
 
-    private var cricketScoringGroup: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            OptionSwitcher(
-                options: [(id: false, title: "S body"), (id: true, title: "Bez bodů")],
-                selection: draft.config.settings.cricketNoScore
-            ) { value in
-                withAnimation(motion) { options.wrappedValue.cricketNoScore = value }
-            }
-            ruleNote(draft.config.settings.cricketNoScore
-                     ? "Vyhrává, kdo první zavře všechna čísla."
-                     : "Zásahy do zavřeného čísla přičítají body, dokud ho soupeř nezavře.")
-        }
-    }
 
     private var cricketNumbersGroup: some View {
         let selected = draft.config.settings.activeCricketNumbers
@@ -2119,81 +2149,9 @@ struct SetupView: View {
         }
     }
 
-    private var countUpGroup: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            OptionSwitcher(options: roundChoices.map { (id: $0, title: "\($0) kol") }, selection: draft.config.settings.countUpRounds) { rounds in
-                withAnimation(motion) { options.wrappedValue.countUpRounds = rounds }
-            }
-            ruleNote("Po posledním kole vyhrává nejvyšší součet.")
-        }
-    }
 
-    private var clockGroup: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            OptionSwitcher(
-                options: ClockStyle.allCases.map { style in
-                    (id: style, title: style == .any ? "Cokoli" : style == .doubles ? "Doubly" : "Triply")
-                },
-                selection: draft.config.settings.clockStyle
-            ) { style in
-                withAnimation(motion) { options.wrappedValue.clockStyle = style }
-            }
-            ruleNote("\(draft.config.settings.clockStyle.title). Postupně 1–20 a nakonec bull. U doublů a triplů se bull bere jen jako 50.")
-        }
-    }
 
-    private var onlineVisibilityGroup: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            OptionSwitcher(
-                options: [(id: true, title: "Veřejné"), (id: false, title: "Uzavřené")],
-                selection: onlinePublic
-            ) { open in
-                withAnimation(motion) { onlinePublic = open }
-            }
-            ruleNote(onlinePublic
-                     ? "Lobby uvidí všichni v seznamu a můžou se rovnou připojit."
-                     : "V seznamu není. Vstoupí jen ten, kdo zná kód, nebo kamarád z pozvánky.")
-        }
-    }
 
-    private var lengthGroup: some View {
-        let bestOf = draft.config.format == .bestOf
-        let stepSize = bestOf ? 2 : 1
-        let legLimit = bestOf ? 15 : 11
-        return VStack(alignment: .leading, spacing: 12) {
-            OptionSwitcher(
-                options: [(id: MatchFormat.firstTo, title: "First to"), (id: MatchFormat.bestOf, title: "Best of")],
-                selection: draft.config.format
-            ) { format in
-                withAnimation(motion) {
-                    draft.config.apply(format: format, setsShown: draft.config.shownSets, legsShown: draft.config.shownLegs)
-                }
-            }
-            CountStepper(
-                title: "Sety",
-                value: draft.config.shownSets,
-                caption: draft.config.playsSets ? "Zápas se dělí na sety" : "Bez setů, hraje se na legy",
-                canDecrease: draft.config.shownSets > 1,
-                canIncrease: draft.config.shownSets + stepSize <= 11
-            ) { delta in
-                withAnimation(motion) {
-                    draft.config.apply(format: draft.config.format, setsShown: draft.config.shownSets + delta * stepSize, legsShown: draft.config.shownLegs)
-                }
-            }
-            CountStepper(
-                title: draft.config.playsSets ? "Legy v setu" : "Legy",
-                value: draft.config.shownLegs,
-                caption: bestOf ? "Bere \(draft.config.legsToWin)" : "Na \(draft.config.legsToWin) výher",
-                canDecrease: draft.config.shownLegs > 1,
-                canIncrease: draft.config.shownLegs + stepSize <= legLimit
-            ) { delta in
-                withAnimation(motion) {
-                    draft.config.apply(format: draft.config.format, setsShown: draft.config.shownSets, legsShown: draft.config.shownLegs + delta * stepSize)
-                }
-            }
-            ruleNote(draft.config.lengthDetail)
-        }
-    }
 
     // MARK: Handicap
 
@@ -3260,6 +3218,166 @@ private extension View {
     }
 }
 
+/// Řádek pravidla ve stylu Nastavení: ikona, název (s popiskem) a vpravo hodnota nebo ovladač.
+private struct RuleRowLayout<Trailing: View>: View {
+    var symbol: String
+    var title: String
+    var caption: String?
+    var isLast: Bool
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 54)
+                .padding(.trailing, 6)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 17))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let caption {
+                    Text(caption)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .contentTransition(.opacity)
+                }
+            }
+            Spacer(minLength: 12)
+            trailing
+        }
+        .frame(minHeight: 64)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if !isLast {
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(height: 1 / displayScale)
+                    .padding(.leading, 60)
+            }
+        }
+    }
+}
+
+/// Pravidlo jako řádek z Nastavení: ikona, název a hodnota. Pod ním přepínač voleb,
+/// na které se klepe přímo, bez nabídky.
+private struct RuleMenuRow<ID: Hashable>: View {
+    var symbol: String
+    var title: String
+    var value: String
+    var isLast = false
+    var options: [(id: ID, title: String)]
+    var selection: ID
+    var onSelect: (ID) -> Void
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 54)
+                    .padding(.trailing, 6)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(size: 17))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 12)
+                Text(value)
+                    .font(.system(size: 17))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.45))
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+                    .padding(.trailing, 22)
+            }
+            .frame(height: 56)
+            .accessibilityElement(children: .combine)
+            OptionSwitcher(options: options, selection: selection, onSelect: onSelect)
+                .padding(.leading, 16)
+                .padding(.trailing, 16)
+                .padding(.bottom, 16)
+        }
+        .overlay(alignment: .bottom) {
+            if !isLast {
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(height: 1 / displayScale)
+                    .padding(.leading, 60)
+            }
+        }
+    }
+}
+
+/// Pravidlo s počtem: minus, číslo a plus vpravo v řádku.
+private struct RuleStepperRow: View {
+    var symbol: String
+    var title: String
+    var caption: String?
+    var value: Int
+    var canDecrease: Bool
+    var canIncrease: Bool
+    var isLast: Bool
+    var change: (Int) -> Void
+
+    var body: some View {
+        RuleRowLayout(symbol: symbol, title: title, caption: caption, isLast: isLast) {
+            HStack(spacing: 4) {
+                stepButton("minus", enabled: canDecrease) { change(-1) }
+                Text("\(value)")
+                    .font(.system(size: 20, weight: .heavy).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 34)
+                    .contentTransition(.numericText(value: Double(value)))
+                stepButton("plus", enabled: canIncrease) { change(1) }
+            }
+            .padding(.trailing, 14)
+        }
+        .sensoryFeedback(.selection, trigger: value)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(value)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: if canIncrease { change(1) }
+            case .decrement: if canDecrease { change(-1) }
+            @unknown default: break
+            }
+        }
+    }
+
+    private func stepButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.25))
+                .frame(width: 36, height: 36)
+                .background(Color.white.opacity(enabled ? 0.1 : 0.04), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+}
+
+private struct RulePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.07 : 0))
+            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.25), value: configuration.isPressed)
+    }
+}
+
 /// Lehké zmenšení při stisku pro velké dlaždice.
 private struct PressScale: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -3449,7 +3567,7 @@ struct OptionSwitcher<ID: Hashable>: View {
             }
         }
         .padding(4)
-        .background(Color.primary.opacity(0.06), in: Capsule())
+        .background(Color.white.opacity(0.06), in: Capsule())
         .sensoryFeedback(.selection, trigger: selection)
     }
 
