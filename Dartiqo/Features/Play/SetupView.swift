@@ -1190,61 +1190,57 @@ struct SetupView: View {
     }
 
     private var rosterStep: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             pageHeader(
                 "Kdo bude hrát?",
                 hint: isOnline
                     ? "Ty a jeden soupeř. Bota ani ghosta online nevezmeš."
                     : isSoloTraining
                     ? "Jsi tu sám. Přidej soupeře, nebo jdi trénovat."
-                    : "Kamarád, bot, nebo v X01 ghost."
-            ) {
-                Text("\(draft.seats.count)/\(isOnline ? 2 : 4)")
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
-                    .contentTransition(.numericText(value: Double(draft.seats.count)))
-            }
+                    : "Klepni na hráče a změníš ho. Další přidáš níž."
+            )
 
+            ruleHeader("Sestava", value: "\(draft.seats.count) ze \(isOnline ? 2 : 4)")
             lineupGrid
 
             if canAddSeat {
-                VStack(alignment: .leading, spacing: 10) {
-                    setupSectionHeader("Přidat soupeře", symbol: "person.badge.plus")
-                        .padding(.top, 6)
-                    HStack(spacing: 10) {
-                        opponentOption("Kamarád", detail: isOnline ? "Ze seznamu přátel, nebo až v lobby" : "Ze seznamu přátel", icon: "person.fill", tint: GameMode.aroundClock.tileColors) {
-                            openFriendPicker()
-                        }
-                        if !isOnline {
-                            opponentOption("Bot", detail: "Od nováčka po profíka", icon: "cpu", tint: GameMode.cricket.tileColors) {
-                                addBot()
-                            }
-                            if draft.config.mode == .x01 {
-                                opponentOption("Ghost", detail: "Proti svému výkonu", icon: "person.fill.viewfinder", tint: GameMode.countUp.tileColors) {
-                                    openGhostPicker(adding: true)
-                                }
-                            }
+                ruleGroup("Přidat hráče", footnote: nil) {
+                    addPlayerRow(
+                        symbol: "person.fill",
+                        title: "Kamarád",
+                        caption: isOnline ? "Ze seznamu přátel, nebo až v lobby" : "Ze seznamu přátel nebo profil na telefonu",
+                        isLast: isOnline
+                    ) { openFriendPicker() }
+                    if !isOnline {
+                        addPlayerRow(
+                            symbol: "cpu",
+                            title: "Bot",
+                            caption: "Od nováčka po profíka",
+                            isLast: draft.config.mode != .x01
+                        ) { addBot() }
+                        if draft.config.mode == .x01 {
+                            addPlayerRow(
+                                symbol: "person.fill.viewfinder",
+                                title: "Ghost",
+                                caption: "Hraješ proti svému dřívějšímu výkonu",
+                                isLast: true
+                            ) { openGhostPicker(adding: true) }
                         }
                     }
                 }
                 .transition(.opacity)
             } else {
-                Label(
-                    isOnline
-                        ? "Online je jeden na jednoho."
-                        : draft.seats.contains(where: \.ghostSeat) ? "Ghost se hraje jen jeden na jednoho." : "Sestava je plná. Pro dalšího hráče někoho odeber.",
-                    systemImage: "info.circle"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                Text(isOnline
+                     ? "Online je jeden na jednoho."
+                     : draft.seats.contains(where: \.ghostSeat) ? "Ghost se hraje jen jeden na jednoho." : "Sestava je plná. Pro dalšího hráče někoho odeber.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.35))
+                    .padding(.horizontal, 5)
+                    .padding(.top, 12)
             }
 
             if !isOnline {
                 scoreOnlyCard
-                    .padding(.top, 6)
             }
         }
         .animation(motion, value: draft.seats.count)
@@ -1291,16 +1287,19 @@ struct SetupView: View {
     private var lineupGrid: some View {
         let showsOpenSeat = canAddSeat && draft.seats.count % 2 == 1
         let cells = draft.seats.count + (showsOpenSeat ? 1 : 0)
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            ForEach(draft.seats) { seat in
-                if let index = draft.seats.firstIndex(where: { $0.id == seat.id }) {
-                    seatTile(index)
-                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+        return Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+            let items: [AnyView] = draft.seats.indices.map { index in
+                AnyView(seatTile(index).transition(.scale(scale: 0.9).combined(with: .opacity)))
+            } + (showsOpenSeat ? [AnyView(openSeatTile.transition(.opacity))] : [])
+            ForEach(Array(stride(from: 0, to: items.count, by: 2)), id: \.self) { start in
+                GridRow {
+                    items[start]
+                    if start + 1 < items.count {
+                        items[start + 1]
+                    } else {
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    }
                 }
-            }
-            if showsOpenSeat {
-                openSeatTile
-                    .transition(.opacity)
             }
         }
         .overlay {
@@ -1309,14 +1308,15 @@ struct SetupView: View {
                     .font(.system(size: 15, weight: .black))
                     .foregroundStyle(Theme.onAccent)
                     .frame(width: 44, height: 44)
-                    .background(Theme.accentFill, in: Circle())
-                    .overlay(Circle().strokeBorder(Theme.background, lineWidth: 4))
+                    .background(Theme.brand, in: Circle())
+                    .overlay(Circle().strokeBorder(Color.black, lineWidth: 4))
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
                     .accessibilityHidden(true)
                     .transition(.scale.combined(with: .opacity))
             }
         }
     }
+
 
     private struct SeatFace {
         var badge: String
@@ -1440,9 +1440,9 @@ struct SetupView: View {
                 Button { removeSeat(index) } label: {
                     Image(systemName: "xmark")
                         .font(.caption2.weight(.heavy))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.7))
                         .frame(width: 26, height: 26)
-                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .background(Color.white.opacity(0.1), in: Circle())
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -1473,9 +1473,10 @@ struct SetupView: View {
                         .background(Color.primary.opacity(0.06), in: Capsule())
                 } else {
                     Text(seatName(index))
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .font(.system(size: 16, weight: .heavy).width(.expanded))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.7)
                 }
                 Text(face.badge)
@@ -1488,18 +1489,32 @@ struct SetupView: View {
                     .background(color, in: Capsule())
                     .contentTransition(.opacity)
                 Text(face.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.5))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
                     .fixedSize(horizontal: false, vertical: true)
+                if face.action != nil {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Text("ZMĚNIT")
+                            .kerning(0.8)
+                    }
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(Color.white.opacity(0.1), in: Capsule())
+                    .padding(.top, 2)
+                }
             }
         }
-        .padding(.horizontal, 12)
+        // Vodorovné odsazení nechá místo pro odznak VS mezi kartami.
+        .padding(.horizontal, 22)
         .padding(.top, 22)
         .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, minHeight: 218, alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: 218, maxHeight: .infinity, alignment: .top)
         .background {
             ZStack {
                 Color(white: 0.085)
@@ -1507,7 +1522,7 @@ struct SetupView: View {
             }
         }
         .clipShape(shape)
-        .overlay(shape.strokeBorder(color.opacity(0.6), lineWidth: 1.5))
+        .overlay(shape.strokeBorder(color.opacity(0.45), lineWidth: 1))
         .contentShape(shape)
     }
 
@@ -1525,60 +1540,32 @@ struct SetupView: View {
         } label: {
             VStack(spacing: 12) {
                 Image(systemName: "plus")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Theme.action)
+                    .font(.system(size: 24, weight: .heavy))
+                    .foregroundStyle(.black)
                     .frame(width: 70, height: 70)
-                    .background(Theme.action.opacity(0.1), in: Circle())
+                    .background(Theme.brand, in: Circle())
                 VStack(spacing: 4) {
-                    Text("Soupeř")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Text("Klepni a přidej")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("Přidat soupeře")
+                        .font(.system(size: 17, weight: .heavy).width(.expanded))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text("Kamarád, bot nebo ghost")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.5))
                 }
+                .padding(.horizontal, 10)
             }
             .padding(.top, 22)
-            .frame(maxWidth: .infinity, minHeight: 218, alignment: .top)
-            .background(Color.primary.opacity(0.03), in: shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.22), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
+            .frame(maxWidth: .infinity, minHeight: 218, maxHeight: .infinity, alignment: .top)
+            .background(Color(white: 0.085), in: shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.18), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
             .contentShape(shape)
         }
         .buttonStyle(PressScale())
         .accessibilityLabel("Přidat soupeře")
     }
 
-    private func opponentOption(_ title: String, detail: String, icon: String, tint: [Color], action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: icon)
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 42, height: 42)
-                    .background(LinearGradient(colors: tint, startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Text(detail)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
-            .setupCard()
-            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        }
-        .buttonStyle(PressScale())
-        .accessibilityLabel("Přidat: \(title)")
-        .accessibilityHint(detail)
-    }
 
     private func openGhostPicker(adding: Bool) {
         hideKeyboard()
@@ -1653,45 +1640,46 @@ struct SetupView: View {
         }
     }
 
+    /// Řádek pro přidání hráče ve stylu Nastavení: ikona, název, popisek a žluté plus.
+    private func addPlayerRow(symbol: String, title: String, caption: String, isLast: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            store.tapHaptic()
+            action()
+        } label: {
+            RuleRowLayout(symbol: symbol, title: title, caption: caption, isLast: isLast) {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(.black)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.brand, in: Circle())
+                    .padding(.trailing, 18)
+            }
+        }
+        .buttonStyle(RulePressStyle())
+        .accessibilityLabel("Přidat: \(title)")
+        .accessibilityHint(caption)
+    }
+
     private var scoreOnlyCard: some View {
         let scoring = !draft.includesMe
         let locked = scoring && draft.seats.count >= 4
-        return Toggle(isOn: Binding(
-            get: { scoring },
-            set: { setPlaysMyself(!$0) }
-        )) {
-            HStack(spacing: 12) {
-                Image(systemName: scoring ? "pencil.and.list.clipboard" : "person.slash")
-                    .font(.body.weight(.bold))
-                    .foregroundStyle(scoring ? Theme.onAccent : .secondary)
-                    .frame(width: 40, height: 40)
-                    .background(
-                        scoring ? Theme.accentFill : Color.primary.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Nehraju, jen zapisuju")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Text(locked
-                         ? "Sestava je plná, nejdřív někoho odeber"
-                         : scoring ? "Nejsi mezi hráči, jen zapisuješ skóre" : "Jsi v sestavě a statistiky se ukládají")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        return ruleGroup(
+            "Možnosti",
+            footnote: locked
+                ? "Sestava je plná, nejdřív někoho odeber."
+                : scoring ? "Nejsi mezi hráči, jen zapisuješ skóre." : "Jsi v sestavě a tvoje statistiky se ukládají."
+        ) {
+            RuleRowLayout(symbol: scoring ? "pencil.and.list.clipboard" : "person.slash", title: "Jen zapisuju", isLast: true) {
+                Toggle("Jen zapisuju", isOn: Binding(
+                    get: { scoring },
+                    set: { setPlaysMyself(!$0) }
+                ))
+                .labelsHidden()
+                .tint(Theme.brand)
+                .disabled(locked)
+                .padding(.trailing, 18)
             }
         }
-        .tint(Theme.accentFill)
-        .disabled(locked)
-        .padding(.leading, 12)
-        .padding(.trailing, 14)
-        .padding(.vertical, 12)
-        .background(scoring ? Theme.action.opacity(0.08) : Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(scoring ? Theme.action.opacity(0.7) : Theme.stroke, lineWidth: scoring ? 1.5 : 1)
-        )
         .animation(motion, value: scoring)
         .accessibilityHint(scoring ? "Vypni, pokud chceš hrát" : "Zapni, pokud jen zapisuješ")
     }
