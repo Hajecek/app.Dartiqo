@@ -20,6 +20,8 @@ struct CameraScoreView: View {
     /// Posledních pár snímků: 2 = mapa dorovnaná podle drátů a bullu, 1 = jen hrubě z barev, 0 = terč nenalezen.
     @State private var mapHistory: [Int] = []
     @State private var calibrating = false
+    /// Čím se našel hrot poslední zapsané šipky.
+    @State private var lastSource: DartFusion.Source?
 
     private var usable: BoardCalibration? {
         guard let calibration, calibration.isCalibrated, calibration.isCameraMapped else { return nil }
@@ -76,9 +78,12 @@ struct CameraScoreView: View {
                 zoomControls(calibration)
                     .padding(12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                mapBadge
-                    .padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                VStack(alignment: .leading, spacing: 6) {
+                    mapBadge
+                    if DartTipModel.shared.isAvailable { tipBadge }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 VStack(spacing: 10) {
                     Text(watch.status)
                         .font(AppFont.caption(13, weight: .bold))
@@ -138,17 +143,16 @@ struct CameraScoreView: View {
 
     /// Snímek z kamery: jas je už narovnaný do mřížky terče podle mapy, kterou kamera právě sleduje.
     /// Nová šipka je rozdíl proti prázdnému terči ve stejné mřížce, takže pohyb kamery ji nerozhodí.
+    /// Kde přesně vězí hrot, řekne síť; když žádný vhodný nenajde, platí odhad z tvaru skvrny.
     private func consume(_ packet: VisionPacket, calibration: BoardCalibration) {
         noteMap(packet)
         guard let map = packet.lumaBoard, packet.lumaWidth == BoardGrid.size, packet.lumaHeight == BoardGrid.size else { return }
         follow(map, base: current(calibration))
         guard dartCount < 3 else { return }
         let live = current(calibration)
-        guard let space = live.cameraSpace else { return }
-        let mapper = BoardMapper(calibration: space)
-        guard mapper.isReady else { return }
+        guard let space = live.cameraSpace, BoardMapper(calibration: space).isReady else { return }
+        let aspect = live.cameraAspect ?? 0.5625
         // Přiblížení podle skutečného snímku, ne podle tlačítek: kamera ho mění až o chvilku později.
-        let vanish = DartAxis.vanishingPoint(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: packet.zoom)
         guard let grid = watch.ingest(
             luma: packet.luma,
             width: packet.lumaWidth,
@@ -156,27 +160,58 @@ struct CameraScoreView: View {
             center: NormPoint(x: 0.5, y: 0.5),
             region: BoardGrid.mask,
             tolerant: true,
-            toward: BoardGrid.towardTip(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: packet.zoom, droop: DartDroop.value),
-            hiddenTip: BoardGrid.hiddenTip(camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: packet.zoom),
+            toward: BoardGrid.towardTip(camera: map, aspect: aspect, zoom: packet.zoom, droop: DartDroop.value),
+            hiddenTip: BoardGrid.hiddenTip(camera: map, aspect: aspect, zoom: packet.zoom),
             map: map,
             accept: { simd_length(BoardGrid.board($0)) <= BoardGrid.watched }
         ) else { return }
-        let board = BoardGrid.board(grid)
-        // Bod v obrazu kamery podle stejné mapy, podle které je mřížka. Mapper k němu přidá naučenou korekci.
-        guard let seen = PlaneFit.project(map, board) else { watch.reject(); return }
-        let dart = mapper.dart(at: NormPoint(x: seen.x, y: seen.y))
-        if onDart(dart, SIMD2(seen.x, seen.y)) {
-            watch.confirm()
-            // Šipka s jistě určeným hrotem ukáže, jak hráčovy šipky v terči visí. Podle toho se určí hrot i tam,
-            // kde tvar skvrny nerozhodne.
-            if let axis = watch.latchedAxis {
-                let cell = SIMD2(grid.x, grid.y) * Double(BoardGrid.size)
-                if let angle = BoardGrid.droop(fitting: axis, at: cell, camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: packet.zoom) {
-                    DartDroop.learn(angle)
-                }
+        let shape = BoardGrid.board(grid)
+        let zoom = packet.zoom
+        guard packet.frame != nil, DartTipModel.shared.isAvailable else {
+            record(DartFusion.Pick(board: shape, source: .shape, confidence: 0), waiting: grid, map: map, calibration: calibration, zoom: zoom)
+            return
+        }
+        let cells = Double(BoardGrid.size)
+        let blob = watch.latchedMembers.map { cell in
+            BoardGrid.board(NormPoint(x: (Double(cell % BoardGrid.size) + 0.5) / cells, y: (Double(cell / BoardGrid.size) + 0.5) / cells))
+        }
+        let known = watch.known.map { BoardGrid.board($0) }
+        // Síť počítá mimo hlavní vlákno. Šipka mezitím čeká zamčená v `watch`, další snímky ji nezapíšou znovu.
+        Task.detached(priority: .userInitiated) {
+            let candidates = packet.frame.flatMap { DartTipModel.shared.tips(in: $0, camera: map) } ?? []
+            let pick = DartFusion.pick(shape: shape, blob: blob, known: known, candidates: candidates)
+            await MainActor.run {
+                record(pick, waiting: grid, map: map, calibration: calibration, zoom: zoom)
             }
-        } else {
+        }
+    }
+
+    /// Zapíše šipku s hrotem `pick`. `waiting` je šipka, která v `watch` čekala, když se hrot začal hledat.
+    private func record(_ pick: DartFusion.Pick, waiting grid: NormPoint, map: [Double], calibration: BoardCalibration, zoom: Double) {
+        // Hráč mezitím hod vrátil nebo se terč bral znovu: tahle šipka už nečeká.
+        guard watch.latched == grid else { return }
+        let live = current(calibration)
+        guard dartCount < 3, let space = live.cameraSpace, let seen = PlaneFit.project(map, pick.board) else {
             watch.reject()
+            return
+        }
+        // Bod v obrazu kamery podle stejné mapy, podle které je mřížka. Mapper k němu přidá naučenou korekci.
+        let dart = BoardMapper(calibration: space).dart(at: NormPoint(x: seen.x, y: seen.y))
+        guard onDart(dart, SIMD2(seen.x, seen.y)) else {
+            watch.reject()
+            return
+        }
+        let axis = watch.latchedAxis
+        let tip = BoardGrid.grid(pick.board)
+        watch.confirm(at: tip)
+        lastSource = pick.source
+        // Šipka s jistě určeným hrotem ukáže, jak hráčovy šipky v terči visí. Podle toho se určí hrot i tam,
+        // kde tvar skvrny nerozhodne.
+        if let axis {
+            let cell = SIMD2(tip.x, tip.y) * Double(BoardGrid.size)
+            if let angle = BoardGrid.droop(fitting: axis, at: cell, camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: zoom) {
+                DartDroop.learn(angle)
+            }
         }
     }
 
@@ -214,6 +249,24 @@ struct CameraScoreView: View {
             : ("Hledám terč", .red)
         return HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8)
+            Text(text).font(AppFont.caption(12, weight: .bold))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.black.opacity(0.55), in: Capsule())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Hroty hledá síť. Po zapsané šipce ukáže, jestli její hrot našla síť, nebo jen tvar skvrny.
+    private var tipBadge: some View {
+        let (text, color): (String, Color) = switch lastSource {
+        case .model: ("AI hrot", .green)
+        case .shape: ("Hrot z tvaru", .orange)
+        case nil: ("AI hroty", .gray)
+        }
+        return HStack(spacing: 6) {
+            Image(systemName: "sparkles").font(.system(size: 10, weight: .bold)).foregroundStyle(color)
             Text(text).font(AppFont.caption(12, weight: .bold))
         }
         .foregroundStyle(.white)

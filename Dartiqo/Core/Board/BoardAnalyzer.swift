@@ -23,9 +23,12 @@ nonisolated struct VisionPacket: @unchecked Sendable {
     var lumaBoard: [Double]?
     /// Přiblížení kamery v tomto snímku.
     var zoom = 1.0
+    /// Snímek kamery pro síť na hroty. Jen při hlídání šipek, když je mapa terče a síť je v aplikaci.
+    var frame: CVPixelBuffer?
 }
 
 /// Terč najde podle barev doublu a triplu. Čísla čte jen občas, aby potvrdila, kde je 20.
+/// Když barvy mapu nedají, zkusí ho najít síť (`BoardPointModel`).
 nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     private let text = VNRecognizeTextRequest()
     private var cachedNumbers: [BoardDetector.Number] = []
@@ -46,6 +49,10 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     private var mapZoom = 1.0
     /// Hlasy z nápisů čísel na terči. Opraví mapu, kdyby se chytila o segment vedle.
     private var labels = BoardLabels()
+    /// Poloha terče, kterou síť v zápase viděla jinde, než ho má mapa. Platí, až když ji uvidí znovu.
+    private var moved: [Double]?
+    /// Který výřez snímku síť zkusí příště, když v posledním terč nenašla.
+    private var rescueTurn = 0
 
     init() {
         text.recognitionLevel = .fast
@@ -61,6 +68,8 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         prior = nil
         steady = nil
         misses = 0
+        moved = nil
+        rescueTurn = 0
         labels.reset()
     }
 
@@ -74,6 +83,7 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         steady = nil
         misses = 0
         flipped = nil
+        moved = nil
         labels.reset()
     }
 
@@ -169,6 +179,10 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
                     return found
                 }
             }
+            // Barvy terč neudržely. Síť ověří, jestli pořád leží tam, kde ho má mapa, a ta se pak drží dál.
+            if packet.detection == nil, search, let held = hold(buffer, chroma: chroma) {
+                packet.detection = held
+            }
             // Občas přečte čísla na kroužku kolem terče a ověří, že 20 je opravdu tam, kde ji má mapa.
             if frameIndex % 15 == 0, let map = prior {
                 let found = BoardLabels.offsets(readNumbers(buffer, camera: map), camera: map)
@@ -191,6 +205,7 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
                 packet.lumaWidth = BoardGrid.size
                 packet.lumaHeight = BoardGrid.size
                 packet.lumaBoard = map
+                if DartTipModel.shared.isAvailable { packet.frame = buffer }
             }
             return packet
         }
@@ -217,8 +232,92 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
             misses += 1
             if misses > 8 { prior = nil }
             packet.detection = found
+            // Barvy mapu nedaly (odlesk, jiné barvy terče, málo světla). Čtyři body na drátech najde síť.
+            if let rescued = rescue(buffer, chroma: chroma, scan: scan) {
+                prior = rescued.homography
+                misses = 0
+                packet.detection = rescued
+            }
         }
         return packet
+    }
+
+    // MARK: Záchrana sítí
+
+    /// Posun mapy (obraz 0…1), do kterého síť potvrzuje, že terč leží tam, kde ho má mapa. Asi 5 % poloměru terče.
+    static let holdTolerance = 0.015
+
+    /// Výřezy snímku, ve kterých síť terč hledá: kolem poslední známé mapy, kolem okraje z barev a střed snímku.
+    static func crops(reference: [Double]?, scan: BoardDetector.Scan?, aspect: Double) -> [CGRect] {
+        var crops: [CGRect] = []
+        if let reference, let center = PlaneFit.project(reference, .zero) {
+            let radii = (0..<16).compactMap { index -> Double? in
+                let angle = Double(index) / 16 * 2 * .pi
+                guard let point = PlaneFit.project(reference, SIMD2(cos(angle), sin(angle))) else { return nil }
+                return hypot(point.x - center.x, (point.y - center.y) / aspect)
+            }
+            if radii.count == 16 {
+                crops.append(BoardPointModel.crop(center: center, radius: radii.reduce(0, +) / 16, aspect: aspect))
+            }
+        }
+        if let scan, scan.width > 0, scan.height > 0 {
+            crops.append(BoardPointModel.crop(
+                center: SIMD2(scan.center.x / Double(scan.width), scan.center.y / Double(scan.height)),
+                radius: scan.radius / BoardDetector.doubleMid / Double(scan.width), aspect: aspect
+            ))
+        }
+        crops.append(BoardPointModel.centerCrop(aspect: aspect))
+        return crops
+    }
+
+    /// Čtyři body terče ze sítě. Na jeden snímek zkusí jeden výřez; když v něm terč není, příště zkusí další.
+    private func points(_ buffer: CVPixelBuffer, reference: [Double]?, scan: BoardDetector.Scan?) -> BoardPointModel.Found? {
+        let model = BoardPointModel.shared
+        guard model.isAvailable else { return nil }
+        let aspect = Double(CVPixelBufferGetWidth(buffer)) / Double(max(1, CVPixelBufferGetHeight(buffer)))
+        let crops = Self.crops(reference: reference, scan: scan, aspect: aspect)
+        guard let found = model.find(in: buffer, crop: crops[rescueTurn % crops.count]) else {
+            rescueTurn += 1
+            return nil
+        }
+        rescueTurn = 0
+        return found
+    }
+
+    /// Kalibrace: mapa ze čtyř bodů sítě. Když jsou vidět aspoň barevné prstence, dorovná se podle nich na dráty.
+    private func rescue(_ buffer: CVPixelBuffer, chroma: ChromaImage, scan: BoardDetector.Scan?) -> BoardDetection? {
+        guard let found = points(buffer, reference: prior, scan: scan) else { return nil }
+        return BoardRefiner.track(chroma, prior: found.matrix) ?? BoardPointModel.detection(found)
+    }
+
+    /// Zápas: terč nejde sledovat podle barev. Když ho síť vidí tam, kde ho má mapa, mapa se drží (je přesnější
+    /// než čtyři body ze sítě). Když ho dvakrát po sobě vidí jinde, vezme se nová poloha. Bez terče v záběru nic,
+    /// takže telefon odložený na stůl nic nezapíše.
+    private func hold(_ buffer: CVPixelBuffer, chroma: ChromaImage) -> BoardDetection? {
+        guard let reference = prior ?? anchor,
+              let seen = points(buffer, reference: reference, scan: nil),
+              let aligned = BoardRefiner.aligned(seen.matrix, to: reference) else {
+            moved = nil
+            return nil
+        }
+        if aligned.deviation <= Self.holdTolerance {
+            prior = reference
+            misses = 0
+            moved = nil
+            return BoardPointModel.detection(BoardPointModel.Found(matrix: reference, points: seen.points, confidence: seen.confidence))
+        }
+        guard let previous = moved, BoardRefiner.drift(from: previous, to: aligned.matrix) <= Self.holdTolerance else {
+            moved = aligned.matrix
+            return nil
+        }
+        moved = nil
+        misses = 0
+        if let tracked = track(chroma, from: aligned.matrix) {
+            prior = tracked.homography
+            return tracked
+        }
+        prior = aligned.matrix
+        return BoardPointModel.detection(BoardPointModel.Found(matrix: aligned.matrix, points: seen.points, confidence: seen.confidence))
     }
 
     private func readNumbers(_ buffer: CVPixelBuffer, scan: BoardDetector.Scan) -> [BoardDetector.Number] {

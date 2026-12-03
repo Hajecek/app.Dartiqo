@@ -779,10 +779,12 @@ struct DartWatch {
     /// Buňky zapsaných šipek (rozšířené o okolí), po jedné na šipku v `known`. Pohnutá letka nebo dřík
     /// staré šipky se v nich objeví znovu a nesmí se zapsat jako nová šipka.
     private var footprints: [Set<Int>] = []
-    private var latchedMembers: [Int] = []
+    /// Buňky skvrny šipky, která čeká na zápis.
+    private(set) var latchedMembers: [Int] = []
     /// Směr od letky k hrotu u poslední zapsané šipky, když ho jistě určil tvar (buňky mřížky). Podle něj se učí, jak šipky visí.
     private(set) var latchedAxis: SIMD2<Double>?
-    private var latched: NormPoint?
+    /// Hrot šipky, která čeká na zápis (odhad z tvaru skvrny).
+    private(set) var latched: NormPoint?
     /// Po zapsané šipce čeká na klidný snímek a vezme ho jako nový základ.
     private var rebaseline = false
     private var suppressed: [(point: NormPoint, life: Int)] = []
@@ -828,9 +830,10 @@ struct DartWatch {
         phaseIsSettling = true
     }
 
-    mutating func confirm() {
+    /// Zapíše čekající šipku. `tip` je přesnější poloha hrotu, když ji našla síť; jinak platí odhad z tvaru.
+    mutating func confirm(at tip: NormPoint? = nil) {
         if let latched {
-            known.append(latched)
+            known.append(tip ?? latched)
             footprints.append(Self.dilate(latchedMembers, width: gridWidth, height: gridHeight, by: 2))
             rebaseline = true
         }
