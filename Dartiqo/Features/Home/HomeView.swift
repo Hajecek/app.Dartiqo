@@ -42,19 +42,41 @@ struct HomeView: View {
                             .background(Color.white, in: Capsule())
                     }
                     .buttonStyle(HomePressStyle())
-                    Button {
-                        store.tapHaptic(.medium)
-                        showQuickPlay = true
-                    } label: {
-                        Label("Rychlá hra", systemImage: "plus")
-                            .font(.system(size: 19, weight: .bold).width(.expanded))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 60)
-                            .background(Color(white: 0.12), in: Capsule())
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                    HStack(spacing: 12) {
+                        Button {
+                            store.tapHaptic(.medium)
+                            showQuickPlay = true
+                        } label: {
+                            Label("Rychlá hra", systemImage: "plus")
+                                .font(.system(size: 17, weight: .bold).width(.expanded))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 60)
+                                .background(Color(white: 0.12), in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                        }
+                        .buttonStyle(HomePressStyle())
+
+                        // Moje hry hned pod rukou: celá historie zápasů a tréninků.
+                        NavigationLink {
+                            HistoryView()
+                        } label: {
+                            Label("Moje hry", systemImage: "clock.arrow.circlepath")
+                                .font(.system(size: 17, weight: .bold).width(.expanded))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 60)
+                                .background(Color(white: 0.12), in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                        }
+                        .buttonStyle(HomePressStyle())
+                        .simultaneousGesture(TapGesture().onEnded { store.tapHaptic() })
+                        .accessibilityHint("Otevře historii zápasů a tréninků")
                     }
-                    .buttonStyle(HomePressStyle())
                 }
                 .padding(.horizontal, 20)
 
