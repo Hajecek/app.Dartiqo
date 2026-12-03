@@ -92,6 +92,7 @@ struct BotPickerSheet: View {
     @State private var customName: String
     @State private var customTouched: Bool
     @State private var appeared = false
+    @State private var carouselLevel: Int?
 
     init(
         initial: BotChoice = BotChoice(level: 3),
@@ -173,12 +174,19 @@ struct BotPickerSheet: View {
 
                     modeBar
                         .padding(.top, 20)
-                    hero
-                        .padding(.top, 16)
                     switch mode {
-                    case .roster: roster
-                    case .adaptive: adaptiveGuide
-                    case .custom: customDials
+                    case .roster:
+                        rosterCarousel
+                            .padding(.top, 16)
+                        levelScrubber
+                    case .adaptive:
+                        hero
+                            .padding(.top, 16)
+                        adaptiveGuide
+                    case .custom:
+                        hero
+                            .padding(.top, 16)
+                        customDials
                     }
                     if mode != .custom { abilityCard }
                     stylePicker
@@ -209,7 +217,16 @@ struct BotPickerSheet: View {
         .presentationBackground(.black)
         .onAppear {
             if mode == .adaptive, !adaptiveEnabled { mode = .roster }
+            carouselLevel = level
             withAnimation(motion) { appeared = true }
+        }
+        .onChange(of: carouselLevel) { _, new in
+            if let new, new != level { level = new }
+        }
+        .onChange(of: level) { _, new in
+            if carouselLevel != new {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.2)) { carouselLevel = new }
+            }
         }
         .onChange(of: mode) { _, new in
             guard new == .custom, !customTouched else { return }
@@ -352,63 +369,151 @@ struct BotPickerSheet: View {
         }
     }
 
-    private var roster: some View {
+    /// Karusel botů: velké karty, které se posouvají prstem a zapadnou na střed.
+    /// Sousední karty jsou menší a tmavší, vybraná se zvětší.
+    private var rosterCarousel: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 14) {
+                ForEach(BotLevel.all) { bot in
+                    botCard(bot, selected: bot.id == level)
+                        .containerRelativeFrame(.horizontal)
+                        .id(bot.id)
+                        .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                            content
+                                .scaleEffect(phase.isIdentity ? 1 : 0.86)
+                                .opacity(phase.isIdentity ? 1 : 0.45)
+                                .rotation3DEffect(.degrees(phase.value * -14), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+                        }
+                        .onTapGesture {
+                            withAnimation(motion) { level = bot.id }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("\(bot.persona), úroveň \(bot.id), průměr \(bot.averageText)")
+                        .accessibilityAddTraits(bot.id == level ? .isSelected : [])
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, 48, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $carouselLevel, anchor: .center)
+        .padding(.horizontal, -20)
+        .frame(height: 360)
+    }
+
+    private func botCard(_ bot: BotLevel, selected: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+        return VStack(spacing: 10) {
+            Image(bot.photo)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 128, height: 128)
+                .clipShape(Circle())
+                .padding(4)
+                .overlay(Circle().strokeBorder(selected ? Theme.brand : Color.white.opacity(0.2), lineWidth: 3))
+                .shadow(color: Theme.brand.opacity(selected ? 0.4 : 0), radius: 18)
+                .accessibilityHidden(true)
+            Text(bot.persona)
+                .font(.system(size: 22, weight: .heavy).width(.expanded))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+            Text("„\(bot.nickname)“")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            HStack(spacing: 4) {
+                Image(systemName: "cpu")
+                    .font(.system(size: 9, weight: .bold))
+                Text("LV \(bot.id) · Ø \(bot.averageText)")
+                    .font(.system(size: 10, weight: .heavy))
+                    .kerning(0.6)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Theme.brand)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(Theme.brand.opacity(0.14), in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.brand.opacity(0.35), lineWidth: 1))
+            Text(bot.name.uppercased())
+                .font(.system(size: 10, weight: .bold))
+                .kerning(1)
+                .foregroundStyle(.white.opacity(0.45))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack(alignment: .topTrailing) {
+                Color(white: 0.085)
+                RadialGradient(colors: [Theme.brand.opacity(selected ? 0.2 : 0.08), .clear], center: .top, startRadius: 0, endRadius: 240)
+                Text("\(bot.id)")
+                    .font(.system(size: 170, weight: .black).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(LinearGradient(colors: [Theme.brand.opacity(0.14), Theme.brand.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .offset(x: 12, y: -8)
+                    .accessibilityHidden(true)
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(selected ? Theme.brand.opacity(0.5) : Color.white.opacity(0.06), lineWidth: selected ? 1.5 : 1))
+        .contentShape(shape)
+    }
+
+    /// Posuvník úrovní 1–20. Táhnutím nebo klepnutím přeskočíš na libovolnou úroveň.
+    private var levelScrubber: some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader("Úroveň", value: "\(level) z \(BotDifficulty.count)")
-            VStack(spacing: 14) {
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(BotLevel.all) { bot in
-                                let on = bot.id == level
-                                Button {
-                                    withAnimation(motion) { level = bot.id }
-                                } label: {
-                                    VStack(spacing: 6) {
-                                        Image(bot.photo)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: 58, height: 58)
-                                            .clipShape(Circle())
-                                            .padding(3)
-                                            .overlay(Circle().strokeBorder(on ? Theme.brand : Color.white.opacity(0.12), lineWidth: on ? 2.5 : 1))
-                                            .scaleEffect(on ? 1.06 : 1)
-                                        Text("\(bot.id)")
-                                            .font(.system(size: 12, weight: .heavy).monospacedDigit())
-                                            .foregroundStyle(on ? Color.black : .white.opacity(0.6))
-                                            .frame(minWidth: 26, minHeight: 20)
-                                            .background(on ? Theme.brand : Color.clear, in: Capsule())
-                                    }
-                                    .frame(width: 70)
-                                }
-                                .buttonStyle(.plain)
-                                .id(bot.id)
-                                .accessibilityLabel("\(bot.persona), úroveň \(bot.id)")
-                                .accessibilityAddTraits(on ? .isSelected : [])
-                            }
+            VStack(spacing: 12) {
+                GeometryReader { geo in
+                    let count = BotDifficulty.count
+                    let step = geo.size.width / CGFloat(count)
+                    HStack(alignment: .bottom, spacing: 0) {
+                        ForEach(1...count, id: \.self) { value in
+                            let on = value == level
+                            let past = value < level
+                            Capsule()
+                                .fill(on ? Theme.brand : (past ? Theme.brand.opacity(0.45) : Color.white.opacity(0.18)))
+                                .frame(width: on ? 8 : 5, height: on ? 40 : 14 + CGFloat(value) * 0.9)
+                                .frame(width: step)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
                     }
-                    .onAppear { proxy.scrollTo(level, anchor: .center) }
-                    .onChange(of: level) { _, new in
-                        withAnimation(motion) { proxy.scrollTo(new, anchor: .center) }
+                    .frame(height: 44, alignment: .bottom)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { drag in
+                                let value = min(count, max(1, Int(drag.location.x / step) + 1))
+                                if value != level {
+                                    withAnimation(.snappy(duration: 0.2)) { level = value }
+                                }
+                            }
+                    )
+                }
+                .frame(height: 44)
+                .accessibilityElement()
+                .accessibilityLabel("Úroveň")
+                .accessibilityValue("\(level)")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: level = min(BotDifficulty.count, level + 1)
+                    case .decrement: level = max(1, level - 1)
+                    @unknown default: break
                     }
                 }
-                HStack(spacing: 10) {
-                    stepButton("chevron.left", enabled: level > 1) { level = max(1, level - 1) }
-                    Text(shown.name.uppercased())
-                        .font(.system(size: 11, weight: .bold))
-                        .kerning(1)
-                        .foregroundStyle(.white.opacity(0.5))
-                        .frame(maxWidth: .infinity)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    stepButton("chevron.right", enabled: level < BotDifficulty.count) { level = min(BotDifficulty.count, level + 1) }
+                HStack {
+                    Text("Nováček")
+                    Spacer()
+                    Text("Profík")
                 }
-                .padding(.horizontal, 14)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.4))
             }
-            .padding(.vertical, 14)
+            .padding(16)
             .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(cardStroke(24))
         }
@@ -575,21 +680,27 @@ struct BotPickerSheet: View {
         .disabled(!enabled)
     }
 
+    /// Schopnosti jako kruhové ukazatele. Při změně úrovně se plynule dotočí.
     private var abilityCard: some View {
         let spec = BotDifficulty.level(shownLevel)
         let span = BotDifficulty.maximumAverage - BotDifficulty.minimumAverage
         return VStack(alignment: .leading, spacing: 0) {
-        sectionHeader("Schopnosti")
-        VStack(alignment: .leading, spacing: 12) {
-            meter("Skóre", fraction: (spec.targetAverage - BotDifficulty.minimumAverage) / span, value: spec.targetAverage.formatted(.number.precision(.fractionLength(1))))
-            meter("Zavírání", fraction: spec.targetDoubleHit, value: "\(Int((spec.targetDoubleHit * 100).rounded())) %")
-            meter("Stabilita", fraction: spec.consistency, value: "\(Int((spec.consistency * 100).rounded()))")
-            meter("Nervy", fraction: spec.pressureResistance, value: "\(Int((spec.pressureResistance * 100).rounded()))")
-            meter("Taktika", fraction: spec.intelligence, value: "\(Int((spec.intelligence * 100).rounded()))")
-        }
-        .padding(16)
-        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(cardStroke(24))
+            sectionHeader("Schopnosti")
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    abilityRing("Skóre", symbol: "chart.bar.fill",
+                                fraction: (spec.targetAverage - BotDifficulty.minimumAverage) / span,
+                                value: spec.targetAverage.formatted(.number.precision(.fractionLength(1))), large: true)
+                    abilityRing("Zavírání", symbol: "scope",
+                                fraction: spec.targetDoubleHit,
+                                value: "\(Int((spec.targetDoubleHit * 100).rounded())) %", large: true)
+                }
+                HStack(spacing: 12) {
+                    abilityRing("Stabilita", symbol: "waveform.path", fraction: spec.consistency, value: "\(Int((spec.consistency * 100).rounded()))")
+                    abilityRing("Nervy", symbol: "bolt.heart.fill", fraction: spec.pressureResistance, value: "\(Int((spec.pressureResistance * 100).rounded()))")
+                    abilityRing("Taktika", symbol: "brain.head.profile", fraction: spec.intelligence, value: "\(Int((spec.intelligence * 100).rounded()))")
+                }
+            }
             Text("Vlastní bot umí tyhle osy nastavit zvlášť. Zavírání jde až na 100 %.")
                 .font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.35))
@@ -597,6 +708,52 @@ struct BotPickerSheet: View {
                 .padding(.horizontal, 5)
                 .padding(.top, 10)
         }
+    }
+
+    private func abilityRing(_ title: String, symbol: String, fraction: Double, value: String, large: Bool = false) -> some View {
+        let size: CGFloat = large ? 92 : 66
+        let clamped = min(1, max(0, fraction))
+        return VStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.08), lineWidth: large ? 9 : 7)
+                Circle()
+                    .trim(from: 0, to: clamped)
+                    .stroke(
+                        AngularGradient(colors: [Theme.brand.opacity(0.55), Theme.brand], center: .center, startAngle: .degrees(0), endAngle: .degrees(360 * clamped)),
+                        style: StrokeStyle(lineWidth: large ? 9 : 7, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: Theme.brand.opacity(0.35), radius: 6)
+                Text(value)
+                    .font(.system(size: large ? 20 : 15, weight: .heavy).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 10)
+                    .contentTransition(.numericText())
+            }
+            .frame(width: size, height: size)
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                Text(title.uppercased())
+                    .font(.system(size: 10, weight: .semibold))
+                    .kerning(0.8)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(cardStroke(22))
+        .animation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.2), value: clamped)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title) \(value)")
     }
 
     private func meter(_ title: String, fraction: Double, value: String) -> some View {
