@@ -4,6 +4,8 @@ import Foundation
 /// Sigma je směrodatná odchylka v souřadnicích terče (1 = poloměr bodované plochy).
 /// Kalibrace mění jen rozptyl, nikdy už hozené skóre. Triple odpovídá očekávanému
 /// průměru při míření na T20, double samostatné úspěšnosti zásahu.
+/// `targetAverage` je tedy skórování (T20 a první devítka). Průměr celého legu vychází
+/// o cenu zavírání níž, zhruba o 6 bodů na první a o 13 na dvacáté úrovni.
 public enum BotDifficulty {
     public static let count = 20
 

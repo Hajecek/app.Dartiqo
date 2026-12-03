@@ -111,8 +111,13 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(time.longest, 1_800)
         XCTAssertEqual(time.activeDays, 1)
         XCTAssertEqual(time.perMatch, 1_100)
+        // Každý den má řádek pro každý druh hry, od října i pro online.
         let days = time.days(ending: Date(), count: 7)
-        XCTAssertEqual(days.count, 21)
+        XCTAssertEqual(days.count, 7 * PlayTime.Kind.allCases.count)
+        var online = friends
+        online.playedOnline = true
+        XCTAssertEqual(PlayTime.Kind.of(online), .online)
+        XCTAssertEqual(PlayTime.Kind.of(friends), .friends)
         XCTAssertEqual(days.filter { Calendar.current.isDateInToday($0.date) }.reduce(0) { $0 + $1.seconds }, 3_300)
         XCTAssertEqual(PlayTime.format(3_300), "55 min")
         XCTAssertEqual(PlayTime.format(8_100), "2 h 15 min")
@@ -347,6 +352,30 @@ final class GameEngineTests: XCTestCase {
         // Vysoké checkouty bez bezpečného single zůstávají na T20.
         XCTAssertEqual(Checkout.route(for: 160)?.first, Dart(20, 3))
         XCTAssertEqual(Checkout.route(for: 141)?.first, Dart(20, 3))
+    }
+    /// Treble pod desítkou a střed jsou jako nahrávka až nouzovka. Když jde zavření přes běžné pole, vezme se to.
+    func testCheckoutRoutesAvoidRareTreblesAndBullSetups() {
+        XCTAssertEqual(Checkout.route(for: 61), [Dart(15, 3), Dart(8, 2)])
+        XCTAssertEqual(Checkout.route(for: 63), [Dart(13, 3), Dart(12, 2)])
+        XCTAssertEqual(Checkout.route(for: 64), [Dart(16, 3), Dart(8, 2)])
+        XCTAssertEqual(Checkout.route(for: 67), [Dart(17, 3), Dart(8, 2)])
+        XCTAssertEqual(Checkout.route(for: 66), [Dart(10, 3), Dart(18, 2)])
+        XCTAssertEqual(Checkout.route(for: 90), [Dart(18, 3), Dart(18, 2)])
+        // Tři šipky jdou přes stejná čísla: 121 je T20 T15 D8, 150 je T20 T18 D18.
+        XCTAssertEqual(Checkout.route(for: 121), [Dart(20, 3), Dart(15, 3), Dart(8, 2)])
+        XCTAssertEqual(Checkout.route(for: 150), [Dart(20, 3), Dart(18, 3), Dart(18, 2)])
+        // 65 přes vnější bull a 135 přes střed zůstávají.
+        XCTAssertEqual(Checkout.route(for: 65), [Dart(25), Dart(20, 2)])
+        XCTAssertEqual(Checkout.route(for: 135)?.first, Dart(25, 2))
+        for darts in 2...3 {
+            for score in 2...170 where score != 135 {
+                guard let route = Checkout.route(for: score, darts: darts) else { continue }
+                for dart in route.dropLast() {
+                    XCTAssertFalse(dart.multiplier == 3 && dart.segment < 10, "\(score) se \(darts) šipkami jde přes \(dart.label)")
+                    XCTAssertNotEqual(dart, Dart(25, 2), "\(score) se \(darts) šipkami jde přes střed")
+                }
+            }
+        }
     }
     func testSetupLeavesAFinishWhenCheckoutIsImpossible() {
         for rule in OutRule.allCases {

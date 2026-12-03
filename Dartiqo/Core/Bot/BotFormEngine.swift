@@ -16,12 +16,16 @@ public enum BotFormEngine {
         return sample(consistency: profile.consistency, using: &rng)
     }
 
+    /// Do seedu jde celé ID zápasu. Kalibrace čísluje legy v posledních bajtech,
+    /// a kdyby se nepočítaly, hrály by všechny legy dávky se stejnou formou.
     public static func visitSeed(matchID: UUID, leg: Int, player: Int, completedVisits: Int) -> UInt64 {
         let u = matchID.uuid
-        var mixed = UInt64(u.0) | (UInt64(u.1) << 8) | (UInt64(u.2) << 16) | (UInt64(u.3) << 24)
+        let high = UInt64(u.0) | (UInt64(u.1) << 8) | (UInt64(u.2) << 16) | (UInt64(u.3) << 24)
             | (UInt64(u.4) << 32) | (UInt64(u.5) << 40) | (UInt64(u.6) << 48) | (UInt64(u.7) << 56)
-        mixed ^= UInt64(u.8) &* 0x9E3779B97F4A7C15
-        mixed ^= UInt64(u.9) &* 0xBF58476D1CE4E5B9
+        let low = UInt64(u.8) | (UInt64(u.9) << 8) | (UInt64(u.10) << 16) | (UInt64(u.11) << 24)
+            | (UInt64(u.12) << 32) | (UInt64(u.13) << 40) | (UInt64(u.14) << 48) | (UInt64(u.15) << 56)
+        var mixed = high ^ (low &* 0x9E3779B97F4A7C15)
+        mixed ^= (low >> 29) &* 0xBF58476D1CE4E5B9
         mixed ^= UInt64(leg) &* 0x94D049BB133111EB
         mixed ^= UInt64(player) &* 0xD1B54A32D192ED03
         mixed ^= UInt64(completedVisits) &* 0x2545F4914F6CDD1D

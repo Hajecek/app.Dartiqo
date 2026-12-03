@@ -189,6 +189,11 @@ final class BotEngineTests: XCTestCase {
         XCTAssertEqual(planned(116, darts: 1, thrown: packedTreble(segment: 20)), Dart(19, 3))
         XCTAssertEqual(planned(179, darts: 1), Dart(20, 3))
         XCTAssertEqual(planned(210, darts: 1), Dart(20, 3))
+        // Malý treble jen kvůli 170 se nehází: 173 → T1 jsou tři body, 220 → bull je těžší než T20.
+        XCTAssertEqual(planned(173, darts: 1), Dart(20, 3))
+        XCTAssertEqual(planned(220, darts: 1), Dart(20, 3))
+        // Single na velkém čísle kvůli 170 zůstává.
+        XCTAssertEqual(planned(188, darts: 1), Dart(18))
         // 36 je D18. Po S18 zbývá 18 a poslední šipka jde na D9, ne na S16.
         XCTAssertEqual(planned(36), Dart(18, 2))
         XCTAssertEqual(planned(36, darts: 1), Dart(18, 2))
@@ -237,6 +242,80 @@ final class BotEngineTests: XCTestCase {
         XCTAssertEqual(plain, 0)
         XCTAssertGreaterThan(awkward, 4, "Single na 170 vyšel jen \(awkward)/80")
         XCTAssertLessThan(awkward, 50, "Single na 170 vyšel \(awkward)/80, má být jen občas")
+    }
+
+    /// Poslední šipka v ruce a zavřít nejde: bot si nechá double. Vnější bull nevyhrává jen proto, že je to 25.
+    func testLastDartLeavesADouble() {
+        let strong = BotProfile.reference(level: 16)
+        func last(_ score: Int) -> Dart {
+            BotCheckoutEngine.planned(remaining: score, dartsLeft: 1, rule: .double, opened: true, profile: strong)
+        }
+        // 60 je S20 a zbyde 40. Vnější bull by nechal 35.
+        XCTAssertEqual(last(60), Dart(20))
+        XCTAssertEqual(last(56), Dart(16))
+        XCTAssertEqual(last(100), Dart(20, 3))
+        XCTAssertEqual(last(88), Dart(16, 3))
+        XCTAssertEqual(last(86), Dart(18, 3))
+        XCTAssertEqual(last(72), Dart(16, 3))
+        XCTAssertEqual(last(64), Dart(16, 3))
+        // Když double nechat nejde, skóruje se na velkém treblu.
+        XCTAssertEqual(last(163), Dart(20, 3))
+        XCTAssertEqual(last(103), Dart(20, 3))
+        // Pod 41 single, po kterém zbyde D8. S20 z 25 by nechalo pětku.
+        XCTAssertEqual(last(25), Dart(9))
+        XCTAssertEqual(last(23), Dart(7))
+        // Od 41 do 60 vždycky single na double.
+        for score in 41...60 where score != 50 {
+            let dart = last(score)
+            let leave = score - dart.score
+            XCTAssertEqual(dart.multiplier, 1, "\(score): \(dart.label)")
+            XCTAssertTrue(leave % 2 == 0 && (2...40).contains(leave), "\(score): \(dart.label) nechá \(leave)")
+        }
+        for score in 2...170 {
+            XCTAssertNotEqual(last(score), Dart(25), "\(score) míří na vnější bull")
+        }
+    }
+
+    /// Dvě šipky na zavření: single a double. Treble pod desítkou je nouzovka, ne první volba.
+    func testFinishOpensOnSingleNotSmallTreble() {
+        let strong = BotProfile.reference(level: 16)
+        func open(_ score: Int, darts: Int = 2) -> Dart {
+            BotCheckoutEngine.planned(remaining: score, dartsLeft: darts, rule: .double, opened: true, profile: strong)
+        }
+        XCTAssertEqual(open(58), Dart(18))
+        XCTAssertEqual(open(56), Dart(16))
+        XCTAssertEqual(open(58, darts: 3), Dart(18))
+        // 61, 64 a 67 jdou přes běžný treble na D8, ne přes T7, T8 a T9 na D20.
+        XCTAssertEqual(open(61), Dart(15, 3))
+        XCTAssertEqual(open(64), Dart(16, 3))
+        XCTAssertEqual(open(67), Dart(17, 3))
+        XCTAssertEqual(open(61, darts: 3), Dart(15, 3))
+        for score in 2...170 {
+            for darts in [2, 3] {
+                let dart = open(score, darts: darts)
+                XCTAssertFalse(dart.multiplier == 3 && dart.segment < 10, "\(score) se \(darts) šipkami začíná na \(dart.label)")
+            }
+        }
+    }
+
+    /// Honba za 170 je single ze 171–190. Ze 170 a níž by jen vyměnila zavření za horší.
+    func testChaseSingleOnlyLeavesExactly170() {
+        let strong = BotProfile.reference(level: 16)
+        for score in [170, 167, 164, 161] {
+            for seed in 1...80 {
+                var rng = BotRNG(seed: UInt64(seed))
+                let shot = BotCheckoutEngine.aim(
+                    remaining: score,
+                    dartsLeft: 1,
+                    rule: .double,
+                    opened: true,
+                    profile: strong,
+                    opponentAboveCheckout: true,
+                    using: &rng
+                )
+                XCTAssertEqual(shot, Dart(20, 3), "\(score), seed \(seed): \(shot.label)")
+            }
+        }
     }
 
     func testScoringAimMovesDownTreblesAfterCover() {
@@ -440,10 +519,12 @@ final class BotEngineTests: XCTestCase {
             let targetDouble = BotDifficulty.level(level).targetDoubleHit
             XCTAssertEqual(isolated, targetDouble, accuracy: 0.025, "Level \(level) double \(isolated) mimo \(targetDouble)")
         }
+        // Tabulkový průměr je skórování: na něm sedí T20 a první devítka. Celý leg vychází níž
+        // o cenu zavírání, viz `assertClosingCost`.
         for level in [1, 5, 10, 15, 20] {
-            let report = BotCalibrationEngine.simulate(level: level, legs: 24, seed: 21)
-            XCTAssertEqual(report.threeDartAverage, report.targetAverage, accuracy: 10, "Level \(level) průměr \(report.threeDartAverage)")
+            let report = BotCalibrationEngine.simulate(level: level, legs: 60, seed: 21)
             XCTAssertEqual(report.first9Average, report.targetAverage, accuracy: 12, "Level \(level) první devítka \(report.first9Average)")
+            assertClosingCost(report, within: 5...21)
             XCTAssertGreaterThan(report.dartsPerLeg, 8)
             XCTAssertLessThan(report.dartsPerLeg, 160)
         }
@@ -452,11 +533,29 @@ final class BotEngineTests: XCTestCase {
     /// Průměr nesmí vzniknout tak, že bot skóruje o třídu výš a pak dlouho zavírá.
     func testMidLevelScoresLikeItsAverage() {
         for level in [9, 14] {
-            let report = BotCalibrationEngine.simulate(level: level, legs: 90, seed: 33)
-            XCTAssertEqual(report.threeDartAverage, report.targetAverage, accuracy: 6, "Level \(level) průměr \(report.threeDartAverage)")
+            let report = BotCalibrationEngine.simulate(level: level, legs: 150, seed: 33)
             XCTAssertEqual(report.first9Average, report.targetAverage, accuracy: 10, "Level \(level) první devítka \(report.first9Average)")
             XCTAssertEqual(report.doubleHitRate, report.targetDoubleHit, accuracy: 0.06, "Level \(level) double \(report.doubleHitRate)")
+            assertClosingCost(report, within: 6...19)
         }
+    }
+
+    /// Kalibrace čísluje legy v posledních bajtech ID zápasu. Každý leg musí dostat vlastní formu,
+    /// jinak celá dávka hraje jednu a tu samou a průměr se s počtem legů neustálí.
+    func testCalibrationLegsGetTheirOwnForm() {
+        let seeds = Set((0..<200).map { index in
+            BotFormEngine.visitSeed(
+                matchID: BotCalibrationEngine.stableID(33 ^ 0xA5A5, UInt64(index) &+ 99),
+                leg: 1,
+                player: 0,
+                completedVisits: 0
+            )
+        })
+        XCTAssertEqual(seeds.count, 200)
+        // 400 legů: mezi dvojicemi seedů se průměr liší nejvýš asi o 3 body, u 150 legů to bylo až 4,9.
+        let one = BotCalibrationEngine.simulate(level: 12, legs: 400, seed: 3).threeDartAverage
+        let other = BotCalibrationEngine.simulate(level: 12, legs: 400, seed: 4).threeDartAverage
+        XCTAssertEqual(one, other, accuracy: 5, "Průměr 400 legů se mezi seedy liší: \(one) a \(other)")
     }
 
     func testCustomBotWithSharpDoublesScoresLess() {
@@ -556,6 +655,25 @@ final class BotEngineTests: XCTestCase {
             XCTAssertTrue(rule.allows(visit.darts.last ?? .miss))
             XCTAssertLessThanOrEqual(visit.darts.count, 3)
         }
+    }
+
+    /// Cena zavírání je rozdíl mezi první devítkou a průměrem celého legu.
+    /// Tabulka úrovní je fit na skórování, takže celý leg vychází pod ní: i profík se 40 % na double
+    /// má první devítku asi o deset bodů nad průměrem zápasu. Pod dolní mezí by bot zavíral zadarmo,
+    /// nad horní skóruje o třídy výš, než kolik pak uhraje.
+    private func assertClosingCost(
+        _ report: BotCalibrationReport,
+        within band: ClosedRange<Double>,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let cost = report.first9Average - report.threeDartAverage
+        XCTAssertTrue(
+            band.contains(cost),
+            "Level \(report.level): první devítka \(report.first9Average), celý leg \(report.threeDartAverage), cena zavírání \(cost) mimo \(band)",
+            file: file,
+            line: line
+        )
     }
 
     private func packedTreble(segment: Int) -> [Dart] {

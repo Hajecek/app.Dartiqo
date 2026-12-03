@@ -35,11 +35,25 @@ final class TrainingEngineTests: XCTestCase {
 
     func testBustRestoresCheckoutAndDoubleOutRejectsSingle() {
         let definition = TrainingCatalog.find("checkout-40")!
+        // Dvě návštěvy: po přehozu se vrací 40 a hraje se dál.
+        var config = TrainingConfig(level: .advanced)
+        config.rounds = 2
+        var retry = TrainingEngine.start(definition: definition, config: config, owner: UUID(), seed: 42, now: Date(timeIntervalSince1970: 1_700_000_000), names: ["Hráč"])
+        TrainingEngine.record(.dart(Dart(20, 1)), into: &retry, at: retry.startedAt)
+        TrainingEngine.record(.dart(Dart(20, 1)), into: &retry, at: retry.startedAt)
+        let restored = TrainingEngine.project(retry, at: retry.startedAt)
+        XCTAssertEqual(restored.scoreText, "40")
+        XCTAssertEqual(restored.feedback, .bust)
+        XCTAssertFalse(restored.finished)
+        XCTAssertEqual(retry.status, .playing)
+
+        // Katalogová hra má na 40 jedinou návštěvu. Přehoz ji ukončí a skóre je počet zavření.
         var session = start(definition)
         TrainingEngine.record(.dart(Dart(20, 1)), into: &session, at: session.startedAt)
         TrainingEngine.record(.dart(Dart(20, 1)), into: &session, at: session.startedAt)
         let projection = TrainingEngine.project(session, at: session.startedAt)
-        XCTAssertEqual(projection.scoreText, "40")
+        XCTAssertTrue(projection.finished)
+        XCTAssertEqual(projection.scoreText, "0/1")
         XCTAssertGreaterThan(projection.result?.busts ?? session.result?.busts ?? 0, 0)
         XCTAssertNotEqual(session.result?.success, true)
     }
@@ -166,9 +180,24 @@ final class TrainingEngineTests: XCTestCase {
         let failed = (0..<3).map { _ in
             TrainingSession(owner: plan.owner, definitionID: "checkout-40", config: TrainingConfig(), seed: 1, kind: .checkoutFixed(leaves: [40], visits: 1, need: 1, doubleIn: false), assignment: TrainingAssignment(), status: .completed, result: TrainingResult(success: false, darts: 3, summary: "ne"))
         }
-        let before = plan.items[0].definitionID
+        let passed = failed.map { session -> TrainingSession in
+            var copy = session
+            copy.result?.success = true
+            return copy
+        }
+        let pool = TrainingPlans.ids(for: .checkouts)
+        // Plán začíná nejlehčí hrou. Lehčí už není, po neúspěších proto zůstává.
+        XCTAssertEqual(plan.items[0].definitionID, pool[0])
         TrainingPlans.react(&plan, sessions: failed)
-        XCTAssertNotEqual(plan.items[0].definitionID, before)
+        XCTAssertEqual(plan.items[0].definitionID, pool[0])
+        // Po úspěších jde o hru výš, po neúspěších zase zpátky.
+        TrainingPlans.react(&plan, sessions: passed)
+        XCTAssertEqual(plan.items[0].definitionID, pool[1])
+        TrainingPlans.react(&plan, sessions: failed)
+        XCTAssertEqual(plan.items[0].definitionID, pool[0])
+        // Smíšené výsledky plán nemění.
+        TrainingPlans.react(&plan, sessions: [failed[0], passed[0], failed[0]])
+        XCTAssertEqual(plan.items[0].definitionID, pool[0])
     }
 
     func testCheckoutDescentMovesByResultAndStopsAtLock() {

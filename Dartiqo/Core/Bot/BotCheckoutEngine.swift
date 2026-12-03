@@ -111,10 +111,10 @@ public enum BotCheckoutEngine {
     }
 
     /// Single mimo velká čísla, jen aby zbylo 170. Třeba 179 → S9.
+    /// Ze 170 a níž už se zavřít dá, single na 167 nebo 161 by jen zahodil šipku.
     private static func isAwkward170Single(_ dart: Dart, remaining: Int) -> Bool {
         guard dart.multiplier == 1, dart.segment < 15 else { return false }
-        let leave = remaining - dart.score
-        return (160...170).contains(leave)
+        return remaining - dart.score == 170
     }
 
     /// Když by treble stejného čísla byl přehoz, posune míření k okraji.
@@ -180,6 +180,11 @@ public enum BotCheckoutEngine {
         guard darts >= 3, let first = primary.first, first.multiplier == 3, (1...20).contains(first.segment) else {
             return options
         }
+        // Trojka pod desítkou se nepojišťuje. Místo ní se hledá stejně krátká cesta přes běžné pole:
+        // 67 je T17 D8, ne T9 D20 a ne tříšipková T11 S2 D16.
+        guard normalTrebles.contains(first.segment) else {
+            return options.filter { $0.count <= primary.count }
+        }
         guard Checkout.singleMissStillFinishable(first, from: remaining, rule: rule, dartsLeft: darts - 1) else {
             return options
         }
@@ -187,13 +192,23 @@ public enum BotCheckoutEngine {
         return sameBed.isEmpty ? options : sameBed
     }
 
+    /// Trebly, na které se běžně míří. T9 a níž je nouzovka, stejně jako v `Checkout`.
+    private static let normalTrebles = 10...20
+
     private static func rank(_ route: [Dart], profile: BotProfile) -> Int {
         let end = route.last?.segment ?? 99
         let preference = profile.preferredDoubles.firstIndex(of: end) ?? 30
         var score = preference * 3 + route.count * 2
         if route.count > 1, route.first?.multiplier == 2 { score += 28 }
-        if route.first?.multiplier == 3 { score -= 6 }
-        if profile.style == .aggressive, route.first?.multiplier == 3 { score -= 4 }
+        if let first = route.first, first.multiplier == 3 {
+            if normalTrebles.contains(first.segment) {
+                score -= 6
+                if profile.style == .aggressive { score -= 4 }
+            } else {
+                // 58 je S18 D20, ne T6 D20. 61 je T15 D8, ne T7 D20.
+                score += 6
+            }
+        }
         return score
     }
 

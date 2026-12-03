@@ -176,11 +176,13 @@ enum ScoringSetup {
         }
     }
 
-    /// Velká nechání, kvůli kterým se vyplatí i menší pole (221 → T17, 187 → S17).
-    private static let eliteLeaves: Set<Int> = [170, 167, 164, 161, 160, 140, 100, 80, 50, 40, 36, 32, 24, 16]
+    /// Double, který po šipce zbyde, od nejhranějšího. Bull sem nepatří, na 50 se chodí dvěma šipkami.
+    private static let doubleLeaves = [40, 32, 16, 8, 36, 24, 20, 12, 4]
 
     /// Jedna šipka: vezmi hod, po kterém zůstane nejlepší zavření. 227 − T19 = 170.
     /// Nad 170 nejdřív elitní nechání 170–160, jinak T20 → T19 → T18 (210 → T20, ne D20).
+    /// Stejně dobrá zavření rozhodne pole a double: napřed číslo, pak vnější bull a bull,
+    /// a z čísel to, po kterém zbyde double. 60 je S20 na 40, 100 je T20 na 40, ne 25 na 75.
     private static func oneDartLeave(remaining: Int, allowAwkward170: Bool) -> Dart? {
         if remaining > 170, let elite = eliteHighLeave(remaining: remaining, allowAwkward170: allowAwkward170) {
             return elite
@@ -197,14 +199,15 @@ enum ScoringSetup {
             let leave = remaining - segment * 3
             return leave >= 2 && finishable.contains(leave)
         }
-        var best: (rank: Int, dart: Dart)?
+        var best: (rank: (Int, Int, Int, Int), dart: Dart)?
         for dart in options {
             let leave = remaining - dart.score
             guard leave >= 2, finishable.contains(leave) else { continue }
             if dart.multiplier == 2, trebleLeavesFinish { continue }
-            if !allowAwkward170, !isBigBed(dart) { continue }
-            guard isBigBed(dart) || eliteLeaves.contains(leave) else { continue }
-            let rank = oneDartRank(leave) * 1_000 + dart.segment * 10 + dart.multiplier
+            let double = doubleLeaveValue(leave)
+            // Single na menším čísle jen když po něm zbyde double: 25 → S9 nechá D8.
+            guard isBigBed(dart) || (dart.multiplier == 1 && double > 0) else { continue }
+            let rank = (oneDartRank(leave), bedClass(dart), double, dart.score)
             if best == nil || rank > best!.rank {
                 best = (rank, dart)
             }
@@ -212,20 +215,34 @@ enum ScoringSetup {
         return best?.dart
     }
 
+    private static func doubleLeaveValue(_ leave: Int) -> Int {
+        guard leave % 2 == 0, (2...40).contains(leave) else { return 0 }
+        guard let index = doubleLeaves.firstIndex(of: leave) else { return 1 }
+        return 20 - index
+    }
+
+    /// Single a treble čísla jsou nejvýš. Vnější bull je menší terč než single a bull ještě menší.
+    private static func bedClass(_ dart: Dart) -> Int {
+        if dart.segment == 25 { return dart.multiplier == 2 ? 1 : 2 }
+        return dart.multiplier == 2 ? 0 : 3
+    }
+
     /// 227 → T19, 189 → S19, 187 → S17, 221 → T17. Single mimo velká čísla jen s `allowAwkward170`.
+    /// Treble jen na 15–20: 179 → T3 by dalo 9 bodů místo šedesáti, 173 → T1 tři.
+    /// Single se bere jen kvůli 170 (179 → S9 při honbě). Kvůli 167–160 se skórování neobětuje,
+    /// stejně jako bull: 210 jde na T20 a nechá 150.
     private static func eliteHighLeave(remaining: Int, allowAwkward170: Bool) -> Dart? {
         for leave in [170, 167, 164, 161, 160] {
             let need = remaining - leave
             guard need > 0 else { continue }
-            if need % 3 == 0 {
-                let segment = need / 3
-                if (1...20).contains(segment) { return Dart(segment, 3) }
+            if need % 3 == 0, (15...20).contains(need / 3) {
+                return Dart(need / 3, 3)
             }
+            guard leave == 170 else { continue }
             if (1...20).contains(need) {
                 let single = Dart(need)
                 if isBigBed(single) || allowAwkward170 { return single }
             }
-            if need == 50 { return Dart(25, 2) }
             if need == 25 { return Dart(25) }
         }
         return nil

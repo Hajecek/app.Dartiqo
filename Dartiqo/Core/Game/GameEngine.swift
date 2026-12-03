@@ -196,6 +196,18 @@ public enum Checkout {
         return map
     }()
 
+    /// Nahrávka, na kterou se běžně míří. Treble pod desítkou a střed zůstávají jako nouzovka:
+    /// 61 je T15 D8, ne T7 D20, a 90 je T18 D18, ne bull D20.
+    private static let naturalSetupByScore: [Int: Dart] = {
+        var map: [Int: Dart] = [:]
+        for dart in preferredSetups where map[dart.score] == nil {
+            if dart.multiplier == 3, dart.segment < 10 { continue }
+            if dart == Dart(25, 2) { continue }
+            map[dart.score] = dart
+        }
+        return map
+    }()
+
     /// Dopočítá zavření a sehrávky mimo klepnutí. Číselník pak jen sáhne do hotové tabulky.
     public static func prepare() {
         AdviceCache.shared.warmIfNeeded()
@@ -293,11 +305,14 @@ public enum Checkout {
         return straight
     }
 
+    /// Nejdřív běžná nahrávka na kterýkoli double. Až když žádná není, vezme se i malý treble nebo střed.
     private static func paired(score: Int, ends: [Dart]) -> [Dart]? {
-        for end in ends {
-            let need = score - end.score
-            guard need > 0, let setup = setupByScore[need] else { continue }
-            return [setup, end]
+        for setups in [naturalSetupByScore, setupByScore] {
+            for end in ends {
+                let need = score - end.score
+                guard need > 0, let setup = setups[need] else { continue }
+                return [setup, end]
+            }
         }
         return nil
     }
