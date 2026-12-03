@@ -306,7 +306,7 @@ struct SetupView: View {
         .background(Color.black.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle(isEditingLobby ? "Upravit lobby" : step == .game ? "" : (isOnline && step == entryStep) ? "Nový zápas" : step.title)
+        .navigationTitle(isEditingLobby ? "Upravit lobby" : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if showsStepBack, let previous = neighbour(-1) {
@@ -315,6 +315,11 @@ struct SetupView: View {
                         Image(systemName: "chevron.left")
                     }
                     .accessibilityLabel("Zpět na \(previous.title.lowercased())")
+                }
+            }
+            if step != .game, !isEditingLobby {
+                ToolbarItem(placement: .principal) {
+                    modeToolbarButton
                 }
             }
             if let match = store.activeMatch {
@@ -906,71 +911,78 @@ struct SetupView: View {
         }
     }
 
-    /// Ukazatel průvodce nad obsahem. Hotové kroky jdou klepnutím otevřít znovu.
+    /// Ukazatel průvodce nad obsahem ve stylu aplikace: žlutý řádek s krokem, tenké pruhy
+    /// a názvy kroků velkými písmeny. Hotové kroky jdou klepnutím otevřít znovu.
     private var stepProgress: some View {
-        let mode = draft.config.mode
         let current = flow.firstIndex(of: step) ?? 0
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Button { goTo(.game) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: mode.symbol)
-                            .font(.caption.weight(.bold))
-                        Text(mode.shortTitle)
-                            .font(.subheadline.weight(.bold))
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.heavy))
-                            .opacity(0.8)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 32)
-                    .background(
-                        LinearGradient(colors: mode.tileColors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: Capsule()
-                    )
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel("Hra \(mode.shortTitle). Změnit hru")
-                Spacer(minLength: 8)
-                Text("Krok \(current + 1) ze \(flow.count)")
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.numericText(value: Double(current)))
-            }
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Krok \(current + 1) ze \(flow.count)".uppercased())
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .monospacedDigit()
+                .foregroundStyle(Theme.brand)
+                .contentTransition(.numericText(value: Double(current)))
+            HStack(alignment: .top, spacing: 6) {
                 ForEach(Array(flow.enumerated()), id: \.element) { index, item in
                     let done = index < current
                     let active = index == current
-                    Button { goTo(item) } label: {
-                        VStack(alignment: .leading, spacing: 5) {
+                    Button { if done { goTo(item) } } label: {
+                        VStack(alignment: .leading, spacing: 8) {
                             Capsule()
-                                .fill(index <= current ? Theme.accentFill : Color.primary.opacity(0.12))
-                                .frame(height: 5)
-                            Text(item.title)
-                                .font(.caption2.weight(active ? .heavy : .semibold))
-                                .foregroundStyle(active ? .primary : .secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                                .fill(index <= current ? Theme.brand : Color.white.opacity(0.1))
+                                .frame(height: 4)
+                                .shadow(color: active ? Theme.brand.opacity(0.6) : .clear, radius: 6)
+                            HStack(spacing: 4) {
+                                if done {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 9, weight: .heavy))
+                                        .foregroundStyle(Theme.brand)
+                                }
+                                Text(item.title.uppercased())
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .kerning(0.9)
+                                    .foregroundStyle(active ? Color.white : Color.white.opacity(done ? 0.6 : 0.35))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(!done)
+                    .allowsHitTesting(done)
                     .accessibilityLabel("\(item.title)\(active ? ", aktuální krok" : done ? ", hotovo" : "")")
                 }
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 22)
         .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.bottom, 12)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(Color.black.opacity(0.94))
         .animation(motion, value: step)
+    }
+
+    /// Zvolená hra v horní liště. Klepnutím se vrátíš na výběr hry.
+    private var modeToolbarButton: some View {
+        let mode = draft.config.mode
+        return Button { goTo(.game) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: mode.symbol)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(mode.tileColors.first ?? Theme.brand)
+                Text(mode.shortTitle)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .padding(.horizontal, 6)
+        }
+        .accessibilityLabel("Hra \(mode.shortTitle). Změnit hru")
     }
 
     /// Velký nadpis stránky průvodce.
