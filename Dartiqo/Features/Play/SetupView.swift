@@ -302,9 +302,11 @@ struct SetupView: View {
         }
         .toolbar(step == .game ? .automatic : .hidden, for: .tabBar)
         .navigationBarBackButtonHidden(showsStepBack)
-        .screen()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .toolbarBackground(.hidden, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle(isEditingLobby ? "Upravit lobby" : step == .game || (isOnline && step == entryStep) ? "Nový zápas" : step.title)
+        .navigationTitle(isEditingLobby ? "Upravit lobby" : step == .game ? "" : (isOnline && step == entryStep) ? "Nový zápas" : step.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if showsStepBack, let previous = neighbour(-1) {
@@ -610,7 +612,7 @@ struct SetupView: View {
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 6)
-        .background(Theme.background.opacity(0.94))
+        .background(Color.black.opacity(0.94))
     }
 
     // MARK: Krok 1 – výběr hry
@@ -660,23 +662,35 @@ struct SetupView: View {
 
     private var gamePicker: some View {
         VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: 6) {
-                Eyebrow(text: "Krok 1 ze \(flow.count)")
-                Text("Co si zahrajete?")
-                    .font(AppFont.display(34))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Krok 1 ze \(flow.count)".uppercased())
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(Theme.brand)
+                Text("Hrát")
+                    .font(.system(size: 46, weight: .black).width(.expanded))
+                    .kerning(-1.4)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader)
                 Text("Vyber hru. Hráče a pravidla nastavíš v dalším kroku.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.horizontal, 2)
 
             if startsWithGame, !isOnline, let last = store.lastSetup {
                 lastSetupCard(last)
             }
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                ForEach(GameMode.allCases) { mode in
-                    gameCard(mode)
+            VStack(alignment: .leading, spacing: 12) {
+                setupSectionHeader("Hry", symbol: "circle.grid.2x2.fill")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(GameMode.allCases) { mode in
+                        gameCard(mode)
+                    }
                 }
             }
 
@@ -701,19 +715,23 @@ struct SetupView: View {
         return Button { pickGame(mode) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: mode.symbol)
-                    .font(.title3.weight(.bold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 46, height: 46)
-                    .background(.white.opacity(0.2), in: Circle())
+                    .frame(width: 42, height: 42)
+                    .background(
+                        LinearGradient(colors: mode.tileColors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    )
                 Spacer(minLength: 18)
                 Text(mode.shortTitle)
-                    .font(AppFont.title(24))
+                    .font(.system(size: 22, weight: .heavy).width(.expanded))
+                    .kerning(-0.5)
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(modeTagline(mode))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.88))
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -721,15 +739,16 @@ struct SetupView: View {
             .frame(maxWidth: .infinity, minHeight: 186, alignment: .topLeading)
             .background {
                 ZStack(alignment: .bottomTrailing) {
-                    LinearGradient(colors: mode.tileColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Color(white: 0.085)
+                    RadialGradient(colors: [(mode.tileColors.first ?? Theme.brand).opacity(0.2), .clear], center: .topLeading, startRadius: 0, endRadius: 190)
                     Image(systemName: mode.symbol)
                         .font(.system(size: 118, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.12))
+                        .foregroundStyle((mode.tileColors.first ?? .white).opacity(0.08))
                         .offset(x: 30, y: 28)
                 }
             }
             .clipShape(shape)
-            .overlay(shape.strokeBorder(current ? Theme.brand : .white.opacity(0.1), lineWidth: current ? 3 : 1))
+            .overlay(shape.strokeBorder(current ? Theme.brand : .white.opacity(0.06), lineWidth: current ? 2 : 1))
             .contentShape(shape)
         }
         .buttonStyle(PressScale())
@@ -766,29 +785,29 @@ struct SetupView: View {
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: "arrow.counterclockwise")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(Theme.onAccent)
-                    .frame(width: 46, height: 46)
-                    .background(Theme.accentFill, in: Circle())
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.brand, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Jako minule · \(last.config.mode.shortTitle)")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(last.config.summary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.5))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     lineup(last)
                         .padding(.top, 2)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.tertiary)
+                Image(systemName: "arrowtriangle.right.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.55))
             }
-            .padding(14)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .setupCard()
             .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -818,8 +837,7 @@ struct SetupView: View {
 
     private var presetList: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Tvoje předvolby")
-                .font(.title3.weight(.bold))
+            setupSectionHeader("Tvoje předvolby", symbol: "bookmark.fill")
             VStack(spacing: 0) {
                 ForEach(Array(store.presets.enumerated()), id: \.element.id) { index, preset in
                     if index > 0 { Divider().padding(.leading, 70) }
@@ -951,20 +969,25 @@ struct SetupView: View {
         .padding(.bottom, 10)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
-        .background(Theme.background.opacity(0.94))
+        .background(Color.black.opacity(0.94))
         .animation(motion, value: step)
     }
 
     /// Velký nadpis stránky průvodce.
     private func pageHeader<Trailing: View>(_ title: String, hint: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(title)
-                    .font(AppFont.display(30))
+                    .font(.system(size: 34, weight: .black).width(.expanded))
+                    .kerning(-1)
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 Text(hint)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.5))
                     .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
             }
@@ -978,12 +1001,27 @@ struct SetupView: View {
         pageHeader(title, hint: hint) { EmptyView() }
     }
 
+    /// Nadpis sekce jako na ostatních obrazovkách: žlutá ikona a šedý text velkými písmeny.
+    private func setupSectionHeader(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+            Text(title.uppercased())
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.42))
+        }
+        .padding(.horizontal, 5)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
     /// Shrnutí před startem: hra, sestava a pravidla na jednom místě.
     private var matchSummary: some View {
         let mode = draft.config.mode
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Shrnutí")
-                .font(.headline)
+            setupSectionHeader("Shrnutí", symbol: "list.bullet.rectangle.fill")
             VStack(spacing: 0) {
                 summaryRow(icon: mode.symbol, title: mode.shortTitle, detail: draft.config.summary, edit: .rules)
                 Divider().padding(.leading, 62)
@@ -1134,8 +1172,7 @@ struct SetupView: View {
 
             if canAddSeat {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Přidat soupeře")
-                        .font(.headline)
+                    setupSectionHeader("Přidat soupeře", symbol: "person.badge.plus")
                         .padding(.top, 6)
                     HStack(spacing: 10) {
                         opponentOption("Kamarád", detail: isOnline ? "Ze seznamu přátel, nebo až v lobby" : "Ze seznamu přátel", icon: "person.fill", tint: GameMode.aroundClock.tileColors) {
@@ -3186,9 +3223,9 @@ private extension View {
     /// Společná karta nastavení zápasu.
     func setupCard(highlight: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        return background(Theme.card, in: shape)
+        return background(Color(white: 0.085), in: shape)
             .clipShape(shape)
-            .overlay(shape.strokeBorder(highlight ? Theme.brand : Theme.stroke, lineWidth: highlight ? 1.5 : 1))
+            .overlay(shape.strokeBorder(highlight ? Theme.brand : Color.white.opacity(0.06), lineWidth: highlight ? 1.5 : 1))
     }
 }
 
