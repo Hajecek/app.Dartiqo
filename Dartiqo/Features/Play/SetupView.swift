@@ -1305,6 +1305,7 @@ struct SetupView: View {
 
     private struct SeatFace {
         var badge: String
+        var badgeSymbol: String? = nil
         var detail: String
         var action: (() -> Void)?
         var accessibility: String
@@ -1332,10 +1333,13 @@ struct SetupView: View {
         }
         if seat.isBot {
             let resolved = resolvedBot(seat)
-            let badge = resolved.isCustom ? "VLASTNÍ BOT" : resolved.adaptive ? "ADAPTIVE · LV \(resolved.level)" : "BOT · LV \(resolved.level)"
+            // Jeden kompaktní štítek: úroveň a průměr. Adaptive pozná podle jiskry, vlastní bot podle posuvníků.
+            let average = resolved.average.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? BotLevel.get(resolved.level).averageText
+            let badge = resolved.isCustom ? "Ø \(average)" : "LV \(resolved.level) · Ø \(average)"
             return SeatFace(
                 badge: badge,
-                detail: botDetailLine(resolved),
+                badgeSymbol: resolved.isCustom ? "slider.horizontal.3" : resolved.adaptive ? "sparkles" : "cpu",
+                detail: "",
                 action: { openBotPicker(seatID: seat.id) },
                 accessibility: botAccessibility(index, resolved: resolved),
                 hint: "Otevře výběr bota"
@@ -1471,12 +1475,19 @@ struct SetupView: View {
                     .minimumScaleFactor(0.7)
             }
 
-            Text(face.badge)
-                .font(.system(size: 10, weight: .heavy))
-                .kerning(0.8)
+            HStack(spacing: 4) {
+                if let symbol = face.badgeSymbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 9, weight: .bold))
+                }
+                Text(face.badge)
+                    .font(.system(size: 10, weight: .heavy))
+                    .kerning(0.6)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
                 .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
                 .padding(.horizontal, 9)
                 .frame(height: 22)
                 .background(color.opacity(0.16), in: Capsule())
@@ -1484,14 +1495,16 @@ struct SetupView: View {
                 .contentTransition(.opacity)
                 .padding(.top, 8)
 
-            Text(face.detail)
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.5))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
+            if !face.detail.isEmpty {
+                Text(face.detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
 
             Spacer(minLength: 10)
 
