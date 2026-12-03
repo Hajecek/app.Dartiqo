@@ -190,7 +190,8 @@ public struct GameConfig: Codable, Equatable {
     public mutating func apply(format: MatchFormat, setsShown: Int, legsShown: Int) {
         self.format = format
         let legs = Self.shownCount(legsShown, format: format, limit: format == .bestOf ? 15 : 11)
-        let sets = Self.shownCount(setsShown, format: format, limit: 11)
+        // Best of jde až na 13 setů (finále MS), setsToWin pak zůstává nejvýš 7.
+        let sets = Self.shownCount(setsShown, format: format, limit: format == .bestOf ? 13 : 11)
         legsToWin = format == .bestOf ? legs / 2 + 1 : legs
         setsToWin = sets <= 1 ? 1 : (format == .bestOf ? sets / 2 + 1 : sets)
     }

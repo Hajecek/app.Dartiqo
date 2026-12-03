@@ -2039,7 +2039,7 @@ struct SetupView: View {
                 caption: draft.config.playsSets ? "Zápas se dělí na sety" : "Bez setů",
                 value: draft.config.shownSets,
                 canDecrease: draft.config.shownSets > 1,
-                canIncrease: draft.config.shownSets + stepSize <= 11,
+                canIncrease: draft.config.shownSets + stepSize <= (bestOf ? 13 : 11),
                 isLast: false
             ) { delta in
                 withAnimation(motion) {
@@ -3277,7 +3277,7 @@ private extension View {
     }
 }
 
-/// Formát známého turnaje pro X01. Délky drží hranice nastavení (nejvýš 11 setů, 15 legů na best of).
+/// Formát známého turnaje pro X01. Délky drží hranice nastavení (best of nejvýš 13 setů a 15 legů).
 private struct TournamentFormat: Identifiable {
     var id: String
     var name: String
@@ -3299,7 +3299,8 @@ private struct TournamentFormat: Identifiable {
     }
 
     static let all: [TournamentFormat] = [
-        TournamentFormat(id: "world", name: "Mistrovství světa", detail: "Best of 5 setů, set na 3 legy", symbol: "globe.europe.africa.fill", format: .bestOf, sets: 5, legs: 5),
+        TournamentFormat(id: "world", name: "MS · 1. kolo", detail: "Best of 5 setů, set na 3 legy", symbol: "globe.europe.africa.fill", format: .bestOf, sets: 5, legs: 5),
+        TournamentFormat(id: "worldfinal", name: "MS · finále", detail: "Best of 13 setů, set na 3 legy", symbol: "crown.fill", format: .bestOf, sets: 13, legs: 5),
         TournamentFormat(id: "premier", name: "Premier League", detail: "Best of 11 legů", symbol: "star.fill", format: .bestOf, sets: 1, legs: 11),
         TournamentFormat(id: "matchplay", name: "World Matchplay", detail: "First to 10 legů", symbol: "trophy.fill", format: .firstTo, sets: 1, legs: 10),
         TournamentFormat(id: "grandprix", name: "World Grand Prix", detail: "Double in · best of 3 setů", symbol: "arrow.down.right.and.arrow.up.left", doubleIn: true, format: .bestOf, sets: 3, legs: 5),
