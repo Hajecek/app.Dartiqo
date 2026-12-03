@@ -62,6 +62,18 @@ struct HomeView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 34)
 
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("MOJE HRY")
+                        .font(.system(size: 13, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundStyle(.white.opacity(0.42))
+                        .padding(.horizontal, 5)
+                        .accessibilityAddTraits(.isHeader)
+                    RecentGamesCard()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 34)
+
                 moreGroup
                     .padding(.top, 34)
             }

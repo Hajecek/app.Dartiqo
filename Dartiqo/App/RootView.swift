@@ -114,9 +114,6 @@ struct MainTabView: View {
                 .id(store.homeGeneration)
                 .tabItem { Label("Trénink", systemImage: "scope") }
                 .tag(AppSection.training)
-            NavigationStack { HistoryView() }
-                .tabItem { Label("Moje hry", systemImage: "clock.arrow.circlepath") }
-                .tag(AppSection.games)
         }
         .tabViewBottomAccessory(isEnabled: store.activeMatch != nil && store.section != .play && !store.localSetupCoversBar) {
             if let match = store.activeMatch {

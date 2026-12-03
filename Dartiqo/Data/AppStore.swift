@@ -124,7 +124,7 @@ struct JSONDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 enum AppSection: Hashable {
-    case home, play, training, games
+    case home, play, training
 }
 
 /// Kdy se má po návratu z pozadí ukázat zámek s biometrií.

@@ -673,6 +673,121 @@ private extension View {
     }
 }
 
+/// Moje hry na domovské stránce: tři nejnovější zápasy a tréninky ve stejných řádcích
+/// jako v historii, pod nimi odkaz na celou historii s filtry.
+struct RecentGamesCard: View {
+    @EnvironmentObject private var store: AppStore
+
+    private enum Entry: Identifiable {
+        case match(Match)
+        case training(TrainingSession)
+
+        var id: UUID {
+            switch self {
+            case .match(let match): return match.id
+            case .training(let session): return session.id
+            }
+        }
+
+        var date: Date {
+            switch self {
+            case .match(let match): return match.completedAt ?? match.createdAt
+            case .training(let session): return session.finishedAt ?? session.startedAt
+            }
+        }
+    }
+
+    private var entries: [Entry] {
+        let matches = store.matches.prefix(6).map(Entry.match)
+        let trainings = store.trainingHistory.prefix(6).map(Entry.training)
+        return Array((matches + trainings).sorted { $0.date > $1.date }.prefix(3))
+    }
+
+    private var countLine: String {
+        var parts: [String] = []
+        if !store.matches.isEmpty { parts.append(czechCount(store.matches.count, "zápas", "zápasy", "zápasů")) }
+        if !store.trainingHistory.isEmpty {
+            parts.append(czechCount(store.trainingHistory.count, "trénink", "tréninky", "tréninků"))
+        }
+        return parts.isEmpty ? "Odehrané hry se uloží sem" : parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        let items = entries
+        let count = items.count + 1
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
+                NavigationLink {
+                    destination(entry)
+                } label: {
+                    row(entry)
+                        .historyGroupRow(HistoryRowPlace(index: index, count: count))
+                }
+                .buttonStyle(HistoryPressStyle())
+            }
+            NavigationLink {
+                HistoryView()
+            } label: {
+                allRow
+                    .historyGroupRow(HistoryRowPlace(index: items.count, count: count))
+            }
+            .buttonStyle(HistoryPressStyle())
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ entry: Entry) -> some View {
+        switch entry {
+        case .match(let match):
+            MatchHistoryRow(match: match, outcome: outcome(match, profileID: store.profile?.id))
+        case .training(let session):
+            TrainingHistoryRow(session: session)
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ entry: Entry) -> some View {
+        switch entry {
+        case .match(let match):
+            MatchDetailView(match: match, profileID: store.profile?.id)
+        case .training(let session):
+            TrainingSessionDetailView(session: session)
+        }
+    }
+
+    private var allRow: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(width: 44, height: 44)
+                .background(Theme.brand, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Všechny hry")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(countLine)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "arrowtriangle.right.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.55))
+                .accessibilityHidden(true)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 18)
+        .padding(.vertical, 14)
+        .frame(minHeight: 72)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Otevře celou historii her s filtry")
+    }
+}
+
 /// Místo řádku v měsíci. Řádky jednoho měsíce tvoří jednu tmavou kartu jako skupiny v Nastavení.
 private struct HistoryRowPlace {
     let index: Int
