@@ -85,6 +85,7 @@ struct SetupView: View {
     @State private var presetSaved = 0
     @State private var scoreText = "501"
     @State private var scoreExact = false
+    @State private var editingStart = false
     @State private var limitCustom = false
     @State private var friendPicker: FriendPickerTarget?
     @State private var botPicker: BotPickerTarget?
@@ -1795,38 +1796,20 @@ struct SetupView: View {
                     RuleMenuRow(
                         symbol: "flag.fill",
                         title: "Start",
-                        value: usingExactScore ? "Vlastní" : "\(draft.config.startingScore)",
-                        options: presetScores.map { (id: $0, title: "\($0)") } + [(id: -1, title: "Vlastní")],
+                        value: "\(draft.config.startingScore)",
+                        options: presetScores.map { (id: $0, title: "\($0)") }
+                            + [(id: -1, title: usingExactScore ? "\(draft.config.startingScore)" : "Vlastní")],
                         selection: usingExactScore ? -1 : draft.config.startingScore
                     ) { id in
-                        withAnimation(motion) {
-                            if id == -1 {
-                                scoreExact = true
-                            } else {
+                        if id == -1 {
+                            store.tapHaptic()
+                            editingStart = true
+                        } else {
+                            withAnimation(motion) {
                                 scoreExact = false
                                 commitScore(id)
                             }
                         }
-                    }
-                    if usingExactScore {
-                        RuleRowLayout(symbol: "number", title: "Vlastní start", caption: "Od \(GameConfig.minimumScore) do \(GameConfig.maximumScore)", isLast: false) {
-                            TextField("Skóre", text: $scoreText)
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                                .font(.system(size: 20, weight: .bold))
-                                .monospacedDigit()
-                                .foregroundStyle(Theme.brand)
-                                .frame(width: 90)
-                                .padding(.trailing, 22)
-                                .onChange(of: scoreText) { _, raw in
-                                    let digits = String(raw.filter(\.isNumber).prefix(4))
-                                    if digits != raw { scoreText = digits; return }
-                                    if let value = Int(digits), (GameConfig.minimumScore...GameConfig.maximumScore).contains(value) {
-                                        draft.config.startingScore = value
-                                    }
-                                }
-                        }
-                        .transition(.opacity)
                     }
                     RuleMenuRow(
                         symbol: "checkmark.seal.fill",
@@ -1903,6 +1886,14 @@ struct SetupView: View {
         }
         .animation(sectionMotion, value: showHandicap)
         .animation(motion, value: usingExactScore)
+        .sheet(isPresented: $editingStart) {
+            CustomStartSheet(initial: draft.config.startingScore) { value in
+                withAnimation(motion) {
+                    scoreExact = !presetScores.contains(value)
+                    commitScore(value)
+                }
+            }
+        }
         .animation(motion, value: usingCustomLimit)
     }
 
@@ -3274,6 +3265,207 @@ private extension View {
         return background(Color(white: 0.085), in: shape)
             .clipShape(shape)
             .overlay(shape.strokeBorder(highlight ? Theme.brand : Color.white.opacity(0.06), lineWidth: highlight ? 1.5 : 1))
+    }
+}
+
+/// Vlastní startovní skóre: velké číslo, které roste s každou klávesou, rychlé volby
+/// a vlastní klávesnice. Vyjede zespodu jako samostatná obrazovka.
+private struct CustomStartSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let initial: Int
+    let onDone: (Int) -> Void
+
+    @State private var text = ""
+    @State private var fresh = true
+    @State private var shake = 0
+    @State private var appeared = false
+
+    private let range = GameConfig.minimumScore...GameConfig.maximumScore
+    private let quick = [121, 170, 201, 401, 601, 801, 1001, 1501]
+
+    private var value: Int? { Int(text) }
+    private var valid: Bool { value.map(range.contains) ?? false }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("VLASTNÍ START")
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(Theme.brand)
+                Text("Od kolika hrajete?")
+                    .font(.system(size: 30, weight: .black).width(.expanded))
+                    .kerning(-0.8)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.top, 28)
+
+            Spacer(minLength: 12)
+
+            VStack(spacing: 6) {
+                Text(text.isEmpty ? "0" : text)
+                    .font(.system(size: 104, weight: .black).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(text.isEmpty ? Color.white.opacity(0.2) : (valid ? Color.white : Color.white.opacity(0.45)))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .contentTransition(.numericText(value: Double(value ?? 0)))
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: text)
+                    .modifier(ShakeEffect(travel: shake == 0 ? 0 : 10, shakes: CGFloat(shake)))
+                    .scaleEffect(appeared ? 1 : 0.7)
+                    .opacity(appeared ? 1 : 0)
+                Text(valid || text.isEmpty ? "Od \(range.lowerBound) do \(range.upperBound)" : "Musí být od \(range.lowerBound) do \(range.upperBound)")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(valid || text.isEmpty ? Color.white.opacity(0.45) : Color(red: 1, green: 0.4, blue: 0.35))
+                    .contentTransition(.opacity)
+            }
+            .padding(.horizontal, 24)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Start \(text.isEmpty ? "nezadán" : text)")
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(quick.enumerated()), id: \.element) { index, number in
+                        let on = value == number
+                        Button {
+                            withAnimation(.snappy(duration: 0.25)) { text = "\(number)"; fresh = false }
+                        } label: {
+                            Text("\(number)")
+                                .font(.system(size: 15, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(on ? Color.black : .white)
+                                .padding(.horizontal, 16)
+                                .frame(height: 38)
+                                .background(on ? Theme.brand : Color.white.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(KeyPressStyle())
+                        .offset(y: appeared ? 0 : 20)
+                        .opacity(appeared ? 1 : 0)
+                        .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.3).delay(0.05 + Double(index) * 0.03), value: appeared)
+                    }
+                }
+                .padding(.horizontal, 24)
+            }
+            .padding(.top, 22)
+
+            Spacer(minLength: 12)
+
+            let rows: [[String]] = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["C", "0", "⌫"]]
+            VStack(spacing: 10) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                    HStack(spacing: 10) {
+                        ForEach(row, id: \.self) { key in
+                            keyButton(key)
+                        }
+                    }
+                    .offset(y: appeared ? 0 : 40)
+                    .opacity(appeared ? 1 : 0)
+                    .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.25).delay(0.1 + Double(rowIndex) * 0.05), value: appeared)
+                }
+            }
+            .padding(.horizontal, 24)
+
+            Button {
+                guard let value, valid else {
+                    withAnimation(.linear(duration: 0.35)) { shake += 1 }
+                    return
+                }
+                onDone(value)
+                dismiss()
+            } label: {
+                Text(valid ? "Hrát od \(text)" : "Zadej číslo")
+                    .font(.system(size: 18, weight: .bold).width(.expanded))
+                    .foregroundStyle(valid ? Color.black : Color.white.opacity(0.45))
+                    .contentTransition(.numericText())
+                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .background(valid ? Theme.brand : Color.white.opacity(0.08), in: Capsule())
+                    .animation(.snappy(duration: 0.25), value: valid)
+            }
+            .buttonStyle(KeyPressStyle())
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(.black)
+        .sensoryFeedback(.selection, trigger: text)
+        .sensoryFeedback(.error, trigger: shake)
+        .onAppear {
+            text = "\(initial)"
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.3)) { appeared = true }
+        }
+    }
+
+    private func keyButton(_ key: String) -> some View {
+        Button {
+            press(key)
+        } label: {
+            Group {
+                if key == "⌫" {
+                    Image(systemName: "delete.left.fill").font(.system(size: 22, weight: .semibold))
+                } else if key == "C" {
+                    Text("C").font(.system(size: 22, weight: .bold))
+                } else {
+                    Text(key).font(.system(size: 30, weight: .bold).width(.expanded))
+                }
+            }
+            .foregroundStyle(key == "C" || key == "⌫" ? Color.white.opacity(0.7) : .white)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .background(Color.white.opacity(key == "C" || key == "⌫" ? 0.05 : 0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(KeyPressStyle())
+        .accessibilityLabel(key == "⌫" ? "Smazat" : key == "C" ? "Vymazat vše" : key)
+    }
+
+    private func press(_ key: String) {
+        withAnimation(.snappy(duration: 0.2)) {
+            switch key {
+            case "⌫":
+                if !text.isEmpty { text.removeLast() }
+                fresh = false
+            case "C":
+                text = ""
+                fresh = false
+            default:
+                // První klávesa přepíše předvyplněné číslo, další připisují.
+                if fresh { text = ""; fresh = false }
+                guard text.count < 4 else { withAnimation(.linear(duration: 0.35)) { shake += 1 }; return }
+                if text == "0" { text = "" }
+                text += key
+            }
+        }
+    }
+}
+
+private struct KeyPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.93 : 1)
+            .brightness(configuration.isPressed ? 0.08 : 0)
+            .animation(.spring(duration: 0.22, bounce: 0.4), value: configuration.isPressed)
+    }
+}
+
+/// Zatřesení číslem, když je mimo rozsah.
+private struct ShakeEffect: GeometryEffect {
+    var travel: CGFloat
+    var shakes: CGFloat
+    var animatableData: CGFloat {
+        get { shakes }
+        set { shakes = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: travel * sin(shakes * .pi * 4), y: 0))
     }
 }
 
