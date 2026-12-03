@@ -834,7 +834,7 @@ struct SetupView: View {
                     photo: me || seat.ghostSeat ? store.profile?.photoJPEG : seat.friendID.flatMap { store.photo(for: $0) },
                     asset: bot ? BotLevel.get(seat.level).photo : nil
                 )
-                .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
+                .overlay(Circle().strokeBorder(Color(white: 0.085), lineWidth: 2))
             }
         }
         .accessibilityHidden(true)
@@ -901,7 +901,11 @@ struct SetupView: View {
         case .rules:
             VStack(alignment: .leading, spacing: 16) {
                 rulesStep
-                presetBlock
+                VStack(alignment: .leading, spacing: 12) {
+                    setupSectionHeader("Předvolba", symbol: "bookmark.fill")
+                    presetBlock
+                }
+                .padding(.top, 10)
             }
         case .opening:
             VStack(alignment: .leading, spacing: 16) {
@@ -960,7 +964,7 @@ struct SetupView: View {
         .padding(.bottom, 12)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
-        .background(Color.black.opacity(0.94))
+        .background(Color.black)
         .animation(motion, value: step)
     }
 
@@ -1474,7 +1478,7 @@ struct SetupView: View {
         .frame(maxWidth: .infinity, minHeight: 218, alignment: .top)
         .background {
             ZStack {
-                Theme.card
+                Color(white: 0.085)
                 LinearGradient(colors: [color.opacity(0.3), color.opacity(0)], startPoint: .top, endPoint: .center)
             }
         }
@@ -1659,7 +1663,7 @@ struct SetupView: View {
         .padding(.leading, 12)
         .padding(.trailing, 14)
         .padding(.vertical, 12)
-        .background(scoring ? Theme.action.opacity(0.08) : Theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(scoring ? Theme.action.opacity(0.08) : Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(scoring ? Theme.action.opacity(0.7) : Theme.stroke, lineWidth: scoring ? 1.5 : 1)
@@ -1748,12 +1752,10 @@ struct SetupView: View {
                 hint: isOnline ? onlineRulesHint : "Výchozí nastavení stačí. Změň jen to, co chceš jinak."
             )
             if isOnline {
-                VStack(spacing: 0) {
-                    ruleRow("Lobby", icon: onlinePublic ? "globe" : "lock.fill", value: onlinePublic ? "Veřejné" : "Uzavřené") { onlineVisibilityGroup }
-                }
-                .setupCard()
+                ruleRow("Lobby", icon: onlinePublic ? "globe" : "lock.fill", value: onlinePublic ? "Veřejné" : "Uzavřené") { onlineVisibilityGroup }
+                    .padding(.top, 8)
             }
-            VStack(spacing: 0) {
+            VStack(spacing: 22) {
                 switch draft.config.mode {
                 case .x01:
                     ruleRow("Start", icon: "flag.fill", value: "\(draft.config.startingScore)") { scoreGroup }
@@ -1781,48 +1783,63 @@ struct SetupView: View {
                     ruleRow("Zásah", icon: "clock.fill") { clockGroup }
                 }
             }
-            .setupCard()
+            .padding(.top, 8)
             if !isOnline, draft.config.mode == .x01, draft.seats.count > 1 {
-                handicapCardSection
+                VStack(alignment: .leading, spacing: 12) {
+                    setupSectionHeader("Handicap", symbol: "scalemass.fill")
+                    handicapCardSection
+                }
+                .padding(.top, 10)
             }
         }
         .animation(sectionMotion, value: showHandicap)
     }
 
+    /// Pravidla jsou samostatné karty pod sebou, oddělovač už není potřeba.
     private var ruleDivider: some View {
-        Divider().padding(.leading, 56)
+        EmptyView()
     }
 
     private func ruleRow<Content: View>(_ title: String, icon: String, value: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+        // Jedno pravidlo: šedý nadpis velkými písmeny se žlutou ikonou, pod ním tmavá karta.
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(Theme.action)
-                    .frame(width: 30, height: 30)
-                    .background(Theme.action.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
                     .accessibilityHidden(true)
-                Text(title)
-                    .font(.headline)
+                Text(title.uppercased())
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.42))
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 if let value {
-                    Text(value)
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    Text(value.uppercased())
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .kerning(1)
+                        .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
                         .contentTransition(.numericText())
                 }
             }
-            content()
+            .padding(.horizontal, 5)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 12) {
+                content()
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .setupCard()
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func ruleNote(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.system(size: 13))
+            .foregroundStyle(.white.opacity(0.45))
             .fixedSize(horizontal: false, vertical: true)
             .contentTransition(.opacity)
     }
@@ -1836,22 +1853,23 @@ struct SetupView: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "scalemass.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(showHandicap ? Theme.onAccent : Theme.action)
-                        .frame(width: 36, height: 36)
-                        .background(showHandicap ? Theme.accentFill : Theme.action.opacity(0.12), in: Circle())
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(showHandicap ? Color.black : Theme.brand)
+                        .frame(width: 40, height: 40)
+                        .background(showHandicap ? Theme.brand : Theme.brand.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Handicap")
-                            .font(.subheadline.weight(.bold))
+                        Text("Upravit handicap")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white)
                         Text(handicapSummary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.5))
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.down")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.55))
                         .rotationEffect(.degrees(showHandicap ? 180 : 0))
                 }
                 .padding(16)
@@ -1868,10 +1886,10 @@ struct SetupView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(showHandicap ? Theme.action.opacity(0.45) : Theme.stroke, lineWidth: showHandicap ? 1.5 : 1)
+                .strokeBorder(showHandicap ? Theme.brand.opacity(0.5) : Color.white.opacity(0.06), lineWidth: showHandicap ? 1.5 : 1)
         )
     }
 
@@ -1880,24 +1898,25 @@ struct SetupView: View {
             Toggle(isOn: $savePreset.animation(motion)) {
                 HStack(spacing: 12) {
                     Image(systemName: savePreset ? "bookmark.fill" : "bookmark")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(savePreset ? Theme.onAccent : .secondary)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(savePreset ? Color.black : Theme.brand)
                         .frame(width: 40, height: 40)
                         .background(
-                            savePreset ? Theme.accentFill : Color.primary.opacity(0.08),
+                            savePreset ? Theme.brand : Theme.brand.opacity(0.14),
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                         )
                         .contentTransition(.symbolEffect(.replace))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Uložit jako předvolbu")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white)
                         Text("Najdeš ji příště hned na výběru hry")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.5))
                     }
                 }
             }
-            .tint(Theme.accentFill)
+            .tint(Theme.brand)
             if savePreset {
                 TextField("Název předvolby", text: $presetName)
                     .font(.headline)
@@ -3043,7 +3062,7 @@ private struct OpeningInfoSheet: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     Button("Vybrat tenhle start", action: onSelect)
                         .buttonStyle(PrimaryButton())
                 }
@@ -3137,7 +3156,7 @@ private struct ModeInfoSheet: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     Button("Vybrat tuhle hru", action: onSelect)
                         .buttonStyle(PrimaryButton())
                 }
@@ -3211,7 +3230,7 @@ struct ChoiceCard: View {
         .padding(.trailing, info == nil ? 18 : 10)
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? Theme.action.opacity(0.09) : Theme.card, in: RoundedRectangle(cornerRadius: 22))
+        .background(selected ? Theme.action.opacity(0.09) : Color(white: 0.085), in: RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).stroke(selected ? Theme.action : Theme.stroke, lineWidth: selected ? 1.5 : 1))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
