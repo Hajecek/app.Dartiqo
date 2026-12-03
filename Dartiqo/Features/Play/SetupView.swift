@@ -1204,27 +1204,30 @@ struct SetupView: View {
             lineupGrid
 
             if canAddSeat {
-                ruleGroup("Přidat hráče", footnote: nil) {
-                    addPlayerRow(
-                        symbol: "person.fill",
-                        title: "Kamarád",
-                        caption: isOnline ? "Ze seznamu přátel, nebo až v lobby" : "Ze seznamu přátel nebo profil na telefonu",
-                        isLast: isOnline
-                    ) { openFriendPicker() }
-                    if !isOnline {
-                        addPlayerRow(
-                            symbol: "cpu",
-                            title: "Bot",
-                            caption: "Od nováčka po profíka",
-                            isLast: draft.config.mode != .x01
-                        ) { addBot() }
-                        if draft.config.mode == .x01 {
-                            addPlayerRow(
-                                symbol: "person.fill.viewfinder",
-                                title: "Ghost",
-                                caption: "Hraješ proti svému dřívějšímu výkonu",
-                                isLast: true
-                            ) { openGhostPicker(adding: true) }
+                VStack(alignment: .leading, spacing: 0) {
+                    ruleHeader("Přidat hráče", value: nil)
+                    HStack(spacing: 10) {
+                        AddPlayerTile(
+                            symbol: "person.fill",
+                            title: "Kamarád",
+                            caption: isOnline ? "Přítel nebo pozvánka" : "Přítel nebo profil",
+                            tint: GameMode.aroundClock.tileColors
+                        ) { openFriendPicker() }
+                        if !isOnline {
+                            AddPlayerTile(
+                                symbol: "cpu",
+                                title: "Bot",
+                                caption: "Od nováčka po profíka",
+                                tint: GameMode.cricket.tileColors
+                            ) { addBot() }
+                            if draft.config.mode == .x01 {
+                                AddPlayerTile(
+                                    symbol: "person.fill.viewfinder",
+                                    title: "Ghost",
+                                    caption: "Proti svému výkonu",
+                                    tint: GameMode.countUp.tileColors
+                                ) { openGhostPicker(adding: true) }
+                            }
                         }
                     }
                 }
@@ -1640,25 +1643,6 @@ struct SetupView: View {
         }
     }
 
-    /// Řádek pro přidání hráče ve stylu Nastavení: ikona, název, popisek a žluté plus.
-    private func addPlayerRow(symbol: String, title: String, caption: String, isLast: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            store.tapHaptic()
-            action()
-        } label: {
-            RuleRowLayout(symbol: symbol, title: title, caption: caption, isLast: isLast) {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(.black)
-                    .frame(width: 32, height: 32)
-                    .background(Theme.brand, in: Circle())
-                    .padding(.trailing, 18)
-            }
-        }
-        .buttonStyle(RulePressStyle())
-        .accessibilityLabel("Přidat: \(title)")
-        .accessibilityHint(caption)
-    }
 
     private var scoreOnlyCard: some View {
         let scoring = !draft.includesMe
@@ -3454,6 +3438,94 @@ private struct ShakeEffect: GeometryEffect {
 
     func effectValue(size: CGSize) -> ProjectionTransform {
         ProjectionTransform(CGAffineTransform(translationX: travel * sin(shakes * .pi * 4), y: 0))
+    }
+}
+
+/// Dlaždice pro přidání hráče. Při stisku se zmenší a rozzáří, ikona po klepnutí poskočí
+/// a plus v rohu se otočí.
+private struct AddPlayerTile: View {
+    var symbol: String
+    var title: String
+    var caption: String
+    var tint: [Color]
+    var action: () -> Void
+
+    @State private var taps = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let accent = tint.first ?? Theme.brand
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        Button {
+            taps += 1
+            action()
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 46, height: 46)
+                        .background(LinearGradient(colors: tint, startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                        .shadow(color: accent.opacity(0.5), radius: 10, y: 4)
+                        .symbolEffect(.bounce, options: .speed(1.4), value: taps)
+                    Spacer(minLength: 4)
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(.black)
+                        .frame(width: 24, height: 24)
+                        .background(Theme.brand, in: Circle())
+                        .rotationEffect(.degrees(reduceMotion ? 0 : Double(taps) * 90))
+                        .animation(.spring(duration: 0.4, bounce: 0.5), value: taps)
+                }
+                Spacer(minLength: 14)
+                Text(title)
+                    .font(.system(size: 16, weight: .heavy).width(.expanded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(caption)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 3)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 148, alignment: .topLeading)
+            .background {
+                ZStack(alignment: .bottomTrailing) {
+                    Color(white: 0.085)
+                    RadialGradient(colors: [accent.opacity(0.22), .clear], center: .topLeading, startRadius: 0, endRadius: 150)
+                    Image(systemName: symbol)
+                        .font(.system(size: 74, weight: .bold))
+                        .foregroundStyle(accent.opacity(0.08))
+                        .offset(x: 18, y: 16)
+                }
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(AddTilePressStyle(accent: accent))
+        .sensoryFeedback(.impact(weight: .light), trigger: taps)
+        .accessibilityLabel("Přidat: \(title)")
+        .accessibilityHint(caption)
+    }
+}
+
+private struct AddTilePressStyle: ButtonStyle {
+    var accent: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(accent.opacity(configuration.isPressed ? 0.8 : 0), lineWidth: 1.5)
+            }
+            .shadow(color: accent.opacity(configuration.isPressed ? 0.35 : 0), radius: 14)
+            .animation(.spring(duration: 0.25, bounce: 0.35), value: configuration.isPressed)
     }
 }
 
