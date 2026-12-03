@@ -291,12 +291,6 @@ struct SetupView: View {
             .transition(reduceMotion ? .opacity : .push(from: stepsForward ? .trailing : .leading))
         }
         .animation(motion, value: draft.config.mode)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if step != .game {
-                stepProgress
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if step != .game {
                 setupBar
@@ -323,6 +317,9 @@ struct SetupView: View {
             if step != .game, !isEditingLobby {
                 ToolbarItem(placement: .principal) {
                     modeToolbarButton
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    stepMenu
                 }
             }
             if let match = store.activeMatch {
@@ -939,57 +936,42 @@ struct SetupView: View {
         }
     }
 
-    /// Ukazatel průvodce nad obsahem ve stylu aplikace: žlutý řádek s krokem, tenké pruhy
-    /// a názvy kroků velkými písmeny. Hotové kroky jdou klepnutím otevřít znovu.
-    private var stepProgress: some View {
+    /// Kroky průvodce v horní liště vpravo: malé pruhy a číslo kroku. Menu otevře hotové kroky.
+    private var stepMenu: some View {
         let current = flow.firstIndex(of: step) ?? 0
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("Krok \(current + 1) ze \(flow.count)".uppercased())
-                .font(.system(size: 13, weight: .semibold))
-                .kerning(1.2)
-                .monospacedDigit()
-                .foregroundStyle(Theme.brand)
-                .contentTransition(.numericText(value: Double(current)))
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(Array(flow.enumerated()), id: \.element) { index, item in
-                    let done = index < current
-                    let active = index == current
-                    Button { if done { goTo(item) } } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Capsule()
-                                .fill(index <= current ? Theme.brand : Color.white.opacity(0.1))
-                                .frame(height: 4)
-                                .shadow(color: active ? Theme.brand.opacity(0.6) : .clear, radius: 6)
-                            HStack(spacing: 4) {
-                                if done {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 9, weight: .heavy))
-                                        .foregroundStyle(Theme.brand)
-                                }
-                                Text(item.title.uppercased())
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .kerning(0.9)
-                                    .foregroundStyle(active ? Color.white : Color.white.opacity(done ? 0.6 : 0.35))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+        return Menu {
+            ForEach(Array(flow.enumerated()), id: \.element) { index, item in
+                Button {
+                    goTo(item)
+                } label: {
+                    if index < current {
+                        Label("\(index + 1). \(item.title)", systemImage: "checkmark")
+                    } else if index == current {
+                        Label("\(index + 1). \(item.title)", systemImage: "circle.inset.filled")
+                    } else {
+                        Text("\(index + 1). \(item.title)")
                     }
-                    .buttonStyle(.plain)
-                    .allowsHitTesting(done)
-                    .accessibilityLabel("\(item.title)\(active ? ", aktuální krok" : done ? ", hotovo" : "")")
                 }
+                .disabled(index >= current)
             }
+        } label: {
+            HStack(spacing: 6) {
+                HStack(spacing: 3) {
+                    ForEach(flow.indices, id: \.self) { index in
+                        Capsule()
+                            .fill(index <= current ? Theme.brand : Color.white.opacity(0.22))
+                            .frame(width: index == current ? 14 : 6, height: 6)
+                    }
+                }
+                Text("\(current + 1)/\(flow.count)")
+                    .font(.system(size: 14, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText(value: Double(current)))
+            }
+            .padding(.horizontal, 6)
+            .animation(motion, value: step)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 6)
-        .padding(.bottom, 12)
-        .frame(maxWidth: 760)
-        .frame(maxWidth: .infinity)
-        .background(Color.black)
-        .animation(motion, value: step)
+        .accessibilityLabel("Krok \(current + 1) z \(flow.count), \(step.title)")
     }
 
     /// Zvolená hra v horní liště. Klepnutím se vrátíš na výběr hry.
