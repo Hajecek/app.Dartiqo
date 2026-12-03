@@ -154,34 +154,48 @@ struct BotPickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                modeBar
-                    .padding(.horizontal, 18)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
-                ScrollView {
-                    VStack(spacing: 16) {
-                        hero
-                        switch mode {
-                        case .roster: roster
-                        case .adaptive: adaptiveGuide
-                        case .custom: customDials
-                        }
-                        if mode != .custom { abilityCard }
-                        stylePicker
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(title.uppercased())
+                            .font(.system(size: 13, weight: .semibold))
+                            .kerning(1.2)
+                            .foregroundStyle(Theme.brand)
+                        Text("Vyber soupeře")
+                            .font(.system(size: 34, weight: .black).width(.expanded))
+                            .kerning(-1)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 8)
-                    .padding(.bottom, 100)
+                    .padding(.horizontal, 2)
+                    .padding(.top, 4)
+
+                    modeBar
+                        .padding(.top, 20)
+                    hero
+                        .padding(.top, 16)
+                    switch mode {
+                    case .roster: roster
+                    case .adaptive: adaptiveGuide
+                    case .custom: customDials
+                    }
+                    if mode != .custom { abilityCard }
+                    stylePicker
                 }
-                .scrollDismissesKeyboard(.interactively)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 110)
             }
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle(title)
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .background(Color.black.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .environment(\.colorScheme, .dark)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Zavřít") { dismiss() }
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Zavřít")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -192,6 +206,7 @@ struct BotPickerSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .presentationBackground(.black)
         .onAppear {
             if mode == .adaptive, !adaptiveEnabled { mode = .roster }
             withAnimation(motion) { appeared = true }
@@ -213,63 +228,101 @@ struct BotPickerSheet: View {
     }
 
     private var modeBar: some View {
-        HStack(spacing: 4) {
-            ForEach(modes) { item in
-                Button {
-                    withAnimation(motion) { mode = item }
-                } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: item.symbol)
-                            .font(.subheadline.weight(.bold))
-                        Text(item.title)
-                            .font(.caption.weight(.bold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .foregroundStyle(mode == item ? Color.black : .primary)
-                    .background(
-                        mode == item ? Theme.brand : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(mode == item ? .isSelected : [])
-            }
+        OptionSwitcher(
+            options: modes.map { (id: $0, title: $0.title) },
+            selection: mode
+        ) { item in
+            withAnimation(motion) { mode = item }
         }
-        .padding(4)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(cardStroke(18))
     }
 
-    private var hero: some View {
-        VStack(spacing: 12) {
-            BotPortrait(level: shownLevel, size: 148, selected: true)
-                .id(shown.photo)
-                .scaleEffect(appeared || reduceMotion ? 1 : 0.94)
-                .opacity(appeared || reduceMotion ? 1 : 0)
-
-            VStack(spacing: 5) {
-                heroTitle
-                Text(heroSubtitle)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.action)
-                    .multilineTextAlignment(.center)
-                    .contentTransition(.opacity)
-                Text(shown.name)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                    .tracking(0.6)
+    /// Nadpis sekce jako na ostatních obrazovkách.
+    private func sectionHeader(_ title: String, value: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title.uppercased())
+            Spacer(minLength: 8)
+            if let value {
+                Text(value.uppercased())
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
             }
         }
+        .font(.system(size: 13, weight: .semibold))
+        .kerning(1.2)
+        .foregroundStyle(.white.opacity(0.42))
+        .padding(.horizontal, 5)
+        .padding(.top, 30)
+        .padding(.bottom, 12)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Karta vybraného soupeře: kulatá fotka se žlutým kroužkem, obrovské průsvitné číslo úrovně v pozadí.
+    private var hero: some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        return VStack(spacing: 12) {
+            Image(shown.photo)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 132, height: 132)
+                .clipShape(Circle())
+                .padding(4)
+                .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 3))
+                .shadow(color: Theme.brand.opacity(0.35), radius: 18)
+                .id(shown.photo)
+                .scaleEffect(appeared || reduceMotion ? 1 : 0.9)
+                .opacity(appeared || reduceMotion ? 1 : 0)
+                .accessibilityHidden(true)
+
+            VStack(spacing: 6) {
+                heroTitle
+                Text(heroSubtitle)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                    .multilineTextAlignment(.center)
+                    .contentTransition(.opacity)
+                HStack(spacing: 4) {
+                    Image(systemName: mode == .adaptive ? "sparkles" : mode == .custom ? "slider.horizontal.3" : "cpu")
+                        .font(.system(size: 9, weight: .bold))
+                    Text("LV \(shownLevel) · Ø \(mode == .custom ? averageText : shown.averageText)")
+                        .font(.system(size: 10, weight: .heavy))
+                        .kerning(0.6)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                }
+                .foregroundStyle(Theme.brand)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(Theme.brand.opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.brand.opacity(0.35), lineWidth: 1))
+                .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 24)
         .frame(maxWidth: .infinity)
+        .background {
+            ZStack(alignment: .topTrailing) {
+                Color(white: 0.085)
+                RadialGradient(colors: [Theme.brand.opacity(0.18), .clear], center: .top, startRadius: 0, endRadius: 260)
+                Text("\(shownLevel)")
+                    .font(.system(size: 190, weight: .black).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(LinearGradient(colors: [Theme.brand.opacity(0.14), Theme.brand.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .offset(x: 14, y: -10)
+                    .contentTransition(.numericText())
+                    .accessibilityHidden(true)
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
     }
 
     @ViewBuilder
     private var heroTitle: some View {
         if mode == .custom {
             TextField("Jméno", text: $customName)
-                .font(.title2.bold())
+                .font(.system(size: 24, weight: .heavy).width(.expanded))
+                .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .focused($nameFocused)
                 .submitLabel(.done)
@@ -279,8 +332,11 @@ struct BotPickerSheet: View {
                 .accessibilityLabel("Jméno vlastního bota")
         } else {
             Text(mode == .adaptive ? "Adaptive AI" : shown.persona)
-                .font(.title2.bold())
+                .font(.system(size: 24, weight: .heavy).width(.expanded))
+                .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
                 .contentTransition(.opacity)
         }
     }
@@ -297,58 +353,71 @@ struct BotPickerSheet: View {
     }
 
     private var roster: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Úroveň \(level) z 20")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                Spacer()
-                HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("Úroveň", value: "\(level) z \(BotDifficulty.count)")
+            VStack(spacing: 14) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(BotLevel.all) { bot in
+                                let on = bot.id == level
+                                Button {
+                                    withAnimation(motion) { level = bot.id }
+                                } label: {
+                                    VStack(spacing: 6) {
+                                        Image(bot.photo)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 58, height: 58)
+                                            .clipShape(Circle())
+                                            .padding(3)
+                                            .overlay(Circle().strokeBorder(on ? Theme.brand : Color.white.opacity(0.12), lineWidth: on ? 2.5 : 1))
+                                            .scaleEffect(on ? 1.06 : 1)
+                                        Text("\(bot.id)")
+                                            .font(.system(size: 12, weight: .heavy).monospacedDigit())
+                                            .foregroundStyle(on ? Color.black : .white.opacity(0.6))
+                                            .frame(minWidth: 26, minHeight: 20)
+                                            .background(on ? Theme.brand : Color.clear, in: Capsule())
+                                    }
+                                    .frame(width: 70)
+                                }
+                                .buttonStyle(.plain)
+                                .id(bot.id)
+                                .accessibilityLabel("\(bot.persona), úroveň \(bot.id)")
+                                .accessibilityAddTraits(on ? .isSelected : [])
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                    }
+                    .onAppear { proxy.scrollTo(level, anchor: .center) }
+                    .onChange(of: level) { _, new in
+                        withAnimation(motion) { proxy.scrollTo(new, anchor: .center) }
+                    }
+                }
+                HStack(spacing: 10) {
                     stepButton("chevron.left", enabled: level > 1) { level = max(1, level - 1) }
+                    Text(shown.name.uppercased())
+                        .font(.system(size: 11, weight: .bold))
+                        .kerning(1)
+                        .foregroundStyle(.white.opacity(0.5))
+                        .frame(maxWidth: .infinity)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     stepButton("chevron.right", enabled: level < BotDifficulty.count) { level = min(BotDifficulty.count, level + 1) }
                 }
+                .padding(.horizontal, 14)
             }
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(BotLevel.all) { bot in
-                            Button {
-                                withAnimation(motion) { level = bot.id }
-                            } label: {
-                                VStack(spacing: 6) {
-                                    BotPortrait(level: bot.id, size: 72, selected: bot.id == level, showsLevelBadge: false)
-                                    Text("\(bot.id)")
-                                        .font(.caption.weight(.heavy).monospacedDigit())
-                                        .foregroundStyle(bot.id == level ? Theme.accent : .secondary)
-                                }
-                                .frame(width: 76)
-                            }
-                            .buttonStyle(.plain)
-                            .id(bot.id)
-                            .accessibilityLabel("\(bot.persona), úroveň \(bot.id)")
-                            .accessibilityAddTraits(bot.id == level ? .isSelected : [])
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                .onAppear { proxy.scrollTo(level, anchor: .center) }
-                .onChange(of: level) { _, new in
-                    withAnimation(motion) { proxy.scrollTo(new, anchor: .center) }
-                }
-            }
+            .padding(.vertical, 14)
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(cardStroke(24))
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(cardStroke(22))
     }
 
     private var adaptiveGuide: some View {
+        VStack(alignment: .leading, spacing: 0) {
+        sectionHeader("Jak se úroveň vybírá")
         VStack(alignment: .leading, spacing: 14) {
-            Text("Jak se úroveň vybírá")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
             VStack(alignment: .leading, spacing: 12) {
                 guideRow("list.bullet", "Bere až 20 posledních dokončených legů ve hře X01.")
                 guideRow("chart.bar.fill", "Základem je tříšipkový průměr. Když je prvních devět šipek aspoň o 10 bodů výš, čtvrtina úrovně vychází z nich.")
@@ -358,9 +427,10 @@ struct BotPickerSheet: View {
             }
             readingSummary
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(cardStroke(22))
+        .padding(16)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(cardStroke(24))
+        }
     }
 
     @ViewBuilder
@@ -394,8 +464,8 @@ struct BotPickerSheet: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(Theme.action)
-                .frame(width: 22, height: 22)
+                .foregroundStyle(Theme.brand)
+                .frame(width: 24, height: 24)
                 .background(Theme.brand.opacity(0.14), in: Circle())
             Text(text)
                 .font(.caption)
@@ -406,11 +476,9 @@ struct BotPickerSheet: View {
     }
 
     private var customDials: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Přesné nastavení")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
+        VStack(alignment: .leading, spacing: 0) {
+        sectionHeader("Přesné nastavení")
+        VStack(alignment: .leading, spacing: 18) {
             dial(
                 title: "Průměr",
                 value: averageText,
@@ -449,9 +517,10 @@ struct BotPickerSheet: View {
             percentSlider("Nervy", value: $nerve, caption: "Jak drží rozptyl, když je zavření blízko.")
             percentSlider("Taktika", value: $tactics, caption: "Jak čistě si staví zavření a vybírá double.")
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(cardStroke(22))
+        .padding(16)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(cardStroke(24))
+        }
     }
 
     private func touchCustom() {
@@ -499,8 +568,8 @@ struct BotPickerSheet: View {
             Image(systemName: symbol)
                 .font(.caption.weight(.bold))
                 .frame(width: 32, height: 32)
-                .foregroundStyle(enabled ? .primary : .tertiary)
-                .background(Color.primary.opacity(enabled ? 0.06 : 0.03), in: Circle())
+                .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.25))
+                .background(Color.white.opacity(enabled ? 0.1 : 0.04), in: Circle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -509,24 +578,25 @@ struct BotPickerSheet: View {
     private var abilityCard: some View {
         let spec = BotDifficulty.level(shownLevel)
         let span = BotDifficulty.maximumAverage - BotDifficulty.minimumAverage
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("Schopnosti")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
+        return VStack(alignment: .leading, spacing: 0) {
+        sectionHeader("Schopnosti")
+        VStack(alignment: .leading, spacing: 12) {
             meter("Skóre", fraction: (spec.targetAverage - BotDifficulty.minimumAverage) / span, value: spec.targetAverage.formatted(.number.precision(.fractionLength(1))))
             meter("Zavírání", fraction: spec.targetDoubleHit, value: "\(Int((spec.targetDoubleHit * 100).rounded())) %")
             meter("Stabilita", fraction: spec.consistency, value: "\(Int((spec.consistency * 100).rounded()))")
             meter("Nervy", fraction: spec.pressureResistance, value: "\(Int((spec.pressureResistance * 100).rounded()))")
             meter("Taktika", fraction: spec.intelligence, value: "\(Int((spec.intelligence * 100).rounded()))")
-            Text("Vlastní bot umí tyhle osy nastavit zvlášť. Zavírání jde až na 100 %.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(cardStroke(22))
+        .padding(16)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(cardStroke(24))
+            Text("Vlastní bot umí tyhle osy nastavit zvlášť. Zavírání jde až na 100 %.")
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.35))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 5)
+                .padding(.top, 10)
+        }
     }
 
     private func meter(_ title: String, fraction: Double, value: String) -> some View {
@@ -541,9 +611,9 @@ struct BotPickerSheet: View {
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.08))
+                    Capsule().fill(Color.white.opacity(0.08))
                     Capsule()
-                        .fill(Theme.accent)
+                        .fill(Theme.brand)
                         .frame(width: max(4, geo.size.width * min(1, max(0, fraction))))
                 }
             }
@@ -575,42 +645,40 @@ struct BotPickerSheet: View {
     }
 
     private var stylePicker: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Herní styl")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            Text(styleNote)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("Herní styl", value: style.title)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 ForEach(BotPlayingStyle.allCases) { item in
                     Button {
                         withAnimation(motion) { style = item }
                     } label: {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(item.title)
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(style == item ? Theme.accent : .primary)
+                                .font(.system(size: 14, weight: .heavy))
+                                .foregroundStyle(style == item ? Color.black : .white)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Text(styleDetail(item))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .font(.system(size: 11))
+                                .foregroundStyle(style == item ? Color.black.opacity(0.65) : .white.opacity(0.5))
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(10)
-                        .background(style == item ? Theme.brand.opacity(0.12) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .padding(12)
+                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                        .background(style == item ? Theme.brand : Color(white: 0.085), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(style == item ? 0 : 0.06), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(style == item ? .isSelected : [])
                 }
             }
+            Text(styleNote)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.35))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 5)
+                .padding(.top, 10)
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(cardStroke(22))
     }
 
     private func styleDetail(_ item: BotPlayingStyle) -> String {
@@ -638,8 +706,8 @@ struct BotPickerSheet: View {
             Image(systemName: symbol)
                 .font(.caption.weight(.bold))
                 .frame(width: 32, height: 32)
-                .foregroundStyle(enabled ? .primary : .tertiary)
-                .background(Color.primary.opacity(0.06), in: Circle())
+                .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.25))
+                .background(Color.white.opacity(enabled ? 0.1 : 0.04), in: Circle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -661,7 +729,7 @@ struct BotPickerSheet: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
         .padding(.horizontal, 6)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(cardStroke(16))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title): \(value)")
@@ -669,7 +737,7 @@ struct BotPickerSheet: View {
 
     private func cardStroke(_ radius: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .strokeBorder(Theme.stroke, lineWidth: 1)
+            .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
     }
 
     private var confirmBar: some View {
