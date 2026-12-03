@@ -1,7 +1,8 @@
 """Převede natrénovanou síť do Core ML a ověří, že v telefonu počítá totéž co při tréninku.
 
-    python -I export.py --task tips --checkpoint work/tips/best.pt --out DartTips.mlpackage \
-        --labels work/labels.json --images raw/images/cropped_images/800 --fixtures fixtures/
+    python -I export.py --task pair --checkpoint work/pair/last.pt --out DartPair.mlpackage \
+        --labels work/labels.json --images raw/images/cropped_images/800 \
+        --pairs work/pairs.json --empties work/empty --fixtures fixtures/
 """
 
 import os
@@ -19,18 +20,24 @@ import numpy as np
 import torch
 
 import board
-from dataset import BoardDataset, TipDataset
-from model import Deployed, PointNet, decode
+from dataset import BoardDataset, PairDataset, TipDataset
+from model import Deployed, DeployedPair, PointNet, decode
 from train import SIZES
 
-NAMES = {"tips": "Hroty šipek v narovnaném obrazu terče", "board": "Kalibrační body terče v obrazu kamery"}
+NAMES = {
+    "tips": "Hroty šipek v narovnaném obrazu terče",
+    "board": "Kalibrační body terče v obrazu kamery",
+    "pair": "Hrot nové šipky z narovnaného obrazu terče před šipkou a po ní",
+}
 # Prahy jako v aplikaci: `DartTipModel.threshold` a `BoardPointModel.threshold`.
-THRESHOLDS = {"tips": 0.35, "board": 0.3}
+THRESHOLDS = {"tips": 0.35, "board": 0.3, "pair": 0.35}
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--task", choices=["tips", "board"], required=True)
+    parser.add_argument("--task", choices=["tips", "board", "pair"], required=True)
+    parser.add_argument("--pairs", default="", help="seznam dvojic z pairs.py (jen --task pair)")
+    parser.add_argument("--empties", default="", help="složka prázdných terčů z pairs.py (jen --task pair)")
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--labels", required=True)
@@ -43,15 +50,17 @@ def main():
 
     size = SIZES[args.task]
     state = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-    net = PointNet(points=1 if args.task == "tips" else 4)
+    pair = args.task == "pair"
+    net = PointNet(points=4 if args.task == "board" else 1, inputs=6 if pair else 3)
     net.load_state_dict(state["average"])
-    deployed = Deployed(net).eval()
+    deployed = (DeployedPair if pair else Deployed)(net).eval()
 
-    example = torch.rand(1, 3, size, size)
-    traced = torch.jit.trace(deployed, example)
+    # Síť na dvojici bere dva obrazy: terč teď (`image`) a před šipkou (`reference`).
+    names = ["image", "reference"] if pair else ["image"]
+    traced = torch.jit.trace(deployed, tuple(torch.rand(1, 3, size, size) for _ in names))
     package = ct.convert(
         traced,
-        inputs=[ct.ImageType(name="image", shape=(1, 3, size, size), scale=1 / 255.0, color_layout=ct.colorlayout.RGB)],
+        inputs=[ct.ImageType(name=name, shape=(1, 3, size, size), scale=1 / 255.0, color_layout=ct.colorlayout.RGB) for name in names],
         outputs=[ct.TensorType(name="heat"), ct.TensorType(name="offset")],
         minimum_deployment_target=ct.target.iOS17,
         compute_precision=ct.precision.FLOAT16,
@@ -68,8 +77,10 @@ def main():
     # síť něco jistého našla, se uloží i s body jako ukázky pro testy aplikace.
     from PIL import Image
 
-    Data = TipDataset if args.task == "tips" else BoardDataset
-    data = Data(args.labels, args.images, "test", size)
+    if pair:
+        data = PairDataset(args.labels, args.images, args.pairs, args.empties, "test", size)
+    else:
+        data = (TipDataset if args.task == "tips" else BoardDataset)(args.labels, args.images, "test", size)
     order = list(range(len(data)))
     random.Random(7).shuffle(order)
     fixtures = []
@@ -78,12 +89,14 @@ def main():
     for index in order[:60]:
         if checked >= 6 and (not args.fixtures or len(fixtures) >= args.fixture_count):
             break
-        canvas, truth = data.sample(index, random.Random(index))
-        rgb = np.ascontiguousarray(canvas[:, :, ::-1])
+        sample = data.sample(index, random.Random(index))
+        canvases, truth = sample[:-1], sample[-1]
+        canvas = canvases[0]
+        rgbs = [np.ascontiguousarray(image[:, :, ::-1]) for image in canvases]
         with torch.no_grad():
-            heat, offset = deployed(torch.from_numpy(rgb.transpose(2, 0, 1)[None].astype(np.float32) / 255.0))
+            heat, offset = deployed(*[torch.from_numpy(rgb.transpose(2, 0, 1)[None].astype(np.float32) / 255.0) for rgb in rgbs])
         expected = decode(heat[0], offset[0], threshold)
-        out = package.predict({"image": Image.fromarray(rgb)})
+        out = package.predict({name: Image.fromarray(rgb) for name, rgb in zip(names, rgbs)})
         found = decode(torch.from_numpy(out["heat"][0].astype(np.float32)), torch.from_numpy(out["offset"][0].astype(np.float32)), threshold)
         checked += 1
         # Body těsně u prahu můžou v šestnácti bitech vyjít pod ním, porovnávají se jen ty jisté.
@@ -94,13 +107,17 @@ def main():
         print(f"snímek {index}: PyTorch {len(expected)} bodů, Core ML {len(found)} bodů, pravda {len(truth)}")
         if abs(len(expected) - len(found)) > len(expected) - len(sure):
             raise SystemExit("Core ML našel jiný počet bodů než PyTorch")
-        useful = len(sure) >= 1 if args.task == "tips" else {point[0] for point in sure} == {0, 1, 2, 3}
+        useful = {point[0] for point in sure} == {0, 1, 2, 3} if args.task == "board" else len(sure) >= 1
         if args.fixtures and useful and len(fixtures) < args.fixture_count:
             os.makedirs(args.fixtures, exist_ok=True)
             name = f"{args.task}-{len(fixtures)}.png"
             cv2.imwrite(os.path.join(args.fixtures, name), canvas)
+            before = {}
+            if pair:
+                before = {"reference": f"{args.task}-{len(fixtures)}-before.png"}
+                cv2.imwrite(os.path.join(args.fixtures, before["reference"]), canvases[1])
             fixtures.append({
-                "image": name,
+                "image": name, **before,
                 "points": [{"channel": c, "x": x, "y": y, "confidence": v} for c, x, y, v in expected],
                 "truth": np.asarray(truth).round(2).tolist(),
             })

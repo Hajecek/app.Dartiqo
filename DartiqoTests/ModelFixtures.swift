@@ -15,6 +15,8 @@ nonisolated enum ModelFixtures {
             var confidence: Double
         }
         var image: String
+        /// Snímek terče před šipkou (jen u sítě na dvojici snímků).
+        var reference: String?
         var points: [Point]
     }
 

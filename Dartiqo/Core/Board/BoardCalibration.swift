@@ -197,6 +197,7 @@ public struct BoardCalibration: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case center, radius, rotationDegrees, previewAspect, calibratedAt, homography, camera, cameraAspect, zoom, learned, samples, points, quality, isManual
+        case learningVersion
         case anchors, rings, wireOffsets, lensK1
     }
 
@@ -209,6 +210,11 @@ public struct BoardCalibration: Codable, Equatable {
         zoom = try box.decodeIfPresent(Double.self, forKey: .zoom)
         learned = try box.decodeIfPresent([Double].self, forKey: .learned)
         samples = try box.decodeIfPresent([DartSample].self, forKey: .samples)
+        // Vzorky ze starší verze měřily hrot z tvaru skvrny (často letku). Mapa by se podle nich křivila dál.
+        if (try box.decodeIfPresent(Int.self, forKey: .learningVersion) ?? 1) < DartLearning.version {
+            learned = nil
+            samples = nil
+        }
         points = try box.decodeIfPresent([NormPoint].self, forKey: .points)
         quality = try box.decodeIfPresent(Double.self, forKey: .quality)
         isManual = try box.decodeIfPresent(Bool.self, forKey: .isManual)
@@ -242,6 +248,7 @@ public struct BoardCalibration: Codable, Equatable {
         try box.encodeIfPresent(zoom, forKey: .zoom)
         try box.encodeIfPresent(learned, forKey: .learned)
         try box.encodeIfPresent(samples, forKey: .samples)
+        try box.encode(DartLearning.version, forKey: .learningVersion)
         try box.encodeIfPresent(points, forKey: .points)
         try box.encodeIfPresent(quality, forKey: .quality)
         try box.encodeIfPresent(isManual, forKey: .isManual)

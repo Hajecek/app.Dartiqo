@@ -21,9 +21,20 @@ public struct DartSample: Codable, Equatable {
 
 /// Učí se z oprav. Každá oprava řekne, do kterého pole bod z kamery patří. Z nich se spočítá
 /// korekce mapy (posun, otočení, zkosení), stažená k původní mapě, aby pár oprav nic nerozhodilo.
+///
+/// Mapu smí posunout jen oprava o kousek (hrot u drátu, který mapa přiřadila vedle). Oprava o centimetry
+/// znamená, že kamera špatně našla hrot (vzala letku nebo tělo šipky), a o mapě neříká nic.
 enum DartLearning {
     static let limit = 80
     static let stiffness = 0.5
+    /// Verze měření hrotů. Vzorky uložené starší verzí (hrot odhadnutý z tvaru skvrny, často na letce)
+    /// se při načtení kalibrace zahodí i s korekcí, kterou z nich mapa dostala.
+    static let version = 2
+    /// Oprava smí bod posunout nejvýš o tolik (poloměry doublu, asi 15 mm), aby se z ní mapa učila.
+    static let trust = 0.09
+    /// Největší naučený posun mapy (asi 10 mm) a největší změna měřítka, otočení a zkosení.
+    static let maxShift = 0.06
+    static let maxSkew = 0.08
 
     static func learn(_ calibration: BoardCalibration, adding new: [DartSample]) -> BoardCalibration {
         var next = calibration
@@ -38,8 +49,11 @@ enum DartLearning {
     static func correction(samples: [DartSample], camera: [Double]) -> [Double]? {
         guard samples.contains(where: \.corrected), let inverse = PlaneFit.invert(camera) else { return nil }
         let points = samples.compactMap { sample -> (DartSample, SIMD2<Double>)? in
-            PlaneFit.project(inverse, SIMD2(sample.x, sample.y)).map { (sample, $0) }
+            guard let raw = PlaneFit.project(inverse, SIMD2(sample.x, sample.y)) else { return nil }
+            let target = Self.target(segment: sample.segment, multiplier: sample.multiplier, near: raw)
+            return simd_distance(raw, target) <= trust ? (sample, raw) : nil
         }
+        guard points.contains(where: { $0.0.corrected }) else { return nil }
         var affine = [1.0, 0, 0, 0, 1, 0]
         for _ in 0..<6 {
             let pairs = points.map { sample, raw -> (point: SIMD2<Double>, target: SIMD2<Double>, weight: Double) in
@@ -50,8 +64,8 @@ enum DartLearning {
             guard let next = fit(pairs) else { return nil }
             affine = next
         }
-        guard abs(affine[0] - 1) <= 0.2, abs(affine[1]) <= 0.2, abs(affine[3]) <= 0.2, abs(affine[4] - 1) <= 0.2,
-              abs(affine[2]) <= 0.12, abs(affine[5]) <= 0.12 else { return nil }
+        guard abs(affine[0] - 1) <= maxSkew, abs(affine[1]) <= maxSkew, abs(affine[3]) <= maxSkew, abs(affine[4] - 1) <= maxSkew,
+              abs(affine[2]) <= maxShift, abs(affine[5]) <= maxShift else { return nil }
         return affine
     }
 

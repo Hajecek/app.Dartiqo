@@ -2,8 +2,8 @@ import CoreML
 import CoreVideo
 import Foundation
 
-/// Neuronová síť z balíčku aplikace: čtvercový barevný obraz dovnitř, mřížka jistot (`heat`) a posunů
-/// (`offset`) ven. Načte se až při prvním výpočtu, mimo hlavní vlákno.
+/// Neuronová síť z balíčku aplikace: čtvercový barevný obraz dovnitř (nebo víc obrazů stejné velikosti),
+/// mřížka jistot (`heat`) a posunů (`offset`) ven. Načte se až při prvním výpočtu, mimo hlavní vlákno.
 ///
 /// Core ML si samo vybírá, kde síť poběží (procesor, grafika, neuronový čip). Rychlá cesta ale umí vrátit
 /// nesmysly, a to bez chyby: v simulátoru vychází samé nuly. Proto se síť při načtení spustí na zkušebním
@@ -16,6 +16,8 @@ nonisolated final class VisionNetwork: @unchecked Sendable {
 
     private let url: URL?
     private let side: Int
+    /// Jména obrazových vstupů sítě, v pořadí, v jakém se předávají do `run`.
+    private let inputs: [String]
     /// Hlídá síť a výpočet (běží vždy jen jeden).
     private let lock = NSLock()
     /// Hlídá `failed`, aby se na dotaz z obrazovky nečekalo na konec výpočtu.
@@ -24,10 +26,13 @@ nonisolated final class VisionNetwork: @unchecked Sendable {
     private var loaded = false
     private var failed = false
 
-    /// - Parameter side: strana vstupního obrazu v pixelech.
-    init(named name: String, side: Int, bundle: Bundle = .main) {
+    /// - Parameters:
+    ///   - side: strana vstupního obrazu v pixelech.
+    ///   - inputs: jména obrazových vstupů sítě.
+    init(named name: String, side: Int, inputs: [String] = ["image"], bundle: Bundle = .main) {
         url = bundle.url(forResource: name, withExtension: "mlmodelc")
         self.side = side
+        self.inputs = inputs
     }
 
     /// Síť je v aplikaci a nic neukázalo, že by nešla spustit.
@@ -47,16 +52,22 @@ nonisolated final class VisionNetwork: @unchecked Sendable {
 
     /// Výstup sítě pro obraz BGRA o straně `side`. Nil, když síť v aplikaci není nebo výpočet selhal.
     func run(_ image: CVPixelBuffer) -> Output? {
+        run([image])
+    }
+
+    /// Výstup sítě s více vstupy: obrazy v pořadí `inputs`.
+    func run(_ images: [CVPixelBuffer]) -> Output? {
+        guard images.count == inputs.count else { return nil }
         lock.lock()
         defer { lock.unlock() }
         guard let model = ready() else { return nil }
-        return Self.run(model, image: image)
+        return Self.run(model, images: Dictionary(uniqueKeysWithValues: zip(inputs, images)))
     }
 
     private func ready() -> MLModel? {
         if !loaded {
             loaded = true
-            model = url.flatMap { Self.load($0, side: side) }
+            model = url.flatMap { Self.load($0, side: side, inputs: inputs) }
             if model == nil {
                 state.lock()
                 failed = true
@@ -67,10 +78,15 @@ nonisolated final class VisionNetwork: @unchecked Sendable {
     }
 
     /// Síť na rychlé cestě, pokud na ní počítá totéž co na procesoru. Jinak síť na procesoru.
-    static func load(_ url: URL, side: Int) -> MLModel? {
-        guard let careful = model(url, units: .cpuOnly), let image = probe(side: side),
-              let expected = run(careful, image: image) else { return nil }
-        guard let fast = model(url, units: .all), let got = run(fast, image: image), agree(expected, got) else { return careful }
+    static func load(_ url: URL, side: Int, inputs: [String] = ["image"]) -> MLModel? {
+        // Každý vstup dostane jiný zkušební obraz: síť na dvojici snímků by na dvou stejných neměla co hledat.
+        var images: [String: CVPixelBuffer] = [:]
+        for (index, name) in inputs.enumerated() {
+            guard let image = probe(side: side, variant: index) else { return nil }
+            images[name] = image
+        }
+        guard let careful = model(url, units: .cpuOnly), let expected = run(careful, images: images) else { return nil }
+        guard let fast = model(url, units: .all), let got = run(fast, images: images), agree(expected, got) else { return careful }
         return fast
     }
 
@@ -81,7 +97,11 @@ nonisolated final class VisionNetwork: @unchecked Sendable {
     }
 
     static func run(_ model: MLModel, image: CVPixelBuffer) -> Output? {
-        guard let input = try? MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: image)]),
+        run(model, images: ["image": image])
+    }
+
+    static func run(_ model: MLModel, images: [String: CVPixelBuffer]) -> Output? {
+        guard let input = try? MLDictionaryFeatureProvider(dictionary: images.mapValues { MLFeatureValue(pixelBuffer: $0) }),
               let output = try? model.prediction(from: input),
               let heat = output.featureValue(for: "heat")?.multiArrayValue,
               let offset = output.featureValue(for: "offset")?.multiArrayValue else { return nil }
@@ -100,17 +120,17 @@ nonisolated final class VisionNetwork: @unchecked Sendable {
         return close(a.heat, b.heat) && close(a.offset, b.offset)
     }
 
-    /// Zkušební obraz: barevné pruhy a kruhy, na kterých síť dá všude jiný posun.
-    static func probe(side: Int) -> CVPixelBuffer? {
+    /// Zkušební obraz: barevné pruhy a kruhy, na kterých síť dá všude jiný posun. Každá `variant` je jiná.
+    static func probe(side: Int, variant: Int = 0) -> CVPixelBuffer? {
         guard side > 0, let buffer = FrameWarp.empty(size: side) else { return nil }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else { return nil }
         let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
-        let middle = side / 2
+        let middle = side / 2 + variant * side / 7
         for row in 0..<side {
             for column in 0..<side {
-                let dx = column - middle, dy = row - middle
+                let dx = column - middle, dy = row - middle + variant * 11
                 let ring = (dx * dx + dy * dy) / (side * 3)
                 let pixel = base + row * rowBytes + column * 4
                 pixel[0] = UInt8((column * 5 + ring * 40) & 255)

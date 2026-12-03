@@ -3,7 +3,8 @@
 Práh jistoty se vybere na validační části a s ním se pak jednou změří testovací část,
 takže čísla z testu nejsou přikrášlená laděním.
 
-    python -I evaluate.py --task tips --checkpoint work/tips/best.pt --labels work/labels.json --images raw/images/cropped_images/800
+    python -I evaluate.py --task pair --checkpoint work/pair/last.pt --labels work/labels.json \
+        --images raw/images/cropped_images/800 --pairs work/pairs.json --empties work/empty
 """
 
 import os
@@ -14,13 +15,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import argparse
 import json
 import math
+import random
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Dataset
 
 import board
-from dataset import BoardDataset, TipDataset
+from dataset import BoardDataset, PairDataset, TipDataset, to_tensor
 from model import PointNet
 from train import MATCH, SIZES, find, peaks
 
@@ -123,9 +125,85 @@ def phantom(net, loader, device, threshold: float = BOARD_THRESHOLD) -> float:
     return fooled / max(images, 1)
 
 
+class DetailedPairs(Dataset):
+    """Dvojice i s hroty šipek z dřívějška, aby šlo změřit, jestli si je síť neplete s novou šipkou."""
+
+    def __init__(self, data: PairDataset):
+        self.data = data
+
+    def __len__(self):
+        return len(self.data)
+
+    def __getitem__(self, index: int):
+        canvas, reference, tips, old = self.data.sample(index, random.Random(index), detail=True)
+        pad = lambda points: torch.from_numpy(np.concatenate([points, np.full((3 - len(points[:3]), 2), -1.0)])[:3].astype(np.float32))
+        return torch.cat([to_tensor(canvas), to_tensor(reference)]), pad(tips), pad(old)
+
+
+# Slabší bod než tenhle aplikace nevezme (`DartTipModel.floor`).
+FLOOR = 0.1
+# Nová šipka těsně u starší: hroty do 8 mm od sebe.
+CROWDED = 8.0 / board.DOUBLE_MM
+PAIR_THRESHOLDS = (FLOOR, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6)
+
+
+@torch.no_grad()
+def pair_outcomes(net, loader, device, size: int, thresholds=PAIR_THRESHOLDS) -> dict:
+    """Pro každý práh: jak dopadl nejjistější bod sítě u dvojic s jednou novou šipkou, a co síť hlásí tam, kde nic nepřibylo."""
+    net.eval()
+    blank = lambda: dict(pairs=0, found=0, field=0, near=0, error=0.0, onold=0, crowded=0, crowded_field=0, still=0, alarms=0)
+    stats = {t: blank() for t in thresholds}
+    to_board = lambda p: ((p[0] / size * 2 - 1) * board.REACH, (p[1] / size * 2 - 1) * board.REACH)
+    gap = lambda a, b: math.hypot(a[0] - b[0], a[1] - b[1])
+    for image, tips, old in loader:
+        logits, offset = net(image.to(device))
+        peak = peaks(logits).cpu().numpy()
+        offset = torch.sigmoid(offset).cpu().numpy()
+        for index in range(len(image)):
+            truth = [to_board(p) for p in tips[index].tolist() if p[0] >= 0]
+            earlier = [to_board(p) for p in old[index].tolist() if p[0] >= 0]
+            for threshold in thresholds:
+                found = [to_board(p) for p in find(peak[index, 0], offset[index], threshold, 3)]
+                s = stats[threshold]
+                if not truth:
+                    s["still"] += 1
+                    s["alarms"] += bool(found)
+                    continue
+                if len(truth) != 1:
+                    continue
+                crowded = any(gap(truth[0], e) <= CROWDED for e in earlier)
+                s["pairs"] += 1
+                s["crowded"] += crowded
+                if not found:
+                    continue
+                s["found"] += 1
+                right = board.score(*found[0]) == board.score(*truth[0])
+                s["field"] += right
+                s["crowded_field"] += right and crowded
+                distance = gap(found[0], truth[0])
+                if distance <= MATCH:
+                    s["near"] += 1
+                    s["error"] += distance
+                elif any(gap(found[0], e) <= MATCH for e in earlier):
+                    s["onold"] += 1
+    return stats
+
+
+def pair_line(name: str, s: dict) -> str:
+    n = max(s["pairs"], 1)
+    return (
+        f"{name}: {s['pairs']} šipek, správné pole {s['field'] / n * 100:.1f} %, hrot nalezen {s['found'] / n * 100:.1f} %, "
+        f"do 7 mm {s['near'] / n * 100:.1f} % (chyba {s['error'] / max(s['near'], 1) * board.DOUBLE_MM:.2f} mm), "
+        f"na hrotu starší šipky {s['onold'] / n * 100:.2f} %, těsně u starší šipky {s['crowded']} šipek a z nich správně "
+        f"{s['crowded_field'] / max(s['crowded'], 1) * 100:.1f} %"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--task", choices=["tips", "board"], required=True)
+    parser.add_argument("--task", choices=["tips", "board", "pair"], required=True)
+    parser.add_argument("--pairs", default="", help="seznam dvojic z pairs.py (jen --task pair)")
+    parser.add_argument("--empties", default="", help="složka prázdných terčů z pairs.py (jen --task pair)")
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--labels", required=True)
     parser.add_argument("--images", required=True)
@@ -137,12 +215,47 @@ def main():
     device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
     size = SIZES[args.task]
     state = torch.load(args.checkpoint, map_location=device, weights_only=True)
-    net = PointNet(points=1 if args.task == "tips" else 4).to(device)
+    net = PointNet(points=4 if args.task == "board" else 1, inputs=6 if args.task == "pair" else 3).to(device)
     net.load_state_dict(state["average"])
     net.eval()
+    report = {"task": args.task, "epoch": state["epoch"] + 1}
+
+    if args.task == "pair":
+        def pairs(split, sets, **more):
+            data = PairDataset(args.labels, args.images, args.pairs, args.empties, split, size, sets=sets, **more)
+            return DataLoader(DetailedPairs(data), batch_size=args.batch, num_workers=4)
+
+        # Práh, od kterého je bod jistý hrot, se vybere na ověřovací části (s posunem mezi snímky jako v telefonu).
+        validation = pair_outcomes(net, pairs("val", ("d1", "d2"), slip=0.5), device, size)
+        scores = {t: validation[t]["field"] / max(validation[t]["pairs"], 1) for t in PAIR_THRESHOLDS}
+        print("validace, správné pole podle prahu:", "  ".join(f"{t}: {s * 100:.1f} %" for t, s in scores.items()))
+        report["validation"] = scores
+        if args.validation_only:
+            return
+        variants = {
+            "snímky přesně na sobě": dict(),
+            "posun mezi snímky jako v telefonu": dict(slip=0.5),
+            "přebarvené šipky a posun": dict(slip=0.5, recolour=1.0),
+            "kreslené šipky (pohled z boku, barevné letky) a posun": dict(slip=0.5, synthetic=1.0),
+        }
+        for label, more in variants.items():
+            print(label)
+            for name in ("d1", "d2"):
+                found = pair_outcomes(net, pairs("test", (name,), **more), device, size)
+                report[f"{name} {label}"] = found
+                for threshold in (FLOOR, 0.2, 0.35):
+                    print("  " + pair_line(f"{name} od jistoty {threshold}", found[threshold]))
+        # Nic nepřibylo (stejný snímek dvakrát, jen posunutý): síť nesmí hlásit šipky, které v terči už jsou.
+        quiet = pair_outcomes(net, pairs("test", ("d1", "d2"), slip=0.5, still=1.0), device, size)
+        report["still"] = quiet
+        print("beze změny: " + "  ".join(f"od {t}: planý poplach {quiet[t]['alarms'] / max(quiet[t]['still'], 1) * 100:.1f} %" for t in (FLOOR, 0.2, 0.35, 0.5)))
+        if args.json:
+            with open(args.json, "w") as handle:
+                json.dump(report, handle, indent=1)
+        return
+
     Data = TipDataset if args.task == "tips" else BoardDataset
     loader = lambda split, name: DataLoader(Data(args.labels, args.images, split, size, sets=(name,)), batch_size=args.batch, num_workers=4)
-    report = {"task": args.task, "epoch": state["epoch"] + 1}
 
     if args.task == "board":
         for name in ("d1", "d2"):

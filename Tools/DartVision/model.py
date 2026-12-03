@@ -33,10 +33,10 @@ def stage(inputs: int, outputs: int, blocks: int) -> nn.Sequential:
 
 
 class PointNet(nn.Module):
-    def __init__(self, points: int = 1, width: int = 32, neck: int = 64):
+    def __init__(self, points: int = 1, width: int = 32, neck: int = 64, inputs: int = 3):
         super().__init__()
         self.points = points
-        self.stem = nn.Sequential(conv(3, width // 2, 2), conv(width // 2, width // 2))
+        self.stem = nn.Sequential(conv(inputs, width // 2, 2), conv(width // 2, width // 2))
         self.s4 = stage(width // 2, width, 1)
         self.s8 = stage(width, width * 2, 2)
         self.s16 = stage(width * 2, width * 4, 2)
@@ -76,6 +76,22 @@ class Deployed(nn.Module):
 
     def forward(self, image):
         logits, offset = self.net((image - self.mean) / self.std)
+        return torch.sigmoid(logits), torch.sigmoid(offset)
+
+
+class DeployedPair(nn.Module):
+    """Síť pro telefon na novou šipku: obraz terče teď (`image`) a před šipkou (`reference`), oba RGB 0…1.
+    Výstup jako u `Deployed`, ale jen pro hrot šipky, která v `reference` ještě nebyla."""
+
+    def __init__(self, net: PointNet):
+        super().__init__()
+        self.net = net
+        self.register_buffer("mean", torch.tensor(Deployed.MEAN).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor(Deployed.STD).view(1, 3, 1, 1))
+
+    def forward(self, image, reference):
+        both = torch.cat([(image - self.mean) / self.std, (reference - self.mean) / self.std], dim=1)
+        logits, offset = self.net(both)
         return torch.sigmoid(logits), torch.sigmoid(offset)
 
 

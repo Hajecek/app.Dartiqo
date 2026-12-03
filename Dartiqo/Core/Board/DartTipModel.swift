@@ -11,20 +11,25 @@ nonisolated struct TipCandidate: Equatable, Sendable {
     var confidence: Double
 }
 
-/// Neuronová síť na hroty šipek. Běží v telefonu (Core ML), obraz nikam neodchází.
+/// Neuronová síť na hrot nové šipky. Běží v telefonu (Core ML), obraz nikam neodchází.
 ///
-/// Vstup je terč narovnaný do pohledu shora (`BoardImage`). Výstup je mřížka čtyřikrát hrubší než vstup:
-/// `heat` má v buňce jistotu, že v ní je hrot, a `offset` polohu hrotu uvnitř buňky. Hrot je buňka, která
-/// není slabší než žádná sousední; to se hledá až tady, ne v síti (porovnání na rovnost uvnitř sítě vychází
-/// na různých čipech různě). Síť vrací všechny hroty v terči, tedy i šipky z dřívějška; která je nová,
-/// rozhodne `DartFusion` podle změny obrazu.
+/// Dostane dva obrazy terče narovnaného do pohledu shora (`BoardImage`): jak vypadá teď a jak vypadal
+/// před šipkou. Vrátí jen hrot šipky, která přibyla, tedy místo, kde vězí v terči. Letka, násadka ani
+/// tělo šipky to nejsou, a šipky, které v terči byly už předtím, síť nehlásí.
+///
+/// Výstup je mřížka čtyřikrát hrubší než vstup: `heat` má v buňce jistotu, že v ní je hrot, a `offset`
+/// polohu hrotu uvnitř buňky. Hrot je buňka, která není slabší než žádná sousední; to se hledá až tady,
+/// ne v síti (porovnání na rovnost uvnitř sítě vychází na různých čipech různě).
 nonisolated final class DartTipModel: @unchecked Sendable {
-    static let shared = DartTipModel(named: "DartTips")
+    static let shared = DartTipModel(named: "DartPair")
 
     /// Strana jedné buňky výstupu v pixelech vstupu.
     static let stride = 4
-    /// Od jaké jistoty se bod bere jako hrot. Hodnota, při které síť na ověřovacích snímcích počítala nejlíp.
+    /// Od jaké jistoty je bod jistý hrot: podle takového se učí mapa a to, jak šipky v terči visí.
     static let threshold: Float = 0.35
+    /// Slabší bod se bere jen tehdy, když změna obrazu říká, že šipka přibyla, a nic jistějšího síť nemá.
+    /// Na testovacích snímcích je i takový bod třikrát ze čtyř ve správném poli, odhad z tvaru skvrny je horší.
+    static let floor: Float = 0.1
 
     private let network: VisionNetwork
 
@@ -32,7 +37,7 @@ nonisolated final class DartTipModel: @unchecked Sendable {
     var isAvailable: Bool { network.isAvailable }
 
     init(named name: String, bundle: Bundle = .main) {
-        network = VisionNetwork(named: name, side: BoardImage.size, bundle: bundle)
+        network = VisionNetwork(named: name, side: BoardImage.size, inputs: ["image", "reference"], bundle: bundle)
     }
 
     /// Načte síť předem, aby první šipka nečekala. Volat mimo hlavní vlákno.
@@ -40,19 +45,21 @@ nonisolated final class DartTipModel: @unchecked Sendable {
         network.prepare()
     }
 
-    /// Hroty ve snímku kamery. `camera` je mapa deska → obraz kamery (0…1), podle které se terč narovná.
+    /// Hroty nových šipek ve snímku kamery. `camera` je mapa deska → obraz kamery (0…1), podle které se terč
+    /// narovná, `reference` je narovnaný terč před šipkou (`BoardImage.pixelBuffer`).
     /// Nil, když model v aplikaci není nebo výpočet selhal.
-    func tips(in frame: CVPixelBuffer, camera: [Double]) -> [TipCandidate]? {
+    func tips(in frame: CVPixelBuffer, camera: [Double], reference: CVPixelBuffer) -> [TipCandidate]? {
         guard network.isAvailable, let image = BoardImage.pixelBuffer(from: frame, camera: camera) else { return nil }
-        return tips(inBoardImage: image)
+        return tips(inBoardImage: image, reference: reference)
     }
 
-    /// Hroty v už narovnaném obrazu terče (BGRA, `BoardImage.size` × `BoardImage.size`).
-    func tips(inBoardImage image: CVPixelBuffer) -> [TipCandidate]? {
-        guard let output = network.run(image) else { return nil }
+    /// Hroty nových šipek ve dvou už narovnaných obrazech terče (BGRA, `BoardImage.size` × `BoardImage.size`):
+    /// `image` je terč teď, `reference` před šipkou. Vrací i slabé body (od `floor`), od nejjistějšího.
+    func tips(inBoardImage image: CVPixelBuffer, reference: CVPixelBuffer) -> [TipCandidate]? {
+        guard let output = network.run([image, reference]) else { return nil }
         let cells = BoardImage.size / Self.stride
         guard output.heat.count == cells * cells, output.offset.count == 2 * cells * cells else { return nil }
-        return Self.decode(heat: output.heat, offset: output.offset, cells: cells)
+        return Self.decode(heat: output.heat, offset: output.offset, cells: cells, threshold: Self.floor)
     }
 
     /// Z výstupu sítě body na desce, od nejjistějšího. `heat` má `cells` × `cells` hodnot po řádcích,
@@ -90,11 +97,46 @@ nonisolated final class DartTipModel: @unchecked Sendable {
     }
 }
 
-/// Spojí dva pohledy na novou šipku: změnu obrazu proti prázdnému terči (ta ví, která šipka je nová a kde
-/// zhruba leží) a hroty ze sítě (ta ví přesně, kde hrot vězí v terči, i když ho tvar skvrny neukáže).
+/// Narovnaný obraz terče před šipkou, proti kterému síť hledá, co přibylo. Patří k prázdnému terči,
+/// který si drží `DartWatch` (`referenceSerial`): bere se ze stejného snímku kamery.
+///
+/// Narovnání trvá pár milisekund a dělá se mimo hlavní vlákno. Kdo se na obraz zeptá dřív, počká na něj.
+nonisolated final class BoardReference: @unchecked Sendable {
+    private let lock = NSLock()
+    private var serial = -1
+    private var image: CVPixelBuffer?
+
+    /// Pořadové číslo prázdného terče, ke kterému se obraz naposledy začal chystat.
+    private(set) var requested = -1
+
+    /// Zapíše, že se obraz k prázdnému terči `serial` začíná chystat. Volat z hlavního vlákna.
+    func request(_ serial: Int) {
+        requested = serial
+    }
+
+    /// Narovná terč ze snímku kamery a uloží ho k prázdnému terči `serial`.
+    func render(_ frame: CVPixelBuffer, camera: [Double], serial: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        // Starší snímek dorazil až po novějším: novější platí.
+        guard serial > self.serial else { return }
+        self.serial = serial
+        image = BoardImage.pixelBuffer(from: frame, camera: camera)
+    }
+
+    /// Obraz terče k prázdnému terči `serial`. Nil, když patří k jinému nebo se nepovedl.
+    func image(for serial: Int) -> CVPixelBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        return serial == self.serial ? image : nil
+    }
+}
+
+/// Vybere hrot nové šipky. Změna obrazu proti prázdnému terči ví, že šipka přibyla a kde zhruba je vidět
+/// (hlavně letka a násadka). Kde vězí hrot, řekne síť. Když žádný nenajde, zbude odhad z tvaru skvrny.
 nonisolated enum DartFusion {
     enum Source: Equatable, Sendable {
-        /// Hrot odhadnutý z tvaru skvrny. Síť žádný vhodný nenašla, nebo v aplikaci není.
+        /// Hrot odhadnutý z tvaru skvrny. Síť žádný nenašla, nebo v aplikaci není.
         case shape
         /// Hrot ze sítě.
         case model
@@ -104,28 +146,22 @@ nonisolated enum DartFusion {
         var board: SIMD2<Double>
         var source: Source
         var confidence: Double
+        /// Síť si je hrotem jistá (jistota aspoň `DartTipModel.threshold`).
+        var sure: Bool { source == .model && confidence >= Double(DartTipModel.threshold) }
     }
 
-    /// Hrot ze sítě do této vzdálenosti od už zapsané šipky patří jí (10 mm).
-    static let claim = 0.06
-    /// Hrot nové šipky leží nejdál takhle daleko od její skvrny (12 mm). Tenký hrot ve skvrně často chybí.
-    static let reach = 0.07
+    /// Hrot leží nejdál takhle daleko od skvrny své šipky (200 mm). Při pohledu z boku je šipka v obraze
+    /// dlouhá (z 50° je 16 cm dlouhá šipka na terči promítnutá přes 19 cm) a ve skvrně bývá jen letka:
+    /// hrot je pak od ní přes půl terče. Co je ještě dál, k ní nepatří.
+    static let reach = 1.2
 
     /// - Parameters:
     ///   - shape: hrot odhadnutý z tvaru skvrny (deska).
     ///   - blob: buňky skvrny nové šipky (deska).
-    ///   - known: hroty šipek zapsaných dřív v tomto kole (deska).
-    ///   - candidates: hroty ze sítě v aktuálním snímku.
-    static func pick(shape: SIMD2<Double>, blob: [SIMD2<Double>], known: [SIMD2<Double>], candidates: [TipCandidate]) -> Pick {
-        var fresh = candidates
-        // Každá zapsaná šipka si vezme svůj nejbližší hrot. Co zbude, může být nová šipka.
-        for dart in known {
-            guard let nearest = fresh.indices.min(by: { simd_distance(fresh[$0].board, dart) < simd_distance(fresh[$1].board, dart) }),
-                  simd_distance(fresh[nearest].board, dart) <= claim else { continue }
-            fresh.remove(at: nearest)
-        }
+    ///   - candidates: hroty nových šipek ze sítě.
+    static func pick(shape: SIMD2<Double>, blob: [SIMD2<Double>], candidates: [TipCandidate]) -> Pick {
         let body = blob.isEmpty ? [shape] : blob
-        let near = fresh.filter { candidate in
+        let near = candidates.filter { candidate in
             body.contains { simd_distance($0, candidate.board) <= reach }
         }
         guard let best = near.max(by: { $0.confidence < $1.confidence }) else {

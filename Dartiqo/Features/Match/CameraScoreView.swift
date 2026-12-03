@@ -20,8 +20,10 @@ struct CameraScoreView: View {
     /// Posledních pár snímků: 2 = mapa dorovnaná podle drátů a bullu, 1 = jen hrubě z barev, 0 = terč nenalezen.
     @State private var mapHistory: [Int] = []
     @State private var calibrating = false
-    /// Čím se našel hrot poslední zapsané šipky.
-    @State private var lastSource: DartFusion.Source?
+    /// Jak se našel hrot poslední zapsané šipky.
+    @State private var lastPick: DartFusion.Pick?
+    /// Barevný obraz prázdného terče pro síť. Bere se ze stejného snímku jako prázdný terč ve `watch`.
+    @State private var board = BoardReference()
 
     private var usable: BoardCalibration? {
         guard let calibration, calibration.isCalibrated, calibration.isCameraMapped else { return nil }
@@ -142,8 +144,10 @@ struct CameraScoreView: View {
     }
 
     /// Snímek z kamery: jas je už narovnaný do mřížky terče podle mapy, kterou kamera právě sleduje.
-    /// Nová šipka je rozdíl proti prázdnému terči ve stejné mřížce, takže pohyb kamery ji nerozhodí.
-    /// Kde přesně vězí hrot, řekne síť; když žádný vhodný nenajde, platí odhad z tvaru skvrny.
+    /// Že přibyla šipka, pozná rozdíl proti prázdnému terči ve stejné mřížce, takže pohyb kamery ji nerozhodí.
+    /// Kde vězí její hrot, řekne síť z obrazu terče před šipkou a po ní. Letka a tělo šipky trčí nad terčem
+    /// a z boku leží v obraze jinde než hrot, proto se dopad nikdy nebere podle nich. Jen když síť hrot
+    /// nenajde, zbude odhad z tvaru skvrny.
     private func consume(_ packet: VisionPacket, calibration: BoardCalibration) {
         noteMap(packet)
         guard let map = packet.lumaBoard, packet.lumaWidth == BoardGrid.size, packet.lumaHeight == BoardGrid.size else { return }
@@ -153,7 +157,7 @@ struct CameraScoreView: View {
         guard let space = live.cameraSpace, BoardMapper(calibration: space).isReady else { return }
         let aspect = live.cameraAspect ?? 0.5625
         // Přiblížení podle skutečného snímku, ne podle tlačítek: kamera ho mění až o chvilku později.
-        guard let grid = watch.ingest(
+        let found = watch.ingest(
             luma: packet.luma,
             width: packet.lumaWidth,
             height: packet.lumaHeight,
@@ -164,10 +168,20 @@ struct CameraScoreView: View {
             hiddenTip: BoardGrid.hiddenTip(camera: map, aspect: aspect, zoom: packet.zoom),
             map: map,
             accept: { simd_length(BoardGrid.board($0)) <= BoardGrid.watched }
-        ) else { return }
+        )
+        let serial = watch.referenceSerial
+        let reference = board
+        // `watch` si právě vzal nový prázdný terč: ze stejného snímku se narovná barevný obraz pro síť.
+        if reference.requested != serial, packet.frame != nil {
+            reference.request(serial)
+            Task.detached(priority: .userInitiated) {
+                if let frame = packet.frame { reference.render(frame, camera: map, serial: serial) }
+            }
+        }
+        guard let grid = found else { return }
         let shape = BoardGrid.board(grid)
         let zoom = packet.zoom
-        guard packet.frame != nil, DartTipModel.shared.isAvailable else {
+        guard packet.frame != nil, DartTipModel.shared.isAvailable, reference.requested == serial else {
             record(DartFusion.Pick(board: shape, source: .shape, confidence: 0), waiting: grid, map: map, calibration: calibration, zoom: zoom)
             return
         }
@@ -175,11 +189,13 @@ struct CameraScoreView: View {
         let blob = watch.latchedMembers.map { cell in
             BoardGrid.board(NormPoint(x: (Double(cell % BoardGrid.size) + 0.5) / cells, y: (Double(cell / BoardGrid.size) + 0.5) / cells))
         }
-        let known = watch.known.map { BoardGrid.board($0) }
         // Síť počítá mimo hlavní vlákno. Šipka mezitím čeká zamčená v `watch`, další snímky ji nezapíšou znovu.
         Task.detached(priority: .userInitiated) {
-            let candidates = packet.frame.flatMap { DartTipModel.shared.tips(in: $0, camera: map) } ?? []
-            let pick = DartFusion.pick(shape: shape, blob: blob, known: known, candidates: candidates)
+            var candidates: [TipCandidate] = []
+            if let frame = packet.frame, let before = reference.image(for: serial) {
+                candidates = DartTipModel.shared.tips(in: frame, camera: map, reference: before) ?? []
+            }
+            let pick = DartFusion.pick(shape: shape, blob: blob, candidates: candidates)
             await MainActor.run {
                 record(pick, waiting: grid, map: map, calibration: calibration, zoom: zoom)
             }
@@ -197,17 +213,19 @@ struct CameraScoreView: View {
         }
         // Bod v obrazu kamery podle stejné mapy, podle které je mřížka. Mapper k němu přidá naučenou korekci.
         let dart = BoardMapper(calibration: space).dart(at: NormPoint(x: seen.x, y: seen.y))
-        guard onDart(dart, SIMD2(seen.x, seen.y)) else {
+        // Mapa se z oprav učí jen na hrotech, kterými si je síť jistá. Odhad z tvaru bývá vedle o centimetry
+        // a oprava takového hodu o mapě nic neříká.
+        guard onDart(dart, pick.sure ? SIMD2(seen.x, seen.y) : nil) else {
             watch.reject()
             return
         }
         let axis = watch.latchedAxis
         let tip = BoardGrid.grid(pick.board)
         watch.confirm(at: tip)
-        lastSource = pick.source
+        lastPick = pick
         // Šipka s jistě určeným hrotem ukáže, jak hráčovy šipky v terči visí. Podle toho se určí hrot i tam,
-        // kde tvar skvrny nerozhodne.
-        if let axis {
+        // kde síť hrot nenajde a zbude jen tvar skvrny.
+        if let axis, pick.sure {
             let cell = SIMD2(tip.x, tip.y) * Double(BoardGrid.size)
             if let angle = BoardGrid.droop(fitting: axis, at: cell, camera: map, aspect: live.cameraAspect ?? 0.5625, zoom: zoom) {
                 DartDroop.learn(angle)
@@ -258,11 +276,12 @@ struct CameraScoreView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Hroty hledá síť. Po zapsané šipce ukáže, jestli její hrot našla síť, nebo jen tvar skvrny.
+    /// Hroty hledá síť. Po zapsané šipce ukáže, jestli její hrot našla síť (a jak jistě), nebo jen tvar skvrny.
     private var tipBadge: some View {
-        let (text, color): (String, Color) = switch lastSource {
-        case .model: ("AI hrot", .green)
-        case .shape: ("Hrot z tvaru", .orange)
+        let (text, color): (String, Color) = switch lastPick {
+        case let pick? where pick.sure: ("AI hrot", .green)
+        case let pick? where pick.source == .model: ("AI hrot, nejistý", .yellow)
+        case .some: ("Hrot z tvaru", .orange)
         case nil: ("AI hroty", .gray)
         }
         return HStack(spacing: 6) {

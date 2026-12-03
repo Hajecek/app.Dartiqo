@@ -132,90 +132,147 @@ final class DartTipTests: XCTestCase {
         stride(from: 0.0, through: length, by: 0.0135).map { start + SIMD2(0, -$0) }
     }
 
-    func testModelTipNextToTheNewBlobWins() {
-        // Skvrna šipky míří nahoru od hrotu; tvar hrot odhadl o 25 mm vedle.
-        let tip = SIMD2(0.30, -0.60)
-        let blob = column(from: tip + SIMD2(0, -0.03), length: 0.4)
+    func testTipFarFromTheFlightIsTheImpact() {
+        // Pohled z boku: ve skvrně je jen letka v jednoduché dvacítce, hrot vězí o 9 cm dál v trojité čtyřce.
+        let flight = SIMD2(0.12, -0.80)
+        let tip = SIMD2(0.49, -0.36)
         let pick = DartFusion.pick(
-            shape: tip + SIMD2(0.02, -0.15), blob: blob, known: [],
+            shape: flight + SIMD2(0.01, 0.06), blob: column(from: flight, length: 0.12),
             candidates: [TipCandidate(board: tip, confidence: 0.8)]
         )
         XCTAssertEqual(pick.source, .model)
         XCTAssertEqual(pick.board, tip)
-        XCTAssertEqual(pick.confidence, 0.8)
+        XCTAssertTrue(pick.sure)
+        XCTAssertEqual(BoardGeometry.hit(x: pick.board.x, y: pick.board.y), Dart(4, 3))
     }
 
-    func testTipOfAnEarlierDartIsNotTakenForTheNewOne() {
-        let earlier = SIMD2(0.30, -0.60)
-        let shape = SIMD2(0.33, -0.58)
-        // Síť vidí jen dřívější šipku (nová má hrot zakrytý). Její hrot leží hned u nové skvrny.
+    func testTipFurtherThanADartIsLongIsIgnored() {
+        let shape = SIMD2(-0.6, 0.5)
         let pick = DartFusion.pick(
-            shape: shape, blob: column(from: shape, length: 0.3), known: [earlier],
-            candidates: [TipCandidate(board: earlier + SIMD2(0.004, 0.003), confidence: 0.9)]
+            shape: shape, blob: column(from: shape, length: 0.2),
+            candidates: [TipCandidate(board: SIMD2(0.6, -0.6), confidence: 0.99)]
         )
         XCTAssertEqual(pick.source, .shape)
         XCTAssertEqual(pick.board, shape)
-    }
-
-    func testSecondDartNextToTheFirstGetsItsOwnTip() {
-        let earlier = SIMD2(0.0, -0.605)
-        let new = SIMD2(0.05, -0.61)
-        let pick = DartFusion.pick(
-            shape: new + SIMD2(0, -0.05), blob: column(from: new + SIMD2(0, -0.02), length: 0.35), known: [earlier],
-            candidates: [
-                TipCandidate(board: earlier + SIMD2(0.003, 0), confidence: 0.95),
-                TipCandidate(board: new, confidence: 0.7)
-            ]
-        )
-        XCTAssertEqual(pick.source, .model)
-        XCTAssertEqual(pick.board, new)
-    }
-
-    func testModelTipFarFromTheBlobIsIgnored() {
-        let shape = SIMD2(-0.4, 0.2)
-        let pick = DartFusion.pick(
-            shape: shape, blob: column(from: shape, length: 0.3), known: [],
-            candidates: [TipCandidate(board: SIMD2(0.5, 0.5), confidence: 0.99)]
-        )
-        XCTAssertEqual(pick.source, .shape)
-        XCTAssertEqual(pick.board, shape)
+        XCTAssertFalse(pick.sure)
     }
 
     func testWithoutModelTipsTheShapeEstimateStays() {
         let shape = SIMD2(0.1, 0.1)
-        let pick = DartFusion.pick(shape: shape, blob: [], known: [], candidates: [])
+        let pick = DartFusion.pick(shape: shape, blob: [], candidates: [])
         XCTAssertEqual(pick, DartFusion.Pick(board: shape, source: .shape, confidence: 0))
     }
 
-    func testMostConfidentTipNearTheBlobWins() {
+    func testMostConfidentNewTipWins() {
         let shape = SIMD2(0.2, 0.2)
         let pick = DartFusion.pick(
-            shape: shape, blob: column(from: shape, length: 0.3), known: [],
+            shape: shape, blob: column(from: shape, length: 0.3),
             candidates: [
                 TipCandidate(board: shape + SIMD2(0.03, 0), confidence: 0.5),
-                TipCandidate(board: shape + SIMD2(-0.01, 0.02), confidence: 0.85)
+                TipCandidate(board: shape + SIMD2(-0.3, 0.2), confidence: 0.85)
             ]
         )
-        XCTAssertEqual(pick.board, shape + SIMD2(-0.01, 0.02))
+        XCTAssertEqual(pick.board, shape + SIMD2(-0.3, 0.2))
+    }
+
+    func testWeakTipIsTakenButNotTrusted() {
+        let shape = SIMD2(0.2, 0.2)
+        let weak = TipCandidate(board: shape + SIMD2(0.1, 0.1), confidence: Double(DartTipModel.threshold) - 0.1)
+        let pick = DartFusion.pick(shape: shape, blob: column(from: shape, length: 0.3), candidates: [weak])
+        XCTAssertEqual(pick.source, .model)
+        XCTAssertEqual(pick.board, weak.board)
+        XCTAssertFalse(pick.sure)
+    }
+
+    // MARK: Hlídání terče
+
+    private let emptyBoard = [UInt8](repeating: 20, count: 32 * 32)
+
+    private func feed(_ watch: inout DartWatch, _ luma: [UInt8], times: Int) -> NormPoint? {
+        var result: NormPoint?
+        for _ in 0..<times {
+            result = watch.ingest(luma: luma, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }) ?? result
+        }
+        return result
     }
 
     func testConfirmedDartKeepsTheTipFromTheModel() throws {
         var watch = DartWatch()
-        let empty = Array(repeating: UInt8(20), count: 32 * 32)
-        var thrown = empty
+        var thrown = emptyBoard
         for y in 4...12 { thrown[y * 32 + 16] = 200 }
-        for _ in 0..<4 { _ = watch.ingest(luma: empty, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }) }
-        var accepted: NormPoint?
-        for _ in 0..<6 {
-            accepted = watch.ingest(luma: thrown, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }) ?? accepted
-        }
-        let shape = try XCTUnwrap(accepted)
+        _ = feed(&watch, emptyBoard, times: 4)
+        let shape = try XCTUnwrap(feed(&watch, thrown, times: 6))
         XCTAssertEqual(watch.latched, shape)
         XCTAssertFalse(watch.latchedMembers.isEmpty)
-        let fused = NormPoint(x: shape.x + 0.01, y: shape.y + 0.02)
+        let fused = NormPoint(x: shape.x + 0.3, y: shape.y + 0.2)
         watch.confirm(at: fused)
         XCTAssertEqual(watch.known, [fused])
         XCTAssertNil(watch.latched)
+    }
+
+    func testEveryNewEmptyBoardGetsItsOwnSerial() throws {
+        var watch = DartWatch()
+        let start = watch.referenceSerial
+        _ = feed(&watch, emptyBoard, times: 4)
+        let first = watch.referenceSerial
+        XCTAssertGreaterThan(first, start)
+        // Klid: prázdný terč zůstává, obraz pro síť se nebere znovu.
+        _ = feed(&watch, emptyBoard, times: 4)
+        XCTAssertEqual(watch.referenceSerial, first)
+        var thrown = emptyBoard
+        for y in 4...12 { thrown[y * 32 + 16] = 200 }
+        XCTAssertNotNil(feed(&watch, thrown, times: 6))
+        // Šipka čeká na zápis: síť ji porovnává s terčem, který platil před ní.
+        XCTAssertEqual(watch.referenceSerial, first)
+        watch.confirm()
+        _ = feed(&watch, thrown, times: 5)
+        let second = watch.referenceSerial
+        XCTAssertGreaterThan(second, first)
+        watch.undo(steps: 1)
+        XCTAssertGreaterThan(watch.referenceSerial, second)
+        let beforeReset = watch.referenceSerial
+        watch.reset()
+        XCTAssertGreaterThan(watch.referenceSerial, beforeReset)
+    }
+
+    func testNewDartIsSeenEvenWhenItsBlobEndsOnAnEarlierTip() throws {
+        var first = emptyBoard
+        for y in 4...12 { first[y * 32 + 8] = 200 }
+        var second = first
+        for y in 16...24 { second[y * 32 + 22] = 200 }
+        // Kde tvar skvrny odhadne hrot druhé šipky.
+        var dry = DartWatch()
+        _ = feed(&dry, emptyBoard, times: 4)
+        XCTAssertNotNil(feed(&dry, first, times: 6))
+        dry.confirm()
+        _ = feed(&dry, first, times: 5)
+        let shape = try XCTUnwrap(feed(&dry, second, times: 6))
+
+        // Hrot první šipky našla síť přesně tam (z boku leží hrot daleko od letky). Druhá šipka se přesto zapíše.
+        var watch = DartWatch()
+        _ = feed(&watch, emptyBoard, times: 4)
+        XCTAssertNotNil(feed(&watch, first, times: 6))
+        watch.confirm(at: shape)
+        _ = feed(&watch, first, times: 5)
+        XCTAssertEqual(feed(&watch, second, times: 6), shape)
+    }
+
+    func testReferenceImageBelongsToOneEmptyBoard() throws {
+        let reference = BoardReference()
+        XCTAssertNil(reference.image(for: 0))
+        let image = try XCTUnwrap(VisionNetwork.probe(side: BoardImage.size))
+        let frame = try XCTUnwrap(ModelFixtures.cameraFrame(width: 720, height: 1280, placing: image, at: (x: 40, y: 300)))
+        let camera = [0.3, 0, 0.5, 0, 0.17, 0.5, 0, 0, 1]
+        reference.request(3)
+        XCTAssertEqual(reference.requested, 3)
+        reference.render(frame, camera: camera, serial: 3)
+        XCTAssertNotNil(reference.image(for: 3))
+        // Síť nesmí dostat obraz jiného prázdného terče, než proti kterému se šipka našla.
+        XCTAssertNil(reference.image(for: 4))
+        // Opožděný starší snímek novější obraz nepřepíše.
+        reference.render(frame, camera: camera, serial: 2)
+        XCTAssertNotNil(reference.image(for: 3))
+        XCTAssertNil(reference.image(for: 2))
     }
 
     // MARK: Síť v aplikaci
@@ -254,41 +311,68 @@ final class DartTipTests: XCTestCase {
         XCTAssertGreaterThan(seen.count, 100)
     }
 
-    func testMissingModelIsNotAvailable() {
+    func testProbeImagesForTwoInputsDiffer() throws {
+        func bytes(_ variant: Int) throws -> [UInt8] {
+            let image = try XCTUnwrap(VisionNetwork.probe(side: 32, variant: variant))
+            CVPixelBufferLockBaseAddress(image, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+            let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(image)).assumingMemoryBound(to: UInt8.self)
+            return Array(UnsafeBufferPointer(start: base, count: CVPixelBufferGetBytesPerRow(image) * 32))
+        }
+        XCTAssertNotEqual(try bytes(0), try bytes(1))
+    }
+
+    func testMissingModelIsNotAvailable() throws {
         let missing = DartTipModel(named: "NoSuchModel")
         XCTAssertFalse(missing.isAvailable)
         missing.prepare()
-        XCTAssertNil(FrameWarp.empty(size: BoardImage.size).flatMap { missing.tips(inBoardImage: $0) })
+        let image = try XCTUnwrap(FrameWarp.empty(size: BoardImage.size))
+        XCTAssertNil(missing.tips(inBoardImage: image, reference: image))
     }
 
-    func testBundledModelFindsTheSameTipsAsInTraining() throws {
-        let model = DartTipModel.shared
-        try XCTSkipUnless(model.isAvailable, "Síť na hroty v aplikaci není.")
-        let samples = try XCTUnwrap(ModelFixtures.samples("tips"), "V testech chybí ukázkové snímky.")
+    private func pairSamples() throws -> [ModelFixtures.Sample] {
+        try XCTSkipUnless(DartTipModel.shared.isAvailable, "Síť na hroty v aplikaci není.")
+        let samples = try XCTUnwrap(ModelFixtures.samples("pair"), "V testech chybí ukázkové snímky.")
         XCTAssertFalse(samples.isEmpty)
+        return samples
+    }
+
+    /// Síť přibalená v aplikaci musí na ukázkových dvojicích najít stejný hrot nové šipky jako při tréninku.
+    /// Ukázky (narovnané snímky z DeepDarts před šipkou a po ní) a očekávané body vyrábí `Tools/DartVision/export.py`.
+    func testBundledModelFindsTheNewTipAsInTraining() throws {
         var compared = 0
-        for sample in samples {
+        for sample in try pairSamples() {
             let image = try XCTUnwrap(ModelFixtures.image(sample.image, side: BoardImage.size), sample.image)
-            let found = try XCTUnwrap(model.tips(inBoardImage: image), sample.image)
+            let before = try XCTUnwrap(sample.reference.flatMap { ModelFixtures.image($0, side: BoardImage.size) }, sample.image)
+            let found = try XCTUnwrap(DartTipModel.shared.tips(inBoardImage: image, reference: before), sample.image)
             // Body těsně u prahu můžou po zaokrouhlení vyjít pod ním, ty se neporovnávají.
             let expected = sample.points.filter { $0.confidence >= Double(DartTipModel.threshold) + 0.05 }
             for point in expected {
                 let board = BoardImage.board(SIMD2(point.x, point.y))
-                let nearest = found.map { simd_distance($0.board, board) }.min() ?? .infinity
+                let nearest = try XCTUnwrap(found.min { simd_distance($0.board, board) < simd_distance($1.board, board) }, sample.image)
                 // Do 2 pixelů (1,4 mm): rozdíl mezi výpočtem v šestnácti a dvaatřiceti bitech.
-                XCTAssertLessThan(nearest, 2 / (Double(BoardImage.size) / (2 * BoardImage.reach)), "\(sample.image) \(point)")
+                XCTAssertLessThan(simd_distance(nearest.board, board), 2 / (Double(BoardImage.size) / (2 * BoardImage.reach)), "\(sample.image) \(point)")
+                XCTAssertEqual(nearest.confidence, point.confidence, accuracy: 0.1, sample.image)
                 compared += 1
             }
-            XCTAssertLessThanOrEqual(found.count, sample.points.count + 1, sample.image)
+            let sure = found.filter { $0.confidence >= Double(DartTipModel.threshold) }
+            XCTAssertLessThanOrEqual(sure.count, sample.points.count + 1, sample.image)
         }
         XCTAssertGreaterThan(compared, 0, "Ukázky nemají žádný jistý hrot, test by nic nehlídal.")
     }
 
-    /// Celá cesta jako v zápase: snímek kamery v YCbCr, narovnání terče podle mapy, síť, body na desce.
-    func testTipsComeOutOfACameraFrameWhereTheyAreOnTheBoard() throws {
-        let model = DartTipModel.shared
-        try XCTSkipUnless(model.isAvailable, "Síť na hroty v aplikaci není.")
-        let samples = try XCTUnwrap(ModelFixtures.samples("tips"), "V testech chybí ukázkové snímky.")
+    /// Šipky, které v terči byly už předtím, nová nejsou: dvakrát stejný snímek nedá žádný jistý hrot.
+    func testNothingNewMeansNoTip() throws {
+        for sample in try pairSamples() {
+            let image = try XCTUnwrap(ModelFixtures.image(sample.image, side: BoardImage.size), sample.image)
+            let found = try XCTUnwrap(DartTipModel.shared.tips(inBoardImage: image, reference: image), sample.image)
+            XCTAssertTrue(found.allSatisfy { $0.confidence < Double(DartTipModel.threshold) }, "\(sample.image) \(found)")
+        }
+    }
+
+    /// Celá cesta jako v zápase: snímky kamery v YCbCr před šipkou a po ní, narovnání terče podle mapy,
+    /// síť, výběr hrotu a pole, do kterého padl.
+    func testNewTipComesOutOfCameraFramesWhereItIsOnTheBoard() throws {
         let width = 720.0, height = 1280.0, origin = (x: 40, y: 300)
         // Narovnaný terč leží ve snímku kamery beze změny velikosti, takže mapa deska → obraz je jen posun a měřítko.
         let scale = Double(BoardImage.size) / (2 * BoardImage.reach)
@@ -299,17 +383,24 @@ final class DartTipTests: XCTestCase {
             0, 0, 1,
         ]
         var compared = 0
-        for sample in samples {
+        for (index, sample) in try pairSamples().enumerated() {
             let image = try XCTUnwrap(ModelFixtures.image(sample.image, side: BoardImage.size), sample.image)
+            let before = try XCTUnwrap(sample.reference.flatMap { ModelFixtures.image($0, side: BoardImage.size) }, sample.image)
             let frame = try XCTUnwrap(ModelFixtures.cameraFrame(width: Int(width), height: Int(height), placing: image, at: origin))
-            let found = try XCTUnwrap(model.tips(in: frame, camera: camera), sample.image)
+            let earlier = try XCTUnwrap(ModelFixtures.cameraFrame(width: Int(width), height: Int(height), placing: before, at: origin))
+            let reference = BoardReference()
+            reference.render(earlier, camera: camera, serial: index)
+            let empty = try XCTUnwrap(reference.image(for: index), sample.image)
+            let found = try XCTUnwrap(DartTipModel.shared.tips(in: frame, camera: camera, reference: empty), sample.image)
             // Barva má ve snímku kamery poloviční rozlišení, jistota se tím trochu hne: porovnávají se jen jasné hroty.
-            for point in sample.points where point.confidence >= Double(DartTipModel.threshold) + 0.2 {
-                let board = BoardImage.board(SIMD2(point.x, point.y))
-                let nearest = found.map { simd_distance($0.board, board) }.min() ?? .infinity
-                XCTAssertLessThan(nearest, 2 / scale, "\(sample.image) \(point)")
-                compared += 1
-            }
+            guard let point = sample.points.first, point.confidence >= Double(DartTipModel.threshold) + 0.2 else { continue }
+            let board = BoardImage.board(SIMD2(point.x, point.y))
+            // Skvrna z rozdílu obrazu leží jinde než hrot (letka): výběr se přesto řídí hrotem ze sítě.
+            let flight = board + SIMD2(0.2, -0.3)
+            let pick = DartFusion.pick(shape: flight, blob: [flight], candidates: found)
+            XCTAssertEqual(pick.source, .model, sample.image)
+            XCTAssertLessThan(simd_distance(pick.board, board), 2 / scale, "\(sample.image) \(point)")
+            compared += 1
         }
         XCTAssertGreaterThan(compared, 0, "Ukázky nemají žádný jasný hrot, test by nic nehlídal.")
     }

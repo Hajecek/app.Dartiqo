@@ -769,7 +769,13 @@ struct DartWatch {
     private(set) var phaseIsSettling = true
     private(set) var disturbed = false
     private(set) var known: [NormPoint] = []
+    /// Odhad hrotu z tvaru skvrny u každé zapsané šipky, po jednom na šipku v `known`. Podle něj se pozná
+    /// skvrna, která už zapsaná je. Skutečný hrot (`known`) může ležet jinde: z boku je šipka v obraze dlouhá.
+    private var shapes: [NormPoint] = []
     private var reference: [UInt8]?
+    /// Pořadové číslo prázdného terče. Změní se pokaždé, když se vezme nový. Podle něj si kamera drží
+    /// k prázdnému terči i barevný obraz pro síť.
+    private(set) var referenceSerial = 0
     /// Mapa terče, se kterou byl prázdný terč vzatý.
     private var referenceMap: [Double]?
     private var previous: [UInt8]?
@@ -812,17 +818,30 @@ struct DartWatch {
         return known.isEmpty ? "Házej. Šipka se zapíše sama." : "Čekám na další šipku."
     }
 
-    mutating func reset() { self = DartWatch() }
+    mutating func reset() {
+        let serial = referenceSerial
+        self = DartWatch()
+        referenceSerial = serial + 1
+    }
+
+    /// Vezme snímek jako nový prázdný terč.
+    private mutating func adopt(_ luma: [UInt8], map: [Double]?) {
+        reference = luma
+        referenceMap = map
+        referenceSerial += 1
+    }
 
     mutating func undo(steps: Int) {
         let drop = min(max(0, steps), known.count)
         if drop > 0 {
             known.removeLast(drop)
+            shapes.removeLast(min(drop, shapes.count))
             footprints.removeLast(min(drop, footprints.count))
         }
         pending.removeAll()
         latched = nil
         reference = nil
+        referenceSerial += 1
         previous = nil
         calm = 0
         disturbed = false
@@ -834,6 +853,7 @@ struct DartWatch {
     mutating func confirm(at tip: NormPoint? = nil) {
         if let latched {
             known.append(tip ?? latched)
+            shapes.append(latched)
             footprints.append(Self.dilate(latchedMembers, width: gridWidth, height: gridHeight, by: 2))
             rebaseline = true
         }
@@ -875,10 +895,12 @@ struct DartWatch {
         }
         let region = region.flatMap { $0.count == luma.count ? $0 : nil }
         if width != gridWidth || height != gridHeight {
-            let kept = known
+            let kept = known, keptShapes = shapes, serial = referenceSerial
             self = DartWatch()
             known = kept
+            shapes = keptShapes
             footprints = kept.map { _ in [] }
+            referenceSerial = serial + 1
             gridWidth = width
             gridHeight = height
         }
@@ -896,8 +918,7 @@ struct DartWatch {
         guard let reference else {
             phaseIsSettling = true
             if calm >= 3 {
-                reference = luma
-                referenceMap = map
+                adopt(luma, map: map)
                 phaseIsSettling = false
             }
             return nil
@@ -909,8 +930,7 @@ struct DartWatch {
             // Obraz je jiný než prázdný terč, ale už chvíli stojí: posunutý terč nebo kamera, ne ruka.
             // Bez toho by hlídání čekalo na „volný terč“ navždy.
             if calm >= Self.settleFrames {
-                self.reference = luma
-                referenceMap = map
+                adopt(luma, map: map)
                 disturbed = false
                 rebaseline = false
                 pending.removeAll()
@@ -923,8 +943,7 @@ struct DartWatch {
         }
         if disturbed {
             guard calm >= 3 else { return nil }
-            self.reference = luma
-            referenceMap = map
+            adopt(luma, map: map)
             disturbed = false
             pending.removeAll()
             return nil
@@ -932,8 +951,7 @@ struct DartWatch {
         if rebaseline {
             // Letka po dopadu ještě chvíli dokmitává. Prázdný terč až po klidu, jinak by se kmit zapsal jako šipka.
             guard calm >= Self.settleAfterDart else { return nil }
-            self.reference = luma
-            referenceMap = map
+            adopt(luma, map: map)
             rebaseline = false
             pending.removeAll()
             return nil
@@ -950,7 +968,7 @@ struct DartWatch {
             let tip = NormPoint(x: found.x, y: found.y)
             return accept(tip)
                 && !suppressed.contains { Self.distance(tip, $0.point) < 0.02 }
-                && !known.contains { Self.distance(tip, $0) < 0.012 }
+                && !shapes.contains { Self.distance(tip, $0) < 0.012 }
                 && !restsOnScoredDart(found.members)
         }
         let anchor = tip.map { found in found.centroid.map { NormPoint(x: $0.x, y: $0.y) } ?? NormPoint(x: found.x, y: found.y) }

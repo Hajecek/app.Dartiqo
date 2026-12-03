@@ -1,6 +1,8 @@
-"""Trénink sítě na hroty šipek (`--task tips`) nebo na kalibrační body terče (`--task board`).
+"""Trénink sítě na hrot nové šipky ze snímků před a po (`--task pair`), na všechny hroty v jednom
+snímku (`--task tips`) nebo na kalibrační body terče (`--task board`).
 
-    python -I train.py --task tips --labels work/labels.json --images raw/images/cropped_images/800 --out work/tips
+    python -I train.py --task pair --labels work/labels.json --images raw/images/cropped_images/800 \
+        --pairs work/pairs.json --empties work/empty --init work/tips/last.pt --out work/pair
 """
 
 import os
@@ -19,10 +21,10 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
 import board
-from dataset import BoardDataset, TipDataset
+from dataset import BoardDataset, PairDataset, TipDataset
 from model import STRIDE, PointNet, focal_loss
 
-SIZES = {"tips": 640, "board": 384}
+SIZES = {"tips": 640, "board": 384, "pair": 640}
 # Hrot se počítá za nalezený do 6,8 mm od skutečného.
 MATCH = 0.04
 
@@ -89,6 +91,42 @@ def evaluate_tips(net, loader, device, size: int, thresholds=(0.25, 0.35, 0.45, 
 
 
 @torch.no_grad()
+def evaluate_pairs(net, loader, device, size: int, thresholds=(0.25, 0.35, 0.45, 0.55)) -> dict:
+    """Nová šipka ze dvojice snímků: bere se nejjistější bod. Správně je, když padne do stejného pole jako skutečný hrot."""
+    net.eval()
+    stats = {t: dict(pairs=0, found=0, field=0, near=0, extra=0, error=0.0) for t in thresholds}
+    to_board = lambda p: ((p[0] / size * 2 - 1) * board.REACH, (p[1] / size * 2 - 1) * board.REACH)
+    for image, _, _, _, tips in loader:
+        logits, offset = net(image.to(device))
+        peak = peaks(logits).cpu().numpy()
+        offset = torch.sigmoid(offset).cpu().numpy()
+        for index in range(len(image)):
+            truth = [to_board(p) for p in tips[index].tolist() if p[0] >= 0]
+            if len(truth) != 1:
+                continue
+            for threshold in thresholds:
+                found = [to_board(p) for p in find(peak[index, 0], offset[index], threshold, 3)]
+                s = stats[threshold]
+                s["pairs"] += 1
+                s["extra"] += max(0, len(found) - 1)
+                if not found:
+                    continue
+                s["found"] += 1
+                distance = math.hypot(found[0][0] - truth[0][0], found[0][1] - truth[0][1])
+                s["field"] += board.score(*found[0]) == board.score(*truth[0])
+                if distance <= MATCH:
+                    s["near"] += 1
+                    s["error"] += distance
+    best = max(thresholds, key=lambda t: stats[t]["field"])
+    s = stats[best]
+    n = max(s["pairs"], 1)
+    return {
+        "threshold": best, "field": s["field"] / n, "found": s["found"] / n, "near": s["near"] / n,
+        "extra": s["extra"] / n, "error_mm": s["error"] / max(s["near"], 1) * board.DOUBLE_MM, "pairs": s["pairs"],
+    }
+
+
+@torch.no_grad()
 def evaluate_board(net, loader, device, size: int, threshold: float = 0.3) -> dict:
     """Chyba čtyř kalibračních bodů v poloměrech terče a podíl snímků, kde se našly všechny čtyři."""
     net.eval()
@@ -118,7 +156,7 @@ def evaluate_board(net, loader, device, size: int, threshold: float = 0.3) -> di
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--task", choices=["tips", "board"], required=True)
+    parser.add_argument("--task", choices=["tips", "board", "pair"], required=True)
     parser.add_argument("--labels", required=True)
     parser.add_argument("--images", required=True)
     parser.add_argument("--out", required=True)
@@ -129,20 +167,42 @@ def main():
     parser.add_argument("--repeat-d2", type=int, default=5)
     parser.add_argument("--limit", type=int, default=0, help="jen prvních N kroků epochy (rychlá zkouška)")
     parser.add_argument("--resume", default="")
+    parser.add_argument("--pairs", default="", help="seznam dvojic z pairs.py (jen --task pair)")
+    parser.add_argument("--empties", default="", help="složka prázdných terčů z pairs.py (jen --task pair)")
+    parser.add_argument("--init", default="", help="síť, od které se začne: na hroty z jednoho snímku, nebo dřívější na dvojice (jen --task pair)")
+    parser.add_argument("--synthetic", type=float, default=0.0, help="podíl dvojic, kde novou šipku dokreslí synth.py (jen --task pair)")
     args = parser.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
     device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
     size = SIZES[args.task]
-    Data = TipDataset if args.task == "tips" else BoardDataset
-    train = Data(args.labels, args.images, "train", size, augment=True, repeat_d2=args.repeat_d2)
+    if args.task == "pair":
+        Data = lambda split, *rest, **more: PairDataset(args.labels, args.images, args.pairs, args.empties, split, *rest, **more)
+    else:
+        Data = lambda split, *rest, **more: (TipDataset if args.task == "tips" else BoardDataset)(args.labels, args.images, split, *rest, **more)
+    drawn = {"synthetic": args.synthetic} if args.task == "pair" else {}
+    train = Data("train", size, augment=True, repeat_d2=args.repeat_d2, **drawn)
     loaders = {
-        name: DataLoader(Data(args.labels, args.images, "val", size, sets=(name,)), batch_size=args.batch, num_workers=4, persistent_workers=True)
+        name: DataLoader(Data("val", size, sets=(name,)), batch_size=args.batch, num_workers=4, persistent_workers=True)
         for name in ("d1", "d2")
     }
+    if args.task == "pair" and args.synthetic > 0:
+        # Kreslené šipky jen pro přehled: do výběru nejlepšího stavu sítě se nepočítají, rozhodují skutečné snímky.
+        loaders["kreslené"] = DataLoader(Data("val", size, sets=("d1",), synthetic=1.0, slip=0.5), batch_size=args.batch, num_workers=4, persistent_workers=True)
     loader = DataLoader(train, batch_size=args.batch, shuffle=True, num_workers=args.workers, drop_last=True, persistent_workers=True)
 
-    net = PointNet(points=1 if args.task == "tips" else 4).to(device)
+    net = PointNet(points=4 if args.task == "board" else 1, inputs=6 if args.task == "pair" else 3)
+    if args.init and not args.resume:
+        known = torch.load(args.init, map_location="cpu", weights_only=True)["average"]
+        first = "stem.0.0.weight"
+        if known[first].shape[1] == 3:
+            # Síť na hroty z jednoho snímku už ví, jak hrot vypadá. Kanály snímku „před“ začnou od nuly
+            # a síť se doučí, které hroty v terči byly už předtím.
+            wide = torch.zeros_like(net.state_dict()[first])
+            wide[:, :3] = known[first]
+            known[first] = wide
+        net.load_state_dict(known)
+    net = net.to(device)
     average = copy.deepcopy(net).eval()
     optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=1e-4)
     steps = len(loader) if not args.limit else min(args.limit, len(loader))
@@ -187,8 +247,16 @@ def main():
         line = f"epocha {epoch + 1}/{args.epochs}  body {running[0] / steps:.4f}  posun {running[1] / steps:.4f}  {time.time() - began:.0f} s"
         results = {}
         for name, validation in loaders.items():
-            results[name] = (evaluate_tips if args.task == "tips" else evaluate_board)(average, validation, device, size)
-        if args.task == "tips":
+            results[name] = {"tips": evaluate_tips, "board": evaluate_board, "pair": evaluate_pairs}[args.task](average, validation, device, size)
+        if args.task == "pair":
+            # Druhý terč má na ověření jen pár dvojic, proto menší váhu.
+            score = 0.7 * results["d1"]["field"] + 0.3 * results["d2"]["field"]
+            if "kreslené" in results:
+                # Pohled z boku a barevné letky jsou jen v kreslených šipkách: nejlepší stav sítě musí umět obojí.
+                score = 0.7 * score + 0.3 * results["kreslené"]["field"]
+            for name, r in results.items():
+                line += f"  | {name} pole {r['field'] * 100:.1f} % nalezeno {r['found'] * 100:.1f} % do 7 mm {r['near'] * 100:.1f} % navíc {r['extra'] * 100:.1f} % chyba {r['error_mm']:.2f} mm práh {r['threshold']} ({r['pairs']})"
+        elif args.task == "tips":
             score = (results["d1"]["pcs"] + results["d2"]["pcs"]) / 2
             for name, r in results.items():
                 line += f"  | {name} kola {r['pcs'] * 100:.1f} % P {r['precision'] * 100:.1f} R {r['recall'] * 100:.1f} chyba {r['error_mm']:.2f} mm pole {r['same_field'] * 100:.1f} % práh {r['threshold']}"

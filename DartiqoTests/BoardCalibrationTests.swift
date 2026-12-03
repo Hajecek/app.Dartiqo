@@ -270,6 +270,42 @@ final class BoardCalibrationTests: XCTestCase {
         XCTAssertEqual(decoded.learned?.count, 6)
     }
 
+    func testCorrectionFarFromTheSeenPointDoesNotMoveTheMap() throws {
+        var calibration = try XCTUnwrap(Scene().solve()?.calibration)
+        calibration.camera = calibration.homography
+        calibration.cameraAspect = 1
+        // Kamera vzala za hrot letku v jednoduché dvacítce, hráč hod opravil na trojitou čtyřku. Hrot byl
+        // o osm centimetrů jinde: to je chyba hledání hrotu, ne mapy, a mapa se podle ní posunout nesmí.
+        let seen = try XCTUnwrap(PlaneFit.project(calibration.camera!, SIMD2(0.1, -0.8)))
+        let learned = DartLearning.learn(calibration, adding: [DartSample(x: seen.x, y: seen.y, segment: 4, multiplier: 3, corrected: true)])
+        XCTAssertNil(learned.learned)
+        XCTAssertEqual(learned.samples?.count, 1)
+        // Oprava o kousek (hrot u drátu, pole vedle) mapu posune.
+        let close = try XCTUnwrap(PlaneFit.project(calibration.camera!, SIMD2(0.17, -0.8)))
+        let nudged = DartLearning.learn(calibration, adding: [DartSample(x: close.x, y: close.y, segment: 20, multiplier: 1, corrected: true)])
+        XCTAssertNotNil(nudged.learned)
+    }
+
+    func testSamplesMeasuredByTheOldTipEstimateAreDroppedOnLoad() throws {
+        var calibration = try XCTUnwrap(Scene().solve()?.calibration)
+        calibration.camera = calibration.homography
+        calibration.cameraAspect = 1
+        calibration.learned = [1, 0, 0.04, 0, 1, -0.03]
+        calibration.samples = [DartSample(x: 0.5, y: 0.3, segment: 20, multiplier: 1, corrected: true)]
+        let data = try JSONEncoder().encode(calibration)
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(saved["learningVersion"] as? Int, DartLearning.version)
+        let kept = try JSONDecoder().decode(BoardCalibration.self, from: data)
+        XCTAssertEqual(kept.learned, calibration.learned)
+        XCTAssertEqual(kept.samples, calibration.samples)
+        // Kalibrace uložená starší verzí: vzorky měřil odhad z tvaru skvrny (často letka), korekce z nich je pryč.
+        saved.removeValue(forKey: "learningVersion")
+        let old = try JSONDecoder().decode(BoardCalibration.self, from: JSONSerialization.data(withJSONObject: saved))
+        XCTAssertNil(old.learned)
+        XCTAssertNil(old.samples)
+        XCTAssertEqual(old.camera, calibration.camera)
+    }
+
     func testConfirmedHitsAloneDoNotMoveTheMap() throws {
         var calibration = try XCTUnwrap(Scene().solve()?.calibration)
         calibration.camera = calibration.homography

@@ -1,0 +1,56 @@
+[
+ {
+  "image": "pair-0.png",
+  "reference": "pair-0-before.png",
+  "points": [
+   {
+    "channel": 0,
+    "x": 337.485493183136,
+    "y": 190.94973945617676,
+    "confidence": 0.7689869999885559
+   }
+  ],
+  "truth": [
+   [
+    337.12,
+    194.76
+   ]
+  ]
+ },
+ {
+  "image": "pair-1.png",
+  "reference": "pair-1-before.png",
+  "points": [
+   {
+    "channel": 0,
+    "x": 361.2803795337677,
+    "y": 427.3076980113983,
+    "confidence": 0.7908519506454468
+   }
+  ],
+  "truth": [
+   [
+    362.38,
+    427.33
+   ]
+  ]
+ },
+ {
+  "image": "pair-2.png",
+  "reference": "pair-2-before.png",
+  "points": [
+   {
+    "channel": 0,
+    "x": 281.0830271244049,
+    "y": 405.12016212940216,
+    "confidence": 0.8685228824615479
+   }
+  ],
+  "truth": [
+   [
+    281.19,
+    405.76
+   ]
+  ]
+ }
+]

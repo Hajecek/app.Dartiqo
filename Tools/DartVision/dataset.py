@@ -16,6 +16,7 @@ import torch
 from torch.utils.data import Dataset
 
 import board
+import synth
 from model import STRIDE, Deployed
 
 cv2.setNumThreads(0)
@@ -267,3 +268,263 @@ class BoardDataset(Dataset):
         canvas, cal = self.sample(index, rng)
         heat, offset, mask = targets([[point] for point in cal.tolist()], self.size, sigma=1.5)
         return to_tensor(canvas), heat, offset, mask, torch.from_numpy(cal.astype(np.float32))
+
+
+def photometric_pair(after: np.ndarray, before: np.ndarray, rng: random.Random):
+    """Světlo a barvy stejně pro oba snímky (stejná místnost a telefon), šum a drobný posun expozice každému zvlášť."""
+    images = [after.astype(np.float32), before.astype(np.float32)]
+    if rng.random() < 0.8:
+        gain = np.array([rng.uniform(0.85, 1.15) for _ in range(3)], dtype=np.float32)
+        images = [image * gain for image in images]
+    if rng.random() < 0.8:
+        saturation = rng.uniform(0.4, 1.4)
+        images = [image.mean(axis=2, keepdims=True) * (1 - saturation) + image * saturation for image in images]
+    if rng.random() < 0.05:
+        images = [np.repeat(image.mean(axis=2, keepdims=True), 3, axis=2) for image in images]
+    if rng.random() < 0.9:
+        mean = images[0].mean()
+        contrast, light = rng.uniform(0.6, 1.4), rng.uniform(0.55, 1.45)
+        images = [(image - mean) * contrast + mean * light for image in images]
+    images = [np.clip(image, 0, 255) for image in images]
+    if rng.random() < 0.6:
+        gamma = rng.uniform(0.6, 1.6)
+        images = [255.0 * (image / 255.0) ** gamma for image in images]
+    # Mezi prázdným terčem a snímkem se šipkou kamera trochu přeostří a přeměří světlo.
+    if rng.random() < 0.6:
+        images[1] = images[1] * rng.uniform(0.93, 1.07) + rng.uniform(-6, 6)
+    size = images[0].shape[0]
+    if rng.random() < 0.3:
+        small = max(96, int(size * rng.uniform(0.45, 0.85)))
+        images = [cv2.resize(cv2.resize(image, (small, small), interpolation=cv2.INTER_AREA), (size, size), interpolation=cv2.INTER_LINEAR) for image in images]
+    if rng.random() < 0.4:
+        sigma = rng.uniform(0.3, 1.5)
+        images = [cv2.GaussianBlur(image, (0, 0), sigma * rng.uniform(0.85, 1.15)) for image in images]
+    if rng.random() < 0.6:
+        level = rng.uniform(1.5, 9.0)
+        generator = np.random.default_rng(rng.getrandbits(32))
+        images = [image + generator.normal(0, level, image.shape).astype(np.float32) for image in images]
+    images = [np.clip(image, 0, 255).astype(np.uint8) for image in images]
+    if rng.random() < 0.2:
+        quality = rng.randint(35, 80)
+        images = [cv2.imdecode(cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])[1], cv2.IMREAD_COLOR) for image in images]
+    return images[0], images[1]
+
+
+def dart_mask(image: np.ndarray, ground: np.ndarray, tips: np.ndarray, reach: float = 0.22) -> np.ndarray:
+    """Kde ve snímku jsou šipky: rozdíl proti prázdnému terči v okolí hrotů. Hodnoty 0…1, měkký okraj."""
+    difference = cv2.GaussianBlur(cv2.absdiff(image, ground).max(axis=2), (0, 0), 1.2)
+    raw = cv2.morphologyEx((difference > 26).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(raw)
+    keep = np.zeros_like(raw)
+    limit = reach * image.shape[0]
+    for label in range(1, count):
+        x, y, w, h, area = stats[label]
+        if area < 25:
+            continue
+        nearest = min((max(x - tx, tx - (x + w), 0) ** 2 + max(y - ty, ty - (y + h), 0) ** 2) ** 0.5 for tx, ty in tips) if len(tips) else 1e9
+        if nearest <= limit:
+            keep[labels == label] = 1
+    return cv2.GaussianBlur(keep.astype(np.float32), (0, 0), 1.3)
+
+
+def dart_style(rng: random.Random) -> dict:
+    """Jak šipky přebarvit: dataset má jen tmavé šipky s černými letkami, hráči mají letky všech barev."""
+    import colorsys
+
+    def colour(saturation, value):
+        r, g, b = colorsys.hsv_to_rgb(rng.random(), rng.uniform(*saturation), rng.uniform(*value))
+        return np.array([b, g, r], dtype=np.float32) * 255
+
+    bright = colour((0.0, 0.25), (0.8, 1.0)) if rng.random() < 0.2 else colour((0.55, 1.0), (0.55, 1.0))
+    metal = colour((0.0, 0.35), (0.35, 0.95))
+    return {
+        "kind": rng.choice(["flight", "flight", "whole", "barrel", "both"]),
+        "flight": bright, "metal": metal,
+        "split": rng.uniform(0.3, 0.6), "alpha": rng.uniform(0.6, 1.0),
+    }
+
+
+def recolour(image: np.ndarray, mask: np.ndarray, tips: np.ndarray, style: dict) -> np.ndarray:
+    """Přebarví šipky ve snímku: letku a násadku (část dál od hrotu), tělo (část u hrotu), nebo všechno."""
+    if not len(tips) or mask.max() <= 0:
+        return image
+    ys, xs = np.mgrid[0 : image.shape[0], 0 : image.shape[1]]
+    distance = np.min([np.hypot(xs - tx, ys - ty) for tx, ty in tips], axis=0)
+    far = distance[mask > 0.5].max() if (mask > 0.5).any() else 1.0
+    cut = style["split"] * far
+    away = np.clip((distance - cut) / 14.0 + 0.5, 0, 1)
+    out = image.astype(np.float32)
+    luma = out.mean(axis=2, keepdims=True)
+    shade = np.clip(0.5 + luma / 255.0 * 1.2, 0.4, 1.3)
+    kind = style["kind"]
+    if kind in ("flight", "both", "whole"):
+        weight = (mask * (1.0 if kind == "whole" else away) * style["alpha"])[:, :, None]
+        out = out * (1 - weight) + style["flight"] * shade * weight
+    if kind in ("barrel", "both"):
+        weight = (mask * (1 - away) * style["alpha"])[:, :, None]
+        out = out * (1 - weight) + style["metal"] * shade * weight
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def directional_blur(image: np.ndarray, angle: float, sigma: float) -> np.ndarray:
+    """Rozmaže obraz ve směru `angle`. Při pohledu z boku má terč v tom směru méně pixelů a po narovnání je měkčí."""
+    half = max(1, int(math.ceil(sigma * 3)))
+    ys, xs = np.mgrid[-half : half + 1, -half : half + 1].astype(np.float32)
+    along = xs * math.cos(angle) + ys * math.sin(angle)
+    across = ys * math.cos(angle) - xs * math.sin(angle)
+    kernel = np.exp(-(along**2) / (2 * sigma**2) - (across**2) / (2 * 0.35**2))
+    return cv2.filter2D(image, -1, kernel / kernel.sum())
+
+
+class PairDataset(Dataset):
+    """Terč před šipkou a po ní, oba narovnané do čtverce ±`board.REACH`. Cíl je jen hrot šipky, která přibyla.
+
+    Vstup má šest kanálů: nejdřív snímek po šipce, pak snímek před ní."""
+
+    def __init__(
+        self, labels: str, images: str, pairs: str, empties: str, split: str, size: int = 640, augment: bool = False,
+        sets=("d1", "d2"), repeat_d2: int = 1, doubles: float | None = None, still: float | None = None,
+        recolour: float | None = None, slip: float | None = None, synthetic: float = 0.0,
+    ):
+        with open(labels) as handle:
+            self.rows = json.load(handle)
+        with open(pairs) as handle:
+            listed = [pair for pair in json.load(handle)["pairs"] if pair["split"] == split and pair["set"] in sets]
+        single = [pair for pair in listed if not pair.get("double")]
+        self.single = single + [pair for pair in single if pair["set"] == "d2"] * (repeat_d2 - 1)
+        self.double = [pair for pair in listed if pair.get("double")]
+        self.images = images
+        self.empties = empties
+        self.size = size
+        self.augment = augment
+        # Podíl dvojic se dvěma novými šipkami, beze změny a s přebarvenými šipkami; posun mezi snímky v pixelech.
+        # Při tréninku je to vždy zapnuté, při měření jen na vyžádání.
+        self.doubles = (0.08 if augment else 0.0) if doubles is None else doubles
+        self.still = (0.08 if augment else 0.0) if still is None else still
+        self.recolour = (0.55 if augment else 0.0) if recolour is None else recolour
+        self.slip = (0.5 if augment else 0.0) if slip is None else slip
+        # Podíl dvojic, kde novou šipku dokreslí `synth` (pohled z boku, barevné letky).
+        self.synthetic = synthetic
+
+    def __len__(self):
+        return len(self.single)
+
+    def ground(self, name: str) -> np.ndarray:
+        image = cv2.imread(os.path.join(self.empties, name), cv2.IMREAD_COLOR)
+        if image is None:
+            raise FileNotFoundError(os.path.join(self.empties, name))
+        return image
+
+    def geometry(self, row: dict, side: int, rng: random.Random):
+        """Matice výřez → narovnaný obraz a posun, o který se liší snímek „před“ (kolem středu obrazu)."""
+        to_board = board_from_image(row, side, jitter=side * 0.0012 if self.augment else 0.0, rng=rng)
+        move = np.eye(3)
+        slip = np.eye(3)
+        if self.augment:
+            angle = math.radians(36 * rng.randrange(10) if rng.random() < 0.7 else 0) + math.radians(rng.uniform(-1.2, 1.2))
+            scale = rng.uniform(0.975, 1.025)
+            cos, sin = math.cos(angle) * scale, math.sin(angle) * scale
+            move = np.array([[cos, -sin, rng.uniform(-0.015, 0.015)], [sin, cos, rng.uniform(-0.015, 0.015)], [0, 0, 1]])
+            if rng.random() < 0.5:
+                move = move @ np.diag([-1.0, 1.0, 1.0])
+        if self.slip > 0:
+            # Sledování terče mezi dvěma snímky ujede o zlomek pixelu až pixel, někdy i s nepatrným pootočením.
+            turn = math.radians(rng.gauss(0, 0.12 * self.slip))
+            slip = np.array([[math.cos(turn), -math.sin(turn), rng.gauss(0, self.slip)], [math.sin(turn), math.cos(turn), rng.gauss(0, self.slip)], [0, 0, 1]])
+        matrix = board.canvas_from_board(self.size) @ move @ to_board
+        centre = np.array([[1, 0, -self.size / 2], [0, 1, -self.size / 2], [0, 0, 1]], dtype=np.float64)
+        return matrix, np.linalg.inv(centre) @ slip @ centre
+
+    def finish(self, canvas, reference, tips, old, rng: random.Random, detail: bool):
+        tips = np.asarray(tips, dtype=np.float64).reshape(-1, 2)
+        tips = tips[(tips[:, 0] >= 0) & (tips[:, 1] >= 0) & (tips[:, 0] < self.size) & (tips[:, 1] < self.size)]
+        if self.augment:
+            canvas, reference = photometric_pair(canvas, reference, rng)
+        outside = ~visible_mask(self.size)
+        canvas[outside] = 0
+        reference[outside] = 0
+        return (canvas, reference, tips, np.asarray(old, dtype=np.float64).reshape(-1, 2)) if detail else (canvas, reference, tips)
+
+    def drawn(self, pair: dict, rng: random.Random, detail: bool):
+        """Skutečný snímek terče, do kterého novou šipku (a někdy i pár starších) dokreslí `synth`."""
+        row = self.rows[pair["after"]]
+        if "ground" in pair and rng.random() < 0.4:
+            base, real = self.ground(pair["ground"]), np.zeros((0, 2))
+        else:
+            base = read_image(self.images, row)
+            real = np.array(row["darts"], dtype=np.float64).reshape(-1, 2) * base.shape[0]
+        matrix, slip = self.geometry(row, base.shape[0], rng)
+        flags = dict(flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        canvas = cv2.warpPerspective(base, matrix, (self.size, self.size), **flags)
+        foot, height = synth.random_view(rng)
+        painter = synth.Painter(self.size, foot, height)
+        dart, light, habit = synth.random_dart(rng), synth.random_light(rng), synth.random_pose(rng)
+
+        def pose():
+            # Šipky jednoho hráče visí v terči podobně.
+            own = synth.random_pose(rng)
+            return {"lean": abs(habit["lean"] + rng.gauss(0, 0.11)), "bearing": habit["bearing"] + rng.gauss(0, 0.45), "roll": own["roll"]}
+
+        to_pixel = lambda tip: (tip[0] * painter.k + self.size / 2, tip[1] * painter.k + self.size / 2)
+        old = [tuple(point) for point in board.apply(matrix, real)] if len(real) else []
+        # Někdy nic nepřibude: kreslené šipky, které v terči už jsou, síť hlásit nesmí.
+        quiet = rng.random() < self.still
+        for _ in range(rng.choice([1, 1, 2]) if quiet else rng.choice([0, 0, 1, 2])):
+            tip = synth.random_tip(rng)
+            canvas = synth.paint(canvas, painter, tip, dart, pose(), rng, light)
+            old.append(to_pixel(tip))
+        reference = cv2.warpPerspective(canvas, slip, (self.size, self.size), **flags)
+        fresh = []
+        if not quiet:
+            tip = synth.random_tip(rng)
+            canvas = synth.paint(canvas, painter, tip, dart, pose(), rng, light)
+            fresh = [to_pixel(tip)]
+        # Čím víc z boku kamera je, tím měkčí je narovnaný obraz ve směru pohledu.
+        sigma = 0.5 * math.hypot(*foot) / height * rng.uniform(0.8, 2.0)
+        if sigma > 0.3:
+            angle = math.atan2(foot[1], foot[0])
+            canvas, reference = directional_blur(canvas, angle, sigma), directional_blur(reference, angle, sigma)
+        return self.finish(canvas, reference, fresh, old, rng, detail)
+
+    def sample(self, index: int, rng: random.Random, detail: bool = False):
+        """Snímek po šipce, snímek před ní a hroty nových šipek v pixelech. S `detail` navíc hroty šipek z dřívějška."""
+        pair = self.single[index]
+        if self.synthetic > 0 and rng.random() < self.synthetic:
+            return self.drawn(pair, rng, detail)
+        if self.double and rng.random() < self.doubles:
+            pair = self.double[rng.randrange(len(self.double))]
+        row = self.rows[pair["after"]]
+        after = read_image(self.images, row)
+        side = after.shape[0]
+        darts = np.array(row["darts"], dtype=np.float64).reshape(-1, 2) * side
+        fresh = darts[pair["new"]]
+        still = rng.random() < self.still
+        if still:
+            # Nic nepřibylo: stejný snímek dvakrát. Síť nesmí hlásit šipky, které už v terči jsou.
+            before, old, fresh = after.copy(), darts, np.zeros((0, 2))
+        elif "before" in pair:
+            earlier = self.rows[pair["before"]]
+            before = read_image(self.images, earlier)
+            old = np.array(earlier["darts"], dtype=np.float64).reshape(-1, 2) * side
+        else:
+            before, old = self.ground(pair["empty"]), np.zeros((0, 2))
+        if "ground" in pair and rng.random() < self.recolour:
+            ground = self.ground(pair["ground"])
+            style = dart_style(rng)
+            after = recolour(after, dart_mask(after, ground, darts), darts, style)
+            if len(old):
+                before = recolour(before, dart_mask(before, ground, old), old, style)
+        matrix, slip = self.geometry(row, side, rng)
+        flags = dict(flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        canvas = cv2.warpPerspective(after, matrix, (self.size, self.size), **flags)
+        reference = cv2.warpPerspective(before, slip @ matrix, (self.size, self.size), **flags)
+        tips = board.apply(matrix, fresh) if len(fresh) else np.zeros((0, 2))
+        return self.finish(canvas, reference, tips, board.apply(matrix, old) if len(old) else np.zeros((0, 2)), rng, detail)
+
+    def __getitem__(self, index: int):
+        rng = random.Random() if self.augment else random.Random(index)
+        canvas, reference, tips = self.sample(index, rng)
+        heat, offset, mask = targets([tips.tolist()], self.size)
+        padded = np.full((3, 2), -1.0, dtype=np.float32)
+        padded[: len(tips[:3])] = tips[:3]
+        return torch.cat([to_tensor(canvas), to_tensor(reference)]), heat, offset, mask, torch.from_numpy(padded)
