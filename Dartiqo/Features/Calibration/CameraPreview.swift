@@ -32,6 +32,11 @@ final class CameraSession: NSObject, ObservableObject {
             return
         }
         #endif
+        // Sítě se načtou předem na pozadí, ať první snímek ani první šipka nečekají.
+        Task.detached(priority: .utility) {
+            DartTipModel.shared.prepare()
+            BoardPointModel.shared.prepare()
+        }
         relay.deliver = { [weak self] packet in
             Task { @MainActor in self?.onPacket?(packet) }
         }

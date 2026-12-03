@@ -843,6 +843,11 @@ struct RulesView: View {
                 Text("Nastavení → Autoscore → Kalibrace terče.")
                 Text("Namiř kameru tak, aby byl celý terč ve snímku. Kruh zezelená, jakmile pozná okraj. Čísla na terči sama určí segmenty a otočení.")
                 Text("V zápasu zvol způsob zápisu Kamera. Ukáže se živý obraz a nová šipka se zapíše, jakmile zůstane v terči. Šipku mimo terč doplň tlačítkem Mimo. Telefon po kalibraci nepřemisťuj.")
+                Text("Kde přesně hrot vězí v terči, hledá neuronová síť přímo v telefonu, obraz nikam neodchází. Když si není jistá, použije se odhad z tvaru šipky. Špatně poznanou šipku oprav klepnutím na její štítek pod obrazem kamery.")
+                Text("Kde barvy terče nejdou poznat (šero, odlesk), najde terč druhá síť podle drátů na okraji.")
+                Text("Sítě se učily na snímcích DeepDarts Dataset (W. McNally, P. Walters, K. Vats, A. Wong, J. McPhee; IEEE DataPort, doi:10.21227/05e7-xs69), licence CC BY 4.0.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             Section("XP") {
                 Text("Body dávají uložené tréninky a dokončené zápasy proti botovi nebo ověřenému online soupeři. Lokální zápas na jednom zařízení XP nepřiděluje.")
