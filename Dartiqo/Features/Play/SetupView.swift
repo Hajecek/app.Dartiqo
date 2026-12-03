@@ -1290,12 +1290,12 @@ struct SetupView: View {
         .overlay {
             if cells == 2 {
                 Text("VS")
-                    .font(.system(size: 15, weight: .black))
-                    .foregroundStyle(Theme.onAccent)
-                    .frame(width: 44, height: 44)
+                    .font(.system(size: 15, weight: .black).width(.expanded))
+                    .foregroundStyle(.black)
+                    .frame(width: 48, height: 48)
                     .background(Theme.brand, in: Circle())
-                    .overlay(Circle().strokeBorder(Color.black, lineWidth: 4))
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                    .overlay(Circle().strokeBorder(Color.black, lineWidth: 5))
+                    .shadow(color: Theme.brand.opacity(0.45), radius: 14)
                     .accessibilityHidden(true)
                     .transition(.scale.combined(with: .opacity))
             }
@@ -1366,7 +1366,8 @@ struct SetupView: View {
         let color = Theme.playerColor(index)
         if seat.isBot && !isMe(index) {
             let level = resolvedBot(seat).level
-            BotPortrait(level: level, size: 76, showsLevelBadge: false)
+            Avatar(name: seatName(index), bot: true, size: 76, asset: BotLevel.get(level).photo)
+                .playerRing(color)
                 .id(BotLevel.get(level).photo)
         } else if seat.ghostSeat {
             ZStack(alignment: .bottomTrailing) {
@@ -1391,7 +1392,7 @@ struct SetupView: View {
         } else {
             Avatar(
                 name: isMe(index) ? (store.profile?.name ?? "Já") : (seat.name.isEmpty ? "?" : seat.name),
-                size: 70,
+                size: 76,
                 photo: seatPhoto(index)
             )
             .playerRing(color)
@@ -1411,15 +1412,6 @@ struct SetupView: View {
                 seatTileBody(index, face: face, color: color)
             }
         }
-        .overlay(alignment: .topLeading) {
-            Text("\(index + 1)")
-                .font(.caption.weight(.heavy).monospacedDigit())
-                .foregroundStyle(.black)
-                .frame(width: 24, height: 24)
-                .background(color, in: Circle())
-                .padding(10)
-                .accessibilityHidden(true)
-        }
         .overlay(alignment: .topTrailing) {
             if !isMe(index) {
                 Button { removeSeat(index) } label: {
@@ -1438,82 +1430,110 @@ struct SetupView: View {
         .sensoryFeedback(.selection, trigger: draft.seats[index].isBot ? resolvedBot(draft.seats[index]).level : 0)
     }
 
+    /// Karta hráče: obrovské průsvitné pořadí v pozadí, záře v barvě hráče, velká fotka
+    /// s kroužkem a pod ní jméno, typ hráče a co o něm víme.
     private func seatTileBody(_ index: Int, face: SeatFace, color: Color) -> some View {
         let seat = draft.seats[index]
         let guest = !isMe(index) && !seat.isBot && !seat.ghostSeat && seat.friendID == nil
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        return VStack(spacing: 10) {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        return VStack(spacing: 0) {
             seatPortrait(index)
-            VStack(spacing: 6) {
-                if guest {
-                    TextField("Jméno", text: $draft.seats[index].name)
-                        .font(.headline)
-                        .multilineTextAlignment(.center)
-                        .textInputAutocapitalization(.words)
-                        .autocorrectionDisabled()
-                        .focused($focusedGuest, equals: seat.id)
-                        .submitLabel(.done)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 34)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
-                } else {
-                    Text(seatName(index))
-                        .font(.system(size: 16, weight: .heavy).width(.expanded))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
+                .overlay(alignment: .bottom) {
+                    Text("\(index + 1)")
+                        .font(.system(size: 12, weight: .black).monospacedDigit())
+                        .foregroundStyle(.black)
+                        .frame(width: 24, height: 24)
+                        .background(color, in: Circle())
+                        .overlay(Circle().strokeBorder(Color(white: 0.085), lineWidth: 3))
+                        .offset(y: 12)
+                        .accessibilityHidden(true)
                 }
-                Text(face.badge)
-                    .font(.caption2.weight(.heavy))
-                    .foregroundStyle(.black)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(color, in: Capsule())
-                    .contentTransition(.opacity)
-                Text(face.detail)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.5))
+                .padding(.bottom, 20)
+
+            if guest {
+                TextField("Jméno", text: $draft.seats[index].name)
+                    .font(.system(size: 16, weight: .heavy).width(.expanded))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .focused($focusedGuest, equals: seat.id)
+                    .submitLabel(.done)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 36)
+                    .background(Color.white.opacity(0.08), in: Capsule())
+            } else {
+                Text(seatName(index))
+                    .font(.system(size: 16, weight: .heavy).width(.expanded))
+                    .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .fixedSize(horizontal: false, vertical: true)
-                if face.action != nil {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                        Text("ZMĚNIT")
-                            .kerning(0.8)
-                    }
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .padding(.horizontal, 10)
-                    .frame(height: 24)
-                    .background(Color.white.opacity(0.1), in: Capsule())
-                    .padding(.top, 2)
+                    .minimumScaleFactor(0.7)
+            }
+
+            Text(face.badge)
+                .font(.system(size: 10, weight: .heavy))
+                .kerning(0.8)
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 9)
+                .frame(height: 22)
+                .background(color.opacity(0.16), in: Capsule())
+                .overlay(Capsule().strokeBorder(color.opacity(0.35), lineWidth: 1))
+                .contentTransition(.opacity)
+                .padding(.top, 8)
+
+            Text(face.detail)
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.5))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+
+            Spacer(minLength: 10)
+
+            if face.action != nil {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                    Text("ZMĚNIT")
+                        .kerning(0.8)
                 }
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+                .background(Color.white.opacity(0.08), in: Capsule())
             }
         }
         // Vodorovné odsazení nechá místo pro odznak VS mezi kartami.
-        .padding(.horizontal, 22)
-        .padding(.top, 22)
+        .padding(.horizontal, 20)
+        .padding(.top, 24)
         .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, minHeight: 218, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: 250, maxHeight: .infinity, alignment: .top)
         .background {
-            ZStack {
+            ZStack(alignment: .topTrailing) {
                 Color(white: 0.085)
-                LinearGradient(colors: [color.opacity(0.3), color.opacity(0)], startPoint: .top, endPoint: .center)
+                RadialGradient(colors: [color.opacity(0.28), .clear], center: .top, startRadius: 0, endRadius: 200)
+                Text("\(index + 1)")
+                    .font(.system(size: 150, weight: .black).width(.expanded))
+                    .foregroundStyle(
+                        LinearGradient(colors: [color.opacity(0.16), color.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    )
+                    .offset(x: 12, y: 40)
+                    .accessibilityHidden(true)
             }
         }
         .clipShape(shape)
-        .overlay(shape.strokeBorder(color.opacity(0.45), lineWidth: 1))
+        .overlay(shape.strokeBorder(color.opacity(0.35), lineWidth: 1))
         .contentShape(shape)
     }
 
     /// Volné místo v sestavě. Nabídne stejné typy soupeřů jako karty pod mřížkou.
     private var openSeatTile: some View {
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         return Menu {
             Button("Kamarád", systemImage: "person.fill") { openFriendPicker() }
             if !isOnline {
@@ -1541,8 +1561,8 @@ struct SetupView: View {
                 }
                 .padding(.horizontal, 10)
             }
-            .padding(.top, 22)
-            .frame(maxWidth: .infinity, minHeight: 218, maxHeight: .infinity, alignment: .top)
+            .padding(.top, 24)
+            .frame(maxWidth: .infinity, minHeight: 250, maxHeight: .infinity, alignment: .top)
             .background(Color(white: 0.085), in: shape)
             .overlay(shape.strokeBorder(Color.white.opacity(0.18), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])))
             .contentShape(shape)
