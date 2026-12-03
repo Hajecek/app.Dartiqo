@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Core/Bot/ScoringSetup.swift": {
-    "mtime": 1796307849.99199,
-    "seen": 1796308482.620744,
-    "ast_hash": "b7bfbb437c499552148fa5339aa8d1c2",
+    "mtime": 1796309878.7629588,
+    "seen": 1796310080.956484,
+    "ast_hash": "ec77c40cd7dd02b667af8f2b2dcf175f",
     "semantic_hash": ""
   },
   "Dartiqo/Core/Game/CheckoutStats.swift": {
@@ -1032,9 +1032,9 @@
     "semantic_hash": ""
   },
   "DartiqoTests/BotEngineTests.swift": {
-    "mtime": 1796308349.997485,
-    "seen": 1796308482.6207948,
-    "ast_hash": "ebe805c44d191f294c01bdaa9c36013d",
+    "mtime": 1796309730.5593114,
+    "seen": 1796310080.956532,
+    "ast_hash": "fa7e24891cd2b55626e8e4f926992dfa",
     "semantic_hash": ""
   },
   "DartiqoTests/CheckoutStatsTests.swift": {

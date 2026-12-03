@@ -32,7 +32,8 @@ enum ScoringSetup {
     private static let finishable: Set<Int> = Set((2...170).filter { Checkout.canFinish($0) })
 
     /// Pořadí nechání, když zbývá jedna šipka. 170 je výš než 167, ať 227 jde na T19.
-    private static let oneDartLeaves = [170, 167, 164, 161, 160, 158, 157, 156, 154, 152, 150, 140, 136, 120, 130, 110, 100, 81, 80, 64, 60, 50, 41, 40, 36, 32, 24, 16, 8, 4]
+    /// Další „hezká“ čísla tu nejsou: kvůli 154 nebo 150 by bot z bogey házel single místo T20.
+    private static let oneDartLeaves = [170, 167, 164, 161, 160]
 
     private static func checkoutAim(remaining: Int, darts: Int, profile: BotProfile, thrown: [Dart]) -> Dart? {
         // 275 je T20. Po S20 zbývá 255 a dvě šipky — střed, ať 25 i 50 nechají další hod k dopočtu.
@@ -194,6 +195,9 @@ enum ScoringSetup {
                 if leave >= 2, finishable.contains(leave) { return treble }
             }
         }
+        // Výjimka z příručky: 273 → T19 T19 S19. Ze 159 single 19 a zbyde 140.
+        // Z ostatních bogey (169, 168, 166, 165, 163, 162) se skóruje, T20 nechá 109–102.
+        if remaining == 159 { return Dart(19) }
         let options = (1...20).reversed().flatMap { [Dart($0, 3), Dart($0, 2), Dart($0)] } + [Dart(25, 2), Dart(25)]
         let trebleLeavesFinish = (18...20).contains { segment in
             let leave = remaining - segment * 3
@@ -264,10 +268,9 @@ enum ScoringSetup {
 
     private static func oneDartRank(_ leave: Int) -> Int {
         // 170–160 pořád nejvýš (227 → T19). Pod nimi dvoušipkové zavření: 158 → T20 nechá 98.
-        if let index = oneDartLeaves.firstIndex(of: leave), index <= 4 { return 800 - index }
+        if let index = oneDartLeaves.firstIndex(of: leave) { return 800 - index }
         if twoNumberOuts.contains(leave) { return 600 }
         if Checkout.canFinish(leave, darts: 2) { return 500 }
-        if let index = oneDartLeaves.firstIndex(of: leave) { return 400 - index }
         return 40
     }
 

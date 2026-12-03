@@ -276,6 +276,20 @@ final class BotEngineTests: XCTestCase {
         }
     }
 
+    /// Bogey s poslední šipkou: skóruje se na T20. Single na 154 nebo 150 nechá stejně těžké zavření,
+    /// jen o čtyřicet bodů dál, a T20 může nechat 109.
+    func testLastDartOnBogeyScores() {
+        let strong = BotProfile.reference(level: 16)
+        func last(_ score: Int) -> Dart {
+            BotCheckoutEngine.planned(remaining: score, dartsLeft: 1, rule: .double, opened: true, profile: strong)
+        }
+        for score in [169, 168, 166, 165, 163, 162] {
+            XCTAssertEqual(last(score), Dart(20, 3), "\(score) hází \(last(score).label)")
+        }
+        // Výjimka z příručky: 273 → T19 T19 S19. Ze 159 single 19 a zbyde 140.
+        XCTAssertEqual(last(159), Dart(19))
+    }
+
     /// Dvě šipky na zavření: single a double. Treble pod desítkou je nouzovka, ne první volba.
     func testFinishOpensOnSingleNotSmallTreble() {
         let strong = BotProfile.reference(level: 16)
