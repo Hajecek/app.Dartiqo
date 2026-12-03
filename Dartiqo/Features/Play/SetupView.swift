@@ -81,6 +81,8 @@ struct SetupView: View {
     @State private var replace = false
     @State private var savePreset = false
     @State private var presetName = "Moje 501"
+    @State private var namingPreset = false
+    @State private var presetSaved = 0
     @State private var scoreText = "501"
     @State private var scoreExact = false
     @State private var limitCustom = false
@@ -586,6 +588,24 @@ struct SetupView: View {
                     .glassEffect(.regular.interactive(), in: Circle())
                     .accessibilityLabel("Domů")
 
+                    if !isOnline {
+                        Menu {
+                            Button("Uložit jako předvolbu", systemImage: "bookmark") {
+                                presetName = "Moje \(draft.config.mode == .x01 ? "\(draft.config.startingScore)" : draft.config.mode.shortTitle)"
+                                namingPreset = true
+                            }
+                        } label: {
+                            Image(systemName: presetSaved > 0 ? "bookmark.fill" : "ellipsis")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(presetSaved > 0 ? Theme.brand : .primary)
+                                .contentTransition(.symbolEffect(.replace))
+                                .frame(width: 56, height: 56)
+                                .glassEffect(.regular.interactive(), in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .accessibilityLabel("Další možnosti")
+                    }
+
                     Button {
                         if isLastStep {
                             advance()
@@ -617,7 +637,17 @@ struct SetupView: View {
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 6)
-        .background(Color.black.opacity(0.94))
+        .sensoryFeedback(.success, trigger: presetSaved)
+        .alert("Uložit jako předvolbu", isPresented: $namingPreset) {
+            TextField("Název předvolby", text: $presetName)
+            Button("Uložit") {
+                store.addPreset(name: presetName, setup: draft)
+                presetSaved += 1
+            }
+            Button("Zrušit", role: .cancel) {}
+        } message: {
+            Text("Najdeš ji příště hned na výběru hry.")
+        }
     }
 
     // MARK: Krok 1 – výběr hry
@@ -899,13 +929,7 @@ struct SetupView: View {
         case .players:
             rosterStep
         case .rules:
-            VStack(alignment: .leading, spacing: 16) {
-                rulesStep
-                VStack(alignment: .leading, spacing: 0) {
-                    ruleHeader("Předvolba", value: nil)
-                    presetBlock
-                }
-            }
+            rulesStep
         case .opening:
             VStack(alignment: .leading, spacing: 16) {
                 openingStep
@@ -1766,6 +1790,7 @@ struct SetupView: View {
             }
             switch draft.config.mode {
             case .x01:
+                tournamentFormats
                 ruleGroup("Hra", footnote: "\(draft.config.outRule.detail) \(draft.config.doubleIn ? "Body se začnou počítat až od prvního doublu." : "Počítá se každý zásah od první šipky.")") {
                     RuleMenuRow(
                         symbol: "flag.fill",
@@ -1887,6 +1912,67 @@ struct SetupView: View {
             .foregroundStyle(.white.opacity(0.45))
             .fixedSize(horizontal: false, vertical: true)
             .contentTransition(.opacity)
+    }
+
+    /// Formáty známých turnajů. Klepnutím se nastaví start, zavření a délka jako na turnaji.
+    private var tournamentFormats: some View {
+        let formats = TournamentFormat.all.filter { !isOnline || !$0.doubleIn }
+        return VStack(alignment: .leading, spacing: 0) {
+            ruleHeader("Turnajový formát", value: formats.first(where: { $0.matches(draft.config) })?.name)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(formats) { format in
+                        let selected = format.matches(draft.config)
+                        Button {
+                            withAnimation(motion) {
+                                scoreExact = false
+                                commitScore(format.start)
+                                draft.config.outRule = .double
+                                draft.config.doubleIn = format.doubleIn
+                                draft.config.apply(format: format.format, setsShown: format.sets, legsShown: format.legs)
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Image(systemName: format.symbol)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(selected ? Color.black : Theme.brand)
+                                    .frame(width: 34, height: 34)
+                                    .background(selected ? Color.black.opacity(0.12) : Theme.brand.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                Spacer(minLength: 4)
+                                Text(format.name)
+                                    .font(.system(size: 15, weight: .heavy).width(.expanded))
+                                    .foregroundStyle(selected ? Color.black : .white)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.8)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(format.detail)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(selected ? Color.black.opacity(0.65) : .white.opacity(0.5))
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(14)
+                            .frame(width: 150, height: 150, alignment: .topLeading)
+                            .background(selected ? Theme.brand : Color(white: 0.085), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(selected ? 0 : 0.06), lineWidth: 1))
+                            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        }
+                        .buttonStyle(PressScale())
+                        .accessibilityLabel("\(format.name), \(format.detail)")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .padding(.horizontal, -20)
+            .sensoryFeedback(.selection, trigger: formats.first(where: { $0.matches(draft.config) })?.id)
+            Text("Klepni na turnaj a pravidla se nastaví jako na něm. Pak je můžeš dál upravit.")
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.35))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 5)
+                .padding(.top, 10)
+        }
     }
 
     private func clockStyleTitle(_ style: ClockStyle) -> String {
@@ -2044,33 +2130,6 @@ struct SetupView: View {
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
-    private var presetBlock: some View {
-        VStack(spacing: 0) {
-            RuleRowLayout(
-                symbol: savePreset ? "bookmark.fill" : "bookmark",
-                title: "Uložit jako předvolbu",
-                caption: "Najdeš ji příště na výběru hry",
-                isLast: !savePreset
-            ) {
-                Toggle("Uložit jako předvolbu", isOn: $savePreset.animation(motion))
-                    .labelsHidden()
-                    .tint(Theme.brand)
-                    .padding(.trailing, 18)
-            }
-            if savePreset {
-                RuleRowLayout(symbol: "character.cursor.ibeam", title: "Název", isLast: true) {
-                    TextField("Moje předvolba", text: $presetName)
-                        .font(.system(size: 17))
-                        .multilineTextAlignment(.trailing)
-                        .foregroundStyle(Theme.brand)
-                        .padding(.trailing, 22)
-                }
-                .transition(.opacity)
-            }
-        }
-        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-    }
 
     private func hideKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -3216,6 +3275,38 @@ private extension View {
             .clipShape(shape)
             .overlay(shape.strokeBorder(highlight ? Theme.brand : Color.white.opacity(0.06), lineWidth: highlight ? 1.5 : 1))
     }
+}
+
+/// Formát známého turnaje pro X01. Délky drží hranice nastavení (nejvýš 11 setů, 15 legů na best of).
+private struct TournamentFormat: Identifiable {
+    var id: String
+    var name: String
+    var detail: String
+    var symbol: String
+    var start = 501
+    var doubleIn = false
+    var format: MatchFormat
+    var sets: Int
+    var legs: Int
+
+    func matches(_ config: GameConfig) -> Bool {
+        config.startingScore == start
+            && config.outRule == .double
+            && config.doubleIn == doubleIn
+            && config.format == format
+            && config.shownSets == sets
+            && config.shownLegs == legs
+    }
+
+    static let all: [TournamentFormat] = [
+        TournamentFormat(id: "world", name: "Mistrovství světa", detail: "Best of 5 setů, set na 3 legy", symbol: "globe.europe.africa.fill", format: .bestOf, sets: 5, legs: 5),
+        TournamentFormat(id: "premier", name: "Premier League", detail: "Best of 11 legů", symbol: "star.fill", format: .bestOf, sets: 1, legs: 11),
+        TournamentFormat(id: "matchplay", name: "World Matchplay", detail: "First to 10 legů", symbol: "trophy.fill", format: .firstTo, sets: 1, legs: 10),
+        TournamentFormat(id: "grandprix", name: "World Grand Prix", detail: "Double in · best of 3 setů", symbol: "arrow.down.right.and.arrow.up.left", doubleIn: true, format: .bestOf, sets: 3, legs: 5),
+        TournamentFormat(id: "grandslam", name: "Grand Slam", detail: "Best of 9 legů", symbol: "rosette", format: .bestOf, sets: 1, legs: 9),
+        TournamentFormat(id: "ukopen", name: "UK Open", detail: "First to 11 legů", symbol: "flag.checkered", format: .firstTo, sets: 1, legs: 11),
+        TournamentFormat(id: "pub", name: "Hospodská liga", detail: "Best of 3 legů", symbol: "mug.fill", format: .bestOf, sets: 1, legs: 3),
+    ]
 }
 
 /// Řádek pravidla ve stylu Nastavení: ikona, název (s popiskem) a vpravo hodnota nebo ovladač.
