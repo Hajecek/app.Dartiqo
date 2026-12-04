@@ -42,6 +42,10 @@ struct TrainingPlayView: View {
     @State private var editingDart: Int?
     /// Pauza kola se při otevření opravy zastaví a po zavření bez změny zase naváže.
     @State private var pausedHoldForEdit = false
+    /// Hod, který hráč doplňuje ze slotu nad kamerou. Kamera ho vyřídí a vrátí na nil.
+    @State private var cameraRequest: CameraRequest?
+    /// Přiblížení běžící kamery pro spodní lištu. Nil = kamera neběží.
+    @State private var cameraZoom: CameraZoom?
     @State private var showSeriesStats = false
 
     private var projection: TrainingProjection {
@@ -349,6 +353,7 @@ struct TrainingPlayView: View {
             } else {
                 let darts = visitDarts
                 let guide = trainingCheckoutGuide(thrown: darts.count)
+                let manual = manualThrow
                 HStack(spacing: 0) {
                     ForEach(0..<3, id: \.self) { index in
                         let filled = darts.count > index
@@ -370,6 +375,7 @@ struct TrainingPlayView: View {
                             setupLeave: suggested == nil ? nil : guide.setupLeave,
                             onGlass: true,
                             plain: true,
+                            manual: index == darts.count ? manual : nil,
                             onEdit: filled && canEditThrownDarts ? {
                                 beginDartEdit(index)
                             } : nil
@@ -430,9 +436,13 @@ struct TrainingPlayView: View {
                 ) { dart in _ = throwDart(dart) }
             case .camera:
                 if let calibration = store.boardCalibration, cameraReady {
-                    CameraScoreView(calibration: calibration, labels: visitDarts.map(\.label), dartCount: visitDarts.count) { hit in
-                        throwDart(hit.dart)
-                    }
+                    CameraScoreView(
+                        calibration: calibration, dartCount: visitDarts.count, request: $cameraRequest,
+                        onDart: { hit in
+                            throwDart(hit.dart)
+                        },
+                        zoomState: $cameraZoom
+                    )
                     .frame(minHeight: 420)
                 }
             case .total:
@@ -704,6 +714,9 @@ struct TrainingPlayView: View {
                         in: Capsule()
                     )
                     .disabled(sumText.isEmpty)
+                } else if surface == .camera, !isHoldingVisit, let zoom = cameraZoom {
+                    Spacer(minLength: 0)
+                    CameraZoomControl(zoom: zoom) { cameraRequest = $0 ? .zoomIn : .zoomOut }
                 } else {
                     Spacer(minLength: 0)
                 }
@@ -921,6 +934,15 @@ struct TrainingPlayView: View {
                 )
             }
         }
+    }
+
+    /// Hod, který kamera nezapsala, doplní hráč klepnutím na volný slot. Jen když kamera opravdu běží.
+    private var manualThrow: ManualThrow? {
+        guard surface == .camera, cameraReady, !isHoldingVisit, !finished, !saved, seriesStats?.target == nil else { return nil }
+        return ManualThrow(
+            onMiss: { cameraRequest = .miss },
+            onMark: CameraScoreView.canMarkOnPhoto ? { cameraRequest = .mark } : nil
+        )
     }
 
     private var canEditThrownDarts: Bool {

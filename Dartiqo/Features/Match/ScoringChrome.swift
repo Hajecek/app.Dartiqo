@@ -63,6 +63,10 @@ struct ThrowSlotTile: View {
     var onGlass: Bool = false
     /// Jen čísla bez dlaždice — třeba v bílém modalu průběhu.
     var plain: Bool = false
+    /// Kamera si hrotem téhle šipky není jistá. Slot na to upozorní, ať ji hráč zkontroluje.
+    var unsure: Bool = false
+    /// Další hod jde doplnit ručně: klepnutí na volný slot nabídne, jak.
+    var manual: ManualThrow? = nil
     /// Klepnutí na už zapsanou šipku otevře opravu.
     var onEdit: (() -> Void)? = nil
 
@@ -70,7 +74,7 @@ struct ThrowSlotTile: View {
 
     var body: some View {
         if let dart {
-            let face = ThrowSlotFace(index: index, dart: dart, onGlass: onGlass, plain: plain)
+            let face = ThrowSlotFace(index: index, dart: dart, onGlass: onGlass, plain: plain, unsure: unsure)
             if let onEdit {
                 Button(action: onEdit) { face }
                     .buttonStyle(.plain)
@@ -80,53 +84,97 @@ struct ThrowSlotTile: View {
                 face
             }
         } else if let suggestion {
-            let setup = setupLeave != nil
-            let accent = setup ? ScoringChrome.amber : ScoringChrome.green
-            let labelColor: Color = plain ? accent : .white
-            let metaColor: Color = plain ? accent.opacity(0.75) : .white.opacity(0.75)
-            let tagColor: Color = plain ? accent.opacity(0.7) : .white.opacity(0.85)
-            VStack(spacing: plain ? 2 : (onGlass ? 3 : 5)) {
-                HStack(spacing: 3) {
-                    Image(systemName: setup ? "arrow.turn.up.right" : "sparkles")
-                        .font(.system(size: onGlass || plain ? 8 : 9, weight: .bold))
-                    Text(setup ? "Sehrávka" : "AI")
-                        .font(AppFont.caption(onGlass || plain ? 9 : 10, weight: .heavy))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+            if let manual {
+                // Nápověda zavření zůstává, malé plus v rohu říká, že hod jde doplnit i ručně.
+                manualMenu(manual) {
+                    suggestionFace(suggestion).overlay(alignment: .topTrailing) {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(4)
+                            .accessibilityHidden(true)
+                    }
                 }
-                .foregroundStyle(tagColor)
-                Text(suggestion.label)
-                    .font(AppFont.display(plain ? 26 : (onGlass ? 24 : 28), weight: .heavy))
-                    .foregroundStyle(labelColor)
-                    .minimumScaleFactor(0.7)
-                    .lineLimit(1)
-                Text(setup ? "na \(setupLeave ?? "")" : "\(suggestion.score)")
-                    .font(AppFont.caption(onGlass || plain ? 11 : 12, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(metaColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+            } else {
+                suggestionFace(suggestion)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                if !plain {
-                    RoundedRectangle(cornerRadius: slotRadius, style: .continuous)
-                        .fill(setup ? ScoringChrome.setupTip : ScoringChrome.aiTip)
-                }
+        } else if let manual {
+            manualMenu(manual) {
+                ThrowSlotFace(index: index, dart: nil, note: note, onGlass: onGlass, plain: plain, adds: true)
             }
-            .overlay {
-                if !plain {
-                    RoundedRectangle(cornerRadius: slotRadius, style: .continuous)
-                        .strokeBorder(setup ? ScoringChrome.amber : ScoringChrome.green.opacity(0.55), lineWidth: onGlass ? 1 : 1.5)
-                }
-            }
-            .accessibilityLabel(setup
-                ? "\(index + 1). šipka, sehrávka na \(setupLeave ?? ""), hoď \(suggestion.label)"
-                : "\(index + 1). šipka, AI nápověda \(suggestion.label)")
         } else {
             ThrowSlotFace(index: index, dart: nil, note: note, onGlass: onGlass, plain: plain)
         }
     }
+
+    /// Volný slot jako nabídka: šipka mimo terč, nebo šipka v terči, kterou kamera nezapsala.
+    private func manualMenu<Face: View>(_ manual: ManualThrow, @ViewBuilder face: () -> Face) -> some View {
+        Menu {
+            Button(action: manual.onMiss) { Label("Mimo terč", systemImage: "xmark.circle") }
+            if let onMark = manual.onMark {
+                Button(action: onMark) { Label("Označit na fotce", systemImage: "scope") }
+            }
+        } label: {
+            face().contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityHint("Doplnit hod ručně")
+    }
+
+    private func suggestionFace(_ suggestion: Dart) -> some View {
+        let setup = setupLeave != nil
+        let accent = setup ? ScoringChrome.amber : ScoringChrome.green
+        let labelColor: Color = plain ? accent : .white
+        let metaColor: Color = plain ? accent.opacity(0.75) : .white.opacity(0.75)
+        let tagColor: Color = plain ? accent.opacity(0.7) : .white.opacity(0.85)
+        return VStack(spacing: plain ? 2 : (onGlass ? 3 : 5)) {
+            HStack(spacing: 3) {
+                Image(systemName: setup ? "arrow.turn.up.right" : "sparkles")
+                    .font(.system(size: onGlass || plain ? 8 : 9, weight: .bold))
+                Text(setup ? "Sehrávka" : "AI")
+                    .font(AppFont.caption(onGlass || plain ? 9 : 10, weight: .heavy))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(tagColor)
+            Text(suggestion.label)
+                .font(AppFont.display(plain ? 26 : (onGlass ? 24 : 28), weight: .heavy))
+                .foregroundStyle(labelColor)
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+            Text(setup ? "na \(setupLeave ?? "")" : "\(suggestion.score)")
+                .font(AppFont.caption(onGlass || plain ? 11 : 12, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(metaColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            if !plain {
+                RoundedRectangle(cornerRadius: slotRadius, style: .continuous)
+                    .fill(setup ? ScoringChrome.setupTip : ScoringChrome.aiTip)
+            }
+        }
+        .overlay {
+            if !plain {
+                RoundedRectangle(cornerRadius: slotRadius, style: .continuous)
+                    .strokeBorder(setup ? ScoringChrome.amber : ScoringChrome.green.opacity(0.55), lineWidth: onGlass ? 1 : 1.5)
+            }
+        }
+        .accessibilityLabel(setup
+            ? "\(index + 1). šipka, sehrávka na \(setupLeave ?? ""), hoď \(suggestion.label)"
+            : "\(index + 1). šipka, AI nápověda \(suggestion.label)")
+    }
+}
+
+/// Ruční doplnění hodu, který kamera nezapsala. Nabízí ho volný slot aktuálního hodu.
+struct ManualThrow {
+    /// Šipka skončila mimo terč.
+    var onMiss: () -> Void
+    /// Šipka v terči je, hráč označí její hrot na fotce. Nil = fotka není k dispozici.
+    var onMark: (() -> Void)?
 }
 
 /// Způsob zápisu šipek — sdílený zápasem i tréninkem.
@@ -616,6 +664,8 @@ struct StableManualScorePad: View, Equatable {
 }
 
 /// Oprava jedné šipky. Stejná plocha jako zápis v zápase: sklo a ta samá klávesnice.
+/// Nad klávesnicí nabídne nejpravděpodobnější opravy: u hodu z kamery nebo z dotykového terče pole hned
+/// vedle místa dopadu, u hodu z klávesnice sousedy zapsaného pole.
 struct DartEditSheet: View {
     var index: Int
     var dart: Dart
@@ -665,6 +715,9 @@ struct DartEditSheet: View {
             .padding(.vertical, 12)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
 
+            if !presets.isEmpty {
+                DartFixChips(presets: presets, offersMiss: false, onPick: onPick)
+            }
             ManualScorePad(multiplier: $multiplier, focus: dart.segment == 0 ? nil : dart.segment, numbers: numbers, onHit: onPick)
         }
         .padding(.horizontal, 16)
@@ -685,6 +738,11 @@ struct DartEditSheet: View {
         return dart.label
     }
 
+    /// Pole nejblíž místu dopadu. Hod z klávesnice nebo hlasem místo nemá, tam jsou to sousedé zapsaného pole.
+    private var presets: [Dart] {
+        BoardGeometry.likelyFixes(for: dart, segments: numbers)
+    }
+
     private static func startingMultiplier(for dart: Dart) -> Int {
         if dart.segment == 0 { return 1 }
         if dart.segment == 25 { return min(max(dart.multiplier, 1), 2) }
@@ -700,6 +758,10 @@ struct ThrowSlotFace: View {
     var onGlass: Bool = false
     /// Jen čísla bez dlaždice.
     var plain: Bool = false
+    /// Kamera si hrotem není jistá: pole je oranžově a s tečkou.
+    var unsure: Bool = false
+    /// Volný slot, do kterého jde hod doplnit ručně: místo pomlčky plus.
+    var adds: Bool = false
 
     private var slotRadius: CGFloat { onGlass ? 12 : 14 }
     private var ink: Color { onGlass ? .white : ScoringChrome.ink }
@@ -715,9 +777,16 @@ struct ThrowSlotFace: View {
                     .font(AppFont.display(plain ? 26 : (onGlass ? 22 : 26), weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(ink)
-                Text(dart.label)
-                    .font(AppFont.caption(compact ? 11 : 12, weight: .bold))
-                    .foregroundStyle(ink.opacity(onGlass ? 0.7 : 0.65))
+                HStack(spacing: 4) {
+                    if unsure {
+                        Circle().fill(ScoringChrome.amber).frame(width: 6, height: 6)
+                    }
+                    Text(unsure ? "\(dart.label) · nejisté" : dart.label)
+                        .font(AppFont.caption(compact ? 11 : 12, weight: .bold))
+                        .foregroundStyle(unsure ? ScoringChrome.amber : ink.opacity(onGlass ? 0.7 : 0.65))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
@@ -726,16 +795,28 @@ struct ThrowSlotFace: View {
                         .fill(onGlass ? Color.white.opacity(0.10) : ScoringChrome.ink.opacity(0.06))
                 }
             }
-            .accessibilityLabel("\(index + 1). šipka \(dart.label)")
+            .accessibilityLabel(unsure
+                ? "\(index + 1). šipka \(dart.label), kamera si není jistá"
+                : "\(index + 1). šipka \(dart.label)")
         } else {
             VStack(spacing: plain ? 2 : (onGlass ? 2 : 4)) {
                 Text("\(index + 1)")
                     .font(AppFont.caption(compact ? 9 : 10, weight: .bold))
                     .foregroundStyle(ink.opacity(onGlass ? 0.4 : 0.35))
+                // Pomlčka drží výšku slotu i pod plusem, ať lišta při změně neposkočí.
                 Text("—")
                     .font(AppFont.display(plain ? 26 : (onGlass ? 22 : 26), weight: .bold))
-                    .foregroundStyle(ink.opacity(onGlass ? 0.28 : 0.22))
-                Text(note ?? "\(index + 1). šipka")
+                    .foregroundStyle(ink.opacity(adds ? 0 : (onGlass ? 0.28 : 0.22)))
+                    .overlay {
+                        if adds {
+                            Image(systemName: "plus")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(ink.opacity(0.9))
+                                .frame(width: 28, height: 28)
+                                .background(ink.opacity(0.16), in: Circle())
+                        }
+                    }
+                Text(note ?? (adds ? "přidat ručně" : "\(index + 1). šipka"))
                     .font(AppFont.caption(compact ? 10 : 11, weight: .semibold))
                     .foregroundStyle(ink.opacity(onGlass ? 0.5 : 0.4))
                     .lineLimit(1)
@@ -753,6 +834,7 @@ struct ThrowSlotFace: View {
                 }
             }
             .accessibilityLabel(note.map { "\(index + 1). šipka, \($0)" } ?? "\(index + 1). šipka volná")
+            .accessibilityAddTraits(adds ? .isButton : [])
         }
     }
 }

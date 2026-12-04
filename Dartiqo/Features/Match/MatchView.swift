@@ -91,6 +91,10 @@ struct MatchView: View {
     @State private var detailLeg: Int? = 0
     @State private var cameraHits: [CameraHit] = []
     @State private var correcting: Int?
+    /// Přiblížení běžící kamery pro spodní lištu. Nil = kamera neběží.
+    @State private var cameraZoom: CameraZoom?
+    /// Hod, který hráč doplňuje ze slotu nad kamerou. Kamera ho vyřídí a vrátí na nil.
+    @State private var cameraRequest: CameraRequest?
     /// Index šipky v aktuálním kole, kterou hráč upravuje.
     @State private var editingDart: Int?
     /// Pauza kola se při otevření opravy zastaví a po zavření bez změny zase naváže.
@@ -588,18 +592,20 @@ struct MatchView: View {
                     } else if !isHoldingVisit && surface == .camera {
                         CameraScoreView(
                             calibration: store.boardCalibration,
-                            labels: game.currentDarts.map(\.label),
                             dartCount: game.currentDarts.count,
                             marks: cameraHits.count == game.currentDarts.count ? cameraMarks : [],
+                            request: $cameraRequest,
                             onDart: { recordCameraHit($0) },
-                            onCorrect: !link.isOnline && cameraHits.count == game.currentDarts.count ? { correcting = $0 } : nil
+                            onCorrect: !link.isOnline && cameraHits.count == game.currentDarts.count ? { correcting = $0 } : nil,
+                            zoomState: $cameraZoom
                         )
                     } else {
                         dartGrid(game, shown: shown)
                             .allowsHitTesting(!isHoldingVisit)
                     }
                     }
-                    .padding(.top, surface == .grid ? 8 : 14)
+                    // Kamera má nad obrazem vlastní řádek se stavem: menší mezera nechá obrazu víc místa.
+                    .padding(.top, surface == .grid ? 8 : surface == .camera ? 2 : 14)
                     }
                 }
             }.padding(.horizontal, 16).padding(.vertical, surface == .grid ? 6 : 10).frame(maxWidth: 780)
@@ -664,63 +670,62 @@ struct MatchView: View {
     /// Značky hodů tohoto kola v obrazu kamery: hrot, který za hod platí, a zapsané pole.
     private var cameraMarks: [CameraMark] {
         cameraHits.enumerated().compactMap { index, hit in
-            hit.tip.map { CameraMark(index: index, board: $0, label: hit.dart.label) }
+            hit.tip.map { CameraMark(index: index, board: $0, label: hit.dart.label, unsure: hit.needsCheck) }
         }
     }
 
-    /// Oprava hodu z kamery. Když k hodu je fotka, opravuje se přímo na ní, jinak na kresleném terči.
-    @ViewBuilder
+    /// Hod, který kamera nezapsala, doplní hráč klepnutím na volný slot. Jen když kamera opravdu běží.
+    private func manualThrow(_ game: Match) -> ManualThrow? {
+        guard surface == .camera, !isHoldingVisit, !showingBotBoard, !paused, legCeremony == nil,
+              game.legWinner == nil, !game.needsBullOff, !game.needsDecidingStarter, !game.finished,
+              let calibration = store.boardCalibration, calibration.isCalibrated, calibration.isCameraMapped else { return nil }
+        return ManualThrow(
+            onMiss: { cameraRequest = .miss },
+            onMark: CameraScoreView.canMarkOnPhoto ? { cameraRequest = .mark } : nil
+        )
+    }
+
+    /// Kolo zapsala kamera: jeho hody se opravují na fotce a slot ukáže, kterým si nebyla jistá.
+    private func cameraWrote(_ darts: [Dart]) -> Bool {
+        !darts.isEmpty && cameraHits.count == darts.count
+    }
+
+    /// Oprava zapsané šipky ze slotu. Hod z kamery se opravuje na fotce, ostatní na číselníku.
+    /// Slot mohl mezitím zestárnout (krok zpět těsně před klepnutím), proto se ptá na kolo, jak je teď:
+    /// oprava hodu, který už neplatí, by otevřela prázdné okno.
+    private func editThrownDart(_ index: Int) {
+        guard let game = activeMatch else { return }
+        let darts = isHoldingVisit ? holdDarts : game.currentDarts
+        guard darts.indices.contains(index) else { return }
+        guard cameraWrote(darts) else {
+            beginDartEdit(index)
+            return
+        }
+        store.selectionHaptic()
+        correcting = index
+    }
+
+    /// Oprava hodu z kamery. Nahoře pole nejblíž místu dopadu, pod nimi fotka s křížkem. Když k hodu
+    /// fotka není, vybírá se na kresleném terči.
     private func correctionSheet(_ index: Int) -> some View {
         let hit = cameraHits.indices.contains(index) ? cameraHits[index] : nil
-        if let hit, let shot = hit.shot {
-            DartPhotoSheet(
-                title: "\(index + 1). šipka",
-                shot: shot,
-                start: hit.tip ?? shot.found?.board,
-                current: hit.dart,
-                onTip: { tip, dart in
-                    correcting = nil
-                    correctCameraHit(index, to: dart, tip: tip, chosen: false)
-                },
-                onField: { dart, tip in
-                    correcting = nil
-                    correctCameraHit(index, to: dart, tip: tip, chosen: true)
-                },
-                onCancel: { correcting = nil }
-            )
-        } else {
-            fieldCorrectionSheet(index, current: hit?.dart)
-        }
-    }
-
-    private func fieldCorrectionSheet(_ index: Int, current: Dart?) -> some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                Text("Klepni, kam \(index + 1). šipka opravdu dopadla. Kamera se z opravy doučí.")
-                    .font(AppFont.body(15))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                TouchDartboard(marks: current.map { [$0] } ?? [], interactive: true) { dart in
-                    correcting = nil
-                    correctCameraHit(index, to: dart)
-                }
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: 420)
-                Button("Mimo terč") {
-                    correcting = nil
-                    correctCameraHit(index, to: .miss)
-                }
-                .buttonStyle(.glass)
-                Spacer(minLength: 0)
-            }
-            .padding(20)
-            .navigationTitle(current.map { "Oprava: \($0.label)" } ?? "Oprava hodu")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Zrušit") { correcting = nil } }
-            }
-        }
-        .presentationDetents([.large])
+        let tip = hit?.tip ?? hit?.shot?.found?.board
+        return DartPhotoSheet(
+            title: "\(index + 1). šipka",
+            shot: hit?.shot,
+            start: tip,
+            current: hit?.dart ?? .miss,
+            presets: hit.map { BoardGeometry.likelyFixes(for: $0.dart, landed: tip.map { (x: $0.x, y: $0.y) }) } ?? [],
+            onTip: { tip, dart in
+                correcting = nil
+                correctCameraHit(index, to: dart, tip: tip, chosen: false)
+            },
+            onField: { dart, tip in
+                correcting = nil
+                correctCameraHit(index, to: dart, tip: tip, chosen: true)
+            },
+            onCancel: { correcting = nil }
+        )
     }
 
     /// Oprava přepíše hod v zápase a uloží se jako učební vzorek. `tip` je hrot na desce, když ho hráč
@@ -1738,6 +1743,9 @@ struct MatchView: View {
         } else {
             let darts = stripDarts(for: game)
             let guide = checkoutGuide(game, shown: shown, thrown: darts.count)
+            let manual = manualThrow(game)
+            let canEdit = canEditThrownDarts(game)
+            let fromCamera = canEdit && cameraWrote(darts)
             HStack(spacing: 0) {
                 ForEach(0..<3, id: \.self) { i in
                     let filled = darts.count > i
@@ -1758,8 +1766,10 @@ struct MatchView: View {
                         setupLeave: suggested == nil ? nil : guide.setupLeave,
                         onGlass: true,
                         plain: true,
-                        onEdit: filled && canEditThrownDarts(game) ? {
-                            beginDartEdit(i)
+                        unsure: filled && fromCamera && cameraHits[i].needsCheck,
+                        manual: i == darts.count ? manual : nil,
+                        onEdit: filled && canEdit ? {
+                            editThrownDart(i)
                         } : nil
                     )
                 }
@@ -1856,7 +1866,7 @@ struct MatchView: View {
                     HStack(spacing: 6) {
                         ForEach(Array(darts.enumerated()), id: \.offset) { index, dart in
                             Button {
-                                beginDartEdit(index)
+                                editThrownDart(index)
                             } label: {
                                 Text(dart.label)
                                     .font(AppFont.caption(12, weight: .heavy))
@@ -2646,6 +2656,9 @@ struct MatchView: View {
                             .accessibilityHint("Odečte zadaný součet kola")
                         } else if showVoiceModes {
                             voiceModeBottomToggle(game)
+                        } else if surface == .camera, !isHoldingVisit, let zoom = cameraZoom {
+                            Spacer(minLength: 0)
+                            CameraZoomControl(zoom: zoom) { cameraRequest = $0 ? .zoomIn : .zoomOut }
                         } else {
                             Spacer(minLength: 0)
                         }

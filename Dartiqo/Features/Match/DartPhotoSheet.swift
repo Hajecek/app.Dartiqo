@@ -1,15 +1,19 @@
 import SwiftUI
 import simd
 
-/// Oprava hodu přímo na fotce terče. Křížek uprostřed stojí a hráč pod ním posouvá fotku, dokud nemíří
-/// na hrot šipky. U křížku je pole, které z toho vyjde. Když pole nesedí ani pak, vybere ho na kresleném terči.
+/// Oprava hodu. Nahoře předvolby: pole nejblíž místu dopadu, jedno klepnutí hod přepíše. Pod nimi fotka terče:
+/// křížek uprostřed stojí a hráč pod ním posouvá fotku, dokud nemíří na hrot šipky. U křížku je pole, které
+/// z toho vyjde. Když pole nesedí ani pak, nebo k hodu fotka není, vybere ho na kresleném terči.
 struct DartPhotoSheet: View {
     var title: String
-    var shot: DartShot
-    /// Hrot, který za hod platí teď (deska). Nil = šipka se teprve přidává a fotka ukáže celý terč.
+    /// Fotka terče se šipkou. Nil = k hodu žádná není a pole se vybírá rovnou na kresleném terči.
+    var shot: DartShot?
+    /// Hrot, který za hod platí teď (deska). Nil = hrot známý není a fotka ukáže celý terč.
     var start: SIMD2<Double>?
-    /// Pole, které je za hod zapsané.
+    /// Pole, které je za hod zapsané. Nil = šipka se teprve přidává.
     var current: Dart?
+    /// Pole, na která se hod nejspíš opraví, nejbližší první (`BoardGeometry.likelyFixes`).
+    var presets: [Dart] = []
     /// Hráč označil hrot: bod na desce a pole, které k němu dala mapa.
     var onTip: (SIMD2<Double>, Dart) -> Void
     /// Hráč vybral pole sám. Bod je hrot na desce, když ho předtím na fotce označil.
@@ -27,29 +31,38 @@ struct DartPhotoSheet: View {
     private static let canvas = Color(red: 0.055, green: 0.10, blue: 0.08)
 
     init(
-        title: String, shot: DartShot, start: SIMD2<Double>? = nil, current: Dart? = nil,
+        title: String, shot: DartShot?, start: SIMD2<Double>? = nil, current: Dart? = nil, presets: [Dart] = [],
         onTip: @escaping (SIMD2<Double>, Dart) -> Void, onField: @escaping (Dart, SIMD2<Double>?) -> Void, onCancel: @escaping () -> Void
     ) {
         self.title = title
         self.shot = shot
         self.start = start
         self.current = current
+        self.presets = presets
         self.onTip = onTip
         self.onField = onField
         self.onCancel = onCancel
         _aim = State(initialValue: start.map(DartShot.unit) ?? SIMD2(0.5, 0.5))
         _zoom = State(initialValue: start == nil ? 1 : 3.5)
+        _manual = State(initialValue: shot == nil)
     }
 
+    /// Opravuje se zapsaný hod: nahoře jsou předvolby a mezi nimi i „mimo", pokud hod mimo není.
+    private var offersMiss: Bool { current != nil && current != .miss }
+    private var showsPresets: Bool { current != nil && (!presets.isEmpty || offersMiss) }
+
     var body: some View {
-        let mapper = DartShot.mapper(learned: shot.learned)
+        let mapper = shot.flatMap { DartShot.mapper(learned: $0.learned) }
         let aimed = mapper?.dart(at: NormPoint(x: aim.x, y: aim.y)) ?? .miss
         return VStack(spacing: 14) {
             header(aimed)
+            if showsPresets {
+                DartFixChips(presets: presets, offersMiss: offersMiss) { onField($0, tip) }
+            }
             if manual {
                 manualBoard
-            } else {
-                photo(mapper: mapper, aimed: aimed)
+            } else if let shot {
+                photo(shot, mapper: mapper, aimed: aimed)
             }
         }
         .padding(.horizontal, 16)
@@ -66,7 +79,7 @@ struct DartPhotoSheet: View {
         .interactiveDismissDisabled()
         .sensoryFeedback(.selection, trigger: aimed.label)
         .onAppear {
-            if picture == nil { picture = DartShot.picture(shot.image) }
+            if picture == nil, let shot { picture = DartShot.picture(shot.image) }
         }
     }
 
@@ -102,7 +115,7 @@ struct DartPhotoSheet: View {
     }
 
     @ViewBuilder
-    private func photo(mapper: BoardMapper?, aimed: Dart) -> some View {
+    private func photo(_ shot: DartShot, mapper: BoardMapper?, aimed: Dart) -> some View {
         if let picture {
             DartPhotoPicker(
                 picture: picture,
@@ -116,7 +129,9 @@ struct DartPhotoSheet: View {
         } else {
             RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.black).aspectRatio(1, contentMode: .fit)
         }
-        Text("Posuň fotku, ať křížek míří přesně na hrot šipky. Klepnutím na místo skočíš, dvěma prsty přiblížíš.")
+        Text(showsPresets
+             ? "Nebo posuň fotku, ať křížek míří přesně na hrot šipky. Klepnutím na místo skočíš, dvěma prsty přiblížíš."
+             : "Posuň fotku, ať křížek míří přesně na hrot šipky. Klepnutím na místo skočíš, dvěma prsty přiblížíš.")
             .font(AppFont.caption(13))
             .foregroundStyle(.white.opacity(0.6))
             .multilineTextAlignment(.center)
@@ -124,41 +139,72 @@ struct DartPhotoSheet: View {
         Button {
             onTip(DartShot.board(unit: aim), aimed)
         } label: {
-            Text(start == nil ? "Přidat \(Self.name(aimed))" : "Uložit \(Self.name(aimed))")
-                .font(AppFont.body(17, weight: .bold))
+            Text(current == nil ? "Přidat \(Self.name(aimed))" : "Uložit \(Self.name(aimed))")
+                .font(.headline)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
         }
         .buttonStyle(.glassProminent)
+        .controlSize(.large)
         .tint(Theme.brand)
         .foregroundStyle(.black)
         .disabled(!moved)
+        // Spodní lišta jako na iOS: vlevo jiný způsob výběru, vpravo přiblížení fotky.
         HStack(spacing: 10) {
-            Button("Pole nesedí") { manual = true }
+            toolButton("Na terči", systemImage: "target") { manual = true }
+                .accessibilityLabel("Vybrat pole na terči")
                 .accessibilityHint("Vybereš pole na kresleném terči.")
-            Button("Mimo terč") { onField(.miss, nil) }
+            // Při opravě je „mimo" mezi předvolbami nahoře.
+            if current == nil {
+                toolButton("Mimo", systemImage: "xmark.circle") { onField(.miss, nil) }
+                    .accessibilityLabel("Mimo terč")
+            }
+            Spacer(minLength: 0)
+            PhotoZoomControl(zoom: $zoom)
         }
-        .buttonStyle(.glass)
+    }
+
+    /// Tlačítko spodní lišty: ikona s popisem ve skle, jako v systémových lištách.
+    private func toolButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.body.weight(.semibold))
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 48)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
     }
 
     @ViewBuilder
     private var manualBoard: some View {
         Text(moved
              ? "Hrot je označený. Klepni na pole, do kterého patří, mapa se podle toho doladí."
-             : "Klepni na pole, kam šipka opravdu dopadla.")
+             : showsPresets
+                ? "Nebo klepni na pole, kam šipka opravdu dopadla. Podržením si místo přiblížíš."
+                : "Klepni na pole, kam šipka opravdu dopadla. Podržením si místo přiblížíš.")
             .font(AppFont.caption(13))
             .foregroundStyle(.white.opacity(0.6))
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-        TouchDartboard(marks: current.map { [$0] } ?? [], interactive: true) { dart in
+        // Nejpravděpodobnější pole je na terči rozsvícené, zapsaný hod má značku.
+        TouchDartboard(marks: current.map { [$0] } ?? [], interactive: true, showMarkNumbers: false, suggestion: presets.first) { dart in
             onField(dart, tip)
         }
         .frame(maxWidth: 420)
         HStack(spacing: 10) {
-            Button("Zpět na fotku") { manual = false }
-            Button("Mimo terč") { onField(.miss, nil) }
+            if shot != nil {
+                toolButton("Fotka", systemImage: "photo") { manual = false }
+                    .accessibilityLabel("Zpět na fotku")
+            }
+            if current == nil {
+                toolButton("Mimo", systemImage: "xmark.circle") { onField(.miss, nil) }
+                    .accessibilityLabel("Mimo terč")
+            }
+            Spacer(minLength: 0)
         }
-        .buttonStyle(.glass)
     }
 
     /// Hrot na desce, když ho hráč na fotce označil sám.
@@ -167,8 +213,61 @@ struct DartPhotoSheet: View {
     private static func name(_ dart: Dart) -> String { dart.segment == 0 ? "Mimo" : dart.label }
 }
 
+/// Předvolby opravy: pole nejblíž místu dopadu a „mimo". Jedno klepnutí hod přepíše. První pole je
+/// nejpravděpodobnější, proto je zvýrazněné.
+struct DartFixChips: View {
+    var presets: [Dart]
+    /// Nabídne i „Mimo". Nedává smysl, když je hod mimo už zapsaný nebo ho jde zadat jinde.
+    var offersMiss: Bool
+    var onPick: (Dart) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Nejspíš to bylo")
+                .textCase(.uppercase)
+                .font(AppFont.caption(11, weight: .heavy))
+                .tracking(1.0)
+                .foregroundStyle(.white.opacity(0.5))
+                .padding(.leading, 4)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                ForEach(Array(presets.enumerated()), id: \.offset) { index, dart in
+                    chip(dart, lead: index == 0)
+                }
+                if offersMiss { chip(.miss, lead: false) }
+            }
+        }
+    }
+
+    private func chip(_ dart: Dart, lead: Bool) -> some View {
+        let miss = dart.segment == 0
+        return Button { onPick(dart) } label: {
+            VStack(spacing: 1) {
+                Text(miss ? "Mimo" : dart.label)
+                    .font(AppFont.display(20, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text("\(dart.score)")
+                    .font(AppFont.caption(11, weight: .semibold))
+                    .monospacedDigit()
+                    .opacity(0.6)
+            }
+            .foregroundStyle(lead ? .black : .white)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .glassEffect(
+            lead ? .regular.tint(Theme.brand).interactive() : .regular.interactive(),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .accessibilityLabel(miss ? "Opravit na mimo terč" : "Opravit na \(dart.label)")
+        .accessibilityHint(lead ? "Nejpravděpodobnější pole" : "")
+    }
+}
+
 /// Fotka terče s křížkem uprostřed. Tažením se fotka pod křížkem posouvá, klepnutím místo skočí pod křížek,
-/// dvěma prsty nebo tlačítky se přibližuje. Dráty se kreslí podle mapy: kde nesedí na drátech terče, nesedí mapa.
+/// dvěma prsty se přibližuje (tlačítka jsou ve spodní liště okna, `PhotoZoomControl`). Dráty se kreslí podle mapy: kde nesedí na drátech terče, nesedí mapa.
 struct DartPhotoPicker: View {
     var picture: CGImage
     var mapper: BoardMapper?
@@ -207,7 +306,6 @@ struct DartPhotoPicker: View {
             .frame(width: side, height: side)
             .contentShape(Rectangle())
             .gesture(pan(side: side).simultaneously(with: pinch))
-            .overlay(alignment: .topTrailing) { zoomButtons.padding(10) }
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -265,24 +363,6 @@ struct DartPhotoPicker: View {
         context.fill(dot, with: .color(Theme.brand))
     }
 
-    private var zoomButtons: some View {
-        VStack(spacing: 6) {
-            zoomButton("plus.magnifyingglass", "Přiblížit", enabled: zoom < Self.zoomRange.upperBound - 0.01) { setZoom(zoom * 1.6) }
-            zoomButton("minus.magnifyingglass", "Oddálit", enabled: zoom > Self.zoomRange.lowerBound + 0.01) { setZoom(zoom / 1.6) }
-        }
-    }
-
-    private func zoomButton(_ symbol: String, _ name: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .frame(width: 40, height: 40)
-        }
-        .buttonStyle(.glass)
-        .disabled(!enabled)
-        .accessibilityLabel(name)
-    }
-
     private func setZoom(_ next: Double) {
         zoom = min(max(next, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
     }
@@ -325,5 +405,39 @@ struct DartPhotoPicker: View {
     /// Křížek nesmí mimo fotku.
     static func inside(_ unit: SIMD2<Double>) -> SIMD2<Double> {
         simd_clamp(unit, SIMD2(repeating: 0), SIMD2(repeating: 1))
+    }
+}
+
+/// Přiblížení fotky ve spodní liště okna opravy: oddálit a přiblížit v jedné skleněné kapsli.
+struct PhotoZoomControl: View {
+    @Binding var zoom: Double
+
+    var body: some View {
+        HStack(spacing: 0) {
+            step("minus.magnifyingglass", "Oddálit", enabled: zoom > DartPhotoPicker.zoomRange.lowerBound + 0.01) { set(zoom / 1.6) }
+            step("plus.magnifyingglass", "Přiblížit", enabled: zoom < DartPhotoPicker.zoomRange.upperBound - 0.01) { set(zoom * 1.6) }
+        }
+        .padding(.horizontal, 4)
+        .frame(minHeight: 48)
+        .glassEffect(.regular, in: Capsule())
+    }
+
+    private func step(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.3))
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
+    private func set(_ next: Double) {
+        withAnimation(.snappy(duration: 0.2)) {
+            zoom = min(max(next, DartPhotoPicker.zoomRange.lowerBound), DartPhotoPicker.zoomRange.upperBound)
+        }
     }
 }
