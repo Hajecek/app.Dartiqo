@@ -3308,37 +3308,56 @@ struct MatchView: View {
         if !game.currentDarts.isEmpty && surface == .total { surface = .grid }
     }
     /// Vrátí hráče do jeho právě dohraného kola: kolo zůstane na obrazovce se všemi šipkami a čeká na Pokračovat.
-    /// Jen u kola zapsaného po šipkách. Bot, duch, soupeř online a součet kola se vrací postaru, po šipce.
+    /// Jen u kola zapsaného po šipkách. Soupeř online a součet kola se vrací postaru, po šipce.
+    /// Kolo bota nebo ducha se při tom přeskočí celé: vrátit mu jednu šipku nemá smysl, hned by ji hodil znovu
+    /// a na obrazovce by jen problikl jeho terč.
     private func reopenVisit(_ game: Match) -> Bool {
-        guard !reopenedVisit, game.legWinner == nil, !game.finished, let visit = game.visits.last,
-              visit.enteredAsTotal != true, !visit.darts.isEmpty else { return false }
-        let player = visit.player
-        guard game.players.indices.contains(player), game.players[player].botLevel == nil,
-              !game.isGhost(player), !link.isRemote(player) else { return false }
-        if isHoldingVisit {
+        guard !reopenedVisit, game.legWinner == nil, !game.finished, let last = game.visits.last else { return false }
+        if isHoldingVisit, holdPlayer == last.player, !computerPlays(last.player, in: game) {
             // Kolo je ještě vidět: jen se zastaví odpočet do dalšího tahu.
-            guard holdPlayer == player, holdDarts == visit.darts, holdSurface != .total else { return false }
+            guard holdDarts == last.darts, holdSurface != .total, isReopenable(last, in: game) else { return false }
             holdGeneration += 1
             pausedHoldForEdit = false
             reopenedVisit = true
             return true
         }
+        guard isHoldingVisit ? holdingBotVisit : game.currentDarts.isEmpty else { return false }
+        var base = game
+        if computerPlays(last.player, in: game) {
+            // Celé kolo bota pryč. Bot je pak na tahu s prázdným kolem a počká, dokud hráč nedá Pokračovat.
+            guard !last.darts.isEmpty else { return false }
+            var probe = game
+            for _ in last.darts { probe.undoLastInput() }
+            guard probe.visits.count == game.visits.count - 1, probe.active == last.player, probe.currentDarts.isEmpty else { return false }
+            base = probe
+        }
         // Další hráč už je na tahu, ale ještě nehodil: kolo se ukáže znovu, pokud Zpět opravdu vrací do něj.
-        guard game.currentDarts.isEmpty else { return false }
-        var probe = game
+        guard let visit = base.visits.last, isReopenable(visit, in: base) else { return false }
+        var probe = base
         probe.undoLastInput()
-        guard probe.active == player, probe.currentDarts == Array(visit.darts.dropLast()) else { return false }
-        holdGeneration += 1
-        holdDarts = visit.darts
-        holdPlayer = player
-        holdSurface = surface == .total ? .grid : surface
-        oneEightyFlash = nil
+        guard probe.active == visit.player, probe.currentDarts == Array(visit.darts.dropLast()) else { return false }
         var quiet = Transaction(animation: nil)
         quiet.disablesAnimations = true
-        withTransaction(quiet) { isHoldingVisit = true }
-        reopenedVisit = true
+        withTransaction(quiet) {
+            holdGeneration += 1
+            holdDarts = visit.darts
+            holdPlayer = visit.player
+            holdSurface = surface == .total ? .grid : surface
+            oneEightyFlash = nil
+            isHoldingVisit = true
+            reopenedVisit = true
+            if base.visits.count != game.visits.count { activeMatch = base }
+        }
         revision = UUID()
         return true
+    }
+    private func computerPlays(_ player: Int, in game: Match) -> Bool {
+        game.players.indices.contains(player) && (game.players[player].botLevel != nil || game.isGhost(player))
+    }
+    /// Kolo hráče zapsané po šipkách, do kterého se jde Zpět vrátit celé.
+    private func isReopenable(_ visit: Visit, in game: Match) -> Bool {
+        visit.enteredAsTotal != true && !visit.darts.isEmpty && game.players.indices.contains(visit.player)
+            && !computerPlays(visit.player, in: game) && !link.isRemote(visit.player)
     }
     /// Hráč kolo po návratu nechal, jak je: tah jde dál.
     private func continueReopenedVisit() {
