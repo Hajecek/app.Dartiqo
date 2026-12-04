@@ -1,13 +1,6 @@
 import SwiftUI
 import UIKit
 
-private struct CameraHit {
-    var dart: Dart
-    /// Kde kamera hod viděla (obraz kamery 0…1).
-    var point: SIMD2<Double>?
-    var corrected = false
-}
-
 enum MatchColors {
     static let background = Color(red:0.055,green:0.10,blue:0.08)
     static let coral = Color(red:1,green:0.32,blue:0.20)
@@ -597,7 +590,8 @@ struct MatchView: View {
                             calibration: store.boardCalibration,
                             labels: game.currentDarts.map(\.label),
                             dartCount: game.currentDarts.count,
-                            onDart: { dart, point in recordCameraHit(dart, point: point) },
+                            marks: cameraHits.count == game.currentDarts.count ? cameraMarks : [],
+                            onDart: { recordCameraHit($0) },
                             onCorrect: !link.isOnline && cameraHits.count == game.currentDarts.count ? { correcting = $0 } : nil
                         )
                     } else {
@@ -657,19 +651,50 @@ struct MatchView: View {
 
     // MARK: Kamera: opravy a učení
 
-    private func recordCameraHit(_ dart: Dart, point: SIMD2<Double>?) -> Bool {
+    private func recordCameraHit(_ shot: CameraHit) -> Bool {
         let visits = activeMatch?.visits.count ?? 0
         let pending = activeMatch?.currentDarts.count ?? 0
         if pending == 0, !isHoldingVisit { cameraHits = [] }
-        hit(dart)
+        hit(shot.dart)
         let accepted = (activeMatch?.visits.count ?? 0) > visits || (activeMatch?.currentDarts.count ?? 0) > pending
-        if accepted { cameraHits.append(CameraHit(dart: dart, point: point)) }
+        if accepted { cameraHits.append(shot) }
         return accepted
     }
 
+    /// Značky hodů tohoto kola v obrazu kamery: hrot, který za hod platí, a zapsané pole.
+    private var cameraMarks: [CameraMark] {
+        cameraHits.enumerated().compactMap { index, hit in
+            hit.tip.map { CameraMark(index: index, board: $0, label: hit.dart.label) }
+        }
+    }
+
+    /// Oprava hodu z kamery. Když k hodu je fotka, opravuje se přímo na ní, jinak na kresleném terči.
+    @ViewBuilder
     private func correctionSheet(_ index: Int) -> some View {
-        let current = cameraHits.indices.contains(index) ? cameraHits[index].dart : nil
-        return NavigationStack {
+        let hit = cameraHits.indices.contains(index) ? cameraHits[index] : nil
+        if let hit, let shot = hit.shot {
+            DartPhotoSheet(
+                title: "\(index + 1). šipka",
+                shot: shot,
+                start: hit.tip ?? shot.found?.board,
+                current: hit.dart,
+                onTip: { tip, dart in
+                    correcting = nil
+                    correctCameraHit(index, to: dart, tip: tip, chosen: false)
+                },
+                onField: { dart, tip in
+                    correcting = nil
+                    correctCameraHit(index, to: dart, tip: tip, chosen: true)
+                },
+                onCancel: { correcting = nil }
+            )
+        } else {
+            fieldCorrectionSheet(index, current: hit?.dart)
+        }
+    }
+
+    private func fieldCorrectionSheet(_ index: Int, current: Dart?) -> some View {
+        NavigationStack {
             VStack(spacing: 18) {
                 Text("Klepni, kam \(index + 1). šipka opravdu dopadla. Kamera se z opravy doučí.")
                     .font(AppFont.body(15))
@@ -698,13 +723,19 @@ struct MatchView: View {
         .presentationDetents([.large])
     }
 
-    /// Oprava přepíše hod v zápase a uloží se jako učební vzorek.
-    private func correctCameraHit(_ index: Int, to dart: Dart) {
+    /// Oprava přepíše hod v zápase a uloží se jako učební vzorek. `tip` je hrot na desce, když ho hráč
+    /// označil na fotce, a `chosen` říká, že pole k němu vybral sám (pole od mapy nesedělo).
+    private func correctCameraHit(_ index: Int, to dart: Dart, tip: SIMD2<Double>? = nil, chosen: Bool = true) {
         guard legCeremony == nil, var game = activeMatch, cameraHits.indices.contains(index) else { return }
         let darts = isHoldingVisit ? holdDarts : game.currentDarts
         guard darts.count == cameraHits.count, darts.indices.contains(index) else { return }
         var hits = cameraHits
-        if let point = hits[index].point {
+        if let tip, let shot = hits[index].shot {
+            // Kamera určila hrot jinde, než je: z dvojice snímků se síť doučí, mapa za to nemůže.
+            store.rememberTip(shot, tip: tip, dart: dart, kind: .corrected, chosen: chosen)
+            hits[index].tip = tip
+            hits[index].point = nil
+        } else if let point = hits[index].point {
             store.learnDarts([DartSample(x: point.x, y: point.y, segment: dart.segment, multiplier: dart.multiplier, corrected: true)])
         }
         hits[index].dart = dart

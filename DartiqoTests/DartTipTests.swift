@@ -210,6 +210,28 @@ final class DartTipTests: XCTestCase {
         XCTAssertNil(watch.latched)
     }
 
+    func testDartAddedByHandIsKnownAndNotCountedAgain() throws {
+        var watch = DartWatch()
+        var thrown = emptyBoard
+        for y in 4...12 { thrown[y * 32 + 16] = 200 }
+        _ = feed(&watch, emptyBoard, times: 4)
+        let serial = watch.referenceSerial
+        // Šipka je v terči, ale kamera ji ještě nezapsala. Hráč ji přidá sám.
+        XCTAssertNil(feed(&watch, thrown, times: 2))
+        let tip = NormPoint(x: 0.5, y: 0.4)
+        watch.add(at: tip)
+        XCTAssertEqual(watch.known, [tip])
+        XCTAssertNil(watch.latched)
+        // Stejná šipka se už nezapíše: nový prázdný terč ji má v sobě.
+        XCTAssertNil(feed(&watch, thrown, times: 8))
+        XCTAssertGreaterThan(watch.referenceSerial, serial)
+        XCTAssertEqual(watch.known, [tip])
+        // Další šipku kamera pozná jako dřív.
+        var second = thrown
+        for y in 18...26 { second[y * 32 + 8] = 200 }
+        XCTAssertNotNil(feed(&watch, second, times: 6))
+    }
+
     func testEveryNewEmptyBoardGetsItsOwnSerial() throws {
         var watch = DartWatch()
         let start = watch.referenceSerial

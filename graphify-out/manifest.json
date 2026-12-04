@@ -1,7 +1,7 @@
 {
   "Dartiqo/App/DartiqoApp.swift": {
-    "mtime": 1796310673.5493324,
-    "seen": 1796317501.167997,
+    "mtime": 1796381599.3295045,
+    "seen": 1796381652.1866271,
     "ast_hash": "46a98a2c706298b32ae7082c71394e77",
     "semantic_hash": ""
   },
@@ -336,15 +336,15 @@
     "semantic_hash": ""
   },
   "Dartiqo/Core/Board/BoardVision.swift": {
-    "mtime": 1796311634.5688398,
-    "seen": 1796317501.168027,
-    "ast_hash": "0f3dbfa075b562145d00ef309de7aad4",
+    "mtime": 1796380707.4599495,
+    "seen": 1796381652.186661,
+    "ast_hash": "fc07621aafbda4f9ae59c5f2ac74ba0e",
     "semantic_hash": ""
   },
   "Dartiqo/Core/Board/DartLearning.swift": {
-    "mtime": 1796311707.4535923,
-    "seen": 1796317501.1680279,
-    "ast_hash": "354d68c712b7242589d55cafeb19c597",
+    "mtime": 1796380707.4594219,
+    "seen": 1796381652.186662,
+    "ast_hash": "f21eb880defca101c23d9b50643d1ea4",
     "semantic_hash": ""
   },
   "Dartiqo/Core/Bot/AdaptiveBotEngine.swift": {
@@ -570,9 +570,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Data/AppStore.swift": {
-    "mtime": 1796310673.5691376,
-    "seen": 1796317501.1680481,
-    "ast_hash": "89b1a79078ab7c59d7e58eb2bdd93825",
+    "mtime": 1796380784.6804252,
+    "seen": 1796381652.186683,
+    "ast_hash": "6bcb7e21694a8d97ff785821fa4aaeab",
     "semantic_hash": ""
   },
   "Dartiqo/Data/MatchLiveActivity.swift": {
@@ -774,9 +774,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/CameraScoreView.swift": {
-    "mtime": 1796311670.6222944,
-    "seen": 1796317501.168063,
-    "ast_hash": "35f9fa05220569a812366d599f74f7aa",
+    "mtime": 1796381014.5816479,
+    "seen": 1796381652.1867,
+    "ast_hash": "2c248b96f306bf914c953c89f494669a",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/DecidingLegStarterView.swift": {
@@ -792,9 +792,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/MatchView.swift": {
-    "mtime": 1796310673.5699944,
-    "seen": 1796317501.168064,
-    "ast_hash": "855e37ee0b4c8d937662bbdaed5b90c6",
+    "mtime": 1796380914.3387802,
+    "seen": 1796381652.186702,
+    "ast_hash": "0ed37498f0384201b931576b2db8a63d",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/ScoringChrome.swift": {
@@ -918,9 +918,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Settings/SettingsView.swift": {
-    "mtime": 1796310812.277144,
-    "seen": 1796317501.168074,
-    "ast_hash": "9f26ed51de663aaf36e4fe5c00ab6d50",
+    "mtime": 1796380961.3300745,
+    "seen": 1796381652.186713,
+    "ast_hash": "8ef71e9b965052cad0094955d8b7edaa",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Stats/CheckoutStatsView.swift": {
@@ -984,9 +984,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/TrainingPlayView.swift": {
-    "mtime": 1796310673.583695,
-    "seen": 1796317501.1680799,
-    "ast_hash": "5812a843ab8259c7cdec451649fd4921",
+    "mtime": 1796381014.5812776,
+    "seen": 1796381652.186719,
+    "ast_hash": "954c4b814997376ffac48015e5b66237",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/TrainingSetupView.swift": {
@@ -1026,9 +1026,9 @@
     "semantic_hash": ""
   },
   "DartiqoTests/BoardCalibrationTests.swift": {
-    "mtime": 1796311881.5057304,
-    "seen": 1796317501.168085,
-    "ast_hash": "afae32c7c5f3c100778f83d79c4af932",
+    "mtime": 1796380707.458868,
+    "seen": 1796381652.1867242,
+    "ast_hash": "10da5729f436476a0831dd81cb2ab71a",
     "semantic_hash": ""
   },
   "DartiqoTests/BotEngineTests.swift": {
@@ -1506,9 +1506,9 @@
     "semantic_hash": ""
   },
   "DartiqoTests/DartTipTests.swift": {
-    "mtime": 1796311868.9794223,
-    "seen": 1796317501.168087,
-    "ast_hash": "854bdfc93968a57f2a76547074101a6b",
+    "mtime": 1796380473.4452322,
+    "seen": 1796381652.1867268,
+    "ast_hash": "894ea7ec7d010c481b76170c23988a76",
     "semantic_hash": ""
   },
   "DartiqoTests/Fixtures/board.json": {
@@ -1584,9 +1584,9 @@
     "semantic_hash": ""
   },
   "Tools/DartVision/README.md": {
-    "mtime": 1796317483.381017,
-    "seen": 1796317501.168101,
-    "ast_hash": "2117c6142333e1ee18b7470c1da1b3e9",
+    "mtime": 1796381618.008799,
+    "seen": 1796381652.186743,
+    "ast_hash": "125fe41e7f564d73c98a71862f7e692e",
     "semantic_hash": ""
   },
   "DartiqoTests/Fixtures/board-0.png": {
@@ -1641,6 +1641,24 @@
     "mtime": 1796317341.510972,
     "seen": 1796317501.168132,
     "ast_hash": "2e2b0a6f34143f4c79011f193755ff13",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Core/Board/DartShot.swift": {
+    "mtime": 1796381014.5814457,
+    "seen": 1796381652.186662,
+    "ast_hash": "2672936c7d8230217d16f3a0fbc8ca78",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Match/DartPhotoSheet.swift": {
+    "mtime": 1796381599.119878,
+    "seen": 1796381652.186701,
+    "ast_hash": "29fc4bb3016114045e7bb27bbfb4b56c",
+    "semantic_hash": ""
+  },
+  "DartiqoTests/DartShotTests.swift": {
+    "mtime": 1796381053.942078,
+    "seen": 1796381652.1867268,
+    "ast_hash": "aad0f0c93250525093d0abc344408547",
     "semantic_hash": ""
   }
 }

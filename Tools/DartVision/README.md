@@ -55,6 +55,30 @@ python -I train.py    --task board --labels work/labels.json --images raw/images
 
 Práh z `evaluate.py` patří do `DartTipModel.threshold` a do `THRESHOLDS` v `export.py`. Slabší bod (od `DartTipModel.floor`, v `evaluate.py` `FLOOR`) aplikace vezme taky, protože o tom, že šipka přibyla, už ví ze změny obrazu; jen se podle něj neučí. Který uložený stav sítě vzít (`best.pt`, nebo `last.pt`), se rozhoduje jen na ověřovací části (`evaluate.py --validation-only`).
 
+## Opravy z aplikace
+
+Když hráč v aplikaci opraví hod přímo na fotce terče (posune křížek na hrot) nebo přidá šipku, kterou kamera nezaznamenala, aplikace si v telefonu uloží dvojici snímků se správnou odpovědí (`TipSamples` v `DartShot.swift`). Jsou to přesně ta data, která v datasetu chybí: terč, šipky a postavení telefonu konkrétního hráče. Z telefonu se dostanou jen ručně: Nastavení → Kalibrace → Exportovat snímky z oprav (`dartiqo-opravy.zip`). Aplikace jich drží nejvýš 300, starší uvolňují místo novým.
+
+Ke každé opravě jsou v archivu tři soubory:
+
+- `<id>-after.jpg`: narovnaný terč se šipkou, 640 × 640 px, stejný obraz, jaký dostala síť.
+- `<id>-before.jpg`: narovnaný terč před šipkou. Chybí, když ho kamera neměla.
+- `<id>.json`: popis opravy.
+
+| pole v JSON | význam |
+|---|---|
+| `tip` | hrot označený hráčem v pixelech snímku; celé číslo je střed pixelu, stejně jako u značek při tréninku |
+| `segment`, `multiplier`, `label` | pole, do kterého hrot patří (0 = mimo, 25 = bull) |
+| `kind` | `corrected` = kamera šipku zapsala jinde, `added` = kamera ji nezaznamenala |
+| `found` | kde hrot určila kamera (`x`, `y` v pixelech), čím (`model` = síť, `shape` = odhad z tvaru skvrny) a s jakou jistotou; u `added` chybí |
+| `size`, `reach` | strana snímku v pixelech a kolik poloměrů doublu je od bullu k okraji |
+| `camera`, `zoom` | mapa deska → obraz kamery a přiblížení při hodu |
+| `image`, `reference`, `date`, `id`, `version` | jména obou snímků, čas opravy a verze formátu (1) |
+
+Ukládá se jen oprava, při které hráč hrot na fotce opravdu označil. Volba pole na kresleném terči bez označení hrotu ani „Mimo terč“ snímek neukládají, protože u nich není známo, kde hrot je.
+
+Trénink tyhle dvojice zatím nečte: `dataset.py` bere jen DeepDarts. Až se jich pár desítek sejde, je potřeba doplnit jejich načítání (snímky už jsou narovnané, žádná kalibrace se na ně nepouští) a část si nechat stranou na měření.
+
 ## Naměřeno (3. 12. 2026, testovací část)
 
 Nová šipka (`work/pair2/last.pt`). Terč je narovnaný podle označených kalibračních bodů, čísla tedy měří jen hledání hrotu, ne kalibraci. Bere se nejjistější bod sítě od jistoty 0,1, stejně jako v aplikaci. Snímek „před“ je posunutý jako v telefonu.

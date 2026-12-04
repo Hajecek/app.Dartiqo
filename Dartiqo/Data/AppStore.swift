@@ -1341,6 +1341,20 @@ enum InactivityLock {
         data.boardCalibration = DartLearning.learn(calibration, adding: samples).sanitized()
         save()
     }
+    /// Hráč na fotce označil, kde hrot šipky opravdu je. Dvojice snímků se uloží k dotrénování sítě a hod
+    /// se započítá mezi opravené. Mapu posune jen tehdy, když hráč k označenému hrotu vybral pole sám
+    /// (`chosen`): pak pole, které dala mapa, nesedělo.
+    func rememberTip(_ shot: DartShot, tip: SIMD2<Double>, dart: Dart, kind: TipSamples.Kind, chosen: Bool) {
+        if let seen = PlaneFit.project(shot.camera, tip) {
+            learnDarts([DartSample(
+                x: seen.x, y: seen.y, segment: dart.segment, multiplier: dart.multiplier, corrected: true, marked: chosen ? nil : true
+            )])
+        }
+        let segment = dart.segment, multiplier = dart.multiplier, label = dart.label
+        Task.detached(priority: .utility) {
+            TipSamples.shared.save(shot, tip: tip, segment: segment, multiplier: multiplier, label: label, kind: kind)
+        }
+    }
     var learnedCorrections: Int { data.boardCalibration?.samples?.filter(\.corrected).count ?? 0 }
     /// Podíl hodů z kamery, které hráč nemusel opravit (od poslední kalibrace, nejvýš posledních 80).
     var cameraAccuracy: (rate: Double, count: Int)? {

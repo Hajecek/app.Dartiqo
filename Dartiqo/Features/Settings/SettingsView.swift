@@ -308,10 +308,32 @@ struct SettingsView: View {
 
 // MARK: - Kalibrace terče
 
+/// Soubor připravený ke sdílení.
+private struct ExportedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// Systémové sdílení (AirDrop, Soubory, pošta).
+private struct ShareSheet: UIViewControllerRepresentable {
+    var items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
 /// Autoscore: stav kalibrace terče, úspěšnost kamery a akce. Ve stejném stylu jako nastavení.
 private struct CalibrationPage: View {
     @EnvironmentObject private var store: AppStore
     @State private var confirmClear = false
+    /// Kolik oprav na fotce je v telefonu uloženo i se snímky (`TipSamples`).
+    @State private var shots = 0
+    @State private var confirmForgetShots = false
+    @State private var packing = false
+    @State private var exported: ExportedFile?
 
     private var calibration: BoardCalibration? { store.boardCalibration }
     private var mapped: Bool { store.boardMapper != nil }
@@ -352,10 +374,14 @@ private struct CalibrationPage: View {
                         if let date = calibration.calibratedAt {
                             SettingsInfoRow(symbol: "calendar", title: "Nastaveno", value: date.formatted(.dateTime.day().month().year()))
                         }
-                        SettingsInfoRow(symbol: "brain", title: "Naučeno z oprav", value: "\(store.learnedCorrections)", isLast: true)
+                        SettingsInfoRow(symbol: "brain", title: "Naučeno z oprav", value: "\(store.learnedCorrections)")
+                        SettingsInfoRow(symbol: "photo.on.rectangle", title: "Snímky z oprav", value: "\(shots)", isLast: true)
                     }
                     if let accuracy = store.cameraAccuracy {
                         SettingsFootnote("Úspěšnost je z posledních \(accuracy.count) hodů, které nebylo potřeba opravit.")
+                    }
+                    if shots > 0 {
+                        SettingsFootnote("Ke každé opravě na fotce se uloží terč před šipkou a po ní s hrotem, který jsi označil. Snímky zůstávají v telefonu, ven se dostanou jen exportem. Dá se na nich doučit rozpoznávání hrotů pro tvůj terč a šipky.")
                     }
                 }
 
@@ -368,13 +394,22 @@ private struct CalibrationPage: View {
                                 store.feedback()
                             }
                         }
+                        if shots > 0 {
+                            SettingsButtonRow(symbol: "square.and.arrow.up", title: packing ? "Chystám snímky…" : "Exportovat snímky z oprav") {
+                                exportShots()
+                            }
+                            .disabled(packing)
+                            SettingsButtonRow(symbol: "trash", title: "Smazat snímky z oprav", destructive: true) {
+                                confirmForgetShots = true
+                            }
+                        }
                         SettingsButtonRow(symbol: "trash.fill", title: "Vymazat kalibraci", destructive: true, isLast: true) {
                             confirmClear = true
                         }
                     }
                 }
 
-                SettingsFootnote("Kamera najde terč podle barev segmentů a uloží mapu. Když ho nenajde, nastavíš ho ručně pěti body. V zápase zvol zápis Kamera. Když hod opravíš klepnutím, mapa se z opravy doučí. Nová kalibrace začíná učení od nuly.")
+                SettingsFootnote("Kamera najde terč podle barev segmentů a uloží mapu. Když ho nenajde, nastavíš ho ručně pěti body. V zápase zvol zápis Kamera. Když hod zapíše špatně, klepni na něj a oprav ho na fotce: posuneš křížek na hrot šipky. Nová kalibrace začíná učení od nuly.")
                     .padding(.top, 14)
             }
             .padding(.bottom, 48)
@@ -391,6 +426,33 @@ private struct CalibrationPage: View {
             Button("Zrušit", role: .cancel) {}
         } message: {
             Text("Zápis kamerou bude potřeba znovu nastavit.")
+        }
+        .confirmationDialog("Smazat snímky z oprav?", isPresented: $confirmForgetShots, titleVisibility: .visible) {
+            Button("Smazat", role: .destructive) {
+                TipSamples.shared.removeAll()
+                shots = TipSamples.shared.count
+                store.feedback()
+            }
+            Button("Zrušit", role: .cancel) {}
+        } message: {
+            Text("Z telefonu zmizí \(shots) uložených oprav i se snímky. Zapsané zápasy se nemění.")
+        }
+        .sheet(item: $exported) { file in
+            ShareSheet(items: [file.url])
+        }
+        .task { shots = TipSamples.shared.count }
+    }
+
+    /// Zabalí opravy do jednoho souboru a nabídne ho ke sdílení.
+    private func exportShots() {
+        guard !packing else { return }
+        packing = true
+        Task.detached(priority: .userInitiated) {
+            let url = TipSamples.shared.archive()
+            await MainActor.run {
+                packing = false
+                exported = url.map(ExportedFile.init)
+            }
         }
     }
 

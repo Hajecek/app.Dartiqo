@@ -430,8 +430,8 @@ struct TrainingPlayView: View {
                 ) { dart in _ = throwDart(dart) }
             case .camera:
                 if let calibration = store.boardCalibration, cameraReady {
-                    CameraScoreView(calibration: calibration, labels: visitDarts.map(\.label), dartCount: visitDarts.count) { dart, _ in
-                        throwDart(dart)
+                    CameraScoreView(calibration: calibration, labels: visitDarts.map(\.label), dartCount: visitDarts.count) { hit in
+                        throwDart(hit.dart)
                     }
                     .frame(minHeight: 420)
                 }

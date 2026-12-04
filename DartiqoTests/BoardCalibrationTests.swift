@@ -286,6 +286,25 @@ final class BoardCalibrationTests: XCTestCase {
         XCTAssertNotNil(nudged.learned)
     }
 
+    func testTipMarkedOnThePhotoCountsAsACorrectionButDoesNotMoveTheMap() throws {
+        var calibration = try XCTUnwrap(Scene().solve()?.calibration)
+        calibration.camera = calibration.homography
+        calibration.cameraAspect = 1
+        // Hráč na fotce ukázal, kde hrot je, a pole k němu dala mapa sama. O mapě to nic nového neříká,
+        // ani když bod leží těsně u drátu (obyčejná oprava by ji tam posunula, viz test výše).
+        let close = try XCTUnwrap(PlaneFit.project(calibration.camera!, SIMD2(0.17, -0.8)))
+        let sample = DartSample(x: close.x, y: close.y, segment: 20, multiplier: 1, corrected: true, marked: true)
+        let learned = DartLearning.learn(calibration, adding: [sample])
+        XCTAssertNil(learned.learned)
+        // Do úspěšnosti kamery se počítá jako oprava.
+        XCTAssertEqual(learned.samples?.filter(\.corrected).count, 1)
+        let decoded = try JSONDecoder().decode(BoardCalibration.self, from: JSONEncoder().encode(learned))
+        XCTAssertEqual(decoded.samples, [sample])
+        // Vzorky uložené dřív tu značku nemají a čtou se dál.
+        let old = try JSONDecoder().decode(DartSample.self, from: Data(#"{"x":0.5,"y":0.3,"segment":20,"multiplier":1,"corrected":true}"#.utf8))
+        XCTAssertNil(old.marked)
+    }
+
     func testSamplesMeasuredByTheOldTipEstimateAreDroppedOnLoad() throws {
         var calibration = try XCTUnwrap(Scene().solve()?.calibration)
         calibration.camera = calibration.homography

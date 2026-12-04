@@ -870,6 +870,22 @@ struct DartWatch {
         latched = nil
     }
 
+    /// Zapíše šipku, kterou kamera nezaznamenala a hráč ji přidal sám. `tip` je její hrot.
+    mutating func add(at tip: NormPoint) {
+        known.append(tip)
+        shapes.append(tip)
+        footprints.append([])
+        rebase()
+    }
+
+    /// Co je v terči teď, už je zapsané (hráč hod zadal sám): vezme si nový prázdný terč, jakmile je obraz
+    /// v klidu, ať se totéž nezapíše podruhé.
+    mutating func rebase() {
+        pending.removeAll()
+        latched = nil
+        rebaseline = true
+    }
+
     mutating func ingest(
         luma: [UInt8],
         width: Int,

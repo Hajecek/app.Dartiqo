@@ -1,12 +1,37 @@
 import SwiftUI
 import simd
 
+/// Hod zapsaný kamerou nebo tlačítky pod ní v rozehraném kole.
+struct CameraHit {
+    var dart: Dart
+    /// Kde kamera hod viděla (obraz kamery 0…1). Jen u hrotu, kterým si je síť jistá: podle něj se učí mapa.
+    var point: SIMD2<Double>?
+    /// Hráč hod opravil nebo ho přidal sám.
+    var corrected = false
+    /// Hrot na desce, který za hod platí: z kamery, nebo označený hráčem.
+    var tip: SIMD2<Double>?
+    /// Snímky hodu. S nimi jde hod opravit přímo na fotce.
+    var shot: DartShot?
+}
+
+/// Značka zapsaného hodu v obrazu kamery.
+struct CameraMark: Equatable {
+    /// Kolikátý hod v kole to je.
+    var index: Int
+    /// Hrot na desce.
+    var board: SIMD2<Double>
+    var label: String
+}
+
 /// Živá kamera v zápase. Uloženou mapu terče přepočítá na velikost tohoto náhledu a novou šipku zapíše, jakmile chvíli drží na místě.
 struct CameraScoreView: View {
     var calibration: BoardCalibration?
     var labels: [String]
     var dartCount: Int
-    var onDart: (Dart, SIMD2<Double>?) -> Bool
+    /// Hody tohoto kola, které mají v obrazu kamery značku. Nil = kamera si značky vede sama podle toho,
+    /// co zapsala (trénink, kde se hody z kamery neopravují).
+    var marks: [CameraMark]? = nil
+    var onDart: (CameraHit) -> Bool
     /// Klepnutí na hod z kamery otevře opravu.
     var onCorrect: ((Int) -> Void)? = nil
 
@@ -24,6 +49,10 @@ struct CameraScoreView: View {
     @State private var lastPick: DartFusion.Pick?
     /// Barevný obraz prázdného terče pro síť. Bere se ze stejného snímku jako prázdný terč ve `watch`.
     @State private var board = BoardReference()
+    /// Hráč přidává šipku, kterou kamera nezaznamenala: čeká se na nejbližší snímek.
+    @State private var wantsShot = false
+    /// Snímek, na kterém hráč označuje hrot přidávané šipky. Dokud je otevřený, hlídání terče stojí.
+    @State private var adding: DartShot?
 
     private var usable: BoardCalibration? {
         guard let calibration, calibration.isCalibrated, calibration.isCameraMapped else { return nil }
@@ -40,6 +69,15 @@ struct CameraScoreView: View {
         }
         .sheet(isPresented: $calibrating) {
             NavigationStack { BoardCalibrationView() }
+        }
+        .sheet(item: $adding) { shot in
+            DartPhotoSheet(
+                title: "Přidat šipku",
+                shot: shot,
+                onTip: { tip, dart in add(dart, at: tip, chosen: false, shot: shot) },
+                onField: { dart, tip in add(dart, at: tip, chosen: true, shot: shot) },
+                onCancel: { adding = nil }
+            )
         }
         .onChange(of: calibrating) { _, open in
             if open { camera.stop() }
@@ -61,13 +99,7 @@ struct CameraScoreView: View {
                 bufferWidth: calibration.cameraAspect ?? 1, bufferHeight: 1,
                 previewWidth: proxy.size.width, previewHeight: proxy.size.height
             )
-            let mapper = BoardMapper(calibration: fitted)
-            let map = current(calibration).camera
-            let marks = watch.known.compactMap { grid -> (point: NormPoint, label: String)? in
-                guard let map, let seen = PlaneFit.project(map, BoardGrid.board(grid)) else { return nil }
-                let point = frame.previewPoint(NormPoint(x: seen.x, y: seen.y))
-                return (point, mapper.dart(at: point).label)
-            }
+            let spots = spots(calibration, fitted: fitted, frame: frame)
             ZStack(alignment: .bottom) {
                 CameraPreview(
                     session: camera.session,
@@ -76,7 +108,22 @@ struct CameraScoreView: View {
                     onCaptureAngle: { camera.setCaptureRotation($0) }
                 )
                 // Dráty a čísla polí podle mapy: musí ležet přesně na drátech a nápisech terče, jinak mapa nesedí.
-                BoardFitCanvas(calibration: fitted, readiness: .aligned, marks: marks, showsTwenty: false, showsWires: true)
+                BoardFitCanvas(
+                    calibration: fitted, readiness: .aligned, marks: spots.map { ($0.point, $0.label) },
+                    showsTwenty: false, showsWires: true
+                )
+                // Klepnutí na značku hodu otevře jeho opravu, stejně jako štítek dole.
+                if let onCorrect {
+                    ForEach(spots, id: \.index) { spot in
+                        Button { onCorrect(spot.index) } label: {
+                            Color.clear.frame(width: 44, height: 44).contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .position(x: spot.point.x * proxy.size.width, y: spot.point.y * proxy.size.height)
+                        .accessibilityLabel("\(spot.index + 1). šipka \(spot.label)")
+                        .accessibilityHint("Opravit na fotce")
+                    }
+                }
                 zoomControls(calibration)
                     .padding(12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -93,10 +140,29 @@ struct CameraScoreView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(.black.opacity(0.55), in: Capsule())
-                    if !labels.isEmpty { CameraHitChips(labels: labels, onCorrect: onCorrect) }
-                    Button("Mimo") { _ = onDart(.miss, nil) }
+                    if !labels.isEmpty {
+                        CameraHitChips(labels: labels, onCorrect: onCorrect)
+                        if onCorrect != nil {
+                            Text("Nesedí? Klepni na hod a oprav ho.")
+                                .font(AppFont.caption(11, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .shadow(color: .black.opacity(0.8), radius: 2)
+                        }
+                    }
+                    HStack(spacing: 10) {
+                        Button("Mimo") {
+                            // Šipka mimo může trčet v okraji terče: po zápisu se bere nový prázdný terč i s ní.
+                            if onDart(CameraHit(dart: .miss)) { watch.rebase() }
+                        }
                         .buttonStyle(.glass)
                         .disabled(dartCount >= 3)
+                        if DartTipModel.shared.isAvailable {
+                            Button { requestShot() } label: { Label("Přidat šipku", systemImage: "plus") }
+                                .buttonStyle(.glass)
+                                .disabled(dartCount >= 3 || wantsShot)
+                                .accessibilityHint("Když kamera šipku nezapsala, označíš ji na fotce.")
+                        }
+                    }
                 }
                 .padding(.bottom, 12)
             }
@@ -117,6 +183,21 @@ struct CameraScoreView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Kamera, \(watch.status)")
+    }
+
+    /// Značky hodů v náhledu (0…1): hrot z desky přes živou mapu, s polem, které je za hod zapsané.
+    private func spots(_ calibration: BoardCalibration, fitted: BoardCalibration, frame: VisionFrame) -> [(index: Int, point: NormPoint, label: String)] {
+        guard let map = current(calibration).camera else { return [] }
+        func preview(_ board: SIMD2<Double>) -> NormPoint? {
+            PlaneFit.project(map, board).map { frame.previewPoint(NormPoint(x: $0.x, y: $0.y)) }
+        }
+        if let marks {
+            return marks.compactMap { mark in preview(mark.board).map { (mark.index, $0, mark.label) } }
+        }
+        let mapper = BoardMapper(calibration: fitted)
+        return watch.known.enumerated().compactMap { index, grid in
+            preview(BoardGrid.board(grid)).map { (index, $0, mapper.dart(at: $0).label) }
+        }
     }
 
     private var missing: some View {
@@ -152,7 +233,12 @@ struct CameraScoreView: View {
         noteMap(packet)
         guard let map = packet.lumaBoard, packet.lumaWidth == BoardGrid.size, packet.lumaHeight == BoardGrid.size else { return }
         follow(map, base: current(calibration))
-        guard dartCount < 3 else { return }
+        // Hráč přidává šipku sám: vezme se k tomu tenhle snímek a hlídání terče stojí, ať ji nezapíše podruhé.
+        if wantsShot {
+            capture(packet, map: map, calibration: calibration)
+            return
+        }
+        guard adding == nil, dartCount < 3 else { return }
         let live = current(calibration)
         guard let space = live.cameraSpace, BoardMapper(calibration: space).isReady else { return }
         let aspect = live.cameraAspect ?? 0.5625
@@ -182,7 +268,7 @@ struct CameraScoreView: View {
         let shape = BoardGrid.board(grid)
         let zoom = packet.zoom
         guard packet.frame != nil, DartTipModel.shared.isAvailable, reference.requested == serial else {
-            record(DartFusion.Pick(board: shape, source: .shape, confidence: 0), waiting: grid, map: map, calibration: calibration, zoom: zoom)
+            record(DartFusion.Pick(board: shape, source: .shape, confidence: 0), waiting: grid, map: map, calibration: calibration, zoom: zoom, shot: nil)
             return
         }
         let cells = Double(BoardGrid.size)
@@ -191,19 +277,25 @@ struct CameraScoreView: View {
         }
         // Síť počítá mimo hlavní vlákno. Šipka mezitím čeká zamčená v `watch`, další snímky ji nezapíšou znovu.
         Task.detached(priority: .userInitiated) {
+            // Narovnaný terč se šipkou: v něm síť hledá hrot a na něm pak hráč může hod opravit.
+            let image = packet.frame.flatMap { BoardImage.pixelBuffer(from: $0, camera: map) }
+            let before = reference.image(for: serial)
             var candidates: [TipCandidate] = []
-            if let frame = packet.frame, let before = reference.image(for: serial) {
-                candidates = DartTipModel.shared.tips(in: frame, camera: map, reference: before) ?? []
+            if let image, let before {
+                candidates = DartTipModel.shared.tips(inBoardImage: image, reference: before) ?? []
             }
             let pick = DartFusion.pick(shape: shape, blob: blob, candidates: candidates)
+            let shot = image.map { DartShot(image: $0, reference: before, camera: map, found: pick, zoom: zoom) }
             await MainActor.run {
-                record(pick, waiting: grid, map: map, calibration: calibration, zoom: zoom)
+                record(pick, waiting: grid, map: map, calibration: calibration, zoom: zoom, shot: shot)
             }
         }
     }
 
     /// Zapíše šipku s hrotem `pick`. `waiting` je šipka, která v `watch` čekala, když se hrot začal hledat.
-    private func record(_ pick: DartFusion.Pick, waiting grid: NormPoint, map: [Double], calibration: BoardCalibration, zoom: Double) {
+    private func record(
+        _ pick: DartFusion.Pick, waiting grid: NormPoint, map: [Double], calibration: BoardCalibration, zoom: Double, shot: DartShot?
+    ) {
         // Hráč mezitím hod vrátil nebo se terč bral znovu: tahle šipka už nečeká.
         guard watch.latched == grid else { return }
         let live = current(calibration)
@@ -213,9 +305,12 @@ struct CameraScoreView: View {
         }
         // Bod v obrazu kamery podle stejné mapy, podle které je mřížka. Mapper k němu přidá naučenou korekci.
         let dart = BoardMapper(calibration: space).dart(at: NormPoint(x: seen.x, y: seen.y))
+        var shot = shot
+        shot?.learned = space.learned
         // Mapa se z oprav učí jen na hrotech, kterými si je síť jistá. Odhad z tvaru bývá vedle o centimetry
         // a oprava takového hodu o mapě nic neříká.
-        guard onDart(dart, pick.sure ? SIMD2(seen.x, seen.y) : nil) else {
+        let hit = CameraHit(dart: dart, point: pick.sure ? SIMD2(seen.x, seen.y) : nil, tip: pick.board, shot: shot)
+        guard onDart(hit) else {
             watch.reject()
             return
         }
@@ -231,6 +326,39 @@ struct CameraScoreView: View {
                 DartDroop.learn(angle)
             }
         }
+    }
+
+    // MARK: Šipka, kterou kamera nezaznamenala
+
+    private func requestShot() {
+        // Šipka, která právě čeká na zápis, se zapíše sama.
+        guard watch.latched == nil, adding == nil else { return }
+        wantsShot = true
+    }
+
+    /// Narovná aktuální snímek a otevře na něm označení hrotu.
+    private func capture(_ packet: VisionPacket, map: [Double], calibration: BoardCalibration) {
+        wantsShot = false
+        guard let frame = packet.frame else { return }
+        let learned = current(calibration).learned
+        let reference = board, serial = watch.referenceSerial, zoom = packet.zoom
+        Task.detached(priority: .userInitiated) {
+            guard let image = BoardImage.pixelBuffer(from: frame, camera: map) else { return }
+            let shot = DartShot(image: image, reference: reference.image(for: serial), camera: map, learned: learned, zoom: zoom)
+            await MainActor.run { adding = shot }
+        }
+    }
+
+    /// Zapíše šipku, kterou hráč označil sám. `board` je hrot na fotce, `chosen` říká, že pole vybral ručně.
+    private func add(_ dart: Dart, at board: SIMD2<Double>?, chosen: Bool, shot: DartShot) {
+        adding = nil
+        guard dartCount < 3 else { return }
+        // Bez označeného hrotu aspoň střed pole, ať má hod v obraze značku.
+        let spot = board ?? BoardGeometry.marker(for: Dart(dart.segment, dart.multiplier)).map { SIMD2($0.x, $0.y) }
+        guard onDart(CameraHit(dart: dart, corrected: true, tip: spot, shot: shot)) else { return }
+        if let board { store.rememberTip(shot, tip: board, dart: dart, kind: .added, chosen: chosen) }
+        // Šipka v terči už je: nový prázdný terč se vezme i s ní.
+        if let spot { watch.add(at: BoardGrid.grid(spot)) } else { watch.rebase() }
     }
 
     private func current(_ calibration: BoardCalibration) -> BoardCalibration {
@@ -397,7 +525,7 @@ struct CameraHitChips: View {
 #if DEBUG
 #Preview {
     NavigationStack {
-        CameraScoreView(calibration: nil, labels: [], dartCount: 0, onDart: { _, _ in false })
+        CameraScoreView(calibration: nil, labels: [], dartCount: 0, onDart: { _ in false })
     }
     .dartiqoPreview()
 }

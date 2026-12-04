@@ -9,13 +9,17 @@ public struct DartSample: Codable, Equatable {
     public var multiplier: Int
     /// Hráč pole opravil. Potvrzené hody mají menší váhu, jen drží mapu na místě.
     public var corrected: Bool
+    /// Hráč na fotce označil, kde hrot je, a pole k tomu bodu dala mapa sama. Kamera se spletla v hrotu,
+    /// ne v mapě: vzorek se počítá do úspěšnosti kamery, ale mapu neposouvá.
+    public var marked: Bool?
 
-    public init(x: Double, y: Double, segment: Int, multiplier: Int, corrected: Bool) {
+    public init(x: Double, y: Double, segment: Int, multiplier: Int, corrected: Bool, marked: Bool? = nil) {
         self.x = x
         self.y = y
         self.segment = segment
         self.multiplier = multiplier
         self.corrected = corrected
+        self.marked = marked
     }
 }
 
@@ -47,8 +51,9 @@ enum DartLearning {
     }
 
     static func correction(samples: [DartSample], camera: [Double]) -> [Double]? {
-        guard samples.contains(where: \.corrected), let inverse = PlaneFit.invert(camera) else { return nil }
-        let points = samples.compactMap { sample -> (DartSample, SIMD2<Double>)? in
+        let teaching = samples.filter { $0.marked != true }
+        guard teaching.contains(where: \.corrected), let inverse = PlaneFit.invert(camera) else { return nil }
+        let points = teaching.compactMap { sample -> (DartSample, SIMD2<Double>)? in
             guard let raw = PlaneFit.project(inverse, SIMD2(sample.x, sample.y)) else { return nil }
             let target = Self.target(segment: sample.segment, multiplier: sample.multiplier, near: raw)
             return simd_distance(raw, target) <= trust ? (sample, raw) : nil
