@@ -3291,15 +3291,20 @@ struct MatchView: View {
         store.tapHaptic(.soft)
         // První Zpět po dohraném kole se do něj jen vrátí, i s poslední šipkou. Mazat začne až další.
         if reopenVisit(game) { return }
-        if isHoldingVisit {
-            holdGeneration += 1
-            isHoldingVisit = false
-            holdPlayer = nil
-            oneEightyFlash = nil
-            reopenedVisit = false
-        }
+        let holding = isHoldingVisit
         game.undoLastInput()
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) { activeMatch = game }
+        // Podržené kolo a zápas se mění v jednom kroku. `withAnimation` napřed vykreslí to, co už čeká: kdyby
+        // podržení zmizelo dřív, na chvilku by byl na tahu bot a problikl by jeho terč.
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
+            if holding {
+                holdGeneration += 1
+                isHoldingVisit = false
+                holdPlayer = nil
+                oneEightyFlash = nil
+                reopenedVisit = false
+            }
+            activeMatch = game
+        }
         if cameraHits.count > game.currentDarts.count { cameraHits = Array(cameraHits.prefix(game.currentDarts.count)) }
         sumText = ""
         multiplier = 1

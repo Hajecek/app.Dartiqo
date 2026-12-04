@@ -1,7 +1,7 @@
 # Graph Report - arrow-recognition-display-9677c5  (2026-12-04)
 
 ## Corpus Check
-- 218 files · ~309,250 words
+- 218 files · ~309,288 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 17 file(s) not represented in the graph (top: .plist 6, (none) 2, .mlmodel 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `3210a2da`
+- Built from commit: `313b8ba6`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1091,15 +1091,15 @@ Nodes (5): Kind, gallery, initials, photo, symbol
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `String` to `CameraScoreView`, `DecidingLegStarterView`, `AppStore`, `Dart`, `SegmentRoseChart`, `HeadToHeadPregameView`, `SetupView`, `CareerStore`, `GhostOffer`, `NormPoint`, `TrainingRun`, `ManualScorePad`, `DartWatch`, `TrainingPlayView`, `OnlineHistoryRecord`, `CareerCreateView`, `VisitLog`, `DartShot`, `CareerOverviewView.swift`, `MatchDetailView`, `HeadToHeadStandingView`, `TrainingDefinition`, `CareerMoneyView`, `BoardCalibrationView`, `CareerMatchResult`, `SetupView.swift`, `Int`, `TrainingHomeView`, `TrainingKind`, `Aim`, `SetupDraft`, `LegCeremonyView`, `.make`, `Visit`, `.award`, `NormPoint`, `CaseIterable`, `RivalRow`, `OnlineMatchLink`, `GameConfig`, `CareerText`, `Checkout`, `Decodable`, `GhostPickerSheet`, `HistoryView`, `BotProfile`, `TrainingGoal`, `MatchUpload`, `DartiqoAccount`, `LiveMatchState`, `BoardLens`, `HeadToHead`, `BotPickerSheet`, `PlayerStatsView`, `Avatar`, `OnlineSession`, `CoinTossView`, `DartTipModel`, `DoubleInsight`, `.data`, `CareerPlayerDetail`, `CommentaryRecordView`, `CelebrationFillGIF`, `CheckoutStats`, `MatchView`, `ClassicTrainingSetupView`, `CommentaryTakeRecorder`, `TrainingSession`, `AppIconPicker`, `LoginView`, `OnlineHomeView`, `Equatable`, `.caption`, `CareerTournamentDetail`, `VoiceScoreParser`, `.dismiss`, `BullOffView`, `HomeView.swift`, `SettingsView.swift`, `MatchCompletionLedger`, `GameOutcome`, `MatchLiveActivity`, `.project`, `MatchLiveActivityWidget.swift`, `MatchTabAccessory`, `PlayerStatsView.swift`, `DateRangeSheet`, `TrainingXPBreakdown`, `FriendCopy`, `RecentGamesCard`, `AvatarPicker`, `MatchSettingsSheet`, `Int`, `OnlineLobbySettings`, `CodingKeys`, `CodingKeys`, `MakersNoteView.swift`, `Kind`, `TrainingFeedback`, `TrainingDefinition`, `Probe`, `BotLevel`, `.pauseHero`, `CommentaryCue`, `GameMode`, `.rulesStep`, `.display`, `ContentState`, `APIError`, `PlayTimeActivityCalendar`, `CodingKeys`, `BotChoice`, `AverageScope`, `MatchLiveActivityViews.swift`, `PlayTimeLabel`, `Theme.swift`, `TrainingCenterView`, `BoardReference`, `.feedback`, `CareerRankingPage`, `ScoreEntryError`, `VisionNetwork`, `QuickPlaySheet`, `ProfileBadge`, `HistoryModeFilter`, `Int`, `StatsPeriod`, `Transaction`, `Sendable`, `StreakSheet`, `VoiceScoreListener`, `OnlineSession`, `APIConnection`, `PlayerStatsView.swift`, `LobbyCard`, `Equatable`, `PlayTime`, `CodingKeys`, `BotPlayingStyle`, `FriendDirectory`, `FriendRecordView`, `SeatDraft`, `CodingKeys`, `CheckoutStatsView`, `.body`, `ProfileView.swift`, `.player`, `.tasks`, `VoiceScoreMode`, `HistoryModeFilter`, `.match`, `BiometryKind`, `.moreGroup`, `FriendRosterView`, `Level`, `MatchScoreBanner`, `ProfileDotPulse`, `.parse`, `Opening`, `FriendsView`, `RivalSummary`, `MapState`, `ProfileFriendsCard`, `GameOutcome`, `Phase`, `HomeActivityCard`, `.init`, `MatchDetailPage`, `MatchScoreboard`, `MatchClock`, `Kind`?**
-  _High betweenness centrality (0.465) - this node is a cross-community bridge._
+  _High betweenness centrality (0.457) - this node is a cross-community bridge._
 - **Are the 124 inferred relationships involving `Dart` (e.g. with `.doubleHitRate()` and `.learn()`) actually correct?**
   _`Dart` has 124 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `.id`, `.hidesMatchChrome`, `.ceremonyChromeGap` to the rest of the system?**
   _1115 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `CameraScoreView` be split into smaller, more focused modules?**
   _Cohesion score 0.06330988522769344 - nodes in this community are weakly interconnected._
-- **Why does `Dart` connect `Dart` to `CameraScoreView`, `GameMode`, `SegmentRoseChart`, `HeadToHeadPregameView`, `GhostOffer`, `DartSample`, `TrainingRun`, `BoardPointModel`, `ManualScorePad`, `DartWatch`, `TrainingPlayView`, `OnlineHistoryRecord`, `BotPlayingStyle`, `Match`, `BoardCalibrationTests`, `VisitLog`, `DartShot`, `MatchDetailView`, `TrainingDefinition`, `Foundation`, `BoardCalibrationView`, `.match`, `Int`, `HistoryModeFilter`, `Int`, `TrainingHomeView`, `Aim`, `.stride`, `Visit`, `.award`, `PlayerStatsView.swift`, `Equatable`, `OnlineMatchLink`, `Checkout`, `BotPlayingStyle`, `Decodable`, `NormPoint`, `Pick`, `BotProfile`, `LiveMatchState`, `BoardLens`, `HeadToHead`, `PlayerStatsView`, `VoiceScoreMode`, `.match`, `String`, `CelebrationFillGIF`, `.aim`, `MatchView`, `.isBust`, `.parse`, `Equatable`, `.caption`, `VoiceScoreParser`, `BullOffView`, `GameOutcome`, `XCTestCase`, `ScoringSetup`, `GameOutcome`, `Match`, `.project`, `ZoomableDartboard`, `OnlineLobbySettings`, `TrainingDefinition`?**
-  _High betweenness centrality (0.100) - this node is a cross-community bridge._
+- **Why does `Double` connect `BoardPointModel` to `CameraScoreView`, `AppStore`, `Dart`, `SegmentRoseChart`, `HeadToHeadPregameView`, `GhostOffer`, `NormPoint`, `TrainingRun`, `ManualScorePad`, `DartWatch`, `BotPlayingStyle`, `CareerCreateView`, `BoardCalibrationTests`, `DartShot`, `MatchDetailView`, `HeadToHeadStandingView`, `TrainingDefinition`, `CareerMoneyView`, `Foundation`, `BoardCalibrationView`, `CareerMatchResult`, `SetupView.swift`, `Int`, `TrainingKind`, `Aim`, `SetupDraft`, `LegCeremonyView`, `.make`, `Visit`, `.award`, `NormPoint`, `Decodable`, `Pick`, `BotProfile`, `MatchUpload`, `LiveMatchState`, `HeadToHead`, `BotPickerSheet`, `PlayerStatsView`, `Avatar`, `CoinTossView`, `DartTipModel`, `DoubleInsight`, `CareerPlayerDetail`, `CommentaryRecordView`, `CheckoutStats`, `MatchView`, `ClassicTrainingSetupView`, `LoginView`, `Equatable`, `.caption`, `CareerTournamentDetail`, `HomeView.swift`, `SettingsView.swift`, `ScoringSetup`, `MatchCompletionLedger`, `GameOutcome`, `.project`, `SIMD2`, `PlayerStatsView.swift`, `FriendCopy`, `MatchSettingsSheet`, `CameraSession`, `BotLevel`, `Double`, `LaunchView`, `DartSample`, `.reading`, `BotChoice`, `BoardReference`, `.pixel`, `CareerRankingPage`, `.match`, `Transaction`, `Sendable`, `.stride`, `PlayTime`, `BotPlayingStyle`, `.render`, `CalibrationDemo`, `SeatDraft`, `ProfileView.swift`, `.moreGroup`, `Level`, `ProfileDotPulse`, `GameOutcome`?**
+  _High betweenness centrality (0.142) - this node is a cross-community bridge._
 - **Are the 24 inferred relationships involving `AppStore` (e.g. with `DartiqoApp` and `CommentaryLibrary`) actually correct?**
   _`AppStore` has 24 INFERRED edges - model-reasoned connections that need verification._
 - **Should `DecidingLegStarterView` be split into smaller, more focused modules?**
