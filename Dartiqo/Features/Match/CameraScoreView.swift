@@ -90,6 +90,8 @@ struct CameraZoomControl: View {
 }
 
 /// Živá kamera v zápase. Uloženou mapu terče přepočítá na velikost tohoto náhledu a novou šipku zapíše, jakmile chvíli drží na místě.
+/// V zápase zůstává zapnutá i mezi koly (`active` false): spuštění kamery a prázdný terč trvají přes vteřinu
+/// a šipka hozená dřív, než jsou hotové, by se nezapsala.
 /// V obraze leží jen mapa terče a značky hodů. Stav je v řádku nad ním (přiblížení tamtéž, nebo ve spodní liště), hody se ovládají
 /// ve slotech aktuálního hodu, které má obrazovka nad kamerou.
 struct CameraScoreView: View {
@@ -105,6 +107,11 @@ struct CameraScoreView: View {
     var onCorrect: ((Int) -> Void)? = nil
     /// Přiblížení, které ukazuje lišta pod kamerou. Nil = ovládá se v řádku nad obrazem.
     var zoomState: Binding<CameraZoom?>? = nil
+    /// Hráč je na řadě a kamera zapisuje. Jinak (hází soupeř, ukazuje se dohrané kolo) si jen drží prázdný terč.
+    /// Šipku hozenou o chvilku dřív zapíše, jakmile hráč na řadu přijde.
+    var active = true
+    /// Do terče se teď hází mimo hru (rozhoz na střed). Co v něm přibude, se po návratu do hry nezapíše.
+    var offGame = false
 
     @EnvironmentObject private var store: AppStore
     @StateObject private var camera = CameraSession()
@@ -122,6 +129,25 @@ struct CameraScoreView: View {
     @State private var wantsShot = false
     /// Snímek, na kterém hráč označuje hrot přidávané šipky. Dokud je otevřený, hlídání terče stojí.
     @State private var adding: DartShot?
+    @State private var feed = Feed()
+    /// Kamera mezitím viděla házení mimo hru: až začne zapisovat, vezme si nový prázdný terč.
+    @State private var sawOffGame = false
+
+    /// Co se mění, zatímco kamera běží. Zpracování snímků si drží obrazovku z chvíle, kdy se kamera spustila,
+    /// a kamera teď běží přes celý zápas: aktuální hodnoty proto čte odsud.
+    @MainActor private final class Feed {
+        var calibration: BoardCalibration?
+        var dartCount = 0
+        var active = true
+        var onDart: (CameraHit) -> Bool = { _ in false }
+    }
+
+    private func refreshFeed() {
+        feed.calibration = usable
+        feed.dartCount = dartCount
+        feed.active = active
+        feed.onDart = onDart
+    }
 
     private var usable: BoardCalibration? {
         guard let calibration, calibration.isCalibrated, calibration.isCameraMapped else { return nil }
@@ -132,6 +158,7 @@ struct CameraScoreView: View {
     static var canMarkOnPhoto: Bool { DartTipModel.shared.isAvailable }
 
     var body: some View {
+        let _ = refreshFeed()
         Group {
             if let usable, !calibrating {
                 live(calibration: usable)
@@ -159,6 +186,20 @@ struct CameraScoreView: View {
             let extra = watch.known.count - new
             if extra > 0 { watch.undo(steps: extra) }
         }
+        .onChange(of: active) { _, watching in
+            if watching {
+                guard sawOffGame else { return }
+                sawOffGame = false
+                watch.rebase()
+            } else {
+                // Kolo skončilo: jeho šipky už se do dalšího nepočítají a prázdný terč se vezme znovu i s nimi.
+                wantsShot = false
+                watch.endVisit()
+            }
+        }
+        .onChange(of: offGame, initial: true) { _, off in
+            if off { sawOffGame = true }
+        }
         .onChange(of: watch.phaseIsSettling) { _, settling in
             camera.holdExposure(!settling)
         }
@@ -181,7 +222,7 @@ struct CameraScoreView: View {
             camera.noteMode(.score)
             camera.setScoringWindow(nil)
             camera.setBoardAnchor(current(calibration).camera, zoom: current(calibration).zoom ?? 1)
-            camera.onPacket = { packet in consume(packet, calibration: calibration) }
+            camera.onPacket = { packet in consume(packet, calibration: feed.calibration ?? calibration) }
             await camera.prepare()
             camera.setZoom(current(calibration).zoom ?? 1)
             zoomState?.wrappedValue = zoomShown(calibration)
@@ -315,11 +356,12 @@ struct CameraScoreView: View {
         guard let map = packet.lumaBoard, packet.lumaWidth == BoardGrid.size, packet.lumaHeight == BoardGrid.size else { return }
         follow(map, base: current(calibration))
         // Hráč přidává šipku sám: vezme se k tomu tenhle snímek a hlídání terče stojí, ať ji nezapíše podruhé.
-        if wantsShot {
+        let active = feed.active
+        if wantsShot, active {
             capture(packet, map: map, calibration: calibration)
             return
         }
-        guard adding == nil, dartCount < 3 else { return }
+        guard adding == nil, !active || feed.dartCount < 3 else { return }
         let live = current(calibration)
         guard let space = live.cameraSpace, BoardMapper(calibration: space).isReady else { return }
         let aspect = live.cameraAspect ?? 0.5625
@@ -334,6 +376,7 @@ struct CameraScoreView: View {
             toward: BoardGrid.towardTip(camera: map, aspect: aspect, zoom: packet.zoom, droop: DartDroop.value),
             hiddenTip: BoardGrid.hiddenTip(camera: map, aspect: aspect, zoom: packet.zoom),
             map: map,
+            watching: active,
             accept: { simd_length(BoardGrid.board($0)) <= BoardGrid.watched }
         )
         let serial = watch.referenceSerial
@@ -380,7 +423,7 @@ struct CameraScoreView: View {
         // Hráč mezitím hod vrátil nebo se terč bral znovu: tahle šipka už nečeká.
         guard watch.latched == grid else { return }
         let live = current(calibration)
-        guard dartCount < 3, let space = live.cameraSpace, let seen = PlaneFit.project(map, pick.board) else {
+        guard feed.active, feed.dartCount < 3, let space = live.cameraSpace, let seen = PlaneFit.project(map, pick.board) else {
             watch.reject()
             return
         }
@@ -395,7 +438,7 @@ struct CameraScoreView: View {
             dart: dart, point: pick.sure ? SIMD2(seen.x, seen.y) : nil, tip: pick.board, shot: shot,
             unsure: Self.canMarkOnPhoto && !pick.sure
         )
-        guard onDart(hit) else {
+        guard feed.onDart(hit) else {
             watch.reject()
             return
         }
@@ -425,7 +468,7 @@ struct CameraScoreView: View {
         default:
             break
         }
-        guard dartCount < 3 else { return }
+        guard active, dartCount < 3 else { return }
         switch asked {
         case .miss:
             // Šipka mimo může trčet v okraji terče: po zápisu se bere nový prázdný terč i s ní.
@@ -489,7 +532,7 @@ struct CameraScoreView: View {
 
     private func noteMap(_ packet: VisionPacket) {
         let state = packet.detection.map { $0.tracked ? 2 : ($0.homography != nil ? 1 : 0) } ?? (packet.lumaBoard == nil ? 0 : 1)
-        mapHistory = Array((mapHistory + [state]).suffix(16))
+        mapHistory = Array((mapHistory + [state]).suffix(30))
     }
 
     /// Jak drží mapa terče: dorovnaná podle drátů a bullu (přesná), jen hrubě, nebo vůbec.

@@ -139,7 +139,7 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
             return tracked
         }
         guard var found = global(), let matrix = found.homography else {
-            if misses > 25 { prior = nil }
+            if misses > 50 { prior = nil }
             return nil
         }
         if let reference = prior ?? anchor, let aligned = BoardRefiner.aligned(matrix, to: reference) {
@@ -172,7 +172,8 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
             // Terč se sleduje na každém snímku. Jas se pak čte přímo v souřadnicích terče, takže chvění
             // nebo posun kamery prázdný terč nerozhodí a šipka je rovnou na desce.
             guard let chroma = ChromaPlane.read(buffer, maxWidth: 320) else { return packet }
-            let search = frameIndex % 3 == 0
+            // Snímků chodí asi patnáct za vteřinu. Hledání od nuly a čtení čísel jsou drahé, stačí občas.
+            let search = frameIndex % 6 == 0
             if prior != nil || search {
                 packet.detection = follow(chroma, search: search) {
                     guard let found = BoardDetector.detect(chroma), found.homography != nil else { return nil }
@@ -184,7 +185,7 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
                 packet.detection = held
             }
             // Občas přečte čísla na kroužku kolem terče a ověří, že 20 je opravdu tam, kde ji má mapa.
-            if frameIndex % 15 == 0, let map = prior {
+            if frameIndex % 30 == 0, let map = prior {
                 let found = BoardLabels.offsets(readNumbers(buffer, camera: map), camera: map)
                 if let shift = labels.add(found) {
                     prior = BoardLabels.relabel(map, by: shift)

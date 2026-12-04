@@ -188,12 +188,63 @@ final class DartTipTests: XCTestCase {
 
     private let emptyBoard = [UInt8](repeating: 20, count: 32 * 32)
 
-    private func feed(_ watch: inout DartWatch, _ luma: [UInt8], times: Int) -> NormPoint? {
+    private func feed(_ watch: inout DartWatch, _ luma: [UInt8], times: Int, watching: Bool = true) -> NormPoint? {
         var result: NormPoint?
         for _ in 0..<times {
-            result = watch.ingest(luma: luma, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), accept: { _ in true }) ?? result
+            result = watch.ingest(
+                luma: luma, width: 32, height: 32, center: NormPoint(x: 0.5, y: 0.5), watching: watching, accept: { _ in true }
+            ) ?? result
         }
         return result
+    }
+
+    func testDartThrownBeforeThePlayersTurnIsScoredWhenTheTurnStarts() throws {
+        var watch = DartWatch()
+        var thrown = emptyBoard
+        for y in 4...12 { thrown[y * 32 + 16] = 200 }
+        _ = feed(&watch, emptyBoard, times: 4)
+        let serial = watch.referenceSerial
+        // Na řadě je soupeř, hráč ale hodí o chvilku dřív. Kamera nic nezapíše a prázdný terč si nechá.
+        XCTAssertNil(feed(&watch, thrown, times: 12, watching: false))
+        XCTAssertNil(watch.latched)
+        XCTAssertEqual(watch.referenceSerial, serial)
+        // Mezitím skončilo soupeřovo kolo. Kamera v něm nic nezapsala, prázdný terč proto platí dál.
+        watch.endVisit()
+        XCTAssertEqual(watch.referenceSerial, serial)
+        // Hráč přijde na řadu: šipka v terči je proti prázdnému terči pořád vidět a zapíše se.
+        let shape = try XCTUnwrap(feed(&watch, thrown, times: DartWatch.steadyFrames))
+        XCTAssertEqual(watch.latched, shape)
+    }
+
+    func testEmptyBoardIsTakenWhileThePlayerWaitsForTheTurn() throws {
+        var watch = DartWatch()
+        // Kamera běží i během soupeřova kola: prázdný terč si vezme předem.
+        XCTAssertNil(feed(&watch, emptyBoard, times: 4, watching: false))
+        XCTAssertFalse(watch.phaseIsSettling)
+        var thrown = emptyBoard
+        for y in 4...12 { thrown[y * 32 + 16] = 200 }
+        // První šipka kola se zapíše hned, jak chvíli drží, bez čekání na nový prázdný terč.
+        XCTAssertNotNil(feed(&watch, thrown, times: DartWatch.steadyFrames))
+    }
+
+    func testNewVisitForgetsScoredDartsAndTakesTheBoardAgain() throws {
+        var watch = DartWatch()
+        var thrown = emptyBoard
+        for y in 4...12 { thrown[y * 32 + 16] = 200 }
+        _ = feed(&watch, emptyBoard, times: 4)
+        XCTAssertNotNil(feed(&watch, thrown, times: 6))
+        watch.confirm()
+        XCTAssertEqual(watch.known.count, 1)
+        // Kolo skončilo (třeba přehozem první šipkou): do dalšího se šipka nepočítá, v terči ale zatím zůstává.
+        watch.endVisit()
+        XCTAssertTrue(watch.known.isEmpty)
+        XCTAssertNil(feed(&watch, thrown, times: 8, watching: false))
+        XCTAssertFalse(watch.phaseIsSettling)
+        // Stará šipka je součást prázdného terče, nová vedle ní se zapíše.
+        var second = thrown
+        for y in 18...26 { second[y * 32 + 8] = 200 }
+        XCTAssertNil(feed(&watch, thrown, times: 3))
+        XCTAssertNotNil(feed(&watch, second, times: 6))
     }
 
     func testConfirmedDartKeepsTheTipFromTheModel() throws {
@@ -208,6 +259,28 @@ final class DartTipTests: XCTestCase {
         watch.confirm(at: fused)
         XCTAssertEqual(watch.known, [fused])
         XCTAssertNil(watch.latched)
+    }
+
+    func testDartPulledOutAfterTheVisitIsNotANewDart() throws {
+        var watch = DartWatch()
+        var thrown = emptyBoard
+        for y in 4...12 { thrown[y * 32 + 16] = 200 }
+        _ = feed(&watch, emptyBoard, times: 4)
+        XCTAssertNotNil(feed(&watch, thrown, times: 6))
+        watch.confirm()
+        watch.endVisit()
+        XCTAssertNil(feed(&watch, thrown, times: 8, watching: false))
+        // Hráč šipku vytáhne tak, že to kamera jako velký pohyb nezachytí. V terči teď chybí: nová šipka to není.
+        XCTAssertNil(feed(&watch, emptyBoard, times: 8))
+        XCTAssertNil(watch.latched)
+        // Jakmile před terčem někdo byl, stopa staré šipky neplatí a šipka do stejného místa se zapíše.
+        var hand = emptyBoard
+        for y in 0..<16 { for x in 0..<16 { hand[y * 32 + x] = 220 } }
+        XCTAssertNil(feed(&watch, hand, times: 2))
+        XCTAssertTrue(watch.disturbed)
+        XCTAssertNil(feed(&watch, emptyBoard, times: 4))
+        XCTAssertFalse(watch.disturbed)
+        XCTAssertNotNil(feed(&watch, thrown, times: 6))
     }
 
     func testDartAddedByHandIsKnownAndNotCountedAgain() throws {

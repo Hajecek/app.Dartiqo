@@ -79,4 +79,91 @@ final class LiveMatchStateTests: XCTestCase {
         XCTAssertFalse(state.bullOff)
         XCTAssertEqual(state.visits.last?.checkout, true)
     }
+
+    // MARK: Dohrané kolo na webu
+
+    @MainActor
+    func testFinishedVisitStaysOnTheThrowerForTheWeb() throws {
+        var match = Match(config: GameConfig(startingScore: 501), players: [Player(name: "Já"), Player(name: "Ty")])
+        try match.recordDart(Dart(20, 3))
+        try match.recordDart(Dart(19, 3))
+        let before = match
+        try match.recordDart(Dart(20))
+        // Třetí šipka kolo uzavřela: v zápase je na řadě soupeř a rozhozené šipky nejsou žádné.
+        XCTAssertEqual(LiveMatchState(match: match).active, 1)
+        XCTAssertEqual(LiveMatchState(match: match).currentDarts, [])
+
+        let held = try XCTUnwrap(LiveMatchState.held(previous: before, current: match))
+        let state = LiveMatchState(match: held)
+        XCTAssertEqual(state.active, 0)
+        XCTAssertEqual(state.currentDarts, ["T20", "T19", "S20"])
+        XCTAssertEqual(state.players[0].score, "364")
+        XCTAssertEqual(state.players[1].score, "501")
+        XCTAssertTrue(state.visits.isEmpty)
+        XCTAssertEqual(state.status, "live")
+        XCTAssertNil(state.legWinner)
+    }
+
+    @MainActor
+    func testWholeVisitEnteredAtOnceIsHeldToo() throws {
+        var match = Match(config: GameConfig(startingScore: 501), players: [Player(name: "Já"), Player(name: "Bot", botLevel: 4)])
+        try match.submit([Dart(20, 3), Dart(20, 3), Dart(20, 3)])
+        let before = match
+        try match.recordDart(Dart(20))
+        try match.recordDart(Dart(5))
+        try match.recordDart(Dart(1))
+
+        let state = LiveMatchState(match: try XCTUnwrap(LiveMatchState.held(previous: before, current: match)))
+        XCTAssertEqual(state.active, 1)
+        XCTAssertEqual(state.currentDarts, ["S20", "S5", "S1"])
+        XCTAssertEqual(state.players[1].score, "475")
+        XCTAssertEqual(state.visits.count, 1)
+    }
+
+    @MainActor
+    func testBustOnTheFirstDartShowsThatDart() throws {
+        var match = Match(config: GameConfig(startingScore: 301), players: [Player(name: "Já"), Player(name: "Ty")])
+        try match.submit([Dart(20, 3), Dart(20, 3), Dart(20, 3)])
+        try match.submit([Dart(1), Dart(1), Dart(1)])
+        try match.submit([Dart(20, 3), Dart(19), Dart(2)])
+        try match.submit([Dart(1), Dart(1), Dart(1)])
+        XCTAssertEqual(match.currentState.remaining, 40)
+        let before = match
+        try match.recordDart(Dart(20, 3))
+        XCTAssertEqual(match.visits.last?.bust, true)
+
+        let state = LiveMatchState(match: try XCTUnwrap(LiveMatchState.held(previous: before, current: match)))
+        XCTAssertEqual(state.active, 0)
+        XCTAssertEqual(state.currentDarts, ["T20"])
+        XCTAssertEqual(state.players[0].score, "40")
+    }
+
+    @MainActor
+    func testNothingIsHeldWhenThereIsNoVisitToShow() throws {
+        var match = Match(config: GameConfig(startingScore: 100, legsToWin: 2), players: [Player(name: "Já"), Player(name: "Ty")])
+        let start = match
+        // Rozhozené kolo.
+        try match.recordDart(Dart(20))
+        XCTAssertNil(LiveMatchState.held(previous: start, current: match))
+        // Kolo zadané součtem nemá šipky, které by šlo ukázat.
+        var total = start
+        try total.submitTotal(26, checkoutDarts: 3)
+        XCTAssertNil(LiveMatchState.held(previous: start, current: total))
+        // O dvě kola dál: web jedno z nich už zmeškal, drží se jen právě dohrané.
+        var two = start
+        try two.submit([Dart(1), Dart(1), Dart(1)])
+        try two.submit([Dart(1), Dart(1), Dart(1)])
+        XCTAssertNil(LiveMatchState.held(previous: start, current: two))
+        // Vyhraný leg ukáže ceremonie.
+        var won = start
+        try won.recordDart(Dart(20, 3))
+        let open = won
+        try won.recordDart(Dart(20, 2))
+        XCTAssertNotNil(won.legWinner)
+        XCTAssertNil(LiveMatchState.held(previous: open, current: won))
+        // Jiný zápas.
+        var other = Match(config: GameConfig(startingScore: 100), players: [Player(name: "Já"), Player(name: "Ty")])
+        try other.submit([Dart(1), Dart(1), Dart(1)])
+        XCTAssertNil(LiveMatchState.held(previous: start, current: other))
+    }
 }

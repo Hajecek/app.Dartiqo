@@ -534,6 +534,11 @@ struct MatchView: View {
         return game.players[player].botLevel != nil || game.isGhost(player) || link.isRemote(player)
     }
     private var showingBotBoard: Bool { botIsThrowing || holdingBotVisit }
+    /// Hráč je na řadě a kamera má zapisovat. Jinak běží schovaná a jen si drží prázdný terč.
+    private func cameraWatching(_ game: Match) -> Bool {
+        surface == .camera && !isHoldingVisit && !showingBotBoard && legCeremony == nil
+            && game.legWinner == nil && !game.needsBullOff
+    }
     private func stripDarts(for game: Match) -> [Dart] {
         if isHoldingVisit { return holdDarts }
         if link.isRemote(game.active) { return game.currentDarts }
@@ -560,6 +565,27 @@ struct MatchView: View {
                        let human = game.players.indices.first(where: { game.players[$0].botLevel == nil && !game.isGhost($0) }) {
                         ghostRaceStrip(human: shown.average(for: human), ghost: ghostAvg)
                     }
+                }
+                ZStack(alignment: .top) {
+                // Kamera běží celý zápas, mezi koly je jen schovaná. Kdyby se s každým kolem vypínala, startovala by
+                // přes vteřinu a první šipka hozená hned, jak hráč přijde na řadu, by se nezapsala.
+                if surface == .camera {
+                    let watching = cameraWatching(game)
+                    CameraScoreView(
+                        calibration: store.boardCalibration,
+                        dartCount: game.currentDarts.count,
+                        marks: cameraHits.count == game.currentDarts.count ? cameraMarks : [],
+                        request: $cameraRequest,
+                        onDart: { recordCameraHit($0) },
+                        onCorrect: !link.isOnline && cameraHits.count == game.currentDarts.count ? { correcting = $0 } : nil,
+                        zoomState: $cameraZoom,
+                        active: watching,
+                        offGame: game.needsBullOff
+                    )
+                    .padding(.top, 2)
+                    .opacity(watching ? 1 : 0)
+                    .allowsHitTesting(watching)
+                    .accessibilityHidden(!watching)
                 }
                 if game.needsBullOff && !isHoldingVisit {
                     bullOffCard(game)
@@ -590,15 +616,8 @@ struct MatchView: View {
                     } else if !isHoldingVisit && surface == .board {
                         boardInput(game)
                     } else if !isHoldingVisit && surface == .camera {
-                        CameraScoreView(
-                            calibration: store.boardCalibration,
-                            dartCount: game.currentDarts.count,
-                            marks: cameraHits.count == game.currentDarts.count ? cameraMarks : [],
-                            request: $cameraRequest,
-                            onDart: { recordCameraHit($0) },
-                            onCorrect: !link.isOnline && cameraHits.count == game.currentDarts.count ? { correcting = $0 } : nil,
-                            zoomState: $cameraZoom
-                        )
+                        // Obraz kamery leží pod tímhle (viz výš), tady po něm zbývá jen místo.
+                        Color.clear.frame(height: 1).allowsHitTesting(false)
                     } else {
                         dartGrid(game, shown: shown)
                             .allowsHitTesting(!isHoldingVisit)
@@ -607,6 +626,7 @@ struct MatchView: View {
                     // Kamera má nad obrazem vlastní řádek se stavem: menší mezera nechá obrazu víc místa.
                     .padding(.top, surface == .grid ? 8 : surface == .camera ? 2 : 14)
                     }
+                }
                 }
             }.padding(.horizontal, 16).padding(.vertical, surface == .grid ? 6 : 10).frame(maxWidth: 780)
         }
@@ -2656,7 +2676,7 @@ struct MatchView: View {
                             .accessibilityHint("Odečte zadaný součet kola")
                         } else if showVoiceModes {
                             voiceModeBottomToggle(game)
-                        } else if surface == .camera, !isHoldingVisit, let zoom = cameraZoom {
+                        } else if cameraWatching(game), let zoom = cameraZoom {
                             Spacer(minLength: 0)
                             CameraZoomControl(zoom: zoom) { cameraRequest = $0 ? .zoomIn : .zoomOut }
                         } else {

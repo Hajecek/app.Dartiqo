@@ -141,6 +141,23 @@ struct LiveMatchState: Encodable, Equatable {
         }
     }
 
+    /// Zápas, jak ho má web vidět těsně po dohraném kole: házející je ještě na řadě a všechny šipky kola má
+    /// rozhozené. Poslední šipka kolo v zápase rovnou uzavře, takže bez toho by ji web vůbec neukázal a hned
+    /// přepnul na soupeře. Telefon dohrané kolo taky chvíli drží, než ukáže dalšího hráče.
+    /// Nil, když mezi `previous` a `current` neleží právě jedno dohrané kolo, které má co ukázat.
+    static func held(previous: Match, current: Match) -> Match? {
+        guard previous.id == current.id, current.visits.count == previous.visits.count + 1,
+              let visit = current.visits.last, visit.player == previous.active, visit.leg == previous.leg,
+              previous.visits.last?.id == current.visits.dropLast().last?.id,
+              !visit.darts.isEmpty, visit.enteredAsTotal != true,
+              // Vyhraný leg a konec zápasu mají na webu vlastní ceremonii, ta poslední hod ukáže sama.
+              !previous.finished, previous.legWinner == nil, !current.finished, current.legWinner == nil,
+              current.currentDarts.isEmpty else { return nil }
+        var held = previous
+        held.pendingDarts = visit.darts
+        return held
+    }
+
     /// Číslo setu u každého legu. Stejná logika jako historie hodů v aplikaci.
     private static func setByLeg(in match: Match) -> [Int: Int] {
         guard match.config.playsSets else {
@@ -188,6 +205,16 @@ struct LiveMatchState: Encodable, Equatable {
     private unowned let account: DartiqoAccount
     private var sentID: UUID?
     private var sentState: LiveMatchState?
+    /// Zápas z minulého volání. Podle něj se pozná, že právě skončilo kolo.
+    private var lastMatch: Match?
+    /// Dohrané kolo, které web ještě ukazuje: zápas těsně před jeho koncem a kolik kol má zápas po něm.
+    private var holding: (match: Match, visits: Int)?
+    private var release: Task<Void, Never>?
+    /// Poslední podklady pro stav. Až držení skončí, pošle se podle nich skutečný stav.
+    private var latest: (match: Match, photos: [String?], ownerID: UUID?, paused: Bool, played: Int, running: Bool)?
+
+    /// Jak dlouho web ukazuje dohrané kolo, než přepne na dalšího hráče. Další hod ho ukončí dřív.
+    static let visitHold = 2.0
     private var lastSeq: [UUID: Int] = [:]
     private var queue: [Job] = []
     private var sending = false
@@ -207,6 +234,7 @@ struct LiveMatchState: Encodable, Equatable {
             sentID = nil
             sentState = nil
             queue.removeAll()
+            forget()
             return
         }
         // Vypnutý přenos se pro web chová jako ukončený zápas
@@ -220,17 +248,61 @@ struct LiveMatchState: Encodable, Equatable {
         guard let match else {
             sentID = nil
             sentState = nil
+            forget()
             return
         }
         let urls = match.players.indices.map { index -> String? in
             let data = photos.indices.contains(index) ? photos[index] : nil
             return thumb(match.players[index].id, data)
         }
-        let state = LiveMatchState(match: match, photos: urls, ownerID: ownerID, paused: paused, played: played, running: running)
+        let before = lastMatch
+        lastMatch = match
+        latest = (match, urls, ownerID, paused, played, running)
+        if let before, let held = LiveMatchState.held(previous: before, current: match) {
+            // Kolo právě skončilo: web ho chvíli uvidí celé, teprve pak dalšího hráče.
+            holding = (held, match.visits.count)
+            release?.cancel()
+            release = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.visitHold))
+                guard !Task.isCancelled else { return }
+                self?.endHold()
+            }
+        } else if let held = holding, held.match.id != match.id || match.visits.count != held.visits
+                    || !match.currentDarts.isEmpty || match.finished || match.legWinner != nil {
+            // Hra šla dál (další hod, vrácení, konec legu): web už na nic nečeká.
+            holding = nil
+            release?.cancel()
+            release = nil
+        }
+        let shown = holding?.match ?? match
+        let state = LiveMatchState(match: shown, photos: urls, ownerID: ownerID, paused: paused, played: played, running: running)
         guard match.id != sentID || state != sentState else { return }
         sentID = match.id
         sentState = state
         enqueue(Job(id: match.id, state: state))
+    }
+
+    /// Držení dohraného kola skončilo: web dostane skutečný stav s dalším hráčem na řadě.
+    private func endHold() {
+        release = nil
+        guard holding != nil else { return }
+        holding = nil
+        guard account.isSignedIn, account.liveSharing, let latest, latest.match.id == sentID else { return }
+        let state = LiveMatchState(
+            match: latest.match, photos: latest.photos, ownerID: latest.ownerID,
+            paused: latest.paused, played: latest.played, running: latest.running
+        )
+        guard state != sentState else { return }
+        sentState = state
+        enqueue(Job(id: latest.match.id, state: state))
+    }
+
+    private func forget() {
+        lastMatch = nil
+        latest = nil
+        holding = nil
+        release?.cancel()
+        release = nil
     }
 
     private func enqueue(_ job: Job) {

@@ -37,8 +37,11 @@ final class CameraSession: NSObject, ObservableObject {
             DartTipModel.shared.prepare()
             BoardPointModel.shared.prepare()
         }
-        relay.deliver = { [weak self] packet in
-            Task { @MainActor in self?.onPacket?(packet) }
+        relay.deliver = { [weak self] packet, done in
+            Task { @MainActor in
+                self?.onPacket?(packet)
+                done()
+            }
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
@@ -214,7 +217,9 @@ nonisolated struct SnapshotBox: @unchecked Sendable {
 nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "dartiqo.camera.frames", qos: .userInitiated)
     let analyzer = BoardFrameAnalyzer()
-    var deliver: ((VisionPacket) -> Void)?
+    /// Předá snímek obrazovce. `done` zavolá, až ho obrazovka zpracuje: do té doby se další snímek nebere,
+    /// takže se snímky nehromadí, ani když zpracování nestíhá.
+    var deliver: ((VisionPacket, @escaping @Sendable () -> Void) -> Void)?
     private let lock = NSLock()
     private var preview = CGSize.zero
     private var mode = VisionMode.calibrate
@@ -227,6 +232,10 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
     private var snapshotWaiters: [(SnapshotBox) -> Void] = []
     private var busy = false
     private var last = CFAbsoluteTime(0)
+
+    /// Nejkratší odstup zpracovaných snímků. Při hlídání šipek je poloviční (asi 15 snímků za vteřinu):
+    /// šipka se zapíše po čtyřech snímcích na místě, takže odstup snímků rozhoduje o tom, jak dlouho to trvá.
+    static func gap(for mode: VisionMode) -> CFAbsoluteTime { mode == .score ? 0.06 : 0.12 }
 
     func setWindow(_ window: CGRect?) {
         lock.lock(); self.window = window; lock.unlock()
@@ -261,7 +270,7 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
         }
         let now = CFAbsoluteTimeGetCurrent()
         lock.lock()
-        if busy || now - last < 0.12 { lock.unlock(); return }
+        if busy || now - last < Self.gap(for: mode) { lock.unlock(); return }
         busy = true
         last = now
         let preview = preview
@@ -277,8 +286,13 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
         analyzer.useAnchor(anchor, zoom: anchorZoom, version: anchorVersion)
         let zoom = device.map { Double($0.videoZoomFactor) } ?? 1
         let packet = analyzer.makePacket(buffer, preview: preview, mode: mode, window: window, zoom: zoom)
-        deliver?(packet)
-        lock.lock(); busy = false; lock.unlock()
+        guard let deliver else {
+            lock.lock(); busy = false; lock.unlock(); return
+        }
+        deliver(packet) { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); self.busy = false; self.lock.unlock()
+        }
     }
 }
 

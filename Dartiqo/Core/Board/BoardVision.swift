@@ -764,6 +764,7 @@ enum DartBlobs {
 /// Prázdný terč si vezme až po klidném obrazu. Nová šipka je rozdíl proti němu a musí chvíli držet na místě.
 /// Po každé zapsané šipce si vezme nový obraz i s ní, takže další šipka těsně vedle se nesleje s předchozí.
 /// Velká změna (ruka, vytahování šipek, člověk před terčem) se nepočítá. Po ní si vezme nový prázdný terč.
+/// Prázdný terč si drží i ve chvíli, kdy hráč na řadě není (`watching` false), takže je na jeho první šipku připravený.
 /// Všechny body jsou v mřížce jasu (0…1).
 struct DartWatch {
     private(set) var phaseIsSettling = true
@@ -785,6 +786,9 @@ struct DartWatch {
     /// Buňky zapsaných šipek (rozšířené o okolí), po jedné na šipku v `known`. Pohnutá letka nebo dřík
     /// staré šipky se v nich objeví znovu a nesmí se zapsat jako nová šipka.
     private var footprints: [Set<Int>] = []
+    /// Stopy šipek z minulého kola, dokud je nikdo nevytáhl. Do kola se už nepočítají, v terči ale zůstávají:
+    /// letka, která se ještě dohoupává, nebo šipka vytažená bez velkého pohybu v obraze není nová šipka.
+    private var leftovers: [Set<Int>] = []
     /// Buňky skvrny šipky, která čeká na zápis.
     private(set) var latchedMembers: [Int] = []
     /// Směr od letky k hrotu u poslední zapsané šipky, když ho jistě určil tvar (buňky mřížky). Podle něj se učí, jak šipky visí.
@@ -849,6 +853,19 @@ struct DartWatch {
         phaseIsSettling = true
     }
 
+    /// Kolo skončilo. Jeho šipky se do dalšího nepočítají a prázdný terč se vezme znovu i s nimi, takže další
+    /// kolo začíná s čistým terčem, i když v něm ještě vězí. Jejich stopy platí, dokud je někdo nevytáhne.
+    mutating func endVisit() {
+        // Kamera v tomhle kole nic nezapsala: prázdný terč pořád platí. Brát ho znovu by jen spolklo šipku,
+        // kterou hráč hodil o chvilku dřív, než přišel na řadu.
+        guard !known.isEmpty || latched != nil else {
+            pending.removeAll()
+            return
+        }
+        leftovers = Array((leftovers + footprints.filter { !$0.isEmpty }).suffix(9))
+        undo(steps: known.count)
+    }
+
     /// Zapíše čekající šipku. `tip` je přesnější poloha hrotu, když ji našla síť; jinak platí odhad z tvaru.
     mutating func confirm(at tip: NormPoint? = nil) {
         if let latched {
@@ -897,6 +914,7 @@ struct DartWatch {
         toward: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil,
         hiddenTip: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil,
         map: [Double]? = nil,
+        watching: Bool = true,
         accept: (NormPoint) -> Bool
     ) -> NormPoint? {
         guard width > 1, height > 1, luma.count == width * height else { return nil }
@@ -908,9 +926,11 @@ struct DartWatch {
             pending.removeAll()
             // Šipky v terči trčí nad deskou: po posunu kamery leží v mřížce jinde, staré stopy neplatí.
             footprints = known.map { _ in [] }
+            leftovers = []
         }
         let region = region.flatMap { $0.count == luma.count ? $0 : nil }
         if width != gridWidth || height != gridHeight {
+            // Jiná mřížka: staré stopy (i ty z minulého kola) v ní neplatí.
             let kept = known, keptShapes = shapes, serial = referenceSerial
             self = DartWatch()
             known = kept
@@ -950,6 +970,7 @@ struct DartWatch {
                 disturbed = false
                 rebaseline = false
                 pending.removeAll()
+                leftovers = []
                 return nil
             }
             disturbed = true
@@ -962,6 +983,8 @@ struct DartWatch {
             adopt(luma, map: map)
             disturbed = false
             pending.removeAll()
+            // Před terčem někdo byl, nejspíš šipky vytahoval: jejich stopy už neplatí.
+            leftovers = []
             return nil
         }
         if rebaseline {
@@ -969,6 +992,12 @@ struct DartWatch {
             guard calm >= Self.settleAfterDart else { return nil }
             adopt(luma, map: map)
             rebaseline = false
+            pending.removeAll()
+            return nil
+        }
+        // Hráč není na řadě: prázdný terč se drží dál, šipky se nehledají. Šipka hozená dřív v terči zůstane
+        // jako rozdíl proti prázdnému terči a zapíše se, jakmile se hlídat začne.
+        guard watching else {
             pending.removeAll()
             return nil
         }
@@ -1019,8 +1048,9 @@ struct DartWatch {
     /// Skvrna leží většinou na místě už zapsané šipky: pohnutá letka nebo dřík, ne nová šipka.
     /// Nová šipka těsně vedle staré má vlastní hrot a tělo mimo její stopu.
     private func restsOnScoredDart(_ members: [Int]) -> Bool {
-        guard !members.isEmpty, footprints.contains(where: { !$0.isEmpty }) else { return false }
-        let inside = members.filter { cell in footprints.contains { $0.contains(cell) } }.count
+        let prints = footprints + leftovers
+        guard !members.isEmpty, prints.contains(where: { !$0.isEmpty }) else { return false }
+        let inside = members.filter { cell in prints.contains { $0.contains(cell) } }.count
         return Double(inside) >= Double(members.count) * 0.85
     }
 
