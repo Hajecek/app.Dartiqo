@@ -108,7 +108,20 @@ struct ThrowSlotTile: View {
     }
 
     /// Volný slot jako nabídka: šipka mimo terč, nebo šipka v terči, kterou kamera nezapsala.
+    /// S `onOpen` místo nabídky otevře okno, kde se pole vybere celé.
+    @ViewBuilder
     private func manualMenu<Face: View>(_ manual: ManualThrow, @ViewBuilder face: () -> Face) -> some View {
+        if let onOpen = manual.onOpen {
+            Button(action: onOpen) { face().contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityHint("Doplnit hod ručně")
+        } else {
+            menu(manual, face: face)
+        }
+    }
+
+    private func menu<Face: View>(_ manual: ManualThrow, @ViewBuilder face: () -> Face) -> some View {
         Menu {
             Button(action: manual.onMiss) { Label("Mimo terč", systemImage: "xmark.circle") }
             if let onMark = manual.onMark {
@@ -175,6 +188,8 @@ struct ManualThrow {
     var onMiss: () -> Void
     /// Šipka v terči je, hráč označí její hrot na fotce. Nil = fotka není k dispozici.
     var onMark: (() -> Void)?
+    /// Otevře okno doplnění hodu (S, D, T a čísla). Nil = jen krátká nabídka výš.
+    var onOpen: (() -> Void)? = nil
 }
 
 /// Způsob zápisu šipek — sdílený zápasem i tréninkem.
@@ -666,24 +681,34 @@ struct StableManualScorePad: View, Equatable {
 /// Oprava jedné šipky. Stejná plocha jako zápis v zápase: sklo a ta samá klávesnice.
 /// Nad klávesnicí nabídne nejpravděpodobnější opravy: u hodu z kamery nebo z dotykového terče pole hned
 /// vedle místa dopadu, u hodu z klávesnice sousedy zapsaného pole.
+/// Bez `dart` hod doplňuje: slot byl prázdný a vybírá se celé pole.
 struct DartEditSheet: View {
     var index: Int
-    var dart: Dart
+    var dart: Dart?
     /// Stejná sada jako při zápisu. `nil` nechá celou klávesnici.
     var numbers: [Int]? = nil
+    /// Doporučené opravy. `nil` = sousedé zapsaného pole.
+    var suggested: [Dart]? = nil
     var onPick: (Dart) -> Void
+    /// Hod jde označit na fotce terče.
+    var onMark: (() -> Void)? = nil
     var onCancel: () -> Void
     @State private var multiplier: Int
 
     private static let canvas = Color(red: 0.055, green: 0.10, blue: 0.08)
 
-    init(index: Int, dart: Dart, numbers: [Int]? = nil, onPick: @escaping (Dart) -> Void, onCancel: @escaping () -> Void) {
+    init(
+        index: Int, dart: Dart?, numbers: [Int]? = nil, suggested: [Dart]? = nil,
+        onPick: @escaping (Dart) -> Void, onMark: (() -> Void)? = nil, onCancel: @escaping () -> Void
+    ) {
         self.index = index
         self.dart = dart
         self.numbers = numbers
+        self.suggested = suggested
         self.onPick = onPick
+        self.onMark = onMark
         self.onCancel = onCancel
-        _multiplier = State(initialValue: Self.startingMultiplier(for: dart))
+        _multiplier = State(initialValue: dart.map(Self.startingMultiplier) ?? 1)
     }
 
     var body: some View {
@@ -718,7 +743,24 @@ struct DartEditSheet: View {
             if !presets.isEmpty {
                 DartFixChips(presets: presets, offersMiss: false, onPick: onPick)
             }
-            ManualScorePad(multiplier: $multiplier, focus: dart.segment == 0 ? nil : dart.segment, numbers: numbers, onHit: onPick)
+            if let onMark {
+                Button(action: onMark) {
+                    Label("Označit na fotce", systemImage: "scope")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .accessibilityHint("Ukáže fotku terče, na ní se označí hrot")
+            }
+            ManualScorePad(
+                multiplier: $multiplier,
+                focus: dart.flatMap { $0.segment == 0 ? nil : $0.segment },
+                numbers: numbers,
+                onHit: onPick
+            )
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -734,13 +776,16 @@ struct DartEditSheet: View {
     }
 
     private var bedName: String {
+        guard let dart else { return "Doplnit hod" }
         if dart.segment == 0 { return "Mimo" }
         return dart.label
     }
 
     /// Pole nejblíž místu dopadu. Hod z klávesnice nebo hlasem místo nemá, tam jsou to sousedé zapsaného pole.
     private var presets: [Dart] {
-        BoardGeometry.likelyFixes(for: dart, segments: numbers)
+        if let suggested { return suggested }
+        guard let dart else { return [] }
+        return BoardGeometry.likelyFixes(for: dart, segments: numbers)
     }
 
     private static func startingMultiplier(for dart: Dart) -> Int {

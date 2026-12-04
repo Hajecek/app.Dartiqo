@@ -99,36 +99,41 @@ nonisolated final class DartTipModel: @unchecked Sendable {
 
 /// Narovnaný obraz terče před šipkou, proti kterému síť hledá, co přibylo. Patří k prázdnému terči,
 /// který si drží `DartWatch` (`referenceSerial`): bere se ze stejného snímku kamery.
+/// Drží i pár starších: `DartWatch` se po vytahování šipek vrací k prázdnému terči ze začátku kola.
 ///
 /// Narovnání trvá pár milisekund a dělá se mimo hlavní vlákno. Kdo se na obraz zeptá dřív, počká na něj.
 nonisolated final class BoardReference: @unchecked Sendable {
     private let lock = NSLock()
-    private var serial = -1
-    private var image: CVPixelBuffer?
+    private var images: [(serial: Int, image: CVPixelBuffer?)] = []
+    /// Prázdné terče, ke kterým se obraz už chystá nebo je hotový. Jen z hlavního vlákna.
+    private var asked: [Int] = []
+    /// Kolik obrazů zůstává (jeden má asi 250 kB).
+    static let kept = 6
 
-    /// Pořadové číslo prázdného terče, ke kterému se obraz naposledy začal chystat.
-    private(set) var requested = -1
+    /// Obraz k prázdnému terči `serial` se už chystá nebo je hotový.
+    func isRequested(_ serial: Int) -> Bool {
+        asked.contains(serial)
+    }
 
     /// Zapíše, že se obraz k prázdnému terči `serial` začíná chystat. Volat z hlavního vlákna.
     func request(_ serial: Int) {
-        requested = serial
+        asked = Array((asked.filter { $0 != serial } + [serial]).suffix(Self.kept))
     }
 
     /// Narovná terč ze snímku kamery a uloží ho k prázdnému terči `serial`.
     func render(_ frame: CVPixelBuffer, camera: [Double], serial: Int) {
+        let image = BoardImage.pixelBuffer(from: frame, camera: camera)
         lock.lock()
         defer { lock.unlock() }
-        // Starší snímek dorazil až po novějším: novější platí.
-        guard serial > self.serial else { return }
-        self.serial = serial
-        image = BoardImage.pixelBuffer(from: frame, camera: camera)
+        guard !images.contains(where: { $0.serial == serial }) else { return }
+        images = Array((images + [(serial, image)]).suffix(Self.kept))
     }
 
-    /// Obraz terče k prázdnému terči `serial`. Nil, když patří k jinému nebo se nepovedl.
+    /// Obraz terče k prázdnému terči `serial`. Nil, když už se nedrží nebo se nepovedl.
     func image(for serial: Int) -> CVPixelBuffer? {
         lock.lock()
         defer { lock.unlock() }
-        return serial == self.serial ? image : nil
+        return images.last { $0.serial == serial }?.image
     }
 }
 

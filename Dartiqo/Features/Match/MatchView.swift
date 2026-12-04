@@ -70,6 +70,9 @@ struct MatchView: View {
     @State private var isHoldingVisit = false
     /// Zruší čekání na dalšího hráče, když se kolo vrátí nebo začne nové.
     @State private var holdGeneration = 0
+    /// Hráč se tlačítkem Zpět vrátil do dohraného kola: všechny jeho šipky zůstávají vidět a tah nepřeskočí,
+    /// dokud hráč nedá Pokračovat. Další Zpět maže šipky od poslední.
+    @State private var reopenedVisit = false
     @State private var holdSurface: ScoringSurface = .grid
     @State private var holdPlayer: Int?
     @State private var legCeremony: LegCeremony?
@@ -97,6 +100,10 @@ struct MatchView: View {
     @State private var cameraRequest: CameraRequest?
     /// Index šipky v aktuálním kole, kterou hráč upravuje.
     @State private var editingDart: Int?
+    /// Slot, do kterého hráč doplňuje hod, který kamera nezapsala.
+    @State private var addingDart: Int?
+    /// Z okna opravy se jde na fotku: otevře se, až okno zmizí.
+    @State private var photoAfterEdit: Int?
     /// Pauza kola se při otevření opravy zastaví a po zavření bez změny zase naváže.
     @State private var pausedHoldForEdit = false
     @State private var decidingLeg = false
@@ -152,7 +159,12 @@ struct MatchView: View {
                 if let message { error = message }
             }
             .onChange(of: isHoldingVisit) { _, holding in
-                if holding { voice.stop() } else { applyRemote() }
+                if holding {
+                    voice.stop()
+                } else {
+                    reopenedVisit = false
+                    applyRemote()
+                }
             }
             .onChange(of: link.remoteToken) { _, _ in applyRemote() }
             .onChange(of: legCeremony == nil) { _, idle in if idle { applyRemote() } }
@@ -207,6 +219,8 @@ struct MatchView: View {
         ceremonyLeaving = false
         ceremonyDismissing = false
         editingDart = nil
+        addingDart = nil
+        photoAfterEdit = nil
         correcting = nil
         cameraHits = []
         sumText = ""
@@ -348,7 +362,7 @@ struct MatchView: View {
     }
     /// Průběh má vlastní sheet, ať se oprava neotevře pod ním.
     private var dartEditPresented: Binding<Bool> {
-        Binding(get: { editingDart != nil && !showProgress }, set: { if !$0 { editingDart = nil } })
+        Binding(get: { (editingDart != nil || addingDart != nil) && !showProgress }, set: { if !$0 { editingDart = nil; addingDart = nil } })
     }
     private var progressDartEditPresented: Binding<Bool> {
         Binding(get: { editingDart != nil && showProgress }, set: { if !$0 { editingDart = nil } })
@@ -389,14 +403,44 @@ struct MatchView: View {
         if let editingDart, let game = activeMatch {
             let darts = isHoldingVisit ? holdDarts : game.currentDarts
             if darts.indices.contains(editingDart) {
+                // Hod z kamery: doporučí pole nejblíž místu dopadu a jde i na fotku.
+                let hit = cameraWrote(darts) && cameraHits.indices.contains(editingDart) ? cameraHits[editingDart] : nil
+                let tip = hit?.tip ?? hit?.shot?.found?.board
                 DartEditSheet(
                     index: editingDart,
                     dart: darts[editingDart],
                     numbers: scorePadNumbers(game),
-                    onPick: { replaceThrownDart(at: editingDart, with: $0) },
+                    suggested: hit.map { BoardGeometry.likelyFixes(for: $0.dart, landed: tip.map { (x: $0.x, y: $0.y) }) },
+                    onPick: { dart in
+                        if hit != nil {
+                            self.editingDart = nil
+                            correctCameraHit(editingDart, to: dart)
+                        } else {
+                            replaceThrownDart(at: editingDart, with: dart)
+                        }
+                    },
+                    onMark: hit?.shot != nil && !link.isOnline ? {
+                        photoAfterEdit = editingDart
+                        self.editingDart = nil
+                    } : nil,
                     onCancel: { self.editingDart = nil }
                 )
             }
+        } else if let addingDart, let game = activeMatch {
+            DartEditSheet(
+                index: addingDart,
+                dart: nil,
+                numbers: scorePadNumbers(game),
+                onPick: { dart in
+                    self.addingDart = nil
+                    cameraRequest = dart.segment == 0 ? .miss : .dart(dart)
+                },
+                onMark: CameraScoreView.canMarkOnPhoto ? {
+                    self.addingDart = nil
+                    cameraRequest = .mark
+                } : nil,
+                onCancel: { self.addingDart = nil }
+            )
         }
     }
     /// Člověk může přepsat šipku, dokud je kolo ještě na obrazovce. Bot, duch a součet kola ne.
@@ -418,6 +462,13 @@ struct MatchView: View {
         editingDart = index
     }
     private func resumeHoldAfterDartEdit() {
+        if let photo = photoAfterEdit {
+            // Hold dál stojí: rozběhne se, až se zavře fotka.
+            photoAfterEdit = nil
+            pausedHoldForEdit = false
+            correcting = photo
+            return
+        }
         guard pausedHoldForEdit else { return }
         pausedHoldForEdit = false
         guard isHoldingVisit else { return }
@@ -534,7 +585,8 @@ struct MatchView: View {
         return game.players[player].botLevel != nil || game.isGhost(player) || link.isRemote(player)
     }
     private var showingBotBoard: Bool { botIsThrowing || holdingBotVisit }
-    /// Hráč je na řadě a kamera má zapisovat. Jinak běží schovaná a jen si drží prázdný terč.
+    /// Hráč je na řadě a kamera zapisuje. Jinak (hází bot, ukazuje se dohrané kolo) zůstává vidět, hlídá terč
+    /// a šipky hozené mezitím zapíše, jakmile hráč přijde na řadu.
     private func cameraWatching(_ game: Match) -> Bool {
         surface == .camera && !isHoldingVisit && !showingBotBoard && legCeremony == nil
             && game.legWinner == nil && !game.needsBullOff
@@ -567,25 +619,29 @@ struct MatchView: View {
                     }
                 }
                 ZStack(alignment: .top) {
-                // Kamera běží celý zápas, mezi koly je jen schovaná. Kdyby se s každým kolem vypínala, startovala by
-                // přes vteřinu a první šipka hozená hned, jak hráč přijde na řadu, by se nezapsala.
+                // Kamera běží a je vidět celý zápas, i když hází bot: hráč může házet kdykoli a šipka se zapíše,
+                // jakmile přijde na řadu. Kdyby se s každým kolem vypínala, startovala by přes vteřinu.
                 if surface == .camera {
                     let watching = cameraWatching(game)
+                    let visible = !(game.needsBullOff && !isHoldingVisit) && !(game.legWinner != nil && !isHoldingVisit && legCeremony == nil)
+                    // Značky jen u hráčova kola. Hody bota jsou v řádku nahoře.
+                    let ownDarts = showingBotBoard ? -1 : (isHoldingVisit ? holdDarts.count : game.currentDarts.count)
+                    let ownMarks = cameraHits.count == ownDarts
                     CameraScoreView(
                         calibration: store.boardCalibration,
                         dartCount: game.currentDarts.count,
-                        marks: cameraHits.count == game.currentDarts.count ? cameraMarks : [],
+                        marks: ownMarks ? cameraMarks : [],
                         request: $cameraRequest,
                         onDart: { recordCameraHit($0) },
-                        onCorrect: !link.isOnline && cameraHits.count == game.currentDarts.count ? { correcting = $0 } : nil,
+                        onCorrect: !link.isOnline && ownMarks && legCeremony == nil ? { correcting = $0 } : nil,
                         zoomState: $cameraZoom,
                         active: watching,
                         offGame: game.needsBullOff
                     )
                     .padding(.top, 2)
-                    .opacity(watching ? 1 : 0)
-                    .allowsHitTesting(watching)
-                    .accessibilityHidden(!watching)
+                    .opacity(visible ? 1 : 0)
+                    .allowsHitTesting(visible)
+                    .accessibilityHidden(!visible)
                 }
                 if game.needsBullOff && !isHoldingVisit {
                     bullOffCard(game)
@@ -593,7 +649,10 @@ struct MatchView: View {
                     // Ceremony overlay handles continuation; keep a quiet placeholder underneath.
                     Color.clear.frame(height: 1)
                 } else {
-                    if showingBotBoard {
+                    if showingBotBoard && surface == .camera {
+                        // Kamera zůstává vidět, hody bota ukazuje řádek nahoře.
+                        Color.clear.frame(height: 1).allowsHitTesting(false)
+                    } else if showingBotBoard {
                         let darts = stripDarts(for: game)
                         let playerIndex = holdPlayer ?? game.active
                         let name = game.players.indices.contains(playerIndex) ? game.players[playerIndex].name : game.currentPlayer.name
@@ -608,7 +667,8 @@ struct MatchView: View {
                         voiceInput(game)
                     } else if isHoldingVisit && !keepsNumberPad {
                         // Součet i terč: čísla nechávají mřížku na místě, ať se layout při třetí šipce nesloží.
-                        if holdSurface != .total {
+                        // Kolo z kamery zůstává v obraze kamery i se značkami.
+                        if holdSurface != .total && !(holdSurface == .camera && surface == .camera) {
                             frozenHumanSurface(game)
                         }
                     } else if !isHoldingVisit && surface == .total && canUseTotal(game) {
@@ -701,7 +761,11 @@ struct MatchView: View {
               let calibration = store.boardCalibration, calibration.isCalibrated, calibration.isCameraMapped else { return nil }
         return ManualThrow(
             onMiss: { cameraRequest = .miss },
-            onMark: CameraScoreView.canMarkOnPhoto ? { cameraRequest = .mark } : nil
+            onMark: CameraScoreView.canMarkOnPhoto ? { cameraRequest = .mark } : nil,
+            onOpen: {
+                store.selectionHaptic()
+                addingDart = game.currentDarts.count
+            }
         )
     }
 
@@ -710,19 +774,15 @@ struct MatchView: View {
         !darts.isEmpty && cameraHits.count == darts.count
     }
 
-    /// Oprava zapsané šipky ze slotu. Hod z kamery se opravuje na fotce, ostatní na číselníku.
+    /// Oprava zapsané šipky ze slotu: doporučená pole a číselník S, D, T. Hod z kamery jde opravit i na fotce.
     /// Slot mohl mezitím zestárnout (krok zpět těsně před klepnutím), proto se ptá na kolo, jak je teď:
     /// oprava hodu, který už neplatí, by otevřela prázdné okno.
     private func editThrownDart(_ index: Int) {
         guard let game = activeMatch else { return }
         let darts = isHoldingVisit ? holdDarts : game.currentDarts
         guard darts.indices.contains(index) else { return }
-        guard cameraWrote(darts) else {
-            beginDartEdit(index)
-            return
-        }
-        store.selectionHaptic()
-        correcting = index
+        // Každý zapsaný hod, i z kamery, se opravuje ve stejném okně. Fotka je v něm o tlačítko dál.
+        beginDartEdit(index)
     }
 
     /// Oprava hodu z kamery. Nahoře pole nejblíž místu dopadu, pod nimi fotka s křížkem. Když k hodu
@@ -751,6 +811,9 @@ struct MatchView: View {
     /// Oprava přepíše hod v zápase a uloží se jako učební vzorek. `tip` je hrot na desce, když ho hráč
     /// označil na fotce, a `chosen` říká, že pole k němu vybral sám (pole od mapy nesedělo).
     private func correctCameraHit(_ index: Int, to dart: Dart, tip: SIMD2<Double>? = nil, chosen: Bool = true) {
+        // Oprava v kole, do kterého se hráč vrátil: kolo zůstane stát, dokud nedá Pokračovat.
+        let pinned = reopenedVisit
+        defer { if pinned && isHoldingVisit { holdGeneration += 1; reopenedVisit = true } }
         guard legCeremony == nil, var game = activeMatch, cameraHits.indices.contains(index) else { return }
         let darts = isHoldingVisit ? holdDarts : game.currentDarts
         guard darts.count == cameraHits.count, darts.indices.contains(index) else { return }
@@ -791,6 +854,9 @@ struct MatchView: View {
 
     /// Přepíše jednu šipku a zbytek kola zahraje znovu, ať sedí přehoz i zavření.
     private func replaceThrownDart(at index: Int, with dart: Dart) {
+        // Oprava v kole, do kterého se hráč vrátil: kolo zůstane stát, dokud nedá Pokračovat.
+        let pinned = reopenedVisit
+        defer { if pinned && isHoldingVisit { holdGeneration += 1; reopenedVisit = true } }
         guard legCeremony == nil, var game = activeMatch else {
             editingDart = nil
             return
@@ -2656,10 +2722,21 @@ struct MatchView: View {
                         .glassEffect(.regular.interactive(), in: Capsule())
                         .disabled(!canUndo)
                         .opacity(canUndo ? 1 : 0.45)
-                        .accessibilityHint("Vrátí poslední šipku, včetně hodů bota")
+                        .accessibilityHint(reopenedVisit ? "Smaže poslední šipku kola" : "Vrátí poslední šipku, včetně hodů bota")
                         }
 
-                        if showTotalConfirm {
+                        if reopenedVisit && isHoldingVisit {
+                            Button { continueReopenedVisit() } label: {
+                                Label("Pokračovat", systemImage: "arrow.right")
+                                    .font(.headline)
+                                    .foregroundStyle(Theme.onAccent)
+                                    .frame(maxWidth: .infinity, minHeight: 52)
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .glassEffect(.regular.tint(MatchColors.finish).interactive(), in: Capsule())
+                            .accessibilityHint("Nechá kolo, jak je, a na řadu přijde další hráč")
+                        } else if showTotalConfirm {
                             Button { resolveTotal(game) } label: {
                                 Label(sumText.isEmpty ? "Potvrdit" : "Potvrdit \(sumText)", systemImage: "checkmark")
                                     .font(.headline)
@@ -2676,7 +2753,7 @@ struct MatchView: View {
                             .accessibilityHint("Odečte zadaný součet kola")
                         } else if showVoiceModes {
                             voiceModeBottomToggle(game)
-                        } else if cameraWatching(game), let zoom = cameraZoom {
+                        } else if surface == .camera, !game.needsBullOff, let zoom = cameraZoom {
                             Spacer(minLength: 0)
                             CameraZoomControl(zoom: zoom) { cameraRequest = $0 ? .zoomIn : .zoomOut }
                         } else {
@@ -3212,11 +3289,14 @@ struct MatchView: View {
     private func undo() {
         guard !link.isOnline, legCeremony == nil, var game = activeMatch else { return }
         store.tapHaptic(.soft)
+        // První Zpět po dohraném kole se do něj jen vrátí, i s poslední šipkou. Mazat začne až další.
+        if reopenVisit(game) { return }
         if isHoldingVisit {
             holdGeneration += 1
             isHoldingVisit = false
             holdPlayer = nil
             oneEightyFlash = nil
+            reopenedVisit = false
         }
         game.undoLastInput()
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) { activeMatch = game }
@@ -3227,11 +3307,52 @@ struct MatchView: View {
         holdDarts = game.currentPlayer.botLevel != nil || game.isGhostTurn || !game.currentDarts.isEmpty ? game.currentDarts : []
         if !game.currentDarts.isEmpty && surface == .total { surface = .grid }
     }
+    /// Vrátí hráče do jeho právě dohraného kola: kolo zůstane na obrazovce se všemi šipkami a čeká na Pokračovat.
+    /// Jen u kola zapsaného po šipkách. Bot, duch, soupeř online a součet kola se vrací postaru, po šipce.
+    private func reopenVisit(_ game: Match) -> Bool {
+        guard !reopenedVisit, game.legWinner == nil, !game.finished, let visit = game.visits.last,
+              visit.enteredAsTotal != true, !visit.darts.isEmpty else { return false }
+        let player = visit.player
+        guard game.players.indices.contains(player), game.players[player].botLevel == nil,
+              !game.isGhost(player), !link.isRemote(player) else { return false }
+        if isHoldingVisit {
+            // Kolo je ještě vidět: jen se zastaví odpočet do dalšího tahu.
+            guard holdPlayer == player, holdDarts == visit.darts, holdSurface != .total else { return false }
+            holdGeneration += 1
+            pausedHoldForEdit = false
+            reopenedVisit = true
+            return true
+        }
+        // Další hráč už je na tahu, ale ještě nehodil: kolo se ukáže znovu, pokud Zpět opravdu vrací do něj.
+        guard game.currentDarts.isEmpty else { return false }
+        var probe = game
+        probe.undoLastInput()
+        guard probe.active == player, probe.currentDarts == Array(visit.darts.dropLast()) else { return false }
+        holdGeneration += 1
+        holdDarts = visit.darts
+        holdPlayer = player
+        holdSurface = surface == .total ? .grid : surface
+        oneEightyFlash = nil
+        var quiet = Transaction(animation: nil)
+        quiet.disablesAnimations = true
+        withTransaction(quiet) { isHoldingVisit = true }
+        reopenedVisit = true
+        revision = UUID()
+        return true
+    }
+    /// Hráč kolo po návratu nechal, jak je: tah jde dál.
+    private func continueReopenedVisit() {
+        guard reopenedVisit, isHoldingVisit else { return }
+        store.tapHaptic(.light)
+        reopenedVisit = false
+        finishVisitHold()
+    }
     /// Arm hold *before* publishing the advanced match so the UI never flashes the next player's surface.
     private func applyVisitHold(game: Match, darts: [Dart], player: Int, fromBot: Bool) {
         holdDarts = darts
         holdPlayer = player
         holdSurface = fromBot ? .board : surface
+        reopenedVisit = false
         let celebrate180 = game.visits.last.map {
             OneEightyCelebration.shouldPlay(credited: $0.credited, bust: $0.bust, reduceMotion: reduceMotion)
         } == true
@@ -3283,11 +3404,12 @@ struct MatchView: View {
             // Nejdřív vykresli tři šipky, teprve potom odpočítávej. Jinak pauza vyprší během záseku a tah skočí naslepo.
             await Task.yield()
             try? await Task.sleep(nanoseconds: UInt64(hold * 1_000_000_000))
-            guard generation == holdGeneration, isHoldingVisit, holdDarts == darts, correcting == nil, editingDart == nil else { return }
+            guard generation == holdGeneration, isHoldingVisit, !reopenedVisit, holdDarts == darts, correcting == nil, editingDart == nil else { return }
             finishVisitHold()
         }
     }
     @MainActor private func finishVisitHold() {
+        reopenedVisit = false
         if holdSurface == .camera { learnConfirmedHits() }
         guard let game = activeMatch else {
             isHoldingVisit = false

@@ -763,7 +763,9 @@ enum DartBlobs {
 
 /// Prázdný terč si vezme až po klidném obrazu. Nová šipka je rozdíl proti němu a musí chvíli držet na místě.
 /// Po každé zapsané šipce si vezme nový obraz i s ní, takže další šipka těsně vedle se nesleje s předchozí.
-/// Velká změna (ruka, vytahování šipek, člověk před terčem) se nepočítá. Po ní si vezme nový prázdný terč.
+/// Velká změna (ruka, vytahování šipek, člověk před terčem) se nepočítá. Po ní se vrátí k prázdnému terči
+/// ze začátku kola, pokud se od něj terč liší jen šipkami: šipka, kterou kamera přehlédla, se tak zapíše,
+/// jakmile hráč ostatní vytáhne. Jinak si vezme nový prázdný terč.
 /// Prázdný terč si drží i ve chvíli, kdy hráč na řadě není (`watching` false), takže je na jeho první šipku připravený.
 /// Všechny body jsou v mřížce jasu (0…1).
 struct DartWatch {
@@ -789,6 +791,9 @@ struct DartWatch {
     /// Stopy šipek z minulého kola, dokud je nikdo nevytáhl. Do kola se už nepočítají, v terči ale zůstávají:
     /// letka, která se ještě dohoupává, nebo šipka vytažená bez velkého pohybu v obraze není nová šipka.
     private var leftovers: [Set<Int>] = []
+    /// Prázdný terč ze začátku kola, než do něj přibyla první šipka. Po vytahování šipek se terč porovná
+    /// s ním: šipka, kterou kamera přehlédla (dopadla, když se zrovna bral nový terč), je proti němu vidět.
+    private var clean: (luma: [UInt8], map: [Double]?, serial: Int)?
     /// Buňky skvrny šipky, která čeká na zápis.
     private(set) var latchedMembers: [Int] = []
     /// Směr od letky k hrotu u poslední zapsané šipky, když ho jistě určil tvar (buňky mřížky). Podle něj se učí, jak šipky visí.
@@ -833,6 +838,25 @@ struct DartWatch {
         reference = luma
         referenceMap = map
         referenceSerial += 1
+        if known.isEmpty && latched == nil { clean = (luma, map, referenceSerial) }
+    }
+
+    /// Před terčem někdo byl a teď je klid. Liší-li se terč od prázdného terče ze začátku kola jen pár
+    /// šipkami, platí zase ten: zapsané šipky poznají jejich stopy, vytažené v něm nejsou a šipka, kterou
+    /// kamera přehlédla, se objeví jako nová. Jinak (jiné světlo, posunutá kamera) se vezme nový prázdný terč.
+    private mutating func settle(_ luma: [UInt8], map: [Double]?, region: [Bool]?, width: Int?, limit: Int) {
+        pending.removeAll()
+        if !known.isEmpty, let clean, clean.luma.count == luma.count,
+           clean.map == nil || map == nil || BoardRefiner.drift(from: clean.map!, to: map!) <= Self.mapShift,
+           DartBlobs.changedCount(luma, clean.luma, threshold: 24, region: region, width: width) <= limit {
+            reference = clean.luma
+            referenceMap = clean.map
+            referenceSerial = clean.serial
+            return
+        }
+        adopt(luma, map: map)
+        // Před terčem někdo byl, nejspíš šipky vytahoval: jejich stopy už neplatí.
+        leftovers = []
     }
 
     mutating func undo(steps: Int) {
@@ -840,6 +864,9 @@ struct DartWatch {
         if drop > 0 {
             known.removeLast(drop)
             shapes.removeLast(min(drop, shapes.count))
+            // Vrácená šipka v terči nejspíš zůstává: proti prázdnému terči kola se nesmí zapsat znovu.
+            let removed = footprints.suffix(min(drop, footprints.count)).filter { !$0.isEmpty }
+            leftovers = Array((leftovers + removed).suffix(9))
             footprints.removeLast(min(drop, footprints.count))
         }
         pending.removeAll()
@@ -862,7 +889,6 @@ struct DartWatch {
             pending.removeAll()
             return
         }
-        leftovers = Array((leftovers + footprints.filter { !$0.isEmpty }).suffix(9))
         undo(steps: known.count)
     }
 
@@ -927,6 +953,7 @@ struct DartWatch {
             // Šipky v terči trčí nad deskou: po posunu kamery leží v mřížce jinde, staré stopy neplatí.
             footprints = known.map { _ in [] }
             leftovers = []
+            clean = nil
         }
         let region = region.flatMap { $0.count == luma.count ? $0 : nil }
         if width != gridWidth || height != gridHeight {
@@ -966,11 +993,9 @@ struct DartWatch {
             // Obraz je jiný než prázdný terč, ale už chvíli stojí: posunutý terč nebo kamera, ne ruka.
             // Bez toho by hlídání čekalo na „volný terč“ navždy.
             if calm >= Self.settleFrames {
-                adopt(luma, map: map)
+                settle(luma, map: map, region: region, width: tolerant ? width : nil, limit: max(60, cells / 12))
                 disturbed = false
                 rebaseline = false
-                pending.removeAll()
-                leftovers = []
                 return nil
             }
             disturbed = true
@@ -980,11 +1005,9 @@ struct DartWatch {
         }
         if disturbed {
             guard calm >= 3 else { return nil }
-            adopt(luma, map: map)
+            settle(luma, map: map, region: region, width: tolerant ? width : nil, limit: max(60, cells / 12))
             disturbed = false
-            pending.removeAll()
-            // Před terčem někdo byl, nejspíš šipky vytahoval: jejich stopy už neplatí.
-            leftovers = []
+            rebaseline = false
             return nil
         }
         if rebaseline {
