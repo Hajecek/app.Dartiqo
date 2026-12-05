@@ -108,6 +108,8 @@ struct HomeView: View {
             }
         }
         .scrollIndicators(.hidden)
+        // Bez rozmazaného pozadí pod lištou: obsah při scrollu jede čistě pod logem a avatarem.
+        .scrollEdgeEffectHidden(true, for: .top)
         // Potažení dolů a puštění: čerstvá data z účtu, kapka z ostrůvku mezitím ukazuje načítání.
         .islandRefresh { await DartiqoAccount.shared.refresh(into: store) }
         .background(canvas.ignoresSafeArea())
