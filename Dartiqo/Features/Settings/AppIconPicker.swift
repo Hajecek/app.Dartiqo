@@ -39,6 +39,12 @@ struct AppIconPicker: View {
     @State private var direction: CGFloat = 1
     @State private var applying = false
     @State private var error: String?
+    /// Posun prstu při listování ikon, v bodech.
+    @State private var drag: CGFloat = 0
+    /// Úvodní animace: telefon přijede a ikony se rozsvítí až po otevření stránky.
+    @State private var appeared = false
+
+    private static let settle = Animation.spring(response: 0.38, dampingFraction: 0.88)
 
     private var icons: [DartiqoIcon] { DartiqoIcon.all }
 
@@ -53,7 +59,12 @@ struct AppIconPicker: View {
                 // Telefon a ikony jsou jedna scéna se stejným natočením, ať ikony leží na displeji.
                 ZStack(alignment: .topLeading) {
                     PhoneBody(size: size)
-                    IconCarousel(icons: icons, selection: $selection, direction: $direction, size: size)
+                    IconCarousel(icons: icons, selection: $selection, direction: $direction, size: size, drag: $drag)
+                        // Ikony se při otevření vynoří z hloubky displeje, chvíli po telefonu.
+                        .scaleEffect(appeared ? 1 : 0.82)
+                        .opacity(appeared ? 1 : 0)
+                        .blur(radius: appeared ? 0 : 8)
+                        .animation(.spring(response: 0.6, dampingFraction: 0.85).delay(0.22), value: appeared)
                         // Ikony jsou jen na displeji telefonu, vlevo za rámem mizí.
                         .mask(
                             LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 112 / 402), .init(color: .black, location: 135 / 402)], startPoint: .leading, endPoint: .trailing)
@@ -63,13 +74,19 @@ struct AppIconPicker: View {
                 .frame(width: size.width, height: size.height, alignment: .topLeading)
                 // Pohled zleva: levý bok blíž, displej ubíhá doprava do hloubky.
                 .rotation3DEffect(
-                    .degrees(16),
+                    .degrees(appeared ? 16 : 38),
                     axis: (x: 0, y: 1, z: 0),
                     anchor: UnitPoint(x: 55 / 402, y: 0.4),
                     perspective: 0.55
                 )
+                // Při otevření telefon přijede zprava a dotočí se do klidové polohy.
+                .offset(x: appeared ? 0 : 90 * k)
+                .opacity(appeared ? 1 : 0)
+                .animation(.spring(response: 0.75, dampingFraction: 0.86), value: appeared)
                 dots
                     .position(x: size.width / 2, y: 593 * k)
+                    .opacity(appeared ? 1 : 0)
+                    .animation(.easeOut(duration: 0.4).delay(0.35), value: appeared)
                 VStack(spacing: 0) {
                     // Název a popis se při přepnutí vymění posunem ve směru tažení.
                     ZStack {
@@ -104,8 +121,14 @@ struct AppIconPicker: View {
                 }
                 .frame(width: size.width)
                 .position(x: size.width / 2, y: 702 * k)
+                .offset(y: appeared ? 0 : 14)
+                .opacity(appeared ? 1 : 0)
+                .animation(.spring(response: 0.55, dampingFraction: 0.9).delay(0.3), value: appeared)
             }
             .frame(width: size.width, height: size.height)
+            // Listovat jde tažením kdekoli na stránce: přes telefon, tečky i text, ne jen přes řadu ikon.
+            .contentShape(Rectangle())
+            .gesture(swipe(spacing: 138 * k))
         }
         .ignoresSafeArea()
         .animation(.spring(response: 0.36, dampingFraction: 0.9), value: selection)
@@ -141,6 +164,10 @@ struct AppIconPicker: View {
         .toolbarVisibility(.visible, for: .bottomBar)
         .environment(\.colorScheme, .dark)
         .sensoryFeedback(.selection, trigger: selection)
+        .onAppear {
+            guard !appeared else { return }
+            appeared = true
+        }
         .alert("Ikonu se nepodařilo změnit", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") {}
         } message: {
@@ -158,6 +185,42 @@ struct AppIconPicker: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selection)
         .accessibilityHidden(true)
+    }
+
+    /// Tažení do stran listuje ikonami. Za první a poslední ikonou pruží, švihnutí přeskočí až tři ikony.
+    private func swipe(spacing: CGFloat) -> some Gesture {
+        let index = CGFloat(icons.firstIndex { $0.id == selection } ?? 0)
+        return DragGesture(minimumDistance: 6)
+            .onChanged { value in
+                var t = value.translation.width
+                let maxRight = index * spacing
+                let maxLeft = -(CGFloat(icons.count - 1) - index) * spacing
+                if t > maxRight { t = maxRight + rubber(t - maxRight, spacing) }
+                if t < maxLeft { t = maxLeft - rubber(maxLeft - t, spacing) }
+                drag = t
+            }
+            .onEnded { value in
+                // Cíl podle toho, kam by tažení doletělo, nejvýš tři ikony na jedno švihnutí.
+                let predicted = index - value.predictedEndTranslation.width / spacing
+                let current = index - value.translation.width / spacing
+                var target = max(index - 3, min(index + 3, predicted.rounded()))
+                // Krátké pomalé tažení přes čtvrtinu ikony už přepne, ať listování nevyžaduje sílu.
+                if target == index, abs(current - index) > 0.25 {
+                    target = current > index ? index + 1 : index - 1
+                }
+                let clamped = Int(max(0, min(CGFloat(icons.count - 1), target)))
+                // Nový výběr a vynulování posunu v jedné transakci: ikony jedou plynule z místa, kde je prst pustil.
+                withAnimation(Self.settle) {
+                    direction = CGFloat(clamped) >= index ? 1 : -1
+                    selection = icons[clamped].id
+                    drag = 0
+                }
+            }
+    }
+
+    /// Odpor za krajní ikonou: čím dál, tím méně se pohne.
+    private func rubber(_ overshoot: CGFloat, _ dimension: CGFloat) -> CGFloat {
+        (1 - 1 / (overshoot * 0.55 / dimension + 1)) * dimension
     }
 
     /// Posune výběr na klasickou ikonu. Potvrzuje se stejně jako ostatní.
@@ -357,11 +420,8 @@ private struct IconCarousel: View {
     @Binding var selection: String
     @Binding var direction: CGFloat
     var size: CGSize
-    /// Posun prstu v bodech. Je to @State, ne @GestureState, aby se po puštění vracel ve stejné animaci
-    /// jako změna výběru. Jinak ikony na konci tažení cuknou zpátky a teprve pak dojedou.
-    @State private var drag: CGFloat = 0
-
-    private static let settle = Animation.spring(response: 0.38, dampingFraction: 0.88)
+    /// Posun prstu v bodech. Gesto je na celé horní části obrazovky v `AppIconPicker`, sem jen přichází posun.
+    @Binding var drag: CGFloat
 
     var body: some View {
         let k = size.height / 874
@@ -382,37 +442,6 @@ private struct IconCarousel: View {
             }
         }
         .frame(width: size.width, height: 200 * k)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 4)
-                .onChanged { value in
-                    var t = value.translation.width
-                    // Za první a poslední ikonou tažení pruží, jako u systémového seznamu.
-                    let maxRight = index * spacing
-                    let maxLeft = -(CGFloat(icons.count - 1) - index) * spacing
-                    if t > maxRight { t = maxRight + rubber(t - maxRight, spacing) }
-                    if t < maxLeft { t = maxLeft - rubber(maxLeft - t, spacing) }
-                    drag = t
-                }
-                .onEnded { value in
-                    // Cíl podle toho, kam by tažení doletělo: rychlé švihnutí přeskočí i víc ikon.
-                    let predicted = index - value.predictedEndTranslation.width / spacing
-                    let current = index - value.translation.width / spacing
-                    // Nejvýš tři ikony na jedno švihnutí, ať výběr neuletí na konec.
-                    var target = max(index - 3, min(index + 3, predicted.rounded()))
-                    // Krátké pomalé tažení přes čtvrtinu ikony už přepne, ať listování nevyžaduje sílu.
-                    if target == index, abs(current - index) > 0.25 {
-                        target = current > index ? index + 1 : index - 1
-                    }
-                    let clamped = Int(max(0, min(CGFloat(icons.count - 1), target)))
-                    // Nový výběr a vynulování posunu v jedné transakci: ikony jedou plynule z místa, kde je prst pustil.
-                    withAnimation(Self.settle) {
-                        direction = CGFloat(clamped) >= index ? 1 : -1
-                        selection = icons[clamped].id
-                        drag = 0
-                    }
-                }
-        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ikona \(icons.first { $0.id == selection }?.title ?? "")")
         .accessibilityAdjustableAction { adjustment in
@@ -423,12 +452,6 @@ private struct IconCarousel: View {
                 selection = icons[next].id
             }
         }
-    }
-
-    /// Odpor za krajní ikonou: čím dál, tím méně se pohne.
-    private func rubber(_ overshoot: CGFloat, _ dimension: CGFloat) -> CGFloat {
-        let c: CGFloat = 0.55
-        return (1 - 1 / (overshoot * c / dimension + 1)) * dimension
     }
 }
 
