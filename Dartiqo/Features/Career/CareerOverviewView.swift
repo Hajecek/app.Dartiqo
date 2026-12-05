@@ -111,7 +111,7 @@ struct CareerOverviewView: View {
             }
             HStack(spacing: 8) {
                 HeroPill(title: "Zůstatek", value: CareerText.compactMoney(s.finance?.balance ?? 0), symbol: "banknote.fill") { openTab(.money) }
-                HeroPill(title: "PDC OoM", value: s.rankings?["pdc_order_of_merit"].map { "#\($0.position)" } ?? "–", symbol: "list.number") { openTab(.rankings) }
+                HeroPill(title: "Žebříček", value: s.rankings?["pdc_order_of_merit"].map { "#\($0.position)" } ?? "–", symbol: "list.number") { openTab(.rankings) }
                 HeroPill(title: "Průměr", value: s.player.map { String(format: "%.1f", $0.attributes.threeDartAverage) } ?? "–", symbol: "scope") { openTab(.player) }
             }
             if let a = s.player?.attributes {
@@ -774,7 +774,6 @@ struct CareerDateSheet: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(CareerText.date(s.career.currentGameDate)).font(.title3.weight(.bold))
                             Text(verbatim: "Sezóna \(s.career.currentSeason)").foregroundStyle(.secondary)
-                            Text("Herní čas běží, jen když ho posuneš.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
@@ -785,7 +784,7 @@ struct CareerDateSheet: View {
                         if let end = s.upcomingEvents.first(where: { $0.type == "season_end" }) {
                             LabeledContent("Konec sezóny", value: CareerText.date(end.date, year: false))
                         }
-                        LabeledContent("Kalendář", value: season.isSimulated ? "vygenerovaný hrou" : "podle PDC")
+                        LabeledContent("Kalendář", value: season.isSimulated ? "vygenerovaný hrou" : "podle skutečné sezóny")
                     }
                 }
                 let relevant = s.upcomingEvents.filter { $0.type != "round" || $0.requiresDecision }
@@ -857,7 +856,7 @@ struct CareerTourCardSheet: View {
                 if p.tourCard.holder {
                     Section {
                         LabeledContent("Zbývá", value: until > season ? "tato a příští sezóna" : "jen tato sezóna")
-                        LabeledContent("PDC Order of Merit", value: oom.map { "#\($0.position)" } ?? "mimo žebříček")
+                        LabeledContent("Světový žebříček", value: oom.map { "#\($0.position)" } ?? "mimo žebříček")
                         if let oom {
                             let safe = oom.position <= 64
                             Label(safe ? "Jsi v top 64, kartu by sis teď udržel." : "Do top 64 ti chybí \(oom.position - 64) míst.",
@@ -867,7 +866,7 @@ struct CareerTourCardSheet: View {
                     } header: {
                         Text("Jak si kartu udržet")
                     } footer: {
-                        Text("Na konci sezóny, ve které ti karta končí, si ji na další dva roky zajistíš umístěním v top 64 PDC Order of Merit. Jinak ji můžeš získat zpět přes Q-School.")
+                        Text("Na konci sezóny, ve které ti karta končí, si ji na další dva roky zajistíš umístěním v top 64 světového žebříčku. Jinak ji můžeš získat zpět přes Q-School.")
                     }
                 } else {
                     Section("Jak kartu získat") {

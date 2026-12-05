@@ -650,7 +650,7 @@ struct HomeView: View {
         NavigationLink { CareerHomeView() } label: {
             LobbyCard(
                 title: "Kariéra",
-                detail: "Od amatéra po Tour Card a PDC Order of Merit",
+                detail: "Od klubových turnajů po Tour Card",
                 symbol: "trophy.fill",
                 colors: [Color(red: 0.28, green: 0.24, blue: 0.08), Color(red: 0.12, green: 0.10, blue: 0.05)],
                 height: 136,

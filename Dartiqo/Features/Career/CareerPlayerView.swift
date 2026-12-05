@@ -109,7 +109,7 @@ struct CareerPlayerView: View {
             }
             .padding(.vertical, 4)
             if let real = a.real {
-                LabeledContent("Skutečnost PDC", value: String(format: "průměr %.1f, checkout %.1f %%", real.threeDartAverage, real.checkoutPct))
+                LabeledContent("Skutečný hráč", value: String(format: "průměr %.1f, checkout %.1f %%", real.threeDartAverage, real.checkoutPct))
             }
             Grid(horizontalSpacing: 16, verticalSpacing: 12) {
                 GridRow {

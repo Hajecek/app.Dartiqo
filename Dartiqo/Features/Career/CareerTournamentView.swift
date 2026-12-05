@@ -297,7 +297,7 @@ struct CareerTournamentView: View {
         Section {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                if d.tournament.isSimulated { Text("Turnaj vygenerovala hra, nejde o oficiální turnaj PDC.") }
+                if d.tournament.isSimulated { Text("Turnaj vygenerovala hra, nejde o skutečný turnaj.") }
                 if let ref = d.reference, let name = ref.sourceName { Text("Zdroj: \(name).") }
             }
         }

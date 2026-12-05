@@ -128,7 +128,7 @@ extension CareerText {
 
     static func system(_ code: String) -> String {
         [
-            "pdc_order_of_merit": "PDC Order of Merit",
+            "pdc_order_of_merit": "Světový žebříček",
             "protour_order_of_merit": "ProTour",
             "european_tour_order_of_merit": "European Tour",
             "players_championship_order_of_merit": "Players Championship",

@@ -10,16 +10,35 @@ struct CareerHomeView: View {
     @State private var creating = false
     @State private var openCareer: String?
 
+    @State private var pendingDelete: CareerSummary?
+
     var body: some View {
-        Group {
-            if account.user == nil {
-                ContentUnavailableView("Kariéra potřebuje účet", systemImage: "person.crop.circle.badge.exclamationmark",
-                                       description: Text("Kariéra se ukládá na server Dartiqo. Přihlas se ke svému účtu v Profilu."))
-            } else {
-                list
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                if account.user == nil {
+                    placeholder(symbol: "person.crop.circle.badge.exclamationmark",
+                                text: "Kariéra se ukládá na server Dartiqo. Přihlas se ke svému účtu v Profilu.")
+                        .padding(.top, 22)
+                } else {
+                    content
+                }
             }
+            .padding(.bottom, 40)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Kariéra")
+        .scrollIndicators(.hidden)
+        .background(Color.black.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
+        .confirmationDialog("Smazat kariéru?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                            titleVisibility: .visible, presenting: pendingDelete) { career in
+            Button("Smazat \(career.name)", role: .destructive) { Task { await delete([career.id]) } }
+        } message: { _ in
+            Text("Uložená hra se smaže ze serveru a nejde vrátit.")
+        }
         .fullScreenCover(item: Binding(get: { openCareer.map(OpenCareer.init) }, set: { openCareer = $0?.id })) { item in
             CareerShellView(careerID: item.id)
                 .environmentObject(appStore)
@@ -40,60 +59,184 @@ struct CareerHomeView: View {
         .refreshable { await load() }
     }
 
-    private var list: some View {
-        List {
-            Section {
-                Button {
-                    creating = true
-                } label: {
-                    Label("Nová kariéra", systemImage: "plus.circle.fill")
-                        .font(.headline)
-                }
-            } footer: {
-                Text("Začni jako amatér a probojuj se na profesionální okruh PDC. Herní čas běží jen když hraješ.")
-            }
-            if let error {
-                Section { Text(error).foregroundStyle(.red) }
-            }
-            if !careers.isEmpty {
-                Section("Uložené kariéry") {
-                    ForEach(careers) { career in
-                        Button { openCareer = career.id } label: { row(career) }
-                            .buttonStyle(.plain)
-                    }
-                    .onDelete { offsets in
-                        let ids = offsets.map { careers[$0].id }
-                        Task { await delete(ids) }
-                    }
-                }
-            } else if !loading {
-                Section {
-                    Text("Zatím nemáš žádnou kariéru.").foregroundStyle(.secondary)
-                }
-            }
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Kariéra")
+                .font(.system(size: 46, weight: .black).width(.expanded))
+                .kerning(-1.4)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            Text("Od amatéra po Tour Card".uppercased())
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.42))
         }
-        .overlay { if loading && careers.isEmpty { ProgressView() } }
+        .padding(.horizontal, 22)
+        .padding(.top, 8)
     }
 
-    private func row(_ c: CareerSummary) -> some View {
+    @ViewBuilder private var content: some View {
+        newCareerCard
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+
+        if let error {
+            placeholder(symbol: "exclamationmark.triangle.fill", text: error, tint: .red)
+                .padding(.top, 14)
+        }
+
+        sectionHeader(title: "Uložené kariéry", symbol: "tray.full.fill", count: careers.count)
+        if !careers.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(Array(careers.enumerated()), id: \.element.id) { index, career in
+                    Button { openCareer = career.id } label: {
+                        row(career, last: index == careers.count - 1)
+                    }
+                    .buttonStyle(CareerRowPressStyle())
+                    .contextMenu {
+                        Button("Smazat", systemImage: "trash", role: .destructive) { pendingDelete = career }
+                    }
+                    .accessibilityAction(named: "Smazat") { pendingDelete = career }
+                }
+            }
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(.horizontal, 20)
+        } else if loading {
+            ProgressView()
+                .tint(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+        } else {
+            placeholder(symbol: "trophy", text: "Zatím nemáš žádnou kariéru.")
+        }
+    }
+
+    /// Hlavní akce: žlutá jako ostatní hlavní tlačítka aplikace.
+    private var newCareerCard: some View {
+        Button { creating = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "plus")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                    .frame(width: 48, height: 48)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Nová kariéra")
+                        .font(.system(size: 20, weight: .heavy).width(.expanded))
+                        .kerning(-0.4)
+                        .foregroundStyle(Theme.onAccent)
+                    Text("Začni na klubových turnajích a dostaň se mezi profíky.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.onAccent.opacity(0.65))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.brand, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        }
+        .buttonStyle(CareerTilePressStyle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(_ c: CareerSummary, last: Bool) -> some View {
         HStack(spacing: 14) {
             CareerAvatar(name: "\(c.player?.firstName ?? "") \(c.player?.lastName ?? "")", isUser: true, size: 46)
             VStack(alignment: .leading, spacing: 3) {
-                Text(c.name).font(.headline).lineLimit(1)
+                Text(c.name)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
                 Text(verbatim: "\(CareerText.date(c.currentGameDate)) · sezóna \(c.currentSeason)")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 if c.gameStatus != "idle" {
-                    Text(c.gameStatus == "in_match" ? "Rozehraný zápas" : "Čeká na rozhodnutí")
-                        .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                    Text((c.gameStatus == "in_match" ? "Rozehraný zápas" : "Čeká na rozhodnutí").uppercased())
+                        .font(.system(size: 10, weight: .bold))
+                        .kerning(0.8)
+                        .foregroundStyle(Theme.onAccent)
+                        .padding(.horizontal, 8)
+                        .frame(height: 20)
+                        .background(Theme.brand, in: Capsule())
+                        .padding(.top, 3)
                 }
             }
-            Spacer()
+            Spacer(minLength: 8)
             if c.player?.tourCard == true {
-                Image(systemName: "creditcard.fill").foregroundStyle(Theme.accent).accessibilityLabel("Tour Card")
+                Image(systemName: "creditcard.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                    .accessibilityLabel("Tour Card")
             }
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            Image(systemName: "arrowtriangle.right.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.55))
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            if !last {
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 78)
+            }
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func sectionHeader(title: String, symbol: String, count: Int) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+                .accessibilityHidden(true)
+            Text(title.uppercased())
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if count > 0 {
+                Text("\(count)").monospacedDigit()
+            }
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .kerning(1.2)
+        .foregroundStyle(.white.opacity(0.42))
+        .padding(.horizontal, 25)
+        .padding(.top, 34)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func placeholder(symbol: String, text: String, tint: Color = .white.opacity(0.5)) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.6))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
+        )
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .combine)
     }
 
     private func load() async {
@@ -118,6 +261,22 @@ struct CareerHomeView: View {
 }
 
 private struct OpenCareer: Identifiable { let id: String }
+
+private struct CareerRowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.07 : 0))
+            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.25), value: configuration.isPressed)
+    }
+}
+
+private struct CareerTilePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+    }
+}
 
 /// Průvodce založením kariéry (jen v aplikaci).
 struct CareerCreateView: View {
@@ -320,8 +479,8 @@ struct CareerCreateView: View {
     static func difficultyNote(_ difficulty: String) -> String {
         switch difficulty {
         case "easy": "Soupeři hrají o něco slabší průměr než ty."
-        case "hard": "Soupeři jsou o kus silnější než ty, nejvýš jako ve skutečném PDC."
-        case "legend": "Skutečné průměry PDC."
+        case "hard": "Soupeři jsou o kus silnější než ty."
+        case "legend": "Soupeři hrají jako nejlepší profíci."
         default: "Běžný hráč Tour Card hraje zhruba tvůj průměr."
         }
     }
