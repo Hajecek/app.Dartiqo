@@ -361,7 +361,7 @@ final class BoardCalibrationTests: XCTestCase {
         }
     }
 
-    func testHandInFrameResetsTheEmptyBoard() {
+    func testHandInFrameStopsTheWatchUntilTheBoardIsFree() {
         var watch = DartWatch()
         let empty = Array(repeating: UInt8(20), count: 32 * 32)
         var hand = empty
@@ -374,6 +374,7 @@ final class BoardCalibrationTests: XCTestCase {
         for _ in 0..<4 { _ = ingest(&watch, empty) }
         for _ in 0..<3 { XCTAssertNil(ingest(&watch, hand)) }
         XCTAssertTrue(watch.disturbed)
+        // Ruka je pryč. Co v terči zůstalo, se nezapíše hned: musí to chvíli držet.
         for _ in 0..<8 { XCTAssertNil(ingest(&watch, leftover)) }
         XCTAssertFalse(watch.disturbed)
     }
@@ -489,7 +490,7 @@ final class BoardCalibrationTests: XCTestCase {
                 [1 / Double(feed.width), 0, 0, 0, 1 / Double(feed.height), 0, 0, 0, 1],
                 PlaneFit.multiply([1, 0, error.x, 0, 1, error.y, 0, 0, 1], matrix)
             )
-            let luma = BoardGrid.sample(width: feed.width, height: feed.height, camera: map) { x, y in image[y * feed.width + x] }
+            let luma = BoardGrid.sample(image, width: feed.width, height: feed.height, camera: map)
             let vanish = DartAxis.vanishingPoint(camera: map, aspect: Double(feed.width) / Double(feed.height))
             if let grid = watch.ingest(
                 luma: luma, width: BoardGrid.size, height: BoardGrid.size, center: NormPoint(x: 0.5, y: 0.5),

@@ -24,6 +24,8 @@ final class CameraSession: NSObject, ObservableObject {
     private let sessionQueue = DispatchQueue(label: "dartiqo.camera.session")
     private var configured = false
     private var captureAngle: CGFloat = 90
+    /// Čekání na doostření, než se kamera zamkne.
+    private var holding: Task<Void, Never>?
 
     func prepare() async {
         #if DEBUG
@@ -33,7 +35,7 @@ final class CameraSession: NSObject, ObservableObject {
         }
         #endif
         // Sítě se načtou předem na pozadí, ať první snímek ani první šipka nečekají.
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .userInitiated) {
             DartTipModel.shared.prepare()
             BoardPointModel.shared.prepare()
         }
@@ -88,7 +90,27 @@ final class CameraSession: NSObject, ObservableObject {
 
     /// Při hlídání šipek zamkne expozici, vyvážení bílé a ostření. Jinak by se jas měnil sám od sebe.
     func holdExposure(_ hold: Bool) {
+        holding?.cancel()
+        holding = nil
         guard let device else { return }
+        guard hold else {
+            apply(hold: false, to: device)
+            return
+        }
+        // Kamera po spuštění ještě ostří a hledá expozici. Zámek v půli by ji nechal rozostřenou nebo tmavou
+        // na celý zápas, proto se počká, až je hotová (nejdéle vteřinu a půl).
+        holding = Task { [weak self] in
+            var waited = 0
+            while waited < 15, device.isAdjustingExposure || device.isAdjustingFocus {
+                try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return }
+                waited += 1
+            }
+            self?.apply(hold: true, to: device)
+        }
+    }
+
+    private func apply(hold: Bool, to device: AVCaptureDevice) {
         nonisolated(unsafe) let camera = device
         sessionQueue.async {
             guard (try? camera.lockForConfiguration()) != nil else { return }
@@ -233,9 +255,10 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
     private var busy = false
     private var last = CFAbsoluteTime(0)
 
-    /// Nejkratší odstup zpracovaných snímků. Při hlídání šipek je poloviční (asi 15 snímků za vteřinu):
-    /// šipka se zapíše po čtyřech snímcích na místě, takže odstup snímků rozhoduje o tom, jak dlouho to trvá.
-    static func gap(for mode: VisionMode) -> CFAbsoluteTime { mode == .score ? 0.06 : 0.12 }
+    /// Nejkratší odstup zpracovaných snímků. Při hlídání šipek se bere každý snímek kamery (30 za vteřinu):
+    /// čím víc jich je, tím dřív je vidět, že šipka dopadla a drží, a tím přesněji se pozná, kdy se letka dohoupala.
+    /// Když zpracování nestíhá, snímky se samy vynechávají (`busy`).
+    static func gap(for mode: VisionMode) -> CFAbsoluteTime { mode == .score ? 0.03 : 0.12 }
 
     func setWindow(_ window: CGRect?) {
         lock.lock(); self.window = window; lock.unlock()
@@ -285,7 +308,11 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
         }
         analyzer.useAnchor(anchor, zoom: anchorZoom, version: anchorVersion)
         let zoom = device.map { Double($0.videoZoomFactor) } ?? 1
-        let packet = analyzer.makePacket(buffer, preview: preview, mode: mode, window: window, zoom: zoom)
+        // Čas, kdy kamera snímek pořídila: podle něj se měří, jak dlouho šipka drží na místě.
+        let stamp = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+        let packet = analyzer.makePacket(
+            buffer, preview: preview, mode: mode, window: window, zoom: zoom, time: stamp.isFinite ? stamp : now
+        )
         guard let deliver else {
             lock.lock(); busy = false; lock.unlock(); return
         }

@@ -472,6 +472,8 @@ enum DartBlobs {
         /// Směr od letky k hrotu (buňky) a jestli ho jednoznačně určil tvar skvrny.
         var axis: SIMD2<Double>? = nil
         var sure = false
+        /// Buňky slabé změny před koncem skvrny, po kterých se došlo až k hrotu. Patří k šipce, i když ve skvrně nejsou.
+        var trail: [Int] = []
     }
 
     /// Typický posun jasu proti referenci. Odečte se, aby změna světla nebo expozice nevypadala jako šipka.
@@ -548,6 +550,240 @@ enum DartBlobs {
         return value < low ? low - value : value > high ? value - high : 0
     }
 
+    /// Meze, ve kterých se buňka prázdného terče smí ukázat i beze změny: nejtmavší a nejsvětlejší z ní
+    /// a jejích osmi sousedů. Bez `tolerant` jen buňka sama. Počítají se jednou na prázdný terč, ne na snímek.
+    static func bounds(of reference: [UInt8], width: Int, height: Int, tolerant: Bool) -> (low: [UInt8], high: [UInt8]) {
+        guard tolerant, width > 1, height > 1, reference.count == width * height else { return (reference, reference) }
+        let count = reference.count
+        var rowLow = [UInt8](repeating: 0, count: count)
+        var rowHigh = [UInt8](repeating: 0, count: count)
+        var low = [UInt8](repeating: 0, count: count)
+        var high = [UInt8](repeating: 0, count: count)
+        reference.withUnsafeBufferPointer { source in
+            rowLow.withUnsafeMutableBufferPointer { lowRows in
+                rowHigh.withUnsafeMutableBufferPointer { highRows in
+                    guard let r = source.baseAddress, let l = lowRows.baseAddress, let h = highRows.baseAddress else { return }
+                    // Nejdřív po řádcích…
+                    var index = 0
+                    var y = 0
+                    while y < height {
+                        var x = 0
+                        while x < width {
+                            var least = r[index], most = r[index]
+                            if x > 0 {
+                                let value = r[index - 1]
+                                if value < least { least = value }
+                                if value > most { most = value }
+                            }
+                            if x < width - 1 {
+                                let value = r[index + 1]
+                                if value < least { least = value }
+                                if value > most { most = value }
+                            }
+                            l[index] = least
+                            h[index] = most
+                            index += 1
+                            x += 1
+                        }
+                        y += 1
+                    }
+                }
+            }
+        }
+        rowLow.withUnsafeBufferPointer { lowRows in
+            rowHigh.withUnsafeBufferPointer { highRows in
+                low.withUnsafeMutableBufferPointer { lowOut in
+                    high.withUnsafeMutableBufferPointer { highOut in
+                        guard let l = lowRows.baseAddress, let h = highRows.baseAddress,
+                              let lo = lowOut.baseAddress, let hi = highOut.baseAddress else { return }
+                        // …pak po sloupcích.
+                        var index = 0
+                        var y = 0
+                        while y < height {
+                            var x = 0
+                            while x < width {
+                                var least = l[index], most = h[index]
+                                if y > 0 {
+                                    if l[index - width] < least { least = l[index - width] }
+                                    if h[index - width] > most { most = h[index - width] }
+                                }
+                                if y < height - 1 {
+                                    if l[index + width] < least { least = l[index + width] }
+                                    if h[index + width] > most { most = h[index + width] }
+                                }
+                                lo[index] = least
+                                hi[index] = most
+                                index += 1
+                                x += 1
+                            }
+                            y += 1
+                        }
+                    }
+                }
+            }
+        }
+        return (low, high)
+    }
+
+    /// Co jeden snímek říká proti prázdnému terči.
+    struct Scan {
+        /// Typický posun jasu proti prázdnému terči (změna světla).
+        var offset = 0
+        /// Práh změny podle šumu snímku.
+        var limit = 16
+        /// Kolik buněk se hlídá.
+        var total = 0
+        /// Buněk, které se liší i s volnou tolerancí: ruka, člověk před terčem, posunutý terč.
+        var moved = 0
+        /// Kolik se toho změnilo od minulého snímku. Nula, když minulý snímek není.
+        var motion = 0
+        /// Buňky se změnou nad prahem `limit`, které se liší už druhý snímek po sobě (vzestupně): z nich se
+        /// skládají skvrny šipek. Hrana pole, která při chvění kamery jen problikne, mezi ně nepatří.
+        var cells: [Int] = []
+        /// Buňky se změnou nad prahem, které se liší teprve v tomto snímku: probliknutí, nebo šipka, která
+        /// právě dopadla.
+        var fresh: [Int] = []
+    }
+
+    /// Změna buňky, od které se jí všímá: nejnižší práh, jaký `threshold(noise:)` dává.
+    static let faintest = 16
+    /// Změna buňky, od které jde o velký pohyb (volná tolerance).
+    static let coarse = 24
+
+    /// Porovná snímek s prázdným terčem jedním průchodem. Dělá totéž co `shift`, `noise`, `changedCount`
+    /// a `difference` dohromady, jen nad mezemi spočítanými předem (`bounds`) a bez volání po buňkách:
+    /// běží na každém snímku, takže na jeho ceně stojí, kolik snímků za vteřinu kamera stihne.
+    ///
+    /// `flags` si mezi snímky drží, které buňky se lišily s volnou tolerancí. Pohyb (`motion`) je, když se
+    /// taková buňka objeví nebo zmizí, nebo když se uvnitř změněné oblasti dál mění jas. Chvění kamery
+    /// na hranách polí pohyb není: ty buňky jsou v tolerancích.
+    ///
+    /// `ages` drží, kolik snímků po sobě se buňka liší přísně. Šipka se liší v každém snímku, hrana pole
+    /// při chvění jen občas: do `cells` jde buňka až s druhým snímkem.
+    static func scan(
+        current: [UInt8], reference: [UInt8], low: [UInt8], high: [UInt8],
+        previous: [UInt8]?, flags: inout [UInt8], ages: inout [UInt8], region: [Bool]?
+    ) -> Scan {
+        var result = Scan()
+        let count = current.count
+        guard count > 0, reference.count == count, low.count == count, high.count == count, flags.count == count,
+              ages.count == count, region.map({ $0.count == count }) ?? true else { return result }
+        let before = previous.flatMap { $0.count == count ? $0 : nil }
+        let mask = region ?? []
+        let last = before ?? []
+        let shifts = UnsafeMutablePointer<Int>.allocate(capacity: 511)
+        let spread = UnsafeMutablePointer<Int>.allocate(capacity: 256)
+        shifts.initialize(repeating: 0, count: 511)
+        spread.initialize(repeating: 0, count: 256)
+        defer {
+            shifts.deallocate()
+            spread.deallocate()
+        }
+        var faint: [Int] = []
+        var strength: [Int] = []
+        var young: [Int] = []
+        var youngStrength: [Int] = []
+        var total = 0, offset = 0, moved = 0, motion = 0
+        current.withUnsafeBufferPointer { currentBuffer in
+            reference.withUnsafeBufferPointer { referenceBuffer in
+                low.withUnsafeBufferPointer { lowBuffer in
+                    high.withUnsafeBufferPointer { highBuffer in
+                        mask.withUnsafeBufferPointer { maskBuffer in
+                            last.withUnsafeBufferPointer { lastBuffer in
+                                flags.withUnsafeMutableBufferPointer { flagBuffer in
+                                  ages.withUnsafeMutableBufferPointer { ageBuffer in
+                                    guard let now = currentBuffer.baseAddress, let empty = referenceBuffer.baseAddress,
+                                          let least = lowBuffer.baseAddress, let most = highBuffer.baseAddress,
+                                          let flag = flagBuffer.baseAddress, let age = ageBuffer.baseAddress else { return }
+                                    // Prázdné pole má ukazatel taky, proto se ptá na pole, ne na ukazatel.
+                                    let watched = region == nil ? nil : maskBuffer.baseAddress
+                                    let earlier = before == nil ? nil : lastBuffer.baseAddress
+                                    // Posun jasu: medián rozdílu proti prázdnému terči.
+                                    var index = 0
+                                    while index < count {
+                                        if let watched, !watched[index] { index += 1; continue }
+                                        shifts[Int(now[index]) &- Int(empty[index]) &+ 255] &+= 1
+                                        total &+= 1
+                                        index += 1
+                                    }
+                                    guard total > 0 else { return }
+                                    var passed = 0
+                                    var value = 0
+                                    while value < 511 {
+                                        passed &+= shifts[value]
+                                        if passed &* 2 >= total { offset = value &- 255; break }
+                                        value += 1
+                                    }
+                                    index = 0
+                                    while index < count {
+                                        if let watched, !watched[index] { index += 1; continue }
+                                        let raw = Int(now[index])
+                                        let seen = raw &- offset
+                                        let own = Int(empty[index])
+                                        var apart = seen &- own
+                                        if apart < 0 { apart = 0 &- apart }
+                                        spread[apart > 255 ? 255 : apart] &+= 1
+                                        let under = Int(least[index]), over = Int(most[index])
+                                        // Volně: celý soused. Tak se pozná ruka nebo posunutý terč, ne chvění.
+                                        let far: UInt8 = (seen &+ coarse <= under || seen &- coarse >= over) ? 1 : 0
+                                        if far == 1 { moved &+= 1 }
+                                        if let earlier {
+                                            if far != flag[index] {
+                                                motion &+= 1
+                                            } else if far == 1 {
+                                                var step = raw &- Int(earlier[index])
+                                                if step < 0 { step = 0 &- step }
+                                                if step >= coarse { motion &+= 1 }
+                                            }
+                                        }
+                                        flag[index] = far
+                                        // Přísně: buňka smíchaná se sousedem nejvýš napůl (posun o půl buňky).
+                                        let bottom = (own &+ under) >> 1, top = (own &+ over) >> 1
+                                        let change = seen < bottom ? bottom &- seen : (seen > top ? seen &- top : 0)
+                                        if change >= faintest {
+                                            let lived = age[index]
+                                            if lived < 255 { age[index] = lived &+ 1 }
+                                            if lived >= 1 {
+                                                faint.append(index)
+                                                strength.append(change)
+                                            } else {
+                                                young.append(index)
+                                                youngStrength.append(change)
+                                            }
+                                        } else {
+                                            age[index] = 0
+                                        }
+                                        index += 1
+                                    }
+                                  }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var noise = 0
+        var passed = 0
+        for value in 0..<256 where total > 0 {
+            passed += spread[value]
+            if passed * 2 >= total { noise = value; break }
+        }
+        result.offset = offset
+        result.total = total
+        result.moved = moved
+        result.motion = motion
+        result.limit = threshold(noise: noise)
+        if result.limit <= faintest {
+            result.cells = faint
+            result.fresh = young
+        } else {
+            for (position, index) in faint.enumerated() where strength[position] >= result.limit { result.cells.append(index) }
+            for (position, index) in young.enumerated() where youngStrength[position] >= result.limit { result.fresh.append(index) }
+        }
+        return result
+    }
+
     /// Hroty nových šipek, od největší skvrny. `threshold` nil = podle šumu.
     static func tips(
         current: [UInt8],
@@ -568,17 +804,46 @@ enum DartBlobs {
         guard region.map({ $0.count == current.count }) ?? true else { return [] }
         let offset = shift(current, reference, region: region)
         let limit = threshold.map(Int.init) ?? Self.threshold(noise: noise(current, reference, offset: offset, region: region))
-        var changed = Array(repeating: false, count: current.count)
+        var cells: [Int] = []
         for index in current.indices where region?[index] ?? true {
-            changed[index] = difference(current, reference, at: index, offset: offset, width: tolerant ? width : nil) >= limit
+            if difference(current, reference, at: index, offset: offset, width: tolerant ? width : nil) >= limit { cells.append(index) }
         }
-        var seen = Array(repeating: false, count: current.count)
+        return tips(
+            changed: cells, limit: limit, width: width, height: height, center: center, minCells: minCells, maxCells: maxCells,
+            region: region, vanish: vanish, tolerant: tolerant, toward: toward, hiddenTip: hiddenTip,
+            change: { difference(current, reference, at: $0, offset: offset, width: width) }
+        )
+    }
+
+    /// Hroty nových šipek z buněk, které se proti prázdnému terči změnily (`changed`, vzestupně, práh `limit`).
+    /// `change` vrátí změnu jedné buňky: podle ní se za koncem skvrny hledá slabě viditelný hrot.
+    static func tips(
+        changed marked: [Int],
+        limit: Int,
+        width: Int,
+        height: Int,
+        center: NormPoint,
+        minCells: Int = 5,
+        maxCells: Int = 180,
+        region: [Bool]? = nil,
+        vanish: NormPoint? = nil,
+        tolerant: Bool = false,
+        toward: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil,
+        hiddenTip: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil,
+        change: (Int) -> Int
+    ) -> [Tip] {
+        let total = width * height
+        guard width > 1, height > 1, !marked.isEmpty else { return [] }
+        guard region.map({ $0.count == total }) ?? true else { return [] }
+        var changed = Array(repeating: false, count: total)
+        for index in marked where index >= 0 && index < total { changed[index] = true }
+        var seen = Array(repeating: false, count: total)
         var found: [Tip] = []
         let bull = SIMD2(center.x * Double(width), center.y * Double(height))
         let target = vanish.map { SIMD2($0.x * Double(width), $0.y * Double(height)) }
         // Malé kousky změny: hrot, který se od dříku oddělil tam, kde dřík přes hranu pole ztratí kontrast.
         var pieces: [[SIMD2<Double>]] = []
-        for start in changed.indices where changed[start] && !seen[start] {
+        for start in marked where start >= 0 && start < total && !seen[start] {
             // Tenký dřík se v mřížce může přerušit, proto se spojuje i přes mezeru jedné buňky.
             var stack = [start]
             var cells: [SIMD2<Double>] = []
@@ -638,6 +903,7 @@ enum DartBlobs {
             let front = cells.filter { simd_dot($0, direction) >= reach - 0.75 }
             var tip = front.reduce(SIMD2<Double>.zero, +) / Double(max(front.count, 1))
             let strong = tip
+            var trail: [Int] = []
             if tolerant {
                 // Hrot je tenký a nad kroužkem nebo u drátu má slabý kontrast. Jde se dál po ose, dokud je vidět
                 // aspoň slabá změna (nejvýš 12 buněk, mezera nejvýš jeden krok).
@@ -655,7 +921,11 @@ enum DartBlobs {
                         guard x >= 0, y >= 0, x < width, y < height else { continue }
                         let index = y * width + x
                         guard region?[index] ?? true else { continue }
-                        if difference(current, reference, at: index, offset: offset, width: width) >= weak { seenChange = true; break }
+                        if change(index) >= weak {
+                            seenChange = true
+                            trail.append(index)
+                            break
+                        }
                     }
                     // Za mezerou platí změna, až když drží aspoň dva kroky po sobě (osamělá buňka je šum na hraně).
                     if seenChange {
@@ -695,7 +965,7 @@ enum DartBlobs {
                 x: tip.x / Double(width), y: tip.y / Double(height), cells: cells.count,
                 centroid: SIMD2(centroid.x / Double(width), centroid.y / Double(height)),
                 members: cells.map { Int($0.y) * width + Int($0.x) },
-                axis: direction, sure: decided?.sure ?? false
+                axis: direction, sure: decided?.sure ?? false, trail: trail
             ))
         }
         return found.sorted { $0.cells > $1.cells }
@@ -761,62 +1031,162 @@ enum DartBlobs {
     }
 }
 
-/// Prázdný terč si vezme až po klidném obrazu. Nová šipka je rozdíl proti němu a musí chvíli držet na místě.
-/// Po každé zapsané šipce si vezme nový obraz i s ní, takže další šipka těsně vedle se nesleje s předchozí.
-/// Velká změna (ruka, vytahování šipek, člověk před terčem) se nepočítá. Po ní se vrátí k prázdnému terči
-/// ze začátku kola, pokud se od něj terč liší jen šipkami: šipka, kterou kamera přehlédla, se tak zapíše,
-/// jakmile hráč ostatní vytáhne. Jinak si vezme nový prázdný terč.
-/// Prázdný terč si drží i ve chvíli, kdy hráč na řadě není (`watching` false), takže je na jeho první šipku připravený.
+/// Hlídá terč a hlásí nové šipky. Drží si „prázdný terč“: jak terč vypadal naposledy, i se šipkami, které
+/// už zapsal. Nová šipka je rozdíl proti němu, který chvíli drží na místě.
+///
+/// Počítá v čase, ne ve snímcích: kamera dává různě snímků za vteřinu a šipka má být zapsaná stejně rychle.
+/// (Bez času snímku se bere `frameTime` na snímek.)
+///
+/// Buňka se bere jako změněná, až když se liší druhý snímek po sobě. Hrana pole, která při chvění kamery
+/// jen problikne, tak šipce do rozpoznávání nevstupuje.
+///
+/// Co kdy platí za prázdný terč:
+/// - Na začátku první klidný obraz.
+/// - Po zapsané šipce snímek, ve kterém ji poznal. Další šipka, která dopadne, zatímco se ta první
+///   ještě počítá, v něm není a zapíše se taky. Nikdy se nečeká na „klidný terč“, do kterého by spadla.
+/// - Kolo skončilo nebo hráč hod vrátil: prázdný terč zůstává. Šipky jsou v něm dál, jen se už nepočítají.
+/// - Změna na místě známé šipky (dohoupala se, někdo ji vytáhl) se do něj po chvilce klidu doplní
+///   a šipka to není. Vytažená šipka tím zmizí i z paměti a do stejného místa jde hodit znovu.
+/// - Velká změna (ruka, člověk před terčem) se nepočítá. Když odejde, platí prázdný terč dál: šipka, která
+///   mezitím dopadla, je proti němu pořád vidět a zapíše se. Jen když velká změna zůstane (posunutý terč,
+///   jiné světlo), vezme se nový.
+///
+/// Po velké změně, mimo hráčův tah a dokud v terči vězí šipky z minulého kola, je opatrnější (`patient`):
+/// šipka musí držet déle, protože u terče bývá ruka.
 /// Všechny body jsou v mřížce jasu (0…1).
 struct DartWatch {
+    /// Ještě nemá prázdný terč: čeká na klidný obraz.
     private(set) var phaseIsSettling = true
     private(set) var disturbed = false
     private(set) var known: [NormPoint] = []
-    /// Odhad hrotu z tvaru skvrny u každé zapsané šipky, po jednom na šipku v `known`. Podle něj se pozná
-    /// skvrna, která už zapsaná je. Skutečný hrot (`known`) může ležet jinde: z boku je šipka v obraze dlouhá.
+    /// Odhad hrotu z tvaru skvrny u každé zapsané šipky, po jednom na šipku v `known`. Skutečný hrot (`known`)
+    /// může ležet jinde: z boku je šipka v obraze dlouhá.
     private var shapes: [NormPoint] = []
-    private var reference: [UInt8]?
-    /// Pořadové číslo prázdného terče. Změní se pokaždé, když se vezme nový. Podle něj si kamera drží
-    /// k prázdnému terči i barevný obraz pro síť.
+    /// Prázdný terč. Dokud se usazuje (`phaseIsSettling`), je to jen snímek, se kterým se porovnává klid.
+    private var reference: [UInt8] = []
+    /// Meze buněk prázdného terče (`DartBlobs.bounds`).
+    private var low: [UInt8] = []
+    private var high: [UInt8] = []
+    private var tolerantBounds = false
+    /// Pořadové číslo prázdného terče. Změní se pokaždé, když se terč změní tak, že síť potřebuje nový obraz
+    /// „před šipkou“: nový prázdný terč, zapsaná šipka, vytažená šipka.
     private(set) var referenceSerial = 0
     /// Mapa terče, se kterou byl prázdný terč vzatý.
     private var referenceMap: [Double]?
     private var previous: [UInt8]?
-    private var calm = 0
-    /// Kandidát na novou šipku: těžiště skvrny (pozná ji v dalším snímku), hroty ze snímků a kolikrát po sobě držela.
-    private var pending: [(point: NormPoint, streak: Int, tips: [NormPoint], members: [Int])] = []
-    /// Buňky zapsaných šipek (rozšířené o okolí), po jedné na šipku v `known`. Pohnutá letka nebo dřík
-    /// staré šipky se v nich objeví znovu a nesmí se zapsat jako nová šipka.
-    private var footprints: [Set<Int>] = []
-    /// Stopy šipek z minulého kola, dokud je nikdo nevytáhl. Do kola se už nepočítají, v terči ale zůstávají:
-    /// letka, která se ještě dohoupává, nebo šipka vytažená bez velkého pohybu v obraze není nová šipka.
-    private var leftovers: [Set<Int>] = []
-    /// Prázdný terč ze začátku kola, než do něj přibyla první šipka. Po vytahování šipek se terč porovná
-    /// s ním: šipka, kterou kamera přehlédla (dopadla, když se zrovna bral nový terč), je proti němu vidět.
-    private var clean: (luma: [UInt8], map: [Double]?, serial: Int)?
+    /// Které buňky se v minulém snímku lišily od prázdného terče (`DartBlobs.scan`).
+    private var flags: [UInt8] = []
+    /// Kolik snímků po sobě se buňka liší od prázdného terče (`DartBlobs.scan`).
+    private var ages: [UInt8] = []
+
+    private var now = 0.0
+    private var lastTime: Double?
+    /// Odkdy se obraz nehýbe (hrubě: ruka, člověk) a kolik snímků to drží.
+    private var calmSince = 0.0
+    private var calmFrames = 0
+    /// Odkdy se obraz nehýbe ani v malém (letka po dopadu).
+    private var stillSince = 0.0
+    private var stillFrames = 0
+    private var disturbedAt = -Double.infinity
+    private var refreshedAt = 0.0
+
+    /// Kandidát na novou šipku.
+    private struct Candidate {
+        /// Těžiště skvrny: podle něj se pozná v dalším snímku.
+        var point: NormPoint
+        var streak: Int
+        /// Kdy byl vidět poprvé.
+        var since: Double
+        /// Hroty ze snímků.
+        var tips: [NormPoint]
+        var members: [Int]
+        var trail: [Int]
+        var patient: Bool
+    }
+
+    /// Stopa šipky v mřížce.
+    private struct Trace {
+        /// Buňky, které šipka změnila.
+        var core: [Int] = []
+        /// Totéž s okolím: sem padne i letka, která se pohne.
+        var area: Set<Int> = []
+        /// Šipka z minulého kola nebo vrácená: čeká se, že ji někdo vytáhne.
+        var stale = false
+        /// Odkdy se na vytažení čeká.
+        var since = 0.0
+
+        var isEmpty: Bool { area.isEmpty }
+    }
+
+    private var pending: [Candidate] = []
+    /// Stopy zapsaných šipek, po jedné na šipku v `known`.
+    private var footprints: [Trace] = []
+    /// Stopy toho, co v terči je a do kola se nepočítá: šipky z minulého kola, vrácené a odmítnuté hody.
+    private var leftovers: [Trace] = []
+
+    /// Co se má stát se vším, co se od prázdného terče liší, až bude obraz v klidu.
+    private enum Absorb {
+        /// Nový prázdný terč, staré stopy neplatí (pohnula se kamera).
+        case fresh
+        /// Je to v terči, do kola to nepatří.
+        case leftover
+        /// Je to šipka, kterou hráč právě přidal sám.
+        case dart
+    }
+
+    private var absorbing: Absorb?
+
+    /// Snímek, ve kterém se šipka poznala. Po zápisu z něj bude prázdný terč.
+    private struct Latch {
+        var luma: [UInt8]
+        /// Ostatní skvrny ve snímku: co se v terči změnilo kromě té šipky.
+        var others: [[Int]]
+        var trail: [Int]
+        var map: [Double]?
+    }
+
+    private var latchedFrame: Latch?
     /// Buňky skvrny šipky, která čeká na zápis.
     private(set) var latchedMembers: [Int] = []
     /// Směr od letky k hrotu u poslední zapsané šipky, když ho jistě určil tvar (buňky mřížky). Podle něj se učí, jak šipky visí.
     private(set) var latchedAxis: SIMD2<Double>?
     /// Hrot šipky, která čeká na zápis (odhad z tvaru skvrny).
     private(set) var latched: NormPoint?
-    /// Po zapsané šipce čeká na klidný snímek a vezme ho jako nový základ.
-    private var rebaseline = false
-    private var suppressed: [(point: NormPoint, life: Int)] = []
+    /// Šipka čekající na zápis se poznala v opatrném režimu: u terče mohla být ruka.
+    private(set) var latchedPatient = false
     private var gridWidth = 0
     private var gridHeight = 0
 
-    /// Snímků, po které musí hrot držet na místě.
+    /// Odstup snímků, když kamera čas snímku nedá (15 snímků za vteřinu).
+    static let frameTime = 1.0 / 15
+    /// Jak dlouho musí nová šipka držet na místě.
+    static let steadyTime = 0.2
+    /// Totéž v opatrném režimu.
+    static let patientTime = 0.5
+    /// Klid, po kterém se bere první prázdný terč, končí „před terčem někdo je“ a vstřebá se ruční hod.
+    static let calmTime = 0.2
+    /// Klid, po kterém se změna na místě známé šipky doplní do prázdného terče.
+    static let healTime = 0.3
+    /// Jak dlouho musí velká změna stát, než se vezme jako nový prázdný terč.
+    static let settleTime = 1.5
+    /// Jak často se prázdný terč osvěží, když se nic neděje (světlo se během hry pomalu mění).
+    static let refreshTime = 1.0
+    /// Jak dlouho po velké změně je hlídání opatrné.
+    static let waryTime = 1.0
+    /// Jak dlouho je hlídání opatrné kvůli šipce, která v terči zůstala z minulého kola. Kdo ji do té doby
+    /// nevytáhl, hází přes ni dál, a ruku u terče pak ohlásí velká změna obrazu.
+    static let staleTime = 20.0
+    /// Kolikátý snímek při `frameTime` šipku zapíše, obyčejně a v opatrném režimu.
     static let steadyFrames = 4
-    /// Snímků klidu, po kterých se změněný obraz vezme jako nový prázdný terč.
-    static let settleFrames = 5
-    /// Snímků klidu po zapsané šipce, než se vezme nový prázdný terč.
-    static let settleAfterDart = 3
-    /// Posun mapy (v obrazu kamery 0…1), po kterém se bere nový prázdný terč.
-    static let mapShift = 0.004
+    static let patientFrames = 9
+    /// Kolik snímků při `frameTime` musí velká změna stát.
+    static let settleFrames = 23
+    /// Posun mapy (v obrazu kamery 0…1), po kterém se bere nový prázdný terč. Menší posun šipkami v mřížce
+    /// terče nehne: mřížka drží na desce a šipky nad ní se posunou o zlomek buňky.
+    static let mapShift = 0.02
 
     /// Nic se neděje: žádná šipka nečeká na potvrzení a terč je volný.
-    var isIdle: Bool { !phaseIsSettling && !disturbed && pending.isEmpty && latched == nil && !rebaseline }
+    var isIdle: Bool { !phaseIsSettling && !disturbed && pending.isEmpty && latched == nil && absorbing == nil }
 
     /// Žádná šipka zrovna nečeká na zápis, mapu terče jde posunout.
     var isHoldingDart: Bool { !pending.isEmpty || latched != nil }
@@ -833,102 +1203,89 @@ struct DartWatch {
         referenceSerial = serial + 1
     }
 
-    /// Vezme snímek jako nový prázdný terč.
-    private mutating func adopt(_ luma: [UInt8], map: [Double]?) {
-        reference = luma
-        referenceMap = map
+    /// Zahodí prázdný terč a vezme si nový z klidného obrazu (změnilo se přiblížení: mřížka ukazuje jiné pixely).
+    mutating func retake() {
+        reference = []
         referenceSerial += 1
-        if known.isEmpty && latched == nil { clean = (luma, map, referenceSerial) }
-    }
-
-    /// Před terčem někdo byl a teď je klid. Liší-li se terč od prázdného terče ze začátku kola jen pár
-    /// šipkami, platí zase ten: zapsané šipky poznají jejich stopy, vytažené v něm nejsou a šipka, kterou
-    /// kamera přehlédla, se objeví jako nová. Jinak (jiné světlo, posunutá kamera) se vezme nový prázdný terč.
-    private mutating func settle(_ luma: [UInt8], map: [Double]?, region: [Bool]?, width: Int?, limit: Int) {
-        pending.removeAll()
-        if !known.isEmpty, let clean, clean.luma.count == luma.count,
-           clean.map == nil || map == nil || BoardRefiner.drift(from: clean.map!, to: map!) <= Self.mapShift,
-           DartBlobs.changedCount(luma, clean.luma, threshold: 24, region: region, width: width) <= limit {
-            reference = clean.luma
-            referenceMap = clean.map
-            referenceSerial = clean.serial
-            return
-        }
-        adopt(luma, map: map)
-        // Před terčem někdo byl, nejspíš šipky vytahoval: jejich stopy už neplatí.
+        phaseIsSettling = true
+        disturbed = false
+        absorbing = nil
+        previous = nil
+        footprints = known.map { _ in Trace() }
         leftovers = []
+        dropLatch()
     }
 
+    /// Hráč vrátil poslední hody. Šipky v terči nejspíš zůstávají: prázdný terč platí dál, jen se nepočítají.
     mutating func undo(steps: Int) {
         let drop = min(max(0, steps), known.count)
         if drop > 0 {
             known.removeLast(drop)
             shapes.removeLast(min(drop, shapes.count))
-            // Vrácená šipka v terči nejspíš zůstává: proti prázdnému terči kola se nesmí zapsat znovu.
-            let removed = footprints.suffix(min(drop, footprints.count)).filter { !$0.isEmpty }
+            let removed = footprints.suffix(min(drop, footprints.count)).filter { !$0.isEmpty }.map { trace -> Trace in
+                var trace = trace
+                trace.stale = true
+                trace.since = now
+                return trace
+            }
             leftovers = Array((leftovers + removed).suffix(9))
             footprints.removeLast(min(drop, footprints.count))
         }
-        pending.removeAll()
-        latched = nil
-        reference = nil
-        referenceSerial += 1
-        previous = nil
-        calm = 0
-        disturbed = false
-        rebaseline = false
-        phaseIsSettling = true
+        // Šipka, která právě čekala na zápis, se k vráceným hodům nepřidá: vstřebá se do terče.
+        if latched != nil { absorbing = .leftover }
+        dropLatch()
     }
 
-    /// Kolo skončilo. Jeho šipky se do dalšího nepočítají a prázdný terč se vezme znovu i s nimi, takže další
-    /// kolo začíná s čistým terčem, i když v něm ještě vězí. Jejich stopy platí, dokud je někdo nevytáhne.
+    /// Kolo skončilo. Jeho šipky se do dalšího nepočítají, v terči ale zatím vězí: prázdný terč s nimi platí dál.
+    /// Šipka hozená hned potom (hráč nečeká, až přijde na řadu) je proti němu vidět a zapíše se.
     mutating func endVisit() {
-        // Kamera v tomhle kole nic nezapsala: prázdný terč pořád platí. Brát ho znovu by jen spolklo šipku,
-        // kterou hráč hodil o chvilku dřív, než přišel na řadu.
-        guard !known.isEmpty || latched != nil else {
-            pending.removeAll()
-            return
-        }
+        // Co se zrovna rozpoznávalo, patří ještě k dohranému kolu.
+        if latched != nil || !pending.isEmpty { absorbing = .leftover }
         undo(steps: known.count)
     }
 
     /// Zapíše čekající šipku. `tip` je přesnější poloha hrotu, když ji našla síť; jinak platí odhad z tvaru.
     mutating func confirm(at tip: NormPoint? = nil) {
-        if let latched {
-            known.append(tip ?? latched)
-            shapes.append(latched)
-            footprints.append(Self.dilate(latchedMembers, width: gridWidth, height: gridHeight, by: 2))
-            rebaseline = true
+        guard let latched else {
+            pending.removeAll()
+            return
         }
-        pending.removeAll()
-        latched = nil
+        known.append(tip ?? latched)
+        shapes.append(latched)
+        settleLatch(counted: true, dart: true)
     }
 
-    mutating func reject() {
-        if let latched {
-            suppressed.append((latched, 8))
-            rebaseline = true
+    /// Čekající šipka se nezapíše (v kole už není místo, nebo to šipka nebyla). V terči ale je: vstřebá se
+    /// do prázdného terče, ať se nehlásí znovu. `dart` říká, že to šipka je a někdo ji později vytáhne;
+    /// u stínu nebo ruky se na nic takového nečeká.
+    mutating func reject(dart: Bool = true) {
+        guard latched != nil else {
+            pending.removeAll()
+            return
         }
-        pending.removeAll()
-        latched = nil
+        settleLatch(counted: false, dart: dart)
     }
 
     /// Zapíše šipku, kterou kamera nezaznamenala a hráč ji přidal sám. `tip` je její hrot.
     mutating func add(at tip: NormPoint) {
         known.append(tip)
         shapes.append(tip)
-        footprints.append([])
-        rebase()
+        footprints.append(Trace())
+        dropLatch()
+        absorbing = .dart
     }
 
-    /// Co je v terči teď, už je zapsané (hráč hod zadal sám): vezme si nový prázdný terč, jakmile je obraz
-    /// v klidu, ať se totéž nezapíše podruhé.
+    /// Co je v terči teď, už je zapsané nebo se nepočítá (hráč hod zadal sám, házelo se mimo hru): jakmile je
+    /// obraz v klidu, vstřebá se to do prázdného terče, ať se totéž nezapíše podruhé.
     mutating func rebase() {
-        pending.removeAll()
-        latched = nil
-        rebaseline = true
+        dropLatch()
+        absorbing = .leftover
     }
 
+    /// - Parameters:
+    ///   - watching: šipky se hledají. Jinak se jen drží prázdný terč.
+    ///   - patient: u terče může být ruka (hráč není na řadě): šipka musí držet déle.
+    ///   - time: čas snímku ve vteřinách. Nil = snímky jdou po `frameTime`.
     mutating func ingest(
         luma: [UInt8],
         width: Int,
@@ -941,20 +1298,11 @@ struct DartWatch {
         hiddenTip: ((SIMD2<Double>) -> SIMD2<Double>?)? = nil,
         map: [Double]? = nil,
         watching: Bool = true,
+        patient: Bool = false,
+        time: Double? = nil,
         accept: (NormPoint) -> Bool
     ) -> NormPoint? {
         guard width > 1, height > 1, luma.count == width * height else { return nil }
-        // Kamera se pohnula: šipky, které už v terči jsou, trčí nad deskou a v mřížce terče se posunou.
-        // Starý prázdný terč by je ukázal jako nové, takže si vezme nový.
-        if let map, let referenceMap, reference != nil, latched == nil,
-           BoardRefiner.drift(from: referenceMap, to: map) > Self.mapShift {
-            rebaseline = true
-            pending.removeAll()
-            // Šipky v terči trčí nad deskou: po posunu kamery leží v mřížce jinde, staré stopy neplatí.
-            footprints = known.map { _ in [] }
-            leftovers = []
-            clean = nil
-        }
         let region = region.flatMap { $0.count == luma.count ? $0 : nil }
         if width != gridWidth || height != gridHeight {
             // Jiná mřížka: staré stopy (i ty z minulého kola) v ní neplatí.
@@ -962,122 +1310,363 @@ struct DartWatch {
             self = DartWatch()
             known = kept
             shapes = keptShapes
-            footprints = kept.map { _ in [] }
+            footprints = kept.map { _ in Trace() }
             referenceSerial = serial + 1
             gridWidth = width
             gridHeight = height
         }
-        suppressed = suppressed.compactMap { item in
-            let life = item.life - 1
-            return life > 0 ? (item.point, life) : nil
+        var step = Self.frameTime
+        if let time {
+            if let lastTime { step = min(max(time - lastTime, 0.001), 0.5) }
+            lastTime = time
         }
-        let cells = region?.reduce(0) { $1 ? $0 + 1 : $0 } ?? luma.count
-        if let previous, previous.count == luma.count {
-            calm = DartBlobs.changedCount(luma, previous, threshold: 24, region: region, width: tolerant ? width : nil) < max(12, cells / 120) ? calm + 1 : 0
-        }
-        previous = luma
+        now += step
+        // Šipka čeká na zápis (síť hledá její hrot). Prázdným terčem pak bude snímek, ve kterém se poznala,
+        // takže co mezitím přibude, se pozná hned po zápisu.
         guard latched == nil else { return nil }
 
-        guard let reference else {
+        if reference.count != luma.count {
+            take(luma, map: map, tolerant: tolerant)
             phaseIsSettling = true
-            if calm >= 3 {
-                adopt(luma, map: map)
-                phaseIsSettling = false
+            calmSince = now
+            calmFrames = 0
+            return nil
+        }
+        if tolerantBounds != tolerant { rebound(tolerant: tolerant) }
+        let scan = DartBlobs.scan(
+            current: luma, reference: reference, low: low, high: high, previous: previous, flags: &flags, ages: &ages,
+            region: region
+        )
+        let measured = previous != nil
+        previous = luma
+        let coarse = max(12, scan.total / 120)
+
+        if phaseIsSettling {
+            if scan.moved >= coarse {
+                // Obraz se ještě mění: klid se počítá znovu od tohoto snímku.
+                take(luma, map: map, tolerant: tolerant)
+                calmSince = now
+                calmFrames = 0
+            } else {
+                calmFrames += 1
+                if calm(Self.calmTime) {
+                    take(luma, map: map, tolerant: tolerant)
+                    referenceSerial += 1
+                    phaseIsSettling = false
+                    stillSince = now
+                    stillFrames = 0
+                    refreshedAt = now
+                }
             }
             return nil
         }
-        phaseIsSettling = false
 
-        let moved = DartBlobs.changedCount(luma, reference, threshold: 24, region: region, width: tolerant ? width : nil)
-        if moved > max(60, cells / 12) {
-            // Obraz je jiný než prázdný terč, ale už chvíli stojí: posunutý terč nebo kamera, ne ruka.
-            // Bez toho by hlídání čekalo na „volný terč“ navždy.
-            if calm >= Self.settleFrames {
-                settle(luma, map: map, region: region, width: tolerant ? width : nil, limit: max(60, cells / 12))
-                disturbed = false
-                rebaseline = false
-                return nil
+        if measured {
+            if scan.motion < coarse {
+                calmFrames += 1
+            } else {
+                calmFrames = 0
+                calmSince = now
             }
+            if scan.motion <= max(6, scan.moved / 6) {
+                stillFrames += 1
+            } else {
+                stillFrames = 0
+                stillSince = now
+            }
+        }
+
+        let big = max(60, scan.total / 12)
+        if scan.moved > big {
             disturbed = true
-            rebaseline = false
+            disturbedAt = now
             pending.removeAll()
+            // Obraz je jiný než prázdný terč, ale už dlouho stojí: posunutý terč, kamera nebo jiné světlo, ne ruka.
+            // Bez toho by hlídání čekalo na „volný terč“ navždy.
+            if calm(Self.settleTime) {
+                take(luma, map: map, tolerant: tolerant)
+                referenceSerial += 1
+                footprints = known.map { _ in Trace() }
+                leftovers = []
+                absorbing = nil
+                disturbed = false
+                disturbedAt = -.infinity
+                refreshedAt = now
+            }
             return nil
         }
         if disturbed {
-            guard calm >= 3 else { return nil }
-            settle(luma, map: map, region: region, width: tolerant ? width : nil, limit: max(60, cells / 12))
+            disturbedAt = now
+            guard calm(Self.calmTime) else { return nil }
+            // Terč je zase volný a prázdný terč platí dál. Co se na něm změnilo, se rozebere níž: vytažené
+            // šipky zmizí ze stop, šipka hozená mezitím se zapíše.
             disturbed = false
-            rebaseline = false
-            return nil
         }
-        if rebaseline {
-            // Letka po dopadu ještě chvíli dokmitává. Prázdný terč až po klidu, jinak by se kmit zapsal jako šipka.
-            guard calm >= Self.settleAfterDart else { return nil }
-            adopt(luma, map: map)
-            rebaseline = false
-            pending.removeAll()
-            return nil
-        }
-        // Hráč není na řadě: prázdný terč se drží dál, šipky se nehledají. Šipka hozená dřív v terči zůstane
-        // jako rozdíl proti prázdnému terči a zapíše se, jakmile se hlídat začne.
-        guard watching else {
-            pending.removeAll()
-            return nil
-        }
-        guard known.count < 3 else { return nil }
 
-        // Vždy jen největší nová skvrna: šipky létají po jedné, menší kusy jsou stín nebo šum.
-        let tip = DartBlobs.tips(
-            current: luma, reference: reference, width: width, height: height, center: center,
-            minCells: max(4, cells / 2500), maxCells: max(180, cells / 15), region: region, vanish: vanish,
-            tolerant: tolerant, toward: toward, hiddenTip: hiddenTip
-        )
-        .first { found in
-            let tip = NormPoint(x: found.x, y: found.y)
-            return accept(tip)
-                && !suppressed.contains { Self.distance(tip, $0.point) < 0.02 }
-                && !shapes.contains { Self.distance(tip, $0) < 0.012 }
-                && !restsOnScoredDart(found.members)
+        let minCells = max(4, scan.total / 2500)
+        let offset = scan.offset
+        /// Skvrny ze změněných buněk, od největší. Osamělé buňky (šum, hrana pole při chvění) skvrna nejsou.
+        func blobs(_ cells: [Int], upTo maxCells: Int) -> [DartBlobs.Tip] {
+            guard !cells.isEmpty else { return [] }
+            let empty = reference, least = low, most = high
+            return DartBlobs.tips(
+                changed: cells, limit: scan.limit, width: width, height: height, center: center,
+                minCells: minCells, maxCells: maxCells, region: region, vanish: vanish,
+                tolerant: tolerant, toward: toward, hiddenTip: hiddenTip,
+                change: { index in
+                    let seen = Int(luma[index]) - offset, own = Int(empty[index])
+                    let bottom = (own + Int(least[index])) >> 1, top = (own + Int(most[index])) >> 1
+                    return seen < bottom ? bottom - seen : seen > top ? seen - top : 0
+                }
+            )
         }
-        let anchor = tip.map { found in found.centroid.map { NormPoint(x: $0.x, y: $0.y) } ?? NormPoint(x: found.x, y: found.y) }
+        let largest = max(180, scan.total / 15)
 
-        var next: [(point: NormPoint, streak: Int, tips: [NormPoint], members: [Int])] = []
-        var matched = false
-        for item in pending {
-            if let tip, let anchor, !matched, Self.distance(anchor, item.point) < 0.02 {
-                matched = true
-                let point = NormPoint(x: (item.point.x + anchor.x) / 2, y: (item.point.y + anchor.y) / 2)
-                next.append((point, item.streak + 1, item.tips + [NormPoint(x: tip.x, y: tip.y)], tip.members))
-            } else if item.streak > 1 {
-                next.append((item.point, item.streak - 1, item.tips, item.members))
+        // Kamera se pohnula o kus: šipky trčí nad deskou a v mřížce terče teď leží jinde. Starý prázdný terč
+        // by je ukázal jako nové, takže se vezme nový. Ne ve chvíli, kdy se zrovna rozpoznává šipka
+        // (ta už drží aspoň dva snímky; osamělý záblesk rozpoznávání není).
+        if let map, let referenceMap, absorbing == nil, !pending.contains(where: { $0.streak >= 2 }), map != referenceMap,
+           BoardRefiner.drift(from: referenceMap, to: map) > Self.mapShift {
+            absorbing = .fresh
+        }
+        if let mode = absorbing {
+            pending.removeAll()
+            // Bez minulého snímku se neví, co se liší trvale: stopa by zůstala prázdná.
+            guard measured, calm(Self.calmTime) else { return nil }
+            let absorbed = mode == .fresh ? [] : blobs(scan.cells, upTo: largest * 2).flatMap { $0.members + $0.trail }
+            absorb(mode, luma: luma, changed: absorbed, map: map, tolerant: tolerant)
+            absorbing = nil
+            return nil
+        }
+
+        var changed = scan.cells
+        // Změna na místě šipky, kterou už kamera zná, a chvíli klid: šipka se dohoupala, pohnula, nebo ji někdo
+        // vytáhl. Doplní se do prázdného terče.
+        if !changed.isEmpty, pending.isEmpty, still(Self.healTime) {
+            let traces = footprints + leftovers
+            let explained = changed.filter { cell in traces.contains { $0.area.contains(cell) } }
+            if !explained.isEmpty {
+                heal(explained, luma: luma, offset: scan.offset)
+                let healed = Set(explained)
+                changed.removeAll { healed.contains($0) }
             }
         }
-        if let tip, let anchor, !matched { next.append((anchor, 1, [NormPoint(x: tip.x, y: tip.y)], tip.members)) }
+        let found = blobs(changed, upTo: largest)
+        // Nic se neděje (žádná skvrna, jen pár osamělých buněk): prázdný terč se osvěží, ať ho pomalá změna
+        // světla nerozejde s obrazem. Šipku tím spolknout nejde: skvrna nesmí být ani v tom, co se změnilo
+        // teprve v tomhle snímku (šipka, která právě dopadla, mezi trvalými změnami ještě není).
+        if found.isEmpty, pending.isEmpty, still(Self.refreshTime), now - refreshedAt >= Self.refreshTime,
+           changed.count + scan.fresh.count <= max(minCells, scan.total / 200),
+           blobs((changed + scan.fresh).sorted(), upTo: largest).isEmpty {
+            take(luma, map: map, tolerant: tolerant)
+            refreshedAt = now
+            return nil
+        }
+
+        // Hráč není na řadě nebo má kolo plné: prázdný terč se drží dál, šipky se nehledají. Šipka hozená dřív
+        // v terči zůstane jako rozdíl proti prázdnému terči a zapíše se, jakmile se hlídat začne.
+        guard watching, known.count < 3 else {
+            pending.removeAll()
+            return nil
+        }
+        let wary = patient || now - disturbedAt < Self.waryTime
+            || leftovers.contains { $0.stale && now - $0.since < Self.staleTime }
+
+        // Vždy jen největší nová skvrna: šipky létají po jedné, menší kusy jsou stín nebo šum.
+        let chosen = found.firstIndex { blob in
+            let tip = NormPoint(x: blob.x, y: blob.y)
+            return accept(tip) && !restsOnScoredDart(blob.members) && !isScoredDartThatMoved(tip, members: blob.members)
+        }
+        let tip = chosen.map { found[$0] }
+        let anchor = tip.map { blob in blob.centroid.map { NormPoint(x: $0.x, y: $0.y) } ?? NormPoint(x: blob.x, y: blob.y) }
+
+        var next: [Candidate] = []
+        /// Kandidát, který je vidět v tomhle snímku. Zapsat jde jen ten: snímek bude prázdným terčem.
+        var seen: Candidate?
+        for item in pending {
+            if let tip, let anchor, seen == nil, Self.distance(anchor, item.point) < 0.02 {
+                var item = item
+                item.point = NormPoint(x: (item.point.x + anchor.x) / 2, y: (item.point.y + anchor.y) / 2)
+                item.streak += 1
+                item.tips = Array((item.tips + [NormPoint(x: tip.x, y: tip.y)]).suffix(15))
+                item.members = tip.members
+                item.trail = tip.trail
+                item.patient = item.patient || wary
+                next.append(item)
+                seen = item
+            } else if item.streak > 1 {
+                var item = item
+                item.streak -= 1
+                next.append(item)
+            }
+        }
+        if let tip, let anchor, seen == nil {
+            // Skvrna je z buněk změněných už druhý snímek: šipka v terči vězí o snímek déle.
+            next.append(Candidate(
+                point: anchor, streak: 1, since: now - step, tips: [NormPoint(x: tip.x, y: tip.y)],
+                members: tip.members, trail: tip.trail, patient: wary
+            ))
+        }
         pending = next
-        guard let ready = pending.first(where: { $0.streak >= Self.steadyFrames }) else { return nil }
+        guard let ready = seen, let chosen, ready.streak >= 3,
+              now - ready.since >= (ready.patient ? Self.patientTime : Self.steadyTime) - 1e-6 else { return nil }
         // Hrot ze všech snímků: medián, ať jeden ujetý snímek polohu nerozhodí.
         let xs = ready.tips.map(\.x).sorted(), ys = ready.tips.map(\.y).sorted()
         let point = NormPoint(x: xs[xs.count / 2], y: ys[ys.count / 2])
         latched = point
         latchedMembers = ready.members
         latchedAxis = tip?.sure == true ? tip?.axis : nil
+        latchedPatient = ready.patient
+        let others = found.enumerated().filter { $0.offset != chosen }.map { $0.element.members + $0.element.trail }
+        latchedFrame = Latch(luma: luma, others: others, trail: ready.trail, map: map)
         return point
+    }
+
+    // MARK: Prázdný terč
+
+    private func calm(_ time: Double) -> Bool { calmFrames >= 3 && now - calmSince >= time - 1e-6 }
+
+    private func still(_ time: Double) -> Bool { stillFrames >= 3 && now - stillSince >= time - 1e-6 }
+
+    /// Vezme snímek jako prázdný terč. Pořadové číslo nemění: to se mění jen tam, kde síť potřebuje nový obraz.
+    private mutating func take(_ luma: [UInt8], map: [Double]?, tolerant: Bool) {
+        reference = luma
+        referenceMap = map ?? referenceMap
+        rebound(tolerant: tolerant)
+        flags = [UInt8](repeating: 0, count: luma.count)
+        ages = [UInt8](repeating: 0, count: luma.count)
+        previous = nil
+    }
+
+    private mutating func rebound(tolerant: Bool) {
+        tolerantBounds = tolerant
+        (low, high) = DartBlobs.bounds(of: reference, width: gridWidth, height: gridHeight, tolerant: tolerant)
+    }
+
+    private mutating func dropLatch() {
+        pending.removeAll()
+        latched = nil
+        latchedFrame = nil
+    }
+
+    /// Šipka, která čekala na zápis, je vyřízená: prázdným terčem se stane snímek, ve kterém se poznala.
+    /// Jsou v něm všechny její kusy (letka a tělo se ve skvrně občas rozpadnou), takže se žádný nezapíše
+    /// jako další šipka. Co dopadlo až po něm, v něm není.
+    private mutating func settleLatch(counted: Bool, dart: Bool) {
+        defer { dropLatch() }
+        guard let frame = latchedFrame else {
+            if counted { footprints.append(Trace()) }
+            return
+        }
+        let own = Set(latchedMembers + frame.trail)
+        let trace = Trace(
+            core: Array(own), area: Self.dilate(own, width: gridWidth, height: gridHeight, by: 2),
+            stale: !counted && dart, since: now
+        )
+        // Co se ve snímku změnilo vedle šipek, které kamera zná: starší šipka, kterou tahle pohnula nebo vyrazila,
+        // kus téhle šipky. Skvrna jinde k žádné šipce nepatří a stopu nedostane, jen se vstřebá do prázdného terče.
+        let areas = (footprints + leftovers).map(\.area) + [trace.area]
+        let beside = frame.others.filter { blob in blob.contains { cell in areas.contains { $0.contains(cell) } } }
+        note(beside.flatMap { $0 }.filter { !trace.area.contains($0) })
+        if counted {
+            footprints.append(trace)
+        } else {
+            leftovers = Array((leftovers + [trace]).suffix(9))
+        }
+        take(frame.luma, map: frame.map, tolerant: tolerantBounds)
+        referenceSerial += 1
+        refreshedAt = now
+    }
+
+    /// Vše, co se liší od prázdného terče, do něj vstřebá. `changed` jsou buňky skvrn, které v obraze jsou.
+    private mutating func absorb(_ mode: Absorb, luma: [UInt8], changed: [Int], map: [Double]?, tolerant: Bool) {
+        switch mode {
+        case .fresh:
+            footprints = known.map { _ in Trace() }
+            leftovers = []
+        case .leftover:
+            note(changed, stale: true)
+        case .dart:
+            let rest = note(changed, keep: false)
+            if let last = footprints.indices.last, footprints[last].isEmpty, !rest.isEmpty {
+                footprints[last] = Trace(core: rest, area: Self.dilate(Set(rest), width: gridWidth, height: gridHeight, by: 2))
+            }
+        }
+        take(luma, map: map, tolerant: tolerant)
+        referenceSerial += 1
+        refreshedAt = now
+    }
+
+    /// Změna na místech známých šipek se doplní do prázdného terče.
+    private mutating func heal(_ cells: [Int], luma: [UInt8], offset: Int) {
+        for cell in cells {
+            reference[cell] = UInt8(clamping: Int(luma[cell]) - offset)
+            flags[cell] = 0
+            ages[cell] = 0
+        }
+        forget(Set(cells))
+        rebound(tolerant: tolerantBounds)
+        referenceSerial += 1
+    }
+
+    /// Stopy šipek, které z terče zmizely: změnila se většina toho, co šipka zakrývala.
+    /// (Dohoupaná letka změní jen kraj skvrny.) Do stejného místa pak jde hodit znovu.
+    private mutating func forget(_ changed: Set<Int>) {
+        func gone(_ trace: Trace) -> Bool {
+            guard !trace.core.isEmpty else { return false }
+            let hit = trace.core.filter { changed.contains($0) }.count
+            return Double(hit) >= Double(trace.core.count) * 0.4
+        }
+        for index in footprints.indices where gone(footprints[index]) { footprints[index] = Trace() }
+        leftovers.removeAll(where: gone)
+    }
+
+    /// Zapamatuje si změnu, která se právě vstřebává do prázdného terče. Známé šipky, které zmizely, zapomene.
+    /// Zbytek (co neleží na žádné známé šipce) vrátí a s `keep` si ho nechá jako stopu, ať se jeho další
+    /// pohyb nehlásí jako šipka.
+    @discardableResult
+    private mutating func note(_ changed: [Int], keep: Bool = true, stale: Bool = false) -> [Int] {
+        guard !changed.isEmpty else { return [] }
+        forget(Set(changed))
+        let traces = footprints + leftovers
+        let rest = changed.filter { cell in !traces.contains { $0.area.contains(cell) } }
+        if keep, !rest.isEmpty {
+            let trace = Trace(
+                core: rest, area: Self.dilate(Set(rest), width: gridWidth, height: gridHeight, by: 2), stale: stale, since: now
+            )
+            leftovers = Array((leftovers + [trace]).suffix(9))
+        }
+        return rest
     }
 
     private static func distance(_ lhs: NormPoint, _ rhs: NormPoint) -> Double {
         hypot(lhs.x - rhs.x, lhs.y - rhs.y)
     }
 
-    /// Skvrna leží většinou na místě už zapsané šipky: pohnutá letka nebo dřík, ne nová šipka.
+    /// Skvrna leží většinou na místě už známé šipky: pohnutá letka nebo dřík, ne nová šipka.
     /// Nová šipka těsně vedle staré má vlastní hrot a tělo mimo její stopu.
     private func restsOnScoredDart(_ members: [Int]) -> Bool {
-        let prints = footprints + leftovers
-        guard !members.isEmpty, prints.contains(where: { !$0.isEmpty }) else { return false }
-        let inside = members.filter { cell in prints.contains { $0.contains(cell) } }.count
+        let traces = footprints + leftovers
+        guard !members.isEmpty, traces.contains(where: { !$0.isEmpty }) else { return false }
+        let inside = members.filter { cell in traces.contains { $0.area.contains(cell) } }.count
         return Double(inside) >= Double(members.count) * 0.85
     }
 
-    private static func dilate(_ cells: [Int], width: Int, height: Int, by radius: Int) -> Set<Int> {
+    /// Skvrna s hrotem tam, kde ho má zapsaná šipka, a přes místa, která ta šipka zakrývala: to je ona,
+    /// jen se pohnula (trefila ji další, svěsila se). Nová šipka zabodnutá těsně vedle ji nechá na místě,
+    /// takže se počítá.
+    private func isScoredDartThatMoved(_ tip: NormPoint, members: [Int]) -> Bool {
+        for (index, shape) in shapes.enumerated() where Self.distance(tip, shape) < 0.012 {
+            guard index < footprints.count, !footprints[index].core.isEmpty else { return true }
+            let core = footprints[index].core
+            let blob = Set(members)
+            let vacated = core.filter { blob.contains($0) }.count
+            if Double(vacated) >= Double(core.count) * 0.25 { return true }
+        }
+        return false
+    }
+
+    private static func dilate(_ cells: Set<Int>, width: Int, height: Int, by radius: Int) -> Set<Int> {
         guard width > 0, height > 0 else { return [] }
         var result = Set<Int>()
         for cell in cells {
@@ -1116,40 +1705,92 @@ nonisolated enum BoardGrid {
         return simd_length(point) <= watched + 0.05
     }
 
-    /// Jas v mřížce terče z obrazu `width` × `height` pixelů: přes mapu deska → obraz (0…1), průměr ze čtyř bodů v buňce (bilineárně).
-    static func sample(width: Int, height: Int, camera: [Double], luma: (Int, Int) -> UInt8) -> [UInt8] {
-        let m = PlaneFit.multiply([Double(width), 0, 0, 0, Double(height), 0, 0, 0, 1], camera)
-        let cell = 2 * reach / Double(size)
-        let taps = [-0.25, 0.25]
-        var samples = [UInt8](repeating: 0, count: size * size)
-        for row in 0..<size {
-            let by = -reach + (Double(row) + 0.5) * cell
-            for column in 0..<size {
-                let bx = -reach + (Double(column) + 0.5) * cell
-                var sum = 0
-                var count = 0
-                for ty in taps {
-                    for tx in taps {
-                        let x = bx + tx * cell, y = by + ty * cell
-                        let w = m[6] * x + m[7] * y + m[8]
-                        guard abs(w) > 1e-9 else { continue }
-                        let px = (m[0] * x + m[1] * y + m[2]) / w
-                        let py = (m[3] * x + m[4] * y + m[5]) / w
-                        // Bilineárně mezi pixely: hrana segmentu se při chvění o zlomek pixelu mění plynule, ne skokem.
-                        let fx = px - 0.5, fy = py - 0.5
-                        guard fx >= 0, fy >= 0, fx < Double(width - 1), fy < Double(height - 1) else { continue }
-                        let x0 = Int(fx), y0 = Int(fy)
-                        let ax = fx - Double(x0), ay = fy - Double(y0)
-                        let top = Double(luma(x0, y0)) * (1 - ax) + Double(luma(x0 + 1, y0)) * ax
-                        let bottom = Double(luma(x0, y0 + 1)) * (1 - ax) + Double(luma(x0 + 1, y0 + 1)) * ax
-                        sum += Int((top * (1 - ay) + bottom * ay) * 16)
-                        count += 16
+    /// Čte jas do mřížky terče z obrazu kamery: přes mapu deska → obraz (0…1), v každé buňce průměr ze čtyř
+    /// bodů, každý bilineárně mezi pixely (hrana pole se tak při chvění o zlomek pixelu mění plynule, ne skokem).
+    ///
+    /// Kam v obraze která buňka sahá, závisí jen na mapě a velikosti obrazu. Spočítá se to jednou a drží,
+    /// dokud se nezmění: na snímek pak zbude jen čtení pixelů. Čte se na každém snímku, takže na ceně
+    /// tohohle kroku stojí, kolik snímků za vteřinu kamera stihne.
+    nonisolated final class Sampler {
+        /// Čtyři body na buňku: poloha levého horního pixelu a váhy mezi pixely (v šedesátičtvrtinách),
+        /// složené do jednoho čísla. −1 = bod leží mimo obraz.
+        private var taps: [Int] = []
+        /// Pro co je `taps` spočítané: velikost obrazu, délka řádku a mapa.
+        private var key: [Double] = []
+
+        private func prepare(width: Int, height: Int, rowBytes: Int, camera: [Double]) {
+            let wanted = [Double(width), Double(height), Double(rowBytes)] + camera
+            guard wanted != key || taps.count != size * size * 4 else { return }
+            key = wanted
+            let m = PlaneFit.multiply([Double(width), 0, 0, 0, Double(height), 0, 0, 0, 1], camera)
+            let cell = 2 * reach / Double(size)
+            let offsets = [-0.25, 0.25]
+            var built = [Int](repeating: -1, count: size * size * 4)
+            var slot = 0
+            for row in 0..<size {
+                let by = -reach + (Double(row) + 0.5) * cell
+                for column in 0..<size {
+                    let bx = -reach + (Double(column) + 0.5) * cell
+                    for ty in offsets {
+                        for tx in offsets {
+                            defer { slot += 1 }
+                            let x = bx + tx * cell, y = by + ty * cell
+                            let w = m[6] * x + m[7] * y + m[8]
+                            guard abs(w) > 1e-9 else { continue }
+                            let fx = (m[0] * x + m[1] * y + m[2]) / w - 0.5
+                            let fy = (m[3] * x + m[4] * y + m[5]) / w - 0.5
+                            guard fx >= 0, fy >= 0, fx < Double(width - 1), fy < Double(height - 1) else { continue }
+                            let x0 = Int(fx), y0 = Int(fy)
+                            let ax = min(63, Int((fx - Double(x0)) * 64)), ay = min(63, Int((fy - Double(y0)) * 64))
+                            built[slot] = (y0 * rowBytes + x0) << 12 | ax << 6 | ay
+                        }
                     }
                 }
-                samples[row * size + column] = count > 0 ? UInt8(sum / count) : 0
+            }
+            taps = built
+        }
+
+        /// Jas v mřížce terče (`size` × `size`). `pixels` je jasová rovina obrazu `width` × `height`
+        /// s řádky po `rowBytes` bajtech.
+        func sample(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, rowBytes: Int, camera: [Double]) -> [UInt8] {
+            let cells = size * size
+            guard width > 1, height > 1, rowBytes >= width, camera.count == 9 else { return [UInt8](repeating: 0, count: cells) }
+            prepare(width: width, height: height, rowBytes: rowBytes, camera: camera)
+            return [UInt8](unsafeUninitializedCapacity: cells) { output, count in
+                count = cells
+                taps.withUnsafeBufferPointer { table in
+                    guard let tap = table.baseAddress, let out = output.baseAddress else { return }
+                    var cell = 0
+                    var slot = 0
+                    while cell < cells {
+                        var sum = 0
+                        var used = 0
+                        let end = slot &+ 4
+                        while slot < end {
+                            let entry = tap[slot]
+                            slot &+= 1
+                            if entry < 0 { continue }
+                            let at = entry >> 12, ax = (entry >> 6) & 63, ay = entry & 63
+                            let top = Int(pixels[at]) &* (64 &- ax) &+ Int(pixels[at &+ 1]) &* ax
+                            let bottom = Int(pixels[at &+ rowBytes]) &* (64 &- ax) &+ Int(pixels[at &+ rowBytes &+ 1]) &* ax
+                            sum &+= top &* (64 &- ay) &+ bottom &* ay
+                            used &+= 1
+                        }
+                        // Každý bod má váhu 64 × 64, čtyři body dohromady 2¹⁴.
+                        out[cell] = used == 4 ? UInt8(truncatingIfNeeded: sum >> 14) : used > 0 ? UInt8(truncatingIfNeeded: sum / (used &* 4096)) : 0
+                        cell &+= 1
+                    }
+                }
             }
         }
-        return samples
+    }
+
+    /// Jas v mřížce terče z jasového obrazu `width` × `height` (řádek po řádku, bez mezer).
+    static func sample(_ image: [UInt8], width: Int, height: Int, camera: [Double]) -> [UInt8] {
+        guard width > 1, height > 1, image.count >= width * height else { return [UInt8](repeating: 0, count: size * size) }
+        return image.withUnsafeBufferPointer { pixels in
+            Sampler().sample(pixels.baseAddress!, width: width, height: height, rowBytes: width, camera: camera)
+        }
     }
 
     /// Výška začátku těla šipky nad deskou (poloměry doublu): hrot asi 32 mm, z toho asi 12 mm v terči, double 170 mm.

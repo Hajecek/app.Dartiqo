@@ -25,6 +25,8 @@ nonisolated struct VisionPacket: @unchecked Sendable {
     var zoom = 1.0
     /// Snímek kamery pro síť na hroty. Jen při hlídání šipek, když je mapa terče a síť je v aplikaci.
     var frame: CVPixelBuffer?
+    /// Čas snímku ve vteřinách. Hlídání šipek podle něj měří, jak dlouho šipka drží, ať jde snímků kolikkoli.
+    var time: Double?
 }
 
 /// Terč najde podle barev doublu a triplu. Čísla čte jen občas, aby potvrdila, kde je 20.
@@ -53,6 +55,31 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     private var moved: [Double]?
     /// Který výřez snímku síť zkusí příště, když v posledním terč nenašla.
     private var rescueTurn = 0
+    /// Čte jas do mřížky terče. Drží si, kam která buňka v obraze sahá, dokud se mapa nezmění.
+    private let sampler = BoardGrid.Sampler()
+    /// Kdy se terč naposledy dorovnával, hledal od nuly a kdy se četla čísla (čas snímku).
+    private var trackedAt = -Double.infinity
+    private var searchedAt = -Double.infinity
+    private var labelledAt = -Double.infinity
+    /// Co o terči řeklo poslední dorovnání. Platí i pro snímky mezi dvěma dorovnáními.
+    private var held: BoardDetection?
+    /// Jak dlouho poslední dorovnání trvalo a jestli při něm terč držel na místě.
+    private var trackCost = 0.0
+    private var settled = false
+
+    /// Jak dlouho po dorovnání terče se při hlídání šipek jen čte jas. Telefon stojí na stativu a mřížka jasu
+    /// drží na terči podle mapy: dorovnávat ji na každém snímku nic nepřidá, jen to bere čas, o který pak
+    /// šipka čeká.
+    static let trackGap = 0.2
+    /// Když terč drží na místě, smí dorovnávání brát nejvýš čtvrtinu času (pauza je trojnásobek toho, jak
+    /// dlouho trvalo), nejdéle ale tahle pauza. Na pomalém telefonu by jinak kamera většinu času dorovnávala
+    /// a šipku by viděla až po něm.
+    static let longestTrackGap = 1.5
+    /// Jak často se terč hledá od nuly, když ho dorovnání ztratí, a jak často se čtou čísla kolem něj.
+    static let searchGap = 0.4
+    static let labelGap = 2.0
+    /// Posun mapy (obraz 0…1), pod kterým se mřížka jasu nechává být: je to šum dorovnání, asi pixel.
+    static let stillMap = 0.0012
 
     init() {
         text.recognitionLevel = .fast
@@ -71,6 +98,12 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         moved = nil
         rescueTurn = 0
         labels.reset()
+        held = nil
+        trackedAt = -.infinity
+        searchedAt = -.infinity
+        labelledAt = -.infinity
+        trackCost = 0
+        settled = false
     }
 
     /// Mapa, od které se v zápase začne sledovat a podle které se drží čísla polí.
@@ -85,6 +118,9 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         flipped = nil
         moved = nil
         labels.reset()
+        held = nil
+        trackedAt = -.infinity
+        settled = false
     }
 
     /// Digitální přiblížení ořízne obraz kolem středu. Mapy se přepočítají na přiblížení snímku,
@@ -157,7 +193,11 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
     /// Buněk přes šířku výřezu s terčem. Terč má pak v mřížce poloměr kolem 75 buněk (asi 2,3 mm na buňku).
     static let windowColumns = 220
 
-    func makePacket(_ buffer: CVPixelBuffer, preview: CGSize, mode: VisionMode, window: CGRect? = nil, zoom: Double = 1) -> VisionPacket {
+    /// - Parameter time: čas snímku ve vteřinách. Podle něj se řídí, jak často se terč dorovnává.
+    func makePacket(
+        _ buffer: CVPixelBuffer, preview: CGSize, mode: VisionMode, window: CGRect? = nil, zoom: Double = 1,
+        time: Double = CFAbsoluteTimeGetCurrent()
+    ) -> VisionPacket {
         let width = Double(CVPixelBufferGetWidth(buffer))
         let height = Double(CVPixelBufferGetHeight(buffer))
         var packet = VisionPacket(
@@ -167,41 +207,23 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
         )
         frameIndex += 1
         packet.zoom = zoom
+        packet.time = time
         if mode == .score {
             follow(zoom: zoom)
-            // Terč se sleduje na každém snímku. Jas se pak čte přímo v souřadnicích terče, takže chvění
-            // nebo posun kamery prázdný terč nerozhodí a šipka je rovnou na desce.
-            guard let chroma = ChromaPlane.read(buffer, maxWidth: 320) else { return packet }
-            // Snímků chodí asi patnáct za vteřinu. Hledání od nuly a čtení čísel jsou drahé, stačí občas.
-            let search = frameIndex % 6 == 0
-            if prior != nil || search {
-                packet.detection = follow(chroma, search: search) {
-                    guard let found = BoardDetector.detect(chroma), found.homography != nil else { return nil }
-                    return found
-                }
+            // Čas se vrátil (jiná kamera, nový běh): dorovnat hned.
+            if time < trackedAt - Self.longestTrackGap { trackedAt = -.infinity; searchedAt = -.infinity; labelledAt = -.infinity }
+            // Jas se čte přímo v souřadnicích terče, takže chvění nebo posun kamery prázdný terč nerozhodí
+            // a šipka je rovnou na desce. Mapu k tomu stačí dorovnat párkrát za vteřinu.
+            let gap = settled ? min(Self.longestTrackGap, max(Self.trackGap, trackCost * 3)) : Self.trackGap
+            if time - trackedAt >= gap {
+                let started = CFAbsoluteTimeGetCurrent()
+                track(buffer, time: time)
+                trackCost = CFAbsoluteTimeGetCurrent() - started
+                // Pauza se počítá od konce dorovnání: snímky, které přišly během něj, kamera zahodila.
+                trackedAt = time + trackCost
             }
-            // Barvy terč neudržely. Síť ověří, jestli pořád leží tam, kde ho má mapa, a ta se pak drží dál.
-            if packet.detection == nil, search, let held = hold(buffer, chroma: chroma) {
-                packet.detection = held
-            }
-            // Občas přečte čísla na kroužku kolem terče a ověří, že 20 je opravdu tam, kde ji má mapa.
-            if frameIndex % 30 == 0, let map = prior {
-                let found = BoardLabels.offsets(readNumbers(buffer, camera: map), camera: map)
-                if let shift = labels.add(found) {
-                    prior = BoardLabels.relabel(map, by: shift)
-                    anchor = anchor.map { BoardLabels.relabel($0, by: shift) }
-                    if shift % 2 != 0 { flipped = flipped.map { !$0 } }
-                    steady = nil
-                    labels.reset()
-                    packet.detection = nil
-                }
-            }
-            if let map = prior {
-                steady = BoardRefiner.smoothed(steady, toward: map)
-            } else {
-                steady = nil
-            }
-            if let map = steady, let grid = LumaGrid.board(buffer, camera: map) {
+            packet.detection = held
+            if let map = steady, let grid = LumaGrid.board(buffer, camera: map, sampler: sampler) {
                 packet.luma = grid
                 packet.lumaWidth = BoardGrid.size
                 packet.lumaHeight = BoardGrid.size
@@ -241,6 +263,52 @@ nonisolated final class BoardFrameAnalyzer: @unchecked Sendable {
             }
         }
         return packet
+    }
+
+    /// Dorovná mapu terče na tento snímek (hlídání šipek) a podle ní ustálí mapu pro mřížku jasu.
+    private func track(_ buffer: CVPixelBuffer, time: Double) {
+        guard let chroma = ChromaPlane.read(buffer, maxWidth: 320) else { return }
+        // Hledání od nuly a čtení čísel jsou drahé, stačí občas.
+        let search = time - searchedAt >= Self.searchGap
+        if search { searchedAt = time }
+        var found: BoardDetection?
+        if prior != nil || search {
+            found = follow(chroma, search: search) {
+                guard let found = BoardDetector.detect(chroma), found.homography != nil else { return nil }
+                return found
+            }
+        }
+        // Barvy terč neudržely. Síť ověří, jestli pořád leží tam, kde ho má mapa, a ta se pak drží dál.
+        if found == nil, search, let kept = hold(buffer, chroma: chroma) {
+            found = kept
+        }
+        // Občas přečte čísla na kroužku kolem terče a ověří, že 20 je opravdu tam, kde ji má mapa.
+        if time - labelledAt >= Self.labelGap, let map = prior {
+            labelledAt = time
+            let numbers = BoardLabels.offsets(readNumbers(buffer, camera: map), camera: map)
+            if let shift = labels.add(numbers) {
+                prior = BoardLabels.relabel(map, by: shift)
+                anchor = anchor.map { BoardLabels.relabel($0, by: shift) }
+                if shift % 2 != 0 { flipped = flipped.map { !$0 } }
+                steady = nil
+                labels.reset()
+                found = nil
+            }
+        }
+        held = found
+        settled = false
+        guard let map = prior else {
+            steady = nil
+            return
+        }
+        // Mapa pro mřížku jasu se hýbe, jen když se terč v obraze opravdu posunul. Šum dorovnání by jinak
+        // každý snímek posunul mřížku o zlomek buňky: zbytečně by se přepočítávalo, kam buňky sahají,
+        // a hrany polí by proti prázdnému terči poblikávaly.
+        if let steady, BoardRefiner.drift(from: steady, to: map) < Self.stillMap {
+            settled = found != nil
+            return
+        }
+        steady = BoardRefiner.smoothed(steady, toward: map)
     }
 
     // MARK: Záchrana sítí
@@ -419,7 +487,7 @@ private enum ChromaPlane {
 
 private enum LumaGrid {
     /// Jas v mřížce terče (`BoardGrid`): buňka po buňce přes mapu deska → obraz kamery, průměr ze čtyř bodů v buňce.
-    static func board(_ buffer: CVPixelBuffer, camera: [Double]) -> [UInt8]? {
+    static func board(_ buffer: CVPixelBuffer, camera: [Double], sampler: BoardGrid.Sampler) -> [UInt8]? {
         let format = CVPixelBufferGetPixelFormatType(buffer)
         guard format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
               camera.count == 9 else { return nil }
@@ -430,7 +498,7 @@ private enum LumaGrid {
         guard width > 1, height > 1, let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return nil }
         let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
         let pointer = base.assumingMemoryBound(to: UInt8.self)
-        return BoardGrid.sample(width: width, height: height, camera: camera) { x, y in pointer[y * rowBytes + x] }
+        return sampler.sample(pointer, width: width, height: height, rowBytes: rowBytes, camera: camera)
     }
 
     static func sample(_ buffer: CVPixelBuffer, columns: Int, rows: Int, window: CGRect) -> (samples: [UInt8], width: Int, height: Int) {
