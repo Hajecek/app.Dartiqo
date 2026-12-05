@@ -308,9 +308,10 @@ struct CareerOverviewView: View {
             case "season_end": (e.title, "Bilance sezóny", "trophy.fill", Theme.brand)
             default: (e.title, "", "circle.fill", .gray)
             }
-            let badge: String? = e.requiresDecision ? "Rozhodni" : (e.tournamentId.map { registered.contains($0) } == true ? "Přihlášen" : nil)
+            let locked = e.access == "none"
+            let badge: String? = locked ? "Bez přístupu" : e.requiresDecision ? "Rozhodni" : (e.tournamentId.map { registered.contains($0) } == true ? "Přihlášen" : nil)
             items.append(ProgramItem(id: "e\(e.id)", date: e.date, inDays: e.inDays, title: title, detail: detail, symbol: symbol,
-                                     color: color, badge: badge, urgent: e.requiresDecision, tournamentID: e.tournamentId))
+                                     color: color, badge: badge, urgent: e.requiresDecision, tournamentID: e.tournamentId, locked: locked))
         }
         for t in s.registrations where (t.inDays ?? 0) >= 0 && t.id != shown && !covered.contains(t.id) {
             items.append(ProgramItem(id: "t\(t.id)", date: t.startDate, inDays: t.inDays ?? 0, title: t.name,
@@ -792,6 +793,8 @@ struct CareerTournamentRow: View {
     let end: String
     var badge: String? = nil
     var detail: String? = nil
+    /// Hráč na turnaj nesmí (např. Q-School s Tour Card) – řádek je šedý.
+    var locked = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -809,7 +812,13 @@ struct CareerTournamentRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if let badge {
+            if locked {
+                Text("Bez přístupu")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Color.gray.opacity(0.25), in: Capsule())
+                    .foregroundStyle(.secondary)
+            } else if let badge {
                 Text(badge)
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 7).padding(.vertical, 3)
@@ -817,6 +826,8 @@ struct CareerTournamentRow: View {
                     .foregroundStyle(Theme.onAccent)
             }
         }
+        .saturation(locked ? 0 : 1)
+        .opacity(locked ? 0.5 : 1)
     }
 }
 
@@ -1022,6 +1033,7 @@ struct ProgramItem: Identifiable {
     let badge: String?
     let urgent: Bool
     let tournamentID: Int?
+    var locked = false
 }
 
 /// Řádek časové osy: ikona turnaje na svislé čáře, název a typ, vpravo kdy a štítek.
@@ -1079,6 +1091,8 @@ private struct ProgramRow: View {
                 }
             }
         }
+        .saturation(item.locked ? 0 : 1)
+        .opacity(item.locked ? 0.5 : 1)
         .padding(.horizontal, 18)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
