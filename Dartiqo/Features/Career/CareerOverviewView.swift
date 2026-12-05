@@ -174,23 +174,13 @@ struct CareerOverviewView: View {
     @ViewBuilder
     private func rankings(_ s: CareerState) -> some View {
         let ranks = (s.rankings ?? [:]).sorted { order($0.key) < order($1.key) }
-        OverviewCard(title: "Tvoje žebříčky", symbol: "list.number", action: ("Vše", { openTab(.rankings) })) {
+        OverviewSection(title: "Tvoje žebříčky", symbol: "list.number", action: ("Vše", { openTab(.rankings) })) {
             if ranks.isEmpty {
-                HStack(spacing: 12) {
-                    Image(systemName: "chart.bar.xaxis")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 48, height: 48)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    Text("Zatím nemáš peníze v žádném žebříčku. Zahraj první turnaj.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                OverviewPlaceholder(symbol: "chart.bar.xaxis", text: "Zatím nemáš peníze v žádném žebříčku. Zahraj první turnaj.")
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(ranks.enumerated()), id: \.element.key) { index, item in
-                        RankingRow(code: item.key, rank: item.value) { openTab(.rankings) }
-                        if index < ranks.count - 1 { Divider().padding(.leading, 50) }
+                        RankingRow(code: item.key, rank: item.value, last: index == ranks.count - 1) { openTab(.rankings) }
                     }
                 }
             }
@@ -206,45 +196,18 @@ struct CareerOverviewView: View {
 
     @ViewBuilder
     private func upcoming(_ s: CareerState) -> some View {
-        let shown = s.pendingDecision == nil && s.career.gameStatus != "in_match" ? upNext(s)?.tournamentID : nil
-        let registered = s.registrations.filter { ($0.inDays ?? 0) >= 0 && $0.id != shown }.prefix(3)
-        if s.upcomingEvents.contains(where: { $0.type != "round" || $0.requiresDecision }) || !registered.isEmpty {
-            OverviewCard(title: "Program", symbol: "calendar", action: ("Kalendář", { openTab(.calendar) })) {
-                VStack(alignment: .leading, spacing: 14) {
-                    if !registered.isEmpty {
-                        VStack(spacing: 10) {
-                            ForEach(Array(registered), id: \.id) { t in
-                                NavigationLink(value: CareerRoute.tournament(t.id)) {
-                                    CareerTournamentRow(name: t.name, tier: t.tier, start: t.startDate, end: t.endDate, badge: "Přihlášen")
-                                        .padding(10)
-                                        .background(CareerText.tierColor(t.tier).opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 0) {
-                        // Kola turnajů ukazuje jen s rozhodnutím (tvůj zápas), ostatní kola by program zahltila
-                        let events = Array(s.upcomingEvents.filter { $0.type != "round" || $0.requiresDecision }.prefix(5))
-                        ForEach(Array(events.enumerated()), id: \.element.id) { index, e in
-                            HStack(alignment: .top, spacing: 12) {
-                                VStack(spacing: 0) {
-                                    Circle()
-                                        .fill(e.requiresDecision ? Theme.accentFill : Color.secondary.opacity(0.5))
-                                        .frame(width: 10, height: 10)
-                                        .padding(.top, 4)
-                                    if index < events.count - 1 {
-                                        Rectangle().fill(Color.secondary.opacity(0.25)).frame(width: 2).frame(maxHeight: .infinity)
-                                    }
-                                }
-                                .frame(width: 10)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(dayLabel(e)).font(.caption.weight(.semibold)).foregroundStyle(e.requiresDecision ? Theme.accent : .secondary)
-                                    Text(e.title).font(.subheadline).lineLimit(2)
-                                }
-                                .padding(.bottom, 12)
-                                Spacer(minLength: 0)
-                            }
+        let items = programItems(s)
+        if !items.isEmpty {
+            OverviewSection(title: "Program", symbol: "calendar", action: ("Kalendář", { openTab(.calendar) })) {
+                VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        let row = ProgramRow(item: item, first: index == 0, last: index == items.count - 1)
+                        if let id = item.tournamentID {
+                            NavigationLink(value: CareerRoute.tournament(id)) { row }
+                                .buttonStyle(OverviewRowPressStyle())
+                        } else {
+                            Button { openTab(.calendar) } label: { row }
+                                .buttonStyle(OverviewRowPressStyle())
                         }
                     }
                 }
@@ -252,13 +215,59 @@ struct CareerOverviewView: View {
         }
     }
 
-    private func dayLabel(_ e: CareerState.Event) -> String {
-        let when = switch e.inDays {
-        case 0: "Dnes"
-        case 1: "Zítra"
-        default: "Za \(e.inDays) dní"
+    /// Události a přihlášené turnaje jako jedna časová osa. Kola turnajů jen s tvým zápasem.
+    private func programItems(_ s: CareerState) -> [ProgramItem] {
+        let shown = s.pendingDecision == nil && s.career.gameStatus != "in_match" ? upNext(s)?.tournamentID : nil
+        var known: [Int: CareerState.Tournament] = [:]
+        for t in [s.nextTournament, s.pendingDecision?.tournament].compactMap({ $0 }) + s.registrations { known[t.id] = t }
+        let registered = Set(s.registrations.map(\.id))
+        var items: [ProgramItem] = []
+        var covered = Set<Int>()
+        for e in s.upcomingEvents where e.type != "round" || e.requiresDecision {
+            let t = e.tournamentId.flatMap { known[$0] }
+            if let id = e.tournamentId { covered.insert(id) }
+            let name = t?.name ?? Self.strippedTitle(e.title)
+            let tier = t?.tier ?? Self.guessedTier(name)
+            let tierText = tier.map { CareerText.tier($0) }
+            let tint = tier.map { CareerText.tierColor($0) } ?? .gray
+            let (title, detail, symbol, color): (String, String, String, Color) = switch e.type {
+            case "round": (e.title, "Tvůj zápas", "target", Theme.brand)
+            case "registration": (name, ["Přihláška", tierText].compactMap { $0 }.joined(separator: " · "), "hand.raised.fill", tint)
+            case "tournament_start": (name, ["Začíná", tierText, t?.city].compactMap { $0 }.joined(separator: " · "), tier.map { CareerText.tierSymbol($0) } ?? "flag.fill", tint)
+            case "month": (e.title, "Výplaty a žebříčky", "calendar", .gray)
+            case "season_end": (e.title, "Bilance sezóny", "trophy.fill", Theme.brand)
+            default: (e.title, "", "circle.fill", .gray)
+            }
+            let badge: String? = e.requiresDecision ? "Rozhodni" : (e.tournamentId.map { registered.contains($0) } == true ? "Přihlášen" : nil)
+            items.append(ProgramItem(id: "e\(e.id)", date: e.date, inDays: e.inDays, title: title, detail: detail, symbol: symbol,
+                                     color: color, badge: badge, urgent: e.requiresDecision, tournamentID: e.tournamentId))
         }
-        return when + " · " + CareerText.date(e.date, year: false) + (e.requiresDecision ? " · rozhodnutí" : "")
+        for t in s.registrations where (t.inDays ?? 0) >= 0 && t.id != shown && !covered.contains(t.id) {
+            items.append(ProgramItem(id: "t\(t.id)", date: t.startDate, inDays: t.inDays ?? 0, title: t.name,
+                                     detail: [CareerText.tier(t.tier), t.city].compactMap { $0 }.joined(separator: " · "),
+                                     symbol: CareerText.tierSymbol(t.tier), color: CareerText.tierColor(t.tier),
+                                     badge: "Přihlášen", urgent: false, tournamentID: t.id))
+        }
+        return Array(items.sorted { $0.inDays < $1.inDays }.prefix(6))
+    }
+
+    /// Název turnaje bez předpony, kterou server dává do názvu události.
+    private static func strippedTitle(_ title: String) -> String {
+        for prefix in ["Registrace: ", "Registrace ", "Začíná "] where title.hasPrefix(prefix) {
+            return String(title.dropFirst(prefix.count))
+        }
+        return title
+    }
+
+    /// Úroveň turnaje odhadnutá z názvu, když turnaj není ve stavu kariéry.
+    private static func guessedTier(_ name: String) -> String? {
+        let n = name.lowercased()
+        let rules: [(String, String)] = [
+            ("q-school", "qschool"), ("qualifying", "qschool"), ("protour", "protour"), ("players championship", "protour"),
+            ("challenge", "challenge"), ("development", "development"), ("women", "womens"),
+            ("european", "european"), ("regional", "regional"),
+        ]
+        return rules.first { n.contains($0.0) }?.1
     }
 
 }
@@ -624,59 +633,228 @@ enum RankingGoal {
     }
 }
 
-/// Řádek žebříčku: ikona, název a peníze vlevo, pozice a stav postupu vpravo.
+/// Řádek žebříčku ve stylu aplikace: barevná ikona, název a peníze, pozice, pod tím cesta k hranici postupu.
 private struct RankingRow: View {
     let code: String
     let rank: CareerState.Ranking
+    var last = false
     var action: () -> Void
 
     var body: some View {
         let color = RankingGoal.color(code)
         Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: RankingGoal.symbol(code))
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(color)
-                    .frame(width: 36, height: 36)
-                    .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(CareerText.system(code))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Text(CareerText.money(rank.amount))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 2) {
-                    HStack(spacing: 6) {
+            HStack(alignment: .top, spacing: 14) {
+                OverviewIcon(symbol: RankingGoal.symbol(code), color: color)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(CareerText.system(code))
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(CareerText.money(rank.amount))
+                                .font(.system(size: 14))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
+                        Spacer(minLength: 8)
                         CareerMovement(value: rank.previousPosition.map { $0 - rank.position }, compact: true)
                         Text(verbatim: "#\(rank.position)")
-                            .font(.system(size: 20, weight: .bold))
+                            .font(.system(size: 24, weight: .heavy).width(.expanded))
                             .monospacedDigit()
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(.white)
                     }
-                    if let status {
-                        Text(status.text)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(status.inside ? Theme.positive : .secondary)
-                            .lineLimit(1)
+                    if let goal = RankingGoal.target(code) {
+                        let inside = rank.position <= goal.position
+                        VStack(alignment: .leading, spacing: 5) {
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(.white.opacity(0.1))
+                                    Capsule()
+                                        .fill(inside ? Theme.positive : color)
+                                        .frame(width: max(5, geo.size.width * min(1, Double(goal.position) / Double(max(rank.position, 1)))))
+                                }
+                            }
+                            .frame(height: 5)
+                            Text(inside ? "V top \(goal.position) ✓" : "\(rank.position - goal.position) míst do top \(goal.position)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(inside ? Theme.positive : .white.opacity(0.5))
+                        }
                     }
                 }
             }
-            .padding(.vertical, 10)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .overlay(alignment: .bottom) {
+                if !last { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 72) }
+            }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OverviewRowPressStyle())
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var status: (text: String, inside: Bool)? {
-        guard let goal = RankingGoal.target(code) else { return nil }
-        if rank.position <= goal.position { return ("v top \(goal.position) ✓", true) }
-        return ("\(rank.position - goal.position) do top \(goal.position)", false)
+// MARK: - Program a sekce ve stylu aplikace
+
+/// Nadpis sekce velkými písmeny se žlutou ikonou a pod ním tmavá karta, stejně jako v Tréninku a na Domů.
+private struct OverviewSection<Content: View>: View {
+    let title: String
+    let symbol: String
+    var action: (String, () -> Void)? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                    .accessibilityHidden(true)
+                Text(title.uppercased())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if let action {
+                    Button(action: action.1) {
+                        HStack(spacing: 5) {
+                            Text(action.0.uppercased())
+                            Image(systemName: "arrowtriangle.right.fill").font(.system(size: 8))
+                        }
+                        .foregroundStyle(Theme.brand)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .kerning(1.2)
+            .foregroundStyle(.white.opacity(0.42))
+            .padding(.horizontal, 9)
+            .frame(minHeight: 44)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        }
+        .padding(.top, 8)
+    }
+}
+
+/// Čtvercová ikona v barvě kategorie s černým symbolem (neutrální šedá má bílý).
+private struct OverviewIcon: View {
+    let symbol: String
+    let color: Color
+    var neutral: Bool { color == .gray }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(neutral ? .white.opacity(0.8) : .black)
+            .frame(width: 40, height: 40)
+            .background(neutral ? AnyShapeStyle(Color.white.opacity(0.12)) : AnyShapeStyle(color), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+private struct OverviewPlaceholder: View {
+    let symbol: String
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.5))
+        }
+        .padding(18)
+    }
+}
+
+private struct OverviewRowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.06 : 0))
+    }
+}
+
+struct ProgramItem: Identifiable {
+    let id: String
+    let date: String
+    let inDays: Int
+    let title: String
+    let detail: String
+    let symbol: String
+    let color: Color
+    let badge: String?
+    let urgent: Bool
+    let tournamentID: Int?
+}
+
+/// Řádek časové osy: ikona turnaje na svislé čáře, název a typ, vpravo kdy a štítek.
+private struct ProgramRow: View {
+    let item: ProgramItem
+    let first: Bool
+    let last: Bool
+
+    private var when: String {
+        switch item.inDays {
+        case 0: "Dnes"
+        case 1: "Zítra"
+        default: CareerText.date(item.date, year: false)
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            OverviewIcon(symbol: item.symbol, color: item.color)
+                .overlay(item.urgent ? RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white, lineWidth: 2) : nil)
+                .padding(.vertical, 12)
+                .background {
+                    // Čára osy: nad ikonou k předchozí události, pod ní k další
+                    VStack(spacing: 0) {
+                        Rectangle().fill(first ? .clear : Color.white.opacity(0.14)).frame(width: 2)
+                        Spacer().frame(height: 40)
+                        Rectangle().fill(last ? .clear : Color.white.opacity(0.14)).frame(width: 2)
+                    }
+                }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                if !item.detail.isEmpty {
+                    Text(item.detail)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 5) {
+                Text(when)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(item.inDays <= 1 ? Theme.brand : .white.opacity(0.55))
+                    .lineLimit(1)
+                if let badge = item.badge {
+                    Text(badge.uppercased())
+                        .font(.system(size: 10, weight: .heavy))
+                        .kerning(0.6)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(item.urgent ? Theme.brand : Color.white.opacity(0.12), in: Capsule())
+                        .foregroundStyle(item.urgent ? .black : .white.opacity(0.8))
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

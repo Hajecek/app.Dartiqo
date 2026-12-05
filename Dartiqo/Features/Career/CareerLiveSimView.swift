@@ -24,6 +24,12 @@ struct CareerLiveSimView: View {
     @State private var showStats = false
     @State private var showLog = false
     @State private var paused = false
+    /// Právě odesílaná šipka; zavření na ni počká, ať se hod uloží.
+    @State private var throwing: Task<Void, Never>?
+    /// Šipka, kterou server ještě nepřijal (výpadek spojení). Odešle se znovu před další akcí i při zavření.
+    @State private var unsent: Dart?
+    @State private var closing = false
+    @State private var closeRetried = false
 
     private var api: CareerAPI? { CareerAPI() }
 
@@ -34,13 +40,14 @@ struct CareerLiveSimView: View {
                 .background(MatchColors.background.ignoresSafeArea())
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
+                .toolbar(finished && !working ? .hidden : .visible, for: .navigationBar)
                 .toolbarBackground(MatchColors.background, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
         }
         .tint(.white)
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
-        .animation(.spring(duration: 0.4), value: awaiting)
+        .animation(.smooth(duration: 0.45), value: awaiting)
         .animation(.spring(duration: 0.4), value: finished)
         .sheet(isPresented: $showStats) {
             if let board { statsSheet(board) }
@@ -52,7 +59,14 @@ struct CareerLiveSimView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let board {
+        if let board, finished && !working {
+            // Konec zápasu: jen vítěz, výsledek a statistiky
+            resultPanel(board)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+                .transition(.opacity)
+        } else if let board {
             VStack(spacing: 6) {
                 progressStrip(board)
                 scoreboard(board)
@@ -60,13 +74,17 @@ struct CareerLiveSimView: View {
                 if awaiting {
                     checkoutPanel(board)
                         .padding(.top, 8)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else if finished && !working {
-                    resultPanel(board)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(.asymmetric(
+                            insertion: .offset(y: 60).combined(with: .opacity),
+                            removal: .opacity
+                        ))
                 } else {
                     Spacer(minLength: 0)
-                    stage
+                    if let error {
+                        failurePanel(error)
+                    } else {
+                        stage
+                    }
                     Spacer(minLength: 0)
                     footer
                 }
@@ -91,26 +109,14 @@ struct CareerLiveSimView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .cancellationAction) {
-            Button(action: onClose) { Image(systemName: "xmark") }
+            Button(action: close) { Image(systemName: "xmark") }
                 .accessibilityLabel("Zavřít simulaci")
             if !finished && !awaiting {
                 Button { paused.toggle() } label: { Image(systemName: paused ? "play.fill" : "pause.fill") }
                     .accessibilityLabel(paused ? "Pokračovat v simulaci" : "Pozastavit simulaci")
             }
         }
-        ToolbarItem(placement: .principal) {
-            VStack(spacing: 0) {
-                Text(match?.tournament ?? "Simulace")
-                    .font(.headline)
-                    .lineLimit(1)
-                if let round = match?.round {
-                    Text(round)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.6))
-                        .lineLimit(1)
-                }
-            }
-        }
+        ToolbarItem(placement: .principal) { header }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { showLog = true } label: { Image(systemName: "list.bullet") }
                 .accessibilityLabel("Historie zápasu")
@@ -123,6 +129,58 @@ struct CareerLiveSimView: View {
             } label: { Image(systemName: "gearshape") }
                 .accessibilityLabel("Nastavení simulace")
         }
+    }
+
+    // MARK: Turnaj
+
+    /// Název turnaje a kolo v liště, menším písmem, ať se vejde mezi tlačítka.
+    private var header: some View {
+        VStack(spacing: 0) {
+            Text(match?.tournament ?? "Simulace")
+                .font(AppFont.body(14, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            if let round = match?.round {
+                Text(round)
+                    .font(AppFont.caption(11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Simulace se zastavila (výpadek spojení, chyba serveru): ukaž proč a nech ji rozjet znovu.
+    private func failurePanel(_ message: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(MatchColors.coral)
+            Text("Simulace se zastavila")
+                .font(.headline)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.6))
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+            Button {
+                resume()
+            } label: {
+                Label("Zkusit znovu", systemImage: "arrow.clockwise")
+                    .font(.headline)
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.brand)
+            .foregroundStyle(.black)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .transition(.opacity)
     }
 
     // MARK: Skóre jako v zápase
@@ -269,15 +327,20 @@ struct CareerLiveSimView: View {
         .accessibilityHint("Zobrazí statistiky ze zápasu")
     }
 
-    /// Tři sloty aktuálního hodu. Když zavíráš ty, ve volných slotech je cesta k zavření.
+    /// Nápověda pro tvůj hod: stejná jako v klasické hře (zavření, jinak sehrávka na oblíbený double).
+    private func guide(_ b: LiveBoard) -> ScoringChrome.CheckoutGuide {
+        let thrown = b.visitOpen && b.visitSlot == b.userSlot ? b.visit.count : 0
+        return ScoringChrome.checkoutGuide(remaining: b.remaining[b.userSlot], thrown: thrown)
+    }
+
+    /// Tři sloty aktuálního hodu. Když zavíráš ty, ve volných slotech je cesta k zavření nebo sehrávka.
     private func throwStrip(_ b: LiveBoard) -> some View {
         let slot = awaiting ? b.userSlot : (b.visitSlot ?? b.toThrow ?? b.userSlot)
         let thrown: [Dart] = b.visitSlot == slot ? b.visit.map { d in
             d.score == 0 ? Dart(0) : Dart(d.segment, d.multiplier)
         } : []
-        let route: [Dart] = awaiting
-            ? (CheckoutRoute.route(b.remaining[b.userSlot], darts: 3 - thrown.count) ?? []).compactMap(CheckoutRoute.dart)
-            : []
+        let tip = awaiting ? guide(b) : ScoringChrome.CheckoutGuide()
+        let route = tip.route
         return HStack(spacing: 0) {
             ForEach(0..<3, id: \.self) { i in
                 if i > 0 {
@@ -292,6 +355,7 @@ struct CareerLiveSimView: View {
                     index: i,
                     dart: filled ? thrown[i] : nil,
                     suggestion: filled ? nil : route[safe: i - thrown.count],
+                    setupLeave: tip.setupLeave,
                     onGlass: true,
                     plain: true
                 )
@@ -337,6 +401,8 @@ struct CareerLiveSimView: View {
     private var footer: some View {
         Button {
             instant = true
+            // Když simulace zrovna nic nedělá (třeba po chybě), rozjeď ji znovu
+            if !working { resume() }
         } label: {
             Label(working && shown >= darts.count ? "Simuluji…" : "Přeskočit na konec", systemImage: "forward.end.fill")
                 .font(.headline)
@@ -458,33 +524,21 @@ struct CareerLiveSimView: View {
     // MARK: Zavři to
 
     private func checkoutPanel(_ b: LiveBoard) -> some View {
-        let remaining = b.remaining[b.userSlot]
-        let thrown = b.visitSlot == b.userSlot ? b.visit.count : 0
-        let closable = CheckoutRoute.route(remaining, darts: 3 - thrown) != nil
+        let thrown = b.visitOpen && b.visitSlot == b.userSlot ? b.visit.count : 0
         return VStack(spacing: 10) {
-            HStack {
-                Text(closable ? "ZAVŘI \(remaining) NA 3 ŠIPKY" : "TOHLE SE UŽ NEZAVŘE")
-                    .font(.system(size: 13, weight: .heavy))
-                    .kerning(1.5)
-                    .foregroundStyle(closable ? Theme.brand : .white.opacity(0.55))
-                Spacer()
-                // Kolik šipek z pokusu ještě zbývá
-                HStack(spacing: 6) {
-                    ForEach(0..<3, id: \.self) { i in
-                        Circle()
-                            .fill(i < 3 - thrown ? Theme.brand : .white.opacity(0.15))
-                            .frame(width: 8, height: 8)
-                    }
-                }
-                .accessibilityElement()
-                .accessibilityLabel("Zbývá šipek: \(3 - thrown)")
+            if let error {
+                Label(error, systemImage: "wifi.exclamationmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(MatchColors.coral)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 4)
             ManualScorePad(multiplier: $multiplier) { dart in
-                Task { await throwDart(dart) }
+                throwing = Task { await throwDart(dart) }
             }
             .disabled(working)
             .opacity(working ? 0.5 : 1)
+            Spacer(minLength: 0)
             Button {
                 awaiting = false
                 Task { await advance(skip: true) }
@@ -504,43 +558,221 @@ struct CareerLiveSimView: View {
 
     // MARK: Výsledek
 
+    /// Konec zápasu ve stylu detailu zápasu v Moje hry: karta skóre s vítězem, pod ní souboj ve statistikách.
     private func resultPanel(_ b: LiveBoard) -> some View {
         let won = b.winner == b.userSlot
-        let me = b.userSlot, them = 1 - b.userSlot
-        return VStack(spacing: 18) {
-            Spacer(minLength: 0)
-            VStack(spacing: 6) {
-                Image(systemName: won ? "trophy.fill" : "xmark.circle.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(won ? Theme.brand : .white.opacity(0.5))
-                Text(won ? "Výhra" : "Prohra")
-                    .font(.system(size: 44, weight: .black).width(.expanded))
-                Text(verbatim: b.setsToWin > 1 ? "\(b.sets[me]) : \(b.sets[them]) v setech" : "\(b.legs[me]) : \(b.legs[them])")
-                    .font(.title3.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.7))
-            }
-            VStack(spacing: 10) {
-                statRow("Průměr", b.average(me).map { String(format: "%.1f", $0) } ?? "–", b.average(them).map { String(format: "%.1f", $0) } ?? "–")
-                statRow("180", "\(b.s180[me])", "\(b.s180[them])")
-                statRow("Nejvyšší zavření", b.high[me].map(String.init) ?? "–", b.high[them].map(String.init) ?? "–")
-                if b.ownCheckoutVisits > 0 {
-                    statRow("Tvoje zavření", "\(b.ownCheckouts)/\(b.ownCheckoutVisits)", "")
+        return VStack(spacing: 14) {
+            ScrollView {
+                VStack(spacing: 14) {
+                    resultBanner(b)
+                    duelCard(b)
                 }
+                .padding(.top, 8)
             }
-            .padding(16)
-            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            Spacer(minLength: 0)
-            Button(action: onClose) {
+            .scrollIndicators(.hidden)
+            Button(action: close) {
                 Label("Zpět do kariéry", systemImage: "arrow.uturn.backward")
                     .font(.headline)
                     .foregroundStyle(won ? .black : .white)
                     .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(won ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.12)), in: Capsule())
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .glassEffect(won ? .regular.tint(Theme.brand).interactive() : .regular.interactive(), in: Capsule())
         }
         .sensoryFeedback(won ? .success : .error, trigger: finished)
+    }
+
+    private func resultTint(_ b: LiveBoard) -> Color {
+        b.winner == b.userSlot ? Color(red: 0.25, green: 0.85, blue: 0.48) : Color(red: 1.0, green: 0.33, blue: 0.33)
+    }
+
+    private func tally(_ b: LiveBoard, _ slot: Int) -> Int { b.setsToWin > 1 ? b.sets[slot] : b.legs[slot] }
+
+    /// Karta skóre: velká čísla v pozadí, přes ně fotky a jména, vítěz má barevný kroužek.
+    private func resultBanner(_ b: LiveBoard) -> some View {
+        let tint = resultTint(b)
+        let won = b.winner == b.userSlot
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return ZStack {
+            Color(white: 0.085)
+            RadialGradient(colors: [tint.opacity(0.22), .clear], center: .top, startRadius: 0, endRadius: 300)
+            HStack(spacing: 0) {
+                ForEach(0..<2, id: \.self) { slot in
+                    Text("\(tally(b, slot))")
+                        .font(.system(size: 190, weight: .black).width(.expanded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                        .foregroundStyle(LinearGradient(colors: [tint.opacity(0.34), tint.opacity(0.06)], startPoint: .top, endPoint: .bottom))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .offset(y: -18)
+            .accessibilityHidden(true)
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 0) {
+                    bannerSide(b, 0, tint: tint)
+                    Text(":")
+                        .font(.system(size: 34, weight: .heavy))
+                        .foregroundStyle(tint.opacity(0.8))
+                        .offset(y: -14)
+                        .accessibilityHidden(true)
+                    bannerSide(b, 1, tint: tint)
+                }
+                .frame(maxHeight: .infinity)
+                HStack(spacing: 10) {
+                    Text(won ? "Výhra" : "Prohra")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(tint)
+                    Text(verbatim: [match?.tournament, match?.round].compactMap { $0 }.joined(separator: " · "))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+                .padding(.horizontal, 18)
+                .frame(height: 44)
+                .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1) }
+            }
+        }
+        .frame(height: 232)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(tint.opacity(0.25), lineWidth: 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(won ? "Výhra" : "Prohra"). \(b.players[0].name) \(tally(b, 0)), \(b.players[1].name) \(tally(b, 1))")
+    }
+
+    private func bannerSide(_ b: LiveBoard, _ slot: Int, tint: Color) -> some View {
+        let p = b.players[slot]
+        let me = slot == b.userSlot
+        let won = b.winner == slot
+        return VStack(spacing: 10) {
+            CareerAvatar(name: p.name, photo: p.photo, isUser: me, size: 68)
+                .overlay(Circle().strokeBorder(won ? tint : Color.white.opacity(0.15), lineWidth: won ? 3 : 1.5))
+                .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
+            Text(me ? "Ty" : p.name)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 10)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4)
+    }
+
+    private struct DuelRow: Identifiable {
+        let label: String
+        let values: [Double?]
+        let format: (Double) -> String
+        var id: String { label }
+        var leader: Int? {
+            guard let a = values[0], let b = values[1], a != b else { return nil }
+            return a > b ? 0 : 1
+        }
+        func text(_ slot: Int) -> String { values[slot].map(format) ?? "–" }
+        var split: Double? {
+            guard let a = values[0], let b = values[1], a + b > 0 else { return nil }
+            return a / (a + b)
+        }
+    }
+
+    private func duelRows(_ b: LiveBoard) -> [DuelRow] {
+        let int: (Double) -> String = { String(Int($0)) }
+        let opt: (Int?) -> Double? = { $0.map(Double.init) }
+        return [
+            DuelRow(label: "Průměr", values: [b.average(0), b.average(1)], format: { String(format: "%.1f", $0) }),
+            DuelRow(label: "180", values: b.s180.map(Double.init), format: int),
+            DuelRow(label: "140+", values: b.s140.map(Double.init), format: int),
+            DuelRow(label: "100+", values: b.s100.map(Double.init), format: int),
+            DuelRow(label: "Nejvyšší zavření", values: [opt(b.high[0]), opt(b.high[1])], format: int)
+        ]
+    }
+
+    private func duelTint(_ slot: Int) -> Color { slot == 0 ? Theme.accent : Theme.playerColor(slot) }
+
+    /// Souboj ve statistikách: hodnoty po stranách a lišta, kdo měl navrch (jako v detailu zápasu).
+    private func duelCard(_ b: LiveBoard) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        return VStack(spacing: 18) {
+            HStack(alignment: .center) {
+                duelHead(b, 0)
+                Text("VS").font(.system(.caption).weight(.black)).foregroundStyle(.tertiary)
+                duelHead(b, 1)
+            }
+            VStack(spacing: 14) {
+                ForEach(duelRows(b)) { duelLine(b, $0) }
+            }
+            if b.ownCheckoutVisits > 0 {
+                HStack {
+                    Text("Tvoje zavření").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(verbatim: "\(b.ownCheckouts)/\(b.ownCheckoutVisits)").font(.headline.weight(.heavy)).monospacedDigit()
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(18)
+        .background(Color(white: 0.085), in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+    }
+
+    private func duelHead(_ b: LiveBoard, _ slot: Int) -> some View {
+        let p = b.players[slot]
+        let me = slot == b.userSlot
+        return VStack(spacing: 6) {
+            CareerAvatar(name: p.name, photo: p.photo, isUser: me, size: 44)
+                .overlay(Circle().strokeBorder(duelTint(slot), lineWidth: 2))
+            Text(me ? "Ty" : p.name)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func duelLine(_ b: LiveBoard, _ row: DuelRow) -> some View {
+        VStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                duelValue(row, 0).frame(maxWidth: .infinity, alignment: .leading)
+                Text(row.label).font(.caption.weight(.medium)).foregroundStyle(.secondary).fixedSize()
+                duelValue(row, 1).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            GeometryReader { geo in
+                let split = row.split ?? 0.5
+                let empty = row.split == nil
+                HStack(spacing: 3) {
+                    Capsule()
+                        .fill(empty ? Color.white.opacity(0.08) : duelTint(0).opacity(row.leader == 1 ? 0.35 : 1))
+                        .frame(width: max(3, (geo.size.width - 3) * split))
+                    Capsule()
+                        .fill(empty ? Color.white.opacity(0.08) : duelTint(1).opacity(row.leader == 0 ? 0.35 : 1))
+                }
+            }
+            .frame(height: 6)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(row.label): \(b.players[0].name) \(row.text(0)), \(b.players[1].name) \(row.text(1))")
+    }
+
+    private func duelValue(_ row: DuelRow, _ slot: Int) -> some View {
+        let lead = row.leader == slot
+        return HStack(spacing: 5) {
+            if lead, slot == 1 { leaderMark(slot) }
+            Text(row.text(slot))
+                .font(.system(.headline).weight(lead ? .heavy : .semibold))
+                .monospacedDigit()
+                .foregroundStyle(lead ? Color.primary : Color.secondary)
+            if lead, slot == 0 { leaderMark(slot) }
+        }
+    }
+
+    private func leaderMark(_ slot: Int) -> some View {
+        Image(systemName: "arrowtriangle.up.fill")
+            .font(.system(size: 7, weight: .bold))
+            .foregroundStyle(duelTint(slot))
     }
 
     private func statRow(_ title: String, _ mine: String, _ theirs: String) -> some View {
@@ -576,12 +808,28 @@ struct CareerLiveSimView: View {
         }
     }
 
-    /// Další kus simulace ze serveru a jeho přehrání.
+    /// Rozjede zastavenou simulaci. Běží mimo `.task` obrazovky, takže ji neukončí zrušená úloha.
+    private func resume() {
+        guard !working else { return }
+        withAnimation { error = nil }
+        Task { await advance() }
+    }
+
+    /// Další kus simulace ze serveru a jeho přehrání. Výpadek spojení zkusí ještě jednou sám.
     private func advance(skip: Bool = false) async {
-        guard let api, !working else { return }
+        guard let api, !working, !closing else { return }
         working = true
         do {
-            let r = try await api.autoplay(careerID, match: matchID, interactive: true, skip: skip)
+            let r: CareerAutoplay
+            do {
+                r = try await api.autoplay(careerID, match: matchID, interactive: true, skip: skip)
+            } catch let e as CareerAPIError {
+                throw e
+            } catch {
+                // Síťová chyba: server mohl požadavek zpracovat, autoplay je ale bezpečné zopakovat
+                try? await Task.sleep(for: .seconds(1))
+                r = try await api.autoplay(careerID, match: matchID, interactive: true, skip: skip)
+            }
             match = r.match
             darts = r.match.darts
             await pump()
@@ -597,49 +845,92 @@ struct CareerLiveSimView: View {
             }
         } catch {
             working = false
-            self.error = error.localizedDescription
+            withAnimation { self.error = error.localizedDescription }
         }
     }
 
-    /// Tvoje šipka na zavření.
+    /// Tvoje šipka na zavření. Na obrazovce se ukáže hned, server ji uloží v pozadí.
     private func throwDart(_ dart: Dart) async {
-        guard let api, let m = match, let userSlot = m.userSlot, !working else { return }
+        guard let m = match, let userSlot = m.userSlot, !working else { return }
         working = true
+        error = nil
+        // Starší šipka, kterou server nepřijal, musí jít první
+        if let pending = unsent {
+            guard await deliver(pending) else { working = false; return }
+            working = false
+            guard awaiting else { return }
+            return await throwDart(dart)
+        }
         let thrown = CareerMatch.Thrown(seq: m.nextSeq, slot: userSlot, ai: false, leg: m.leg, segment: dart.segment, multiplier: dart.multiplier, score: dart.score)
         if shown == darts.count {
             darts.append(thrown)
             await pump()
         }
+        unsent = dart
+        await deliver(dart)
+        working = false
+    }
+
+    /// Odešle šipku serveru (jednou zopakuje při výpadku). Po úspěchu posune simulaci dál, když návštěva skončila.
+    @discardableResult
+    private func deliver(_ dart: Dart) async -> Bool {
+        guard let api, let m = match, let userSlot = m.userSlot else { return false }
+        let id = UUID()
         do {
-            let next = try await api.dart(careerID, match: matchID, seq: m.nextSeq, dartId: UUID(), segment: dart.segment, multiplier: dart.multiplier)
+            let next: CareerMatch
+            do {
+                next = try await api.dart(careerID, match: matchID, seq: m.nextSeq, dartId: id, segment: dart.segment, multiplier: dart.multiplier)
+            } catch let e as CareerAPIError {
+                throw e
+            } catch {
+                try? await Task.sleep(for: .seconds(1))
+                next = try await api.dart(careerID, match: matchID, seq: m.nextSeq, dartId: id, segment: dart.segment, multiplier: dart.multiplier)
+            }
+            unsent = nil
             match = next
             darts = next.darts
-            working = false
             let stillMine = next.status == "in_progress" && next.activeSlot == userSlot && !next.visit.isEmpty
-            if !stillMine {
+            if !stillMine && !closing {
                 withAnimation { awaiting = false }
                 await pump()
+                working = false
                 if next.finished {
                     withAnimation { finished = true }
                 } else {
                     await advance()
                 }
             }
+            return true
         } catch {
-            working = false
-            self.error = error.localizedDescription
+            withAnimation { self.error = "Šipka se neuložila: \(error.localizedDescription)" }
+            return false
+        }
+    }
+
+    /// Křížek: hod, který se právě ukládá (nebo se uložit nepovedl), se nejdřív uloží, ať se po návratu pokračuje od něj.
+    private func close() {
+        guard !closing else { return }
+        closing = true
+        Task {
+            await throwing?.value
+            if let pending = unsent, !(await deliver(pending)), !closeRetried {
+                closeRetried = true
+                closing = false
+                return
+            }
+            onClose()
         }
     }
 
     /// Přehraje šipky, které ještě nebyly vidět.
     private func pump(fast: Bool = false) async {
         while shown < darts.count {
-            while paused && !fast && !instant { try? await Task.sleep(for: .milliseconds(150)) }
+            while paused && !fast && !instant && !closing { try? await Task.sleep(for: .milliseconds(150)) }
             let d = darts[shown]
             shown += 1
             guard var b = board else { return }
             let event = b.apply(d)
-            let quick = fast || instant
+            let quick = fast || instant || closing
             withAnimation(quick ? nil : .snappy(duration: 0.22)) { board = b }
             if quick { continue }
             pulse += 1
@@ -710,6 +1001,8 @@ struct LiveBoard {
     var points = [0, 0]
     var dartsThrown = [0, 0]
     var s180 = [0, 0]
+    var s140 = [0, 0]
+    var s100 = [0, 0]
     var high: [Int?] = [nil, nil]
     var visit: [CareerMatch.Thrown] = []
     var visitSlot: Int?
@@ -774,7 +1067,7 @@ struct LiveBoard {
         }
         if visit.count == 3 {
             let score = visitStart - after
-            if score == 180 { s180[slot] += 1 }
+            if score == 180 { s180[slot] += 1 } else if score >= 140 { s140[slot] += 1 } else if score >= 100 { s100[slot] += 1 }
             closeVisit(slot)
             return .visit(slot, score)
         }
@@ -807,41 +1100,6 @@ struct LiveBoard {
         // Konečné skóre zůstává na tabuli, nový leg se nachystá jen když se hraje dál
         legNo += 1
         remaining = [501, 501]
-    }
-}
-
-/// Doporučená cesta k zavření (stejná logika jako nápověda serveru, jen pro zobrazení).
-enum CheckoutRoute {
-    static func route(_ remaining: Int, darts: Int) -> [String]? {
-        guard remaining >= 2, remaining <= 170, darts >= 1 else { return nil }
-        return search(remaining, darts)
-    }
-
-    /// Popisek z cesty (T20, D16, BULL, 25, 7) jako šipka pro sloty hodu.
-    static func dart(_ label: String) -> Dart? {
-        switch label {
-        case "BULL": return Dart(25, 2)
-        case "25": return Dart(25, 1)
-        default:
-            let m = label.hasPrefix("T") ? 3 : label.hasPrefix("D") ? 2 : 1
-            return Int(m == 1 ? label : String(label.dropFirst())).map { Dart($0, m) }
-        }
-    }
-
-    private static let doubles: [(String, Int)] = [("D20", 40), ("D16", 32), ("D18", 36), ("D12", 24), ("D10", 20), ("D8", 16), ("D19", 38), ("D17", 34), ("D15", 30), ("D14", 28), ("D13", 26), ("D11", 22), ("D9", 18), ("D6", 12), ("D4", 8), ("D5", 10), ("D7", 14), ("D3", 6), ("D2", 4), ("D1", 2), ("BULL", 50)]
-    private static let setups: [(String, Int)] = {
-        var out: [(String, Int)] = [("T20", 60), ("T19", 57), ("T18", 54), ("T17", 51), ("T16", 48), ("T15", 45), ("T14", 42), ("T13", 39), ("T12", 36), ("T11", 33), ("T10", 30), ("BULL", 50), ("25", 25)]
-        out += (1...20).reversed().map { ("\($0)", $0) }
-        return out
-    }()
-
-    private static func search(_ r: Int, _ darts: Int) -> [String]? {
-        if let d = doubles.first(where: { $0.1 == r }) { return [d.0] }
-        guard darts > 1 else { return nil }
-        for s in setups where r - s.1 >= 2 {
-            if let rest = search(r - s.1, darts - 1) { return [s.0] + rest }
-        }
-        return nil
     }
 }
 
