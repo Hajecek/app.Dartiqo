@@ -42,6 +42,12 @@ struct CareerShellView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.reload() } }
         }
+        .sheet(isPresented: $store.showTimeTravel) {
+            CareerTimeTravelView(onDecision: { tab = .overview })
+                .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationBackground(.black)
+        }
         .fullScreenCover(item: Binding(
             get: { store.playingMatch.map(PlayingMatch.init) },
             set: { if $0 == nil, store.playingMatch != nil { store.matchClosed() } }
@@ -72,6 +78,14 @@ struct CareerShellView: View {
                             Image(systemName: "xmark")
                         }
                         .accessibilityLabel("Zavřít kariéru")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            store.showTimeTravel = true
+                        } label: {
+                            Image(systemName: "forward.fill")
+                        }
+                        .accessibilityLabel("Posunout herní čas")
                     }
                 }
                 .navigationDestination(for: CareerRoute.self) { route in
@@ -117,7 +131,7 @@ struct CareerTimeBar: View {
         } else if let d = s.pendingDecision {
             playOrShow(d)
         } else {
-            Task { await store.advance("next_event") }
+            store.showTimeTravel = true
         }
     }
 
@@ -177,6 +191,7 @@ struct CareerTimeBar: View {
                 .foregroundStyle(Theme.onAccent)
         } else {
             Menu {
+                Button("Otevřít kalendář", systemImage: "calendar") { store.showTimeTravel = true }
                 Button("O jeden den", systemImage: "sun.max") { Task { await store.advance("day") } }
                 Button("K dalšímu turnaji", systemImage: "trophy") { Task { await store.advance("next_tournament") } }
             } label: {
@@ -185,7 +200,7 @@ struct CareerTimeBar: View {
                     .font(.headline)
                     .padding(.horizontal, 6)
             } primaryAction: {
-                Task { await store.advance("next_event") }
+                store.showTimeTravel = true
             }
             .accessibilityLabel("Posunout čas na další událost")
             .accessibilityHint("Podržením vybereš jiný posun")

@@ -12,6 +12,8 @@ final class CareerStore: ObservableObject {
     @Published var playingMatch: Int?
     /// Živá simulace otevřená z přehledu.
     @Published var liveSim: LiveSim?
+    /// Kalendář s posunem herního času.
+    @Published var showTimeTravel = false
     /// Zvýší se po každém posunu času nebo rozhodnutí.
     @Published private(set) var revision = 0
 
@@ -31,12 +33,12 @@ final class CareerStore: ObservableObject {
         }
     }
 
-    func advance(_ mode: String) async {
+    func advance(_ mode: String, until: String? = nil) async {
         guard let api, !busy else { return }
         busy = true
         defer { busy = false }
         do {
-            state = try await api.advance(careerID, mode: mode, version: state?.career.stateVersion)
+            state = try await api.advance(careerID, mode: mode, until: until, version: state?.career.stateVersion)
             error = nil
             revision += 1
         } catch let e as CareerAPIError where e.status == 409 {
