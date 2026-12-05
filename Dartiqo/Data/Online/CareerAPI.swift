@@ -79,6 +79,12 @@ struct CareerAPI {
         try await request(ForecastResponse.self, "api/v1/careers/\(id)/matches/\(match)/forecast", method: "GET").forecast
     }
 
+    /// Server dohraje zápas za oba hráče (v interaktivním režimu se zastaví u tvého zavírání).
+    func autoplay(_ id: String, match: Int, interactive: Bool, skip: Bool = false) async throws -> CareerAutoplay {
+        let r = try await request(AutoplayResponse.self, "api/v1/careers/\(id)/matches/\(match)/autoplay", body: ["interactive": interactive, "skip": skip])
+        return CareerAutoplay(match: r.match, finished: r.result?.finished ?? r.match.finished, awaitingCheckout: r.result?.awaitingCheckout ?? false)
+    }
+
     func undo(_ id: String, match: Int) async throws -> CareerMatch {
         try await request(MatchResponse.self, "api/v1/careers/\(id)/matches/\(match)/undo", body: [:]).match
     }
@@ -145,6 +151,11 @@ struct CareerAPI {
     private struct ListResponse: Decodable { var careers: [CareerSummary] }
     private struct StateResponse: Decodable { var state: CareerState }
     private struct MatchResponse: Decodable { var match: CareerMatch }
+    private struct AutoplayResponse: Decodable {
+        struct Result: Decodable { var finished: Bool?; var awaitingCheckout: Bool? }
+        var match: CareerMatch
+        var result: Result?
+    }
     private struct ForecastResponse: Decodable { var forecast: CareerForecast }
     private struct Empty: Decodable {}
     private struct Failure: Decodable { var message: String?; var error: String? }
@@ -348,6 +359,12 @@ struct CareerState: Decodable {
     }
 }
 
+struct CareerAutoplay {
+    var match: CareerMatch
+    var finished: Bool
+    var awaitingCheckout: Bool
+}
+
 struct CareerMatch: Decodable {
     struct Player: Decodable, Hashable {
         var id: Int
@@ -444,6 +461,8 @@ struct CareerMatch: Decodable {
     var result: Result?
     var darts: [Thrown]
     var checkoutHint: [String]?
+    /// „auto“ / „interactive“, když zápas běží jako živá simulace.
+    var live: String?
 
     var isUserTurn: Bool { status == "in_progress" && userSlot == activeSlot }
     var finished: Bool { status == "completed" || status == "walkover" }

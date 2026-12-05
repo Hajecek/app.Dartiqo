@@ -1,31 +1,60 @@
 import SwiftUI
 
-/// Detail turnaje: informace, prize money, tabulky (skupiny / liga) a zápasy po kolech.
+/// Detail turnaje: hlavička, tvoje cesta, pavouk, tabulky a zápasy. Informace a prize money jsou v liště.
 struct CareerTournamentView: View {
     let tournamentID: Int
     @EnvironmentObject private var store: CareerStore
     @State private var detail: CareerTournamentDetail?
     @State private var roundID: Int?
     @State private var error: String?
+    @State private var sheet: TournamentSheet?
 
     var body: some View {
-        List {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let d = detail {
+                    hero(d)
+                    if let w = d.tournament.winner { winnerCard(w) }
+                    yourPath(d)
+                    if let bracket = CareerBracket(d) { bracketCard(d, bracket) }
+                    if let standings = d.standings { standingsCards(standings) }
+                    matches(d)
+                } else if let error {
+                    ContentUnavailableView("Turnaj se nepodařilo načíst", systemImage: "exclamationmark.triangle", description: Text(error))
+                        .padding(.top, 80)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 28)
+        }
+        .background(Color.black)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
             if let d = detail {
-                header(d)
-                info(d)
-                if let q = d.qualification { qualification(q, scheduled: d.tournament.status == "scheduled") }
-                prizeMoney(d)
-                if let standings = d.standings { standingsSection(standings) }
-                matches(d)
-                source(d)
-            } else if let error {
-                ContentUnavailableView("Turnaj se nepodařilo načíst", systemImage: "exclamationmark.triangle", description: Text(error))
-                    .listRowBackground(Color.clear)
+                if !(d.tournament.prizeMoney?.values ?? [:]).isEmpty || d.tournament.prizeFund != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { sheet = .prize } label: {
+                            CareerToolbarIcon(symbol: "sterlingsign.circle", badge: nil, tint: Theme.brand)
+                        }
+                        .accessibilityLabel("Prize money")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { sheet = .info } label: {
+                        CareerToolbarIcon(symbol: "info.circle", badge: nil, tint: .white)
+                    }
+                    .accessibilityLabel("Informace o turnaji")
+                }
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle(detail?.tournament.name ?? "Turnaj")
-        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $sheet) { which in
+            if let d = detail {
+                NavigationStack { CareerTournamentInfoSheet(detail: d, kind: which) }
+                    .presentationDetents([.medium, .large])
+            }
+        }
         .overlay { if detail == nil && error == nil { ProgressView() } }
         .refreshable {
             await store.reload()
@@ -34,47 +63,143 @@ struct CareerTournamentView: View {
         .task(id: store.revision) { await load() }
     }
 
-    // MARK: Hlavička a informace
+    // MARK: Hlavička
 
-    private func header(_ d: CareerTournamentDetail) -> some View {
+    private func hero(_ d: CareerTournamentDetail) -> some View {
         let t = d.tournament
-        return Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Label(CareerText.tier(t.tier), systemImage: CareerText.tierSymbol(t.tier))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(CareerText.tierColor(t.tier))
-                    Spacer()
-                    Text(statusLabel(t.status))
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(t.status == "in_progress" ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(.quaternary), in: Capsule())
-                        .foregroundStyle(t.status == "in_progress" ? Theme.onAccent : .primary)
-                }
-                Text(t.name).font(.title2.weight(.bold))
-                Text(verbatim: CareerText.range(t.startDate, t.endDate) + " " + String(t.startDate.prefix(4)) + ((t.dateSimulated ?? false) ? " (odhadnutý termín)" : ""))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                if let place = [t.venue, t.city].compactMap({ $0 }).joined(separator: ", ").nilIfEmpty {
-                    Label(place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)
-                }
+        let color = CareerText.tierColor(t.tier)
+        let place = [t.venue, t.city].compactMap { $0 }.joined(separator: ", ")
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: CareerText.tierSymbol(t.tier))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(color)
+                Text(CareerText.tier(t.tier).uppercased())
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.55))
+                Spacer()
+                Text(statusLabel(t.status))
+                    .font(.caption.weight(.heavy))
+                    .textCase(.uppercase)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(t.status == "in_progress" ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.1)), in: Capsule())
+                    .foregroundStyle(t.status == "in_progress" ? Theme.onAccent : .white.opacity(0.8))
             }
-            .padding(.vertical, 4)
-            if let w = t.winner {
-                NavigationLink(value: CareerRoute.player(w.id)) {
-                    HStack(spacing: 12) {
-                        w.avatar(size: 42)
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: "trophy.fill")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(Theme.onAccent)
-                                    .padding(4)
-                                    .background(Theme.accentFill, in: Circle())
-                                    .offset(x: 4, y: 4)
+            Text(t.name)
+                .font(.system(size: 34, weight: .black).width(.expanded))
+                .kerning(-1)
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+            VStack(alignment: .leading, spacing: 4) {
+                Label(CareerText.range(t.startDate, t.endDate) + " " + String(t.startDate.prefix(4)), systemImage: "calendar")
+                if !place.isEmpty { Label(place, systemImage: "mappin.and.ellipse") }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.white.opacity(0.6))
+            HStack(spacing: 8) {
+                if let n = t.entrants ?? t.fieldSize { stat("\(n)", "hráčů") }
+                if let top = t.prizeMoney?.values["winner"] ?? nil {
+                    Button { sheet = .prize } label: { stat(CareerText.compactMoney(top), "pro vítěze") }.buttonStyle(.plain)
+                } else if let fund = t.prizeFund {
+                    Button { sheet = .prize } label: { stat(CareerText.compactMoney(fund), "fond") }.buttonStyle(.plain)
+                }
+                stat(shortFormat(d), "formát")
+            }
+            .padding(.top, 4)
+        }
+        .padding(.top, 4)
+    }
+
+    private func stat(_ value: String, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.headline.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.5))
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func winnerCard(_ w: CareerPlayerRef) -> some View {
+        NavigationLink(value: CareerRoute.player(w.id)) {
+            HStack(spacing: 14) {
+                w.avatar(size: 52)
+                    .overlay { Circle().strokeBorder(Theme.brand, lineWidth: 2) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("VÍTĚZ")
+                        .font(.system(size: 12, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundStyle(.white.opacity(0.42))
+                    Text(verbatim: "\(w.isMe ? "Ty" : w.name) \(CareerText.flag(w.country))")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "trophy.fill")
+                    .font(.title2)
+                    .foregroundStyle(Theme.brand)
+            }
+            .padding(16)
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Tvoje cesta
+
+    @ViewBuilder
+    private func yourPath(_ d: CareerTournamentDetail) -> some View {
+        let mine = d.rounds.flatMap { r in r.matches.filter { $0.isUser && $0.status != "bye" }.map { (r, $0) } }
+        let result = d.userResult
+        let entry = d.tournament.userEntry
+        if !mine.isEmpty || entry != nil || d.qualification != nil {
+            card(title: "Tvoje cesta", symbol: "figure.walk") {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !mine.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(Array(mine.enumerated()), id: \.element.1.id) { index, item in
+                                pathRow(round: item.0, match: item.1)
+                                if index < mine.count - 1 { Divider().overlay(.white.opacity(0.08)) }
                             }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Vítěz").font(.caption).foregroundStyle(.secondary)
-                            Text(verbatim: "\(CareerText.flag(w.country)) \(w.isMe ? "Ty" : w.name)").font(.headline)
+                        }
+                    }
+                    if let result, d.tournament.status != "scheduled" {
+                        let prize = (d.tournament.prizeMoney?.values[result] ?? nil)
+                        HStack(spacing: 10) {
+                            Image(systemName: result == "winner" ? "trophy.fill" : "flag.checkered")
+                                .foregroundStyle(result == "winner" ? Theme.brand : .white.opacity(0.6))
+                            Text(CareerText.result(result))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                            Spacer()
+                            if let prize {
+                                Text(CareerText.money(prize))
+                                    .font(.subheadline.weight(.bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Theme.positive)
+                            }
+                        }
+                        .padding(12)
+                        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    } else if mine.isEmpty {
+                        HStack(spacing: 10) {
+                            Image(systemName: statusSymbol(d))
+                                .foregroundStyle(statusTint(d))
+                            Text(statusText(d))
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.75))
+                            Spacer(minLength: 0)
                         }
                     }
                 }
@@ -82,23 +207,364 @@ struct CareerTournamentView: View {
         }
     }
 
-    private func info(_ d: CareerTournamentDetail) -> some View {
-        let t = d.tournament
-        return Section {
-            if let n = t.entrants ?? t.fieldSize { LabeledContent("Pole", value: "\(n) hráčů") }
-            LabeledContent("Formát", value: formatLabel(d))
-            LabeledContent("Účast", value: requirement(t.entryRequirement))
-            LabeledContent("Do žebříčků") {
-                Text((t.rankingSystems ?? []).isEmpty ? "Ne" : (t.rankingSystems ?? []).map(CareerText.system).joined(separator: ", "))
-                    .multilineTextAlignment(.trailing)
+    private func pathRow(round: CareerTournamentDetail.Round, match m: CareerTournamentDetail.Match) -> some View {
+        let me = m.p1?.isMe == true ? m.p1 : m.p2
+        let opponent = m.p1?.isMe == true ? m.p2 : m.p1
+        let myScore = m.p1?.isMe == true ? m.score[safe: 0] : m.score[safe: 1]
+        let theirScore = m.p1?.isMe == true ? m.score[safe: 1] : m.score[safe: 0]
+        let won = m.isPlayed && me?.id == m.winnerId
+        return HStack(spacing: 12) {
+            if let opponent { opponent.avatar(size: 36) } else {
+                Circle().fill(.white.opacity(0.08)).frame(width: 36, height: 36)
             }
-            if let entry = t.userEntry {
-                LabeledContent("Tvoje účast", value: ["registered": "Přihlášen", "declined": "Vynecháno", "withdrawn": "Odstoupil"][entry] ?? entry)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(round.name)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.5))
+                Text(opponent.map { "vs \($0.name)" } ?? "Soupeř se určí")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if m.isPlayed {
+                Text(m.status == "walkover" ? (won ? "W/O" : "SKREČ") : "\(myScore ?? 0):\(theirScore ?? 0)")
+                    .font(.headline.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(won ? Theme.positive : .red)
+            } else {
+                Text(m.status == "in_progress" ? "ŽIVĚ" : CareerText.date(round.date, year: false))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(m.status == "in_progress" ? Theme.onAccent : .white.opacity(0.7))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(m.status == "in_progress" ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.08)), in: Capsule())
+            }
+        }
+        .padding(.vertical, 9)
+    }
+
+    private func statusText(_ d: CareerTournamentDetail) -> String {
+        switch d.tournament.userEntry {
+        case "registered": return d.tournament.status == "scheduled" ? "Jsi přihlášený. Los proběhne v den startu." : "Jsi přihlášený."
+        case "declined": return "Turnaj jsi vynechal."
+        case "withdrawn": return "Z turnaje jsi odstoupil."
+        default:
+            guard let q = d.qualification else { return "Na tento turnaj nejsi přihlášený." }
+            let scheduled = d.tournament.status == "scheduled"
+            return q.qualified ? (scheduled ? "Teď bys postoupil." : "Kvalifikoval ses.") : (scheduled ? "Teď bys nepostoupil." : "Nekvalifikoval ses.")
+        }
+    }
+
+    private func statusSymbol(_ d: CareerTournamentDetail) -> String {
+        switch d.tournament.userEntry {
+        case "registered": "checkmark.circle.fill"
+        case "declined", "withdrawn": "minus.circle"
+        default: d.qualification?.qualified == true ? "checkmark.seal.fill" : "xmark.seal"
+        }
+    }
+
+    private func statusTint(_ d: CareerTournamentDetail) -> Color {
+        d.tournament.userEntry == "registered" || (d.tournament.userEntry == nil && d.qualification?.qualified == true) ? Theme.positive : .white.opacity(0.5)
+    }
+
+    // MARK: Pavouk
+
+    /// Vstup do pavouka: kolo, ve kterém turnaj je, a tvůj zápas v něm.
+    private func bracketCard(_ d: CareerTournamentDetail, _ bracket: CareerBracket) -> some View {
+        let column = bracket.columns[bracket.startColumn]
+        let mine = column.matches.compactMap { $0 }.first { $0.isUser }
+        let opponent = mine.flatMap { m in m.p1?.isMe == true ? m.p2 : m.p1 }
+        return NavigationLink {
+            CareerBracketView(tournamentID: tournamentID, detail: d)
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Theme.onAccent)
+                    .frame(width: 50, height: 50)
+                    .background(Theme.brand, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Pavouk")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.white)
+                    Text(opponent.map { "Tvůj zápas: vs \($0.name)" } ?? "\(column.round.name) · \(bracket.columns.count) kol")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.35))
+            }
+            .padding(16)
+            .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Tabulky
+
+    @ViewBuilder
+    private func standingsCards(_ s: CareerTournamentDetail.Standings) -> some View {
+        let league = s.type == "league"
+        ForEach(s.tables, id: \.label) { table in
+            card(title: league ? "Ligová tabulka" : table.label, symbol: "tablecells", trailing: league ? "večery · legy · body" : "V · legy · body") {
+                VStack(spacing: 0) {
+                    ForEach(table.rows) { row in
+                        Group {
+                            if let p = row.player {
+                                NavigationLink(value: CareerRoute.player(p.id)) { standingRow(row, league: league) }
+                                    .buttonStyle(.plain)
+                            } else {
+                                standingRow(row, league: league)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .background(row.player?.isMe == true ? Theme.brand.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    if league || table.label == s.tables.last?.label {
+                        Text(league ? "Body za večer: vítěz 5, finalista 3, semifinalisté 2. Čtyři nejlepší hrají play-off."
+                                    : "2 body za výhru, pak rozdíl legů. Dva nejlepší postupují do osmifinále.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.45))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 10)
+                    }
+                }
             }
         }
     }
 
-    // MARK: Kvalifikace
+    private func standingRow(_ row: CareerTournamentDetail.StandingRow, league: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(verbatim: "\(row.position)")
+                .font(.subheadline.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(row.advances ? Theme.brand : .white.opacity(0.45))
+                .frame(width: 22, alignment: .trailing)
+            CareerAvatar(name: row.player?.name ?? "", photo: row.player?.photo, isUser: row.player?.isMe ?? false, size: 26)
+            Text(row.player.map { $0.isMe ? "\($0.name) (ty)" : $0.name } ?? "–")
+                .font(.subheadline)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(verbatim: league ? "\(row.nightsWon ?? 0)" : "\(row.won)")
+                .font(.caption).monospacedDigit().foregroundStyle(.white.opacity(0.5))
+                .frame(width: 22, alignment: .trailing)
+            Text(verbatim: "\(row.legsFor):\(row.legsAgainst)")
+                .font(.caption).monospacedDigit().foregroundStyle(.white.opacity(0.5))
+                .frame(width: 54, alignment: .trailing)
+            Text(verbatim: "\(row.points)")
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(.white)
+                .frame(width: 26, alignment: .trailing)
+        }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Zápasy
+
+    @ViewBuilder
+    private func matches(_ d: CareerTournamentDetail) -> some View {
+        let bracket = CareerBracket(d)
+        // Skupiny a ligové večery zůstávají v seznamu, vyřazovací část je v pavoukovi
+        let rounds = d.rounds.filter { !$0.matches.isEmpty && (bracket == nil || !($0.stage == nil || $0.stage == "knockout" || $0.stage == "playoff")) }
+        if !rounds.isEmpty {
+            let selected = rounds.first { $0.id == roundID } ?? defaultRound(rounds)
+            card(title: "Zápasy", symbol: "list.bullet") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Menu {
+                        Picker("Kolo", selection: Binding(get: { selected.id }, set: { roundID = $0 })) {
+                            ForEach(rounds) { r in Text(r.name).tag(r.id) }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(selected.name).font(.subheadline.weight(.semibold))
+                            Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
+                        }
+                        .foregroundStyle(Theme.onAccent)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Theme.brand, in: Capsule())
+                    }
+                    Text(verbatim: "\(CareerText.date(selected.date)) · " + (selected.setsToWin > 1 ? "na \(selected.setsToWin) vítězné sety" : "na \(selected.legsToWin) vítězných legů"))
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.45))
+                    VStack(spacing: 0) {
+                        let list = selected.matches.filter { $0.status != "bye" }
+                        ForEach(Array(list.enumerated()), id: \.element.id) { index, m in
+                            CareerMatchRow(match: m)
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 8)
+                                .background(m.isUser ? Theme.brand.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            if index < list.count - 1 { Divider().overlay(.white.opacity(0.08)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Kolo s tvým zápasem, jinak poslední rozehrané.
+    private func defaultRound(_ rounds: [CareerTournamentDetail.Round]) -> CareerTournamentDetail.Round {
+        rounds.last { r in r.matches.contains { $0.isUser } } ?? rounds.last { $0.status != "scheduled" } ?? rounds[0]
+    }
+
+    // MARK: Pomocné
+
+    private func card<C: View>(title: String, symbol: String, trailing: String? = nil, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                Text(title.uppercased())
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.42))
+                Spacer()
+                if let trailing {
+                    Text(trailing).font(.caption2).foregroundStyle(.white.opacity(0.35))
+                }
+            }
+            content()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func shortFormat(_ d: CareerTournamentDetail) -> String {
+        switch d.structure {
+        case "groups": "Skupiny"
+        case "league": "Liga"
+        default: "Pavouk"
+        }
+    }
+
+    private func statusLabel(_ s: String) -> String {
+        ["scheduled": "Naplánováno", "in_progress": "Probíhá", "completed": "Odehráno", "cancelled": "Zrušeno"][s] ?? s
+    }
+
+    private func load() async {
+        guard let api = store.api else { return }
+        do {
+            detail = try await api.tournament(store.careerID, tournament: tournamentID)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+enum TournamentSheet: String, Identifiable {
+    case info, prize
+    var id: String { rawValue }
+}
+
+/// Informace o turnaji nebo prize money v listu z lišty.
+struct CareerTournamentInfoSheet: View {
+    let detail: CareerTournamentDetail
+    let kind: TournamentSheet
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            switch kind {
+            case .info:
+                info(detail)
+                if let q = detail.qualification { qualification(q, scheduled: detail.tournament.status == "scheduled") }
+                source(detail)
+            case .prize:
+                prizeMoney(detail)
+            }
+        }
+        .navigationTitle(kind == .info ? "O turnaji" : "Prize money")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Hotovo") { dismiss() } } }
+    }
+
+    @ViewBuilder
+    private func info(_ d: CareerTournamentDetail) -> some View {
+        let t = d.tournament
+        let systems = t.rankingSystems ?? []
+        Section {
+            let tiles = infoTiles(d)
+            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                ForEach(Array(stride(from: 0, to: tiles.count, by: 2)), id: \.self) { i in
+                    GridRow {
+                        tiles[i]
+                        if i + 1 < tiles.count { tiles[i + 1] } else { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        } footer: {
+            if t.dateSimulated ?? false { Text("Termín turnaje hra odhadla.") }
+        }
+
+        Section {
+            if systems.isEmpty {
+                HStack(spacing: 12) {
+                    Image(systemName: "minus.circle")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, height: 36)
+                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Nezapočítává se").font(.subheadline.weight(.semibold))
+                        Text("Hraje se jen o prize money.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                ForEach(systems, id: \.self) { code in
+                    let color = RankingGoal.color(code)
+                    HStack(spacing: 12) {
+                        Image(systemName: RankingGoal.symbol(code))
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(color)
+                            .frame(width: 36, height: 36)
+                            .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(CareerText.system(code)).font(.subheadline.weight(.semibold))
+                            if let goal = RankingGoal.target(code) {
+                                Text(goal.label).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.heavy))
+                            .foregroundStyle(color)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        } header: {
+            Text("Do žebříčků")
+        } footer: {
+            if !systems.isEmpty {
+                Text(systems.count == 1 ? "Prize money z turnaje se připíše do tohoto žebříčku." : "Prize money z turnaje se připíše do všech \(systems.count) žebříčků.")
+            }
+        }
+    }
+
+    private func infoTiles(_ d: CareerTournamentDetail) -> [InfoTile] {
+        let t = d.tournament
+        var tiles: [InfoTile] = []
+        if let n = t.entrants ?? t.fieldSize { tiles.append(InfoTile(symbol: "person.3.fill", title: "Pole", value: "\(n) hráčů")) }
+        tiles.append(InfoTile(symbol: "point.3.connected.trianglepath.dotted", title: "Formát", value: formatLabel(d)))
+        tiles.append(InfoTile(symbol: "ticket.fill", title: "Účast", value: requirement(t.entryRequirement)))
+        if let entry = t.userEntry {
+            tiles.append(InfoTile(symbol: entry == "registered" ? "checkmark.circle.fill" : "minus.circle.fill",
+                                  title: "Tvoje účast",
+                                  value: ["registered": "Přihlášen", "declined": "Vynecháno", "withdrawn": "Odstoupil"][entry] ?? entry,
+                                  tint: entry == "registered" ? Theme.positive : nil))
+        }
+        return tiles
+    }
 
     private func qualification(_ q: CareerTournamentDetail.Qualification, scheduled: Bool) -> some View {
         Section {
@@ -136,174 +602,58 @@ struct CareerTournamentView: View {
         return mine + " · postupuje se do \(last). místa"
     }
 
-    // MARK: Prize money
-
     @ViewBuilder
     private func prizeMoney(_ d: CareerTournamentDetail) -> some View {
         let t = d.tournament
         let prizes = (t.prizeMoney?.values ?? [:]).sorted { order($0.key) < order($1.key) }
-        if !prizes.isEmpty || t.prizeFund != nil {
-            let mine = userResult(d)
-            Section {
-                if let fund = t.prizeFund {
-                    LabeledContent("Celkový fond") {
-                        Text(CareerText.money(fund)).font(.headline).monospacedDigit().foregroundStyle(.primary)
+        let mine = d.userResult
+        Section {
+            if let fund = t.prizeFund {
+                LabeledContent("Celkový fond") {
+                    Text(CareerText.money(fund)).font(.headline).monospacedDigit().foregroundStyle(.primary)
+                }
+            }
+            ForEach(prizes, id: \.key) { key, amount in
+                HStack {
+                    Text(CareerText.result(key))
+                    if key == mine {
+                        Text("Ty")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Theme.accentFill, in: Capsule())
+                            .foregroundStyle(Theme.onAccent)
                     }
+                    Spacer()
+                    Text(amount.map { CareerText.money($0) } ?? "neuvedeno")
+                        .monospacedDigit()
+                        .foregroundStyle(amount == nil ? .secondary : .primary)
                 }
-                ForEach(prizes, id: \.key) { key, amount in
-                    HStack {
-                        Text(CareerText.result(key))
-                        if key == mine {
-                            Text("Ty")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Theme.accentFill, in: Capsule())
-                                .foregroundStyle(Theme.onAccent)
-                        }
-                        Spacer()
-                        Text(amount.map { CareerText.money($0) } ?? "neuvedeno")
-                            .monospacedDigit()
-                            .foregroundStyle(amount == nil ? .secondary : .primary)
-                    }
-                    .fontWeight(key == mine ? .semibold : .regular)
-                    .listRowBackground(key == mine ? Theme.accentFill.opacity(0.18) : nil)
-                }
-            } header: {
-                Text("Prize money")
-            } footer: {
-                if t.prizeSimulated {
-                    Text("Částky nejsou zveřejněné, hra je odhadla.")
-                } else if prizes.contains(where: { $0.key == "night_winner_bonus" }) {
-                    Text("Bonus se vyplácí za každý vyhraný večer navíc k umístění.")
-                }
+                .fontWeight(key == mine ? .semibold : .regular)
+                .listRowBackground(key == mine ? Theme.accentFill.opacity(0.18) : nil)
+            }
+        } footer: {
+            if t.prizeSimulated {
+                Text("Částky nejsou zveřejněné, hra je odhadla.")
+            } else if prizes.contains(where: { $0.key == "night_winner_bonus" }) {
+                Text("Bonus se vyplácí za každý vyhraný večer navíc k umístění.")
             }
         }
     }
 
     private func order(_ key: String) -> Int { CareerText.resultOrder.firstIndex(of: key) ?? 999 }
 
-    /// Výsledek uživatele: vítěz finále, jinak kolo, ve kterém prohrál (u skupin/ligy podle tabulky).
-    private func userResult(_ d: CareerTournamentDetail) -> String? {
-        let knockout = d.rounds.filter { $0.stage == nil || $0.stage == "knockout" || $0.stage == "playoff" }
-        for round in knockout.reversed() {
-            guard let m = round.matches.first(where: { $0.isUser && $0.isPlayed }), let winner = m.winnerId else { continue }
-            let meWon = (m.p1?.isMe == true && m.p1?.id == winner) || (m.p2?.isMe == true && m.p2?.id == winner)
-            if meWon { return round.resultKey == "runner_up" ? "winner" : nil }
-            return round.resultKey
-        }
-        if let standings = d.standings, d.tournament.status == "completed" {
-            for table in standings.tables {
-                if let row = table.rows.first(where: { $0.player?.isMe == true }), !row.advances {
-                    if standings.type == "groups" { return row.position == 3 ? "group_second" : (row.position == 4 ? "group_third" : nil) }
-                    return ["fifth", "sixth", "seventh", "eighth"][safe: row.position - 5]
-                }
-            }
-        }
-        return nil
-    }
-
-    // MARK: Tabulky
-
-    @ViewBuilder
-    private func standingsSection(_ s: CareerTournamentDetail.Standings) -> some View {
-        let league = s.type == "league"
-        ForEach(s.tables, id: \.label) { table in
-            Section {
-                ForEach(table.rows) { row in
-                    Group {
-                        if let p = row.player {
-                            NavigationLink(value: CareerRoute.player(p.id)) { standingRow(row, league: league) }
-                        } else {
-                            standingRow(row, league: league)
-                        }
-                    }
-                    .listRowBackground(row.player?.isMe == true ? Theme.accentFill.opacity(0.18) : nil)
-                }
-            } header: {
-                HStack {
-                    Text(league ? "Ligová tabulka" : table.label)
-                    Spacer()
-                    Text(league ? "večery · legy · body" : "V · legy · body").textCase(nil)
-                }
-            } footer: {
-                if league {
-                    Text("Body za večer: vítěz 5, finalista 3, semifinalisté 2. Čtyři nejlepší hrají play-off.")
-                } else if table.label == s.tables.last?.label {
-                    Text("2 body za výhru, pak rozdíl legů. Dva nejlepší postupují do osmifinále.")
-                }
-            }
-        }
-    }
-
-    private func standingRow(_ row: CareerTournamentDetail.StandingRow, league: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(verbatim: "\(row.position)")
-                .font(.subheadline.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(row.advances ? Theme.accent : .secondary)
-                .frame(width: 22, alignment: .trailing)
-            CareerAvatar(name: row.player?.name ?? "", photo: row.player?.photo, isUser: row.player?.isMe ?? false, size: 26)
-            Text(row.player.map { $0.isMe ? "\($0.name) (ty)" : $0.name } ?? "–")
-                .font(.subheadline)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Text(verbatim: league ? "\(row.nightsWon ?? 0)" : "\(row.won)")
-                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                .frame(width: 22, alignment: .trailing)
-            Text(verbatim: "\(row.legsFor):\(row.legsAgainst)")
-                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                .frame(width: 54, alignment: .trailing)
-            Text(verbatim: "\(row.points)")
-                .font(.subheadline.weight(.semibold)).monospacedDigit()
-                .frame(width: 26, alignment: .trailing)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: Zápasy
-
-    @ViewBuilder
-    private func matches(_ d: CareerTournamentDetail) -> some View {
-        let rounds = d.rounds.filter { !$0.matches.isEmpty }
-        if !rounds.isEmpty {
-            let selected = rounds.first { $0.id == roundID } ?? defaultRound(rounds)
-            Section {
-                Picker("Kolo", selection: Binding(get: { selected.id }, set: { roundID = $0 })) {
-                    ForEach(rounds) { r in Text(r.name).tag(r.id) }
-                }
-                .pickerStyle(.menu)
-                ForEach(selected.matches.filter { $0.status != "bye" }) { m in
-                    CareerMatchRow(match: m)
-                }
-            } header: {
-                Text("Zápasy")
-            } footer: {
-                Text(verbatim: "\(CareerText.date(selected.date)) · " + (selected.setsToWin > 1 ? "na \(selected.setsToWin) vítězné sety" : "na \(selected.legsToWin) vítězných legů"))
-            }
-        } else if d.tournament.status == "scheduled" {
-            Section("Zápasy") {
-                Text("Los proběhne v den startu turnaje.").foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    /// Kolo s tvým zápasem, jinak poslední rozehrané.
-    private func defaultRound(_ rounds: [CareerTournamentDetail.Round]) -> CareerTournamentDetail.Round {
-        rounds.last { r in r.matches.contains { $0.isUser } } ?? rounds.last { $0.status != "scheduled" } ?? rounds[0]
-    }
-
     @ViewBuilder
     private func source(_ d: CareerTournamentDetail) -> some View {
-        Section {
-        } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                if d.tournament.isSimulated { Text("Turnaj vygenerovala hra, nejde o skutečný turnaj.") }
-                if let ref = d.reference, let name = ref.sourceName { Text("Zdroj: \(name).") }
+        if d.tournament.isSimulated || d.reference?.sourceName != nil {
+            Section {
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if d.tournament.isSimulated { Text("Turnaj vygenerovala hra, nejde o skutečný turnaj.") }
+                    if let ref = d.reference, let name = ref.sourceName { Text("Zdroj: \(name).") }
+                }
             }
         }
     }
-
-    // MARK: Pomocné
 
     private func formatLabel(_ d: CareerTournamentDetail) -> String {
         switch d.structure {
@@ -316,19 +666,57 @@ struct CareerTournamentView: View {
     private func requirement(_ key: String?) -> String {
         ["tour_card": "S Tour Card", "no_tour_card": "Bez Tour Card", "invitation": "Kvalifikace z žebříčků", "open": "Otevřený"][key ?? ""] ?? "–"
     }
+}
 
-    private func statusLabel(_ s: String) -> String {
-        ["scheduled": "Naplánováno", "in_progress": "Probíhá", "completed": "Odehráno", "cancelled": "Zrušeno"][s] ?? s
-    }
+/// Dlaždice v listu „O turnaji“: ikona, popisek a hodnota.
+private struct InfoTile: View {
+    let symbol: String
+    let title: String
+    let value: String
+    var tint: Color? = nil
 
-    private func load() async {
-        guard let api = store.api else { return }
-        do {
-            detail = try await api.tournament(store.careerID, tournament: tournamentID)
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(tint ?? Theme.brand)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title.uppercased())
+                    .font(.system(size: 11, weight: .semibold))
+                    .kerning(1)
+                    .foregroundStyle(.secondary)
+                Text(value)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+        .background(Color(white: 0.13), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+extension CareerTournamentDetail {
+    /// Výsledek uživatele: vítěz finále, jinak kolo, ve kterém prohrál (u skupin/ligy podle tabulky).
+    var userResult: String? {
+        let knockout = rounds.filter { $0.stage == nil || $0.stage == "knockout" || $0.stage == "playoff" }
+        for round in knockout.reversed() {
+            guard let m = round.matches.first(where: { $0.isUser && $0.isPlayed }), let winner = m.winnerId else { continue }
+            let meWon = (m.p1?.isMe == true && m.p1?.id == winner) || (m.p2?.isMe == true && m.p2?.id == winner)
+            if meWon { return round.resultKey == "runner_up" ? "winner" : nil }
+            return round.resultKey
+        }
+        if let standings, tournament.status == "completed" {
+            for table in standings.tables {
+                if let row = table.rows.first(where: { $0.player?.isMe == true }), !row.advances {
+                    if standings.type == "groups" { return row.position == 3 ? "group_second" : (row.position == 4 ? "group_third" : nil) }
+                    return ["fifth", "sixth", "seventh", "eighth"][safe: row.position - 5]
+                }
+            }
+        }
+        return nil
     }
 }
 

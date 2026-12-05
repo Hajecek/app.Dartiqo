@@ -23,7 +23,13 @@ struct CareerOverviewView: View {
                     if s.career.gameStatus == "in_match", let match = s.activeMatchId {
                         resume(match)
                     } else if let d = s.pendingDecision {
-                        CareerDecisionCard(decision: d)
+                        if d.type == "round", let m = d.match {
+                            CareerNextMatchCard(decision: d, match: m, state: s)
+                        } else {
+                            CareerDecisionCard(decision: d)
+                        }
+                    } else if let next = upNext(s) {
+                        next
                     }
                     if s.career.calibration == "pending" {
                         Label("Tvoje úroveň je zatím odhad. Po prvních 3 zápasech, které dohraješ šipku po šipce, se síla soupeřů nastaví podle tvého skutečného průměru.", systemImage: "dial.medium")
@@ -51,20 +57,21 @@ struct CareerOverviewView: View {
         }
         .background(alignment: .top) { OverviewBackdrop() }
         .background(Color(uiColor: .systemBackground))
-        .navigationTitle("Přehled")
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             if let s = store.state {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { detail = .date } label: {
-                        ToolbarChip(text: shortDate(s.career.currentGameDate), symbol: "calendar", color: .white)
+                        CareerToolbarIcon(symbol: "calendar", badge: dayNumber(s.career.currentGameDate), tint: .white)
                     }
                     .accessibilityLabel("Herní datum " + CareerText.date(s.career.currentGameDate))
-                    if let p = s.player {
+                }
+                if let p = s.player {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button { detail = .tourCard } label: {
-                            ToolbarChip(text: p.tourCard.holder ? "do \(p.tourCard.validUntilSeason ?? s.career.currentSeason)" : "bez karty",
-                                        symbol: p.tourCard.holder ? "creditcard.fill" : "creditcard",
-                                        color: p.tourCard.holder ? Theme.brand : .white.opacity(0.7))
+                            CareerToolbarIcon(symbol: p.tourCard.holder ? "creditcard.fill" : "creditcard",
+                                        badge: p.tourCard.holder ? String((p.tourCard.validUntilSeason ?? s.career.currentSeason) % 100) : nil,
+                                        tint: p.tourCard.holder ? Theme.brand : .white.opacity(0.6))
                         }
                         .accessibilityLabel(p.tourCard.holder ? "Tour Card do \(p.tourCard.validUntilSeason ?? s.career.currentSeason)" : "Bez Tour Card")
                     }
@@ -147,10 +154,22 @@ struct CareerOverviewView: View {
         }
     }
 
-    /// „20. 3.“ pro lištu.
-    private func shortDate(_ value: String) -> String {
-        let p = value.split(separator: "-").compactMap { Int($0) }
-        return p.count == 3 ? "\(p[2]). \(p[1])." : value
+    /// Den v měsíci pro odznak kalendáře v liště.
+    private func dayNumber(_ value: String) -> String {
+        value.split(separator: "-").last.flatMap { Int($0) }.map(String.init) ?? ""
+    }
+
+    /// Když zrovna není co rozhodnout: nejbližší přihlášený turnaj, jinak tvůj další zápas v běžícím turnaji.
+    private func upNext(_ s: CareerState) -> CareerUpNextCard? {
+        if let t = s.registrations.filter({ ($0.inDays ?? 0) >= 0 }).min(by: { ($0.inDays ?? 0) < ($1.inDays ?? 0) }) {
+            return CareerUpNextCard(title: t.name, tier: t.tier, detail: CareerText.range(t.startDate, t.endDate) + (t.city.map { " · \($0)" } ?? ""),
+                                    inDays: t.inDays ?? 0, tournamentID: t.id)
+        }
+        if let e = s.upcomingEvents.first(where: { $0.type == "round" && $0.requiresDecision }) {
+            return CareerUpNextCard(title: e.title, tier: s.nextTournament?.tier ?? "", detail: CareerText.date(e.date, year: false),
+                                    inDays: e.inDays, tournamentID: s.nextTournament?.id)
+        }
+        return nil
     }
 
     // MARK: Žebříčky
@@ -190,7 +209,8 @@ struct CareerOverviewView: View {
 
     @ViewBuilder
     private func upcoming(_ s: CareerState) -> some View {
-        let registered = s.registrations.filter { ($0.inDays ?? 0) >= 0 }.prefix(3)
+        let shown = s.pendingDecision == nil && s.career.gameStatus != "in_match" ? upNext(s)?.tournamentID : nil
+        let registered = s.registrations.filter { ($0.inDays ?? 0) >= 0 && $0.id != shown }.prefix(3)
         if s.upcomingEvents.contains(where: { $0.type != "round" || $0.requiresDecision }) || !registered.isEmpty {
             OverviewCard(title: "Program", symbol: "calendar", action: ("Kalendář", { openTab(.calendar) })) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -641,7 +661,7 @@ struct CareerNewsView: View {
 // MARK: - Žebříčky
 
 /// Hranice postupu, ke které se v žebříčku míří (podle pravidel kvalifikace PDC).
-private enum RankingGoal {
+enum RankingGoal {
     static func target(_ code: String) -> (position: Int, label: String)? {
         switch code {
         case "pdc_order_of_merit": (64, "Tour Card (top 64)")
@@ -736,21 +756,29 @@ private struct RankingRow: View {
 
 // MARK: - Detaily z lišty
 
-/// Ikona s textem v liště (iOS u tlačítek v liště jinak nechá jen ikonu).
-private struct ToolbarChip: View {
-    let text: String
+/// Ikona v liště s malým odznakem (den, rok platnosti karty).
+struct CareerToolbarIcon: View {
     let symbol: String
-    let color: Color
+    let badge: String?
+    let tint: Color
 
     var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: symbol)
-            Text(text).monospacedDigit()
-        }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(color)
-        .fixedSize()
-        .padding(.horizontal, 4)
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 30, height: 30)
+            .overlay(alignment: .topTrailing) {
+                if let badge, !badge.isEmpty {
+                    Text(badge)
+                        .font(.system(size: 10, weight: .heavy))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.onAccent)
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Theme.brand, in: Capsule())
+                        .offset(x: 7, y: -5)
+                }
+            }
     }
 }
 

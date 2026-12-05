@@ -51,6 +51,14 @@ struct CareerShellView: View {
             }
             .environmentObject(appStore)
         }
+        .fullScreenCover(item: Binding(
+            get: { store.liveSim },
+            set: { if $0 == nil, store.liveSim != nil { store.liveSimClosed() } }
+        )) { sim in
+            CareerLiveSimView(careerID: store.careerID, matchID: sim.matchID) {
+                store.liveSimClosed()
+            }
+        }
     }
 
     private func stack<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
