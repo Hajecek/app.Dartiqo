@@ -100,8 +100,7 @@ struct AppIconPicker: View {
                     }
                     .frame(height: 86, alignment: .top)
                     .clipped()
-                    status
-                        .padding(.top, 16)
+                    // Že je ikona aktivní, říká tlačítko „Používáš“ ve spodní liště.
                 }
                 .frame(width: size.width)
                 .position(x: size.width / 2, y: 702 * k)
@@ -161,27 +160,6 @@ struct AppIconPicker: View {
         .accessibilityHidden(true)
     }
 
-    /// Pod popisem jen stav. Potvrzení je ve spodní liště.
-    @ViewBuilder
-    private var status: some View {
-        if selection == current {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 6, height: 6)
-                Text("Tvoje ikona")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-            .padding(.horizontal, 16)
-            .frame(height: 30)
-            .background(Color(white: 0.09), in: Capsule())
-        } else {
-            // Stejná výška jako stavová kapsle, ať text neposkakuje.
-            Color.clear.frame(height: 30)
-        }
-    }
-
     /// Posune výběr na klasickou ikonu. Potvrzuje se stejně jako ostatní.
     private func resetToClassic() {
         withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
@@ -228,7 +206,7 @@ private struct PhoneBody: View {
                 func xLoc(_ x: CGFloat) -> CGFloat { (x - 55) / 347 }
 
                 // Bok a horní hrana: kov se světlou linkou u x 70, roh světlý, doprava tmavne.
-                let body = Path(roundedRect: rect(55, 84, 440, 720), cornerRadius: 112 * kx, style: .continuous)
+                let body = Path(roundedRect: rect(55, 84, 560, 720), cornerRadius: 112 * kx, style: .continuous)
                 context.fill(body, with: .linearGradient(
                     Gradient(stops: [
                         .init(color: gray(0.32), location: xLoc(55)),
@@ -248,7 +226,7 @@ private struct PhoneBody: View {
                 // Roh a horní hrana jsou v předloze tmavší než rovný bok (~0,25 proti 0,5).
                 context.drawLayer { layer in
                     layer.clip(to: body)
-                    layer.fill(Path(rect(55, 84, 440, 130)), with: .linearGradient(
+                    layer.fill(Path(rect(55, 84, 560, 130)), with: .linearGradient(
                         Gradient(stops: [
                             .init(color: .black.opacity(0.55), location: 0),
                             .init(color: .black.opacity(0.45), location: 0.4),
@@ -259,7 +237,7 @@ private struct PhoneBody: View {
                     ))
                 }
                 // Tenký odlesk na vnitřní hraně rámu, nejsilnější v rohu, doprava mizí.
-                let rim = Path(roundedRect: rect(70, 86, 430, 720), cornerRadius: 106 * kx, style: .continuous)
+                let rim = Path(roundedRect: rect(70, 86, 550, 720), cornerRadius: 106 * kx, style: .continuous)
                 context.stroke(rim, with: .linearGradient(
                     Gradient(stops: [
                         .init(color: gray(0.6), location: 0),
@@ -274,12 +252,12 @@ private struct PhoneBody: View {
                 context.fill(Path(rect(55, 224, 20, 16)), with: .color(.black.opacity(0.43)))
 
                 // Čelní sklo a tmavý rámeček kolem displeje.
-                let front = Path(roundedRect: rect(74, 88, 420, 716), cornerRadius: 100 * kx, style: .continuous)
+                let front = Path(roundedRect: rect(74, 88, 540, 716), cornerRadius: 100 * kx, style: .continuous)
                 context.fill(front, with: .color(gray(0.012)))
                 context.stroke(front, with: .color(.black), lineWidth: 1.5 * kx)
 
                 // Displej: skoro černý, vlevo nahoře rozsvícený na ~0,10.
-                let screen = Path(roundedRect: rect(87, 101, 394, 690), cornerRadius: 87 * kx, style: .continuous)
+                let screen = Path(roundedRect: rect(87, 101, 514, 690), cornerRadius: 87 * kx, style: .continuous)
                 context.fill(screen, with: .color(gray(0.006)))
                 context.drawLayer { layer in
                     layer.clip(to: screen)
@@ -350,7 +328,9 @@ private struct PhoneBody: View {
             }
 
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // Kreslí se širší než obrazovka: po natočení do perspektivy se pravý okraj přiblíží
+        // a telefon i displej musí pořád sahat až za okraj obrazovky, jinak je vidět useknutá hrana.
+        .frame(width: size.width * 1.5, height: size.height, alignment: .topLeading)
         // Celý telefon dohasíná jako v předloze: plný do ~450, na 500 asi 60 %, na 600 nic.
         .mask(
             LinearGradient(
@@ -377,7 +357,11 @@ private struct IconCarousel: View {
     @Binding var selection: String
     @Binding var direction: CGFloat
     var size: CGSize
-    @GestureState private var drag: CGFloat = 0
+    /// Posun prstu v bodech. Je to @State, ne @GestureState, aby se po puštění vracel ve stejné animaci
+    /// jako změna výběru. Jinak ikony na konci tažení cuknou zpátky a teprve pak dojedou.
+    @State private var drag: CGFloat = 0
+
+    private static let settle = Animation.spring(response: 0.38, dampingFraction: 0.88)
 
     var body: some View {
         let k = size.height / 874
@@ -400,21 +384,35 @@ private struct IconCarousel: View {
         .frame(width: size.width, height: 200 * k)
         .contentShape(Rectangle())
         .gesture(
-            DragGesture()
-                .updating($drag) { value, state, _ in state = value.translation.width }
+            DragGesture(minimumDistance: 4)
+                .onChanged { value in
+                    var t = value.translation.width
+                    // Za první a poslední ikonou tažení pruží, jako u systémového seznamu.
+                    let maxRight = index * spacing
+                    let maxLeft = -(CGFloat(icons.count - 1) - index) * spacing
+                    if t > maxRight { t = maxRight + rubber(t - maxRight, spacing) }
+                    if t < maxLeft { t = maxLeft - rubber(maxLeft - t, spacing) }
+                    drag = t
+                }
                 .onEnded { value in
-                    // Jedno tažení posune nejvýš o jednu ikonu, ať se nic nepřeskočí.
-                    let moved = -(value.predictedEndTranslation.width) / spacing
-                    let step = moved > 0.3 ? 1 : (moved < -0.3 ? -1 : 0)
-                    let target = Int(index) + step
-                    let clamped = max(0, min(icons.count - 1, target))
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
-                        direction = clamped >= Int(index) ? 1 : -1
+                    // Cíl podle toho, kam by tažení doletělo: rychlé švihnutí přeskočí i víc ikon.
+                    let predicted = index - value.predictedEndTranslation.width / spacing
+                    let current = index - value.translation.width / spacing
+                    // Nejvýš tři ikony na jedno švihnutí, ať výběr neuletí na konec.
+                    var target = max(index - 3, min(index + 3, predicted.rounded()))
+                    // Krátké pomalé tažení přes čtvrtinu ikony už přepne, ať listování nevyžaduje sílu.
+                    if target == index, abs(current - index) > 0.25 {
+                        target = current > index ? index + 1 : index - 1
+                    }
+                    let clamped = Int(max(0, min(CGFloat(icons.count - 1), target)))
+                    // Nový výběr a vynulování posunu v jedné transakci: ikony jedou plynule z místa, kde je prst pustil.
+                    withAnimation(Self.settle) {
+                        direction = CGFloat(clamped) >= index ? 1 : -1
                         selection = icons[clamped].id
+                        drag = 0
                     }
                 }
         )
-        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: selection)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ikona \(icons.first { $0.id == selection }?.title ?? "")")
         .accessibilityAdjustableAction { adjustment in
@@ -425,6 +423,12 @@ private struct IconCarousel: View {
                 selection = icons[next].id
             }
         }
+    }
+
+    /// Odpor za krajní ikonou: čím dál, tím méně se pohne.
+    private func rubber(_ overshoot: CGFloat, _ dimension: CGFloat) -> CGFloat {
+        let c: CGFloat = 0.55
+        return (1 - 1 / (overshoot * c / dimension + 1)) * dimension
     }
 }
 
