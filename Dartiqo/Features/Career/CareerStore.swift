@@ -268,18 +268,28 @@ extension CareerText {
         if let tag = subdivisions[code] {
             return "🏴" + tag.unicodeScalars.map { String(UnicodeScalar(0xE0000 + $0.value)!) }.joined() + String(UnicodeScalar(0xE007F)!)
         }
-        let alpha2: [String: String] = [
+        let two = alpha2[code] ?? (code.count == 2 ? code : nil)
+        guard let two else { return "🏳️" }
+        return two.unicodeScalars.map { String(UnicodeScalar(127397 + $0.value)!) }.joined()
+    }
+
+    /// Česky název země podle stejného kódu jako u vlajky.
+    static func countryName(_ code: String?) -> String? {
+        guard let code = code?.uppercased() else { return nil }
+        let own = ["ENG": "Anglie", "SCO": "Skotsko", "WAL": "Wales", "NIR": "Severní Irsko"]
+        if let name = own[code] { return name }
+        guard let two = alpha2[code] ?? (code.count == 2 ? code : nil) else { return nil }
+        return Locale(identifier: "cs_CZ").localizedString(forRegionCode: two)
+    }
+
+    private static let alpha2: [String: String] = [
             "NIR": "GB", "IRL": "IE", "NED": "NL", "GER": "DE", "BEL": "BE", "AUT": "AT", "SUI": "CH", "POL": "PL", "CZE": "CZ",
             "SVK": "SK", "HUN": "HU", "SWE": "SE", "DEN": "DK", "NOR": "NO", "FIN": "FI", "LAT": "LV", "LTU": "LT", "EST": "EE",
             "FRA": "FR", "ESP": "ES", "POR": "PT", "ITA": "IT", "CRO": "HR", "SLO": "SI", "SRB": "RS", "ROU": "RO", "BUL": "BG",
             "GRE": "GR", "UKR": "UA", "RUS": "RU", "USA": "US", "CAN": "CA", "AUS": "AU", "NZL": "NZ", "JPN": "JP", "CHN": "CN",
             "HKG": "HK", "PHI": "PH", "SGP": "SG", "MAS": "MY", "THA": "TH", "IND": "IN", "RSA": "ZA", "BRA": "BR", "ARG": "AR",
             "GIB": "GI", "ISL": "IS", "LUX": "LU", "BAH": "BH", "KSA": "SA", "UAE": "AE", "GBR": "GB",
-        ]
-        let two = alpha2[code] ?? (code.count == 2 ? code : nil)
-        guard let two else { return "🏳️" }
-        return two.unicodeScalars.map { String(UnicodeScalar(127397 + $0.value)!) }.joined()
-    }
+    ]
 
     static func gameDate(_ value: String) -> Date? {
         let parser = DateFormatter()

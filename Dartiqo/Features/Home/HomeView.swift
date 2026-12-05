@@ -1717,7 +1717,7 @@ private struct HomeHero: View {
 }
 
 /// Vějíř tenkých čárek po obou stranách data, jako stupnice na oblouku.
-private struct HomeTicks: View {
+struct HomeTicks: View {
     var body: some View {
         Canvas { context, size in
             // Plochý oblouk z velkého kruhu: čárky začínají těsně u data a rozbíhají se k okrajům.
@@ -1741,7 +1741,7 @@ private struct HomeTicks: View {
 }
 
 /// Jemný rastr teček za pozdravem.
-private struct HomeDots: View {
+struct HomeDots: View {
     var body: some View {
         Canvas { context, size in
             let spacing: CGFloat = 9
@@ -1763,7 +1763,7 @@ private struct HomeDots: View {
 /// Barva značky nahoře. Při prvním zobrazení se rozlije shora a rozsvítí se záře,
 /// pak tři záře pomalu plují každá jinam. Vodorovný a svislý pohyb mají různé délky cyklu,
 /// takže se dráhy nikdy přesně neopakují a nepůsobí to jako kyvadlo.
-private struct HomeHeroBackground: View {
+struct HomeHeroBackground: View {
     /// O kolik přesahuje nad začátek obsahu, pod horní lištu a stavový řádek.
     static let overhang: CGFloat = 130
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2134,7 +2134,7 @@ private struct HomePressStyle: ButtonStyle {
 }
 
 /// Číslo, které při animaci plynule naběhne. Bez hodnoty ukáže pomlčku.
-private struct CountingNumber: View, Animatable {
+struct CountingNumber: View, Animatable {
     var value: Double?
     var format: String
     var suffix = ""

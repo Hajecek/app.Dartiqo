@@ -39,6 +39,7 @@ struct CareerOverviewView: View {
                             .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     rankings(s)
+                    playerCard(s)
                     upcoming(s)
                 } else if let error = store.error {
                     ContentUnavailableView("Kariéru se nepodařilo načíst", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -52,8 +53,13 @@ struct CareerOverviewView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
             .animation(.easeOut(duration: 0.25), value: store.state != nil)
+            // Barva značky jede se scrollem jako na domovské obrazovce.
+            .background(alignment: .top) {
+                HomeHeroBackground()
+                    .offset(y: -HomeHeroBackground.overhang)
+            }
         }
-        .background(alignment: .top) { OverviewBackdrop() }
+        .scrollIndicators(.hidden)
         .background(Color(uiColor: .systemBackground))
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
@@ -94,40 +100,117 @@ struct CareerOverviewView: View {
 
     // MARK: Hlavička
 
+    /// Hlavička jako na domovské obrazovce: datum na stupnici, jméno velkým písmem a skleněný panel s penězi a žebříčkem.
     private func hero(_ s: CareerState) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 14) {
-                if let p = s.player {
-                    CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 72)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(verbatim: "\(p.firstName) \(p.lastName)")
-                            .font(.title2.weight(.bold))
+        let world = s.rankings?["pdc_order_of_merit"]
+        return VStack(spacing: 0) {
+            Button { detail = .date } label: {
+                ZStack {
+                    HomeTicks()
+                        .frame(height: 80)
+                    VStack(spacing: 6) {
+                        Text(verbatim: "SEZÓNA \(s.career.currentSeason)")
+                            .font(.system(size: 14, weight: .semibold))
+                            .kerning(1)
+                            .foregroundStyle(.white.opacity(0.55))
+                        Text(CareerText.date(s.career.currentGameDate, year: false))
+                            .font(.system(size: 22, weight: .bold).width(.expanded))
+                            .kerning(-0.6)
                             .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        Text(verbatim: [CareerText.flag(p.country), p.age.map { "\($0) let" }, CareerText.level(s.career.startLevel)].compactMap { $0 }.joined(separator: "  "))
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.75))
-                            .lineLimit(2)
                     }
                 }
-                Spacer(minLength: 0)
             }
-            HStack(spacing: 8) {
-                HeroPill(title: "Zůstatek", value: CareerText.compactMoney(s.finance?.balance ?? 0), symbol: "banknote.fill") { openTab(.money) }
-                HeroPill(title: "Žebříček", value: s.rankings?["pdc_order_of_merit"].map { "#\($0.position)" } ?? "–", symbol: "list.number") { openTab(.rankings) }
-                HeroPill(title: "Průměr", value: s.player.map { String(format: "%.1f", $0.attributes.threeDartAverage) } ?? "–", symbol: "scope") { openTab(.player) }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Herní datum " + CareerText.date(s.career.currentGameDate))
+
+            ZStack {
+                HomeDots()
+                    .frame(height: 200)
+                    .mask(
+                        RadialGradient(colors: [.black, .black.opacity(0.6), .clear], center: .center, startRadius: 20, endRadius: 200)
+                    )
+                VStack(spacing: 12) {
+                    if let p = s.player {
+                        Button { openTab(.player) } label: {
+                            CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 96)
+                                .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Profil hráče")
+                    }
+                    Text(verbatim: (s.player.map { "\($0.firstName) \($0.lastName)" } ?? s.career.name).uppercased())
+                        .font(.system(size: 30, weight: .black).width(.expanded))
+                        .kerning(-1)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .foregroundStyle(ProfileChrome.gradient)
+                        .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
+                        .padding(.horizontal, 8)
+                    if let p = s.player {
+                        Text(verbatim: [[CareerText.flag(p.country), CareerText.countryName(p.country)].compactMap { $0 }.joined(separator: " "),
+                                        p.age.map { "\($0) let" }].compactMap { $0 }.joined(separator: "  ·  "))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(.top, -6)
+                    }
+                }
+                .padding(.vertical, 10)
             }
-            if let a = s.player?.attributes {
-                HStack(spacing: 14) {
-                    HeroMeter(title: "Forma", value: a.form, good: true)
-                    HeroMeter(title: "Únava", value: a.fatigue, good: false)
-                    HeroMeter(title: "Checkout", value: Int(a.checkoutPct.rounded()), good: true, suffix: " %")
+
+            CareerHeroPanel(
+                prize: s.finance?.careerEarnings ?? world?.amount ?? 0,
+                ranks: (s.rankings ?? [:]).sorted { order($0.key) < order($1.key) }.map { ($0.key, $0.value) },
+                openMoney: { openTab(.money) }
+            )
+            .padding(.top, 4)
+        }
+        .padding(.bottom, 10)
+    }
+
+    /// Hráč zvlášť: fotka, věk, status a kondice.
+    @ViewBuilder
+    private func playerCard(_ s: CareerState) -> some View {
+        if let p = s.player {
+            OverviewSection(title: "Hráč", symbol: "person.fill", action: ("Profil", { openTab(.player) })) {
+                VStack(spacing: 0) {
+                    Button { openTab(.player) } label: {
+                        HStack(spacing: 14) {
+                            OverviewIcon(symbol: p.tourCard.holder ? "person.crop.circle.badge.checkmark" : "person.fill", color: p.tourCard.holder ? Theme.brand : .gray)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: "\(p.firstName) \(p.lastName)")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Text(verbatim: [CareerText.flag(p.country), p.age.map { "\($0) let" }].compactMap { $0 }.joined(separator: "  "))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.white.opacity(0.5))
+                                Text(p.tourCard.holder ? "PROFESIONÁL · TOUR CARD" : CareerText.level(s.career.startLevel).uppercased())
+                                    .font(.system(size: 10, weight: .heavy))
+                                    .kerning(0.8)
+                                    .foregroundStyle(p.tourCard.holder ? .black : .white.opacity(0.8))
+                                    .padding(.horizontal, 8).padding(.vertical, 4)
+                                    .background(p.tourCard.holder ? Theme.brand : Color.white.opacity(0.12), in: Capsule())
+                                    .padding(.top, 2)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "arrowtriangle.right.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white.opacity(0.35))
+                        }
+                        .padding(16)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(OverviewRowPressStyle())
+                    Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 16)
+                    HStack(spacing: 14) {
+                        HeroMeter(title: "Forma", value: p.attributes.form, good: true)
+                        HeroMeter(title: "Únava", value: p.attributes.fatigue, good: false)
+                        HeroMeter(title: "Checkout", value: Int(p.attributes.checkoutPct.rounded()), good: true, suffix: " %")
+                    }
+                    .padding(16)
                 }
             }
         }
-        .padding(.top, 4)
-        .padding(.bottom, 6)
     }
 
     private func resume(_ match: Int) -> some View {
@@ -274,49 +357,206 @@ struct CareerOverviewView: View {
 
 // MARK: - Prvky přehledu
 
-/// Pozadí od horního okraje v barvě Dartiqo (žlutá do černé).
-private struct OverviewBackdrop: View {
+/// Skleněný panel pod jménem: prize money a pozice v žebříčku. Čísla při zobrazení naběhnou,
+/// klepnutím na žebříček se přepíná mezi tvými žebříčky.
+private struct CareerHeroPanel: View {
+    var prize: Double
+    var ranks: [(code: String, rank: CareerState.Ranking)]
+    var openMoney: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var index = 0
+    @State private var counted: Double = 0
+
     var body: some View {
-        ZStack(alignment: .top) {
-            LinearGradient(
-                colors: [Color(red: 0.42, green: 0.38, blue: 0.02), Color(red: 0.20, green: 0.18, blue: 0.02), Color(red: 0.20, green: 0.18, blue: 0.02).opacity(0)],
-                startPoint: .top, endPoint: .bottom
-            )
-            RadialGradient(colors: [Theme.brand.opacity(0.28), .clear], center: .topLeading, startRadius: 10, endRadius: 340)
+        HStack(spacing: 0) {
+            Button(action: openMoney) {
+                VStack(alignment: .leading, spacing: 6) {
+                    label("banknote.fill", "PRIZE MONEY", Theme.positive)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text("£")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(Theme.brand)
+                        MoneyCounter(value: prize * counted)
+                            .font(.system(size: 30, weight: .black).width(.expanded))
+                            .kerning(-1)
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                    }
+                    Text("Výdělky v kariéře")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Prize money \(CareerText.money(prize))")
+
+            Rectangle()
+                .fill(Color.white.opacity(0.12))
+                .frame(width: 1, height: 64)
+
+            rankSide
+                .padding(.leading, 16)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 480)
-        .ignoresSafeArea(edges: .top)
-        .accessibilityHidden(true)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .sensoryFeedback(.selection, trigger: index)
+        .onAppear {
+            guard counted == 0 else { return }
+            if reduceMotion { counted = 1; return }
+            withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 1.4).delay(0.25)) { counted = 1 }
+        }
+    }
+
+    @ViewBuilder
+    private var rankSide: some View {
+        if ranks.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                label("list.number", "ŽEBŘÍČEK", .gray)
+                Text("–")
+                    .font(.system(size: 30, weight: .black).width(.expanded))
+                    .foregroundStyle(.white)
+                Text("Zatím bez bodů")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            let item = ranks[index % ranks.count]
+            let color = RankingGoal.color(item.code)
+            let movement = item.rank.previousPosition.map { $0 - item.rank.position }
+            Button {
+                guard ranks.count > 1 else { return }
+                withAnimation(.snappy(duration: 0.35)) { index = (index + 1) % ranks.count }
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    label(RankingGoal.symbol(item.code), CareerText.system(item.code).uppercased(), color)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        RankCounter(value: Double(item.rank.position) * counted)
+                            .font(.system(size: 30, weight: .black).width(.expanded))
+                            .kerning(-1)
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .contentTransition(.numericText(value: Double(item.rank.position)))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        if let movement, movement != 0 {
+                            HStack(spacing: 1) {
+                                Image(systemName: movement > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
+                                    .font(.system(size: 8))
+                                Text("\(abs(movement))")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(movement > 0 ? Theme.positive : .red)
+                        }
+                    }
+                    goalBar(item.code, position: item.rank.position, color: color)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .overlay(alignment: .topTrailing) {
+                if ranks.count > 1 {
+                    HStack(spacing: 3) {
+                        ForEach(ranks.indices, id: \.self) { i in
+                            Capsule()
+                                .fill(i == index % ranks.count ? color : Color.white.opacity(0.22))
+                                .frame(width: i == index % ranks.count ? 10 : 4, height: 4)
+                        }
+                    }
+                    .padding(.top, 5)
+                    .accessibilityHidden(true)
+                }
+            }
+            .accessibilityLabel("\(CareerText.system(item.code)), \(item.rank.position). místo")
+            .accessibilityHint(ranks.count > 1 ? "Klepnutím přepneš na další žebříček" : "")
+        }
+    }
+
+    /// Ukazatel cesty k hranici postupu, u žebříčků bez hranice jen částka.
+    @ViewBuilder
+    private func goalBar(_ code: String, position: Int, color: Color) -> some View {
+        if let goal = RankingGoal.target(code) {
+            let done = position <= goal.position
+            VStack(alignment: .leading, spacing: 4) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.12))
+                        Capsule().fill(color)
+                            .frame(width: max(4, geo.size.width * min(1, Double(goal.position) / Double(max(position, 1))) * counted))
+                    }
+                }
+                .frame(height: 4)
+                Text(done ? "V top \(goal.position) ✓" : "\(position - goal.position) míst do top \(goal.position)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(done ? Theme.positive : .white.opacity(0.45))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        } else {
+            Text("Ve žebříčku")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.45))
+        }
+    }
+
+    private func label(_ symbol: String, _ text: String, _ color: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(color)
+            Text(text)
+                .font(.system(size: 10, weight: .semibold))
+                .kerning(1)
+                .foregroundStyle(.white.opacity(0.5))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.trailing, 30)
     }
 }
 
-private struct HeroPill: View {
-    let title: String
-    let value: String
-    let symbol: String
-    var action: () -> Void
+/// Částka, která plynule naběhne: celé libry s mezerami po tisících, od milionu zkráceně.
+private struct MoneyCounter: View, Animatable {
+    var value: Double
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
 
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 3) {
-                Label(title, systemImage: symbol)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(1)
-                Text(value)
-                    .font(.title3.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 11).padding(.vertical, 10)
-            .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        Text(text)
+    }
+
+    private var text: String {
+        if value >= 1_000_000 {
+            return String(format: "%.2f", value / 1_000_000).replacingOccurrences(of: ".", with: ",") + " mil."
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.groupingSeparator = "\u{2009}"
+        f.maximumFractionDigits = 0
+        return f.string(from: NSNumber(value: value.rounded())) ?? "0"
+    }
+}
+
+/// Pozice v žebříčku, která při zobrazení naběhne.
+private struct RankCounter: View, Animatable {
+    var value: Double
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View {
+        Text(verbatim: "\(Int(value.rounded()))")
     }
 }
 
