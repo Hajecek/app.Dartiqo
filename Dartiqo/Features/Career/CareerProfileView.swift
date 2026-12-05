@@ -1,173 +1,231 @@
 import SwiftUI
 
-/// Tvůj hráč: statistiky, trénink, vybavení, trofeje a rivalové.
+/// Tvůj hráč: statistiky, dovednosti, trofeje a rivalové.
 struct CareerProfileView: View {
     @EnvironmentObject private var store: CareerStore
-    @State private var equipment: [CareerFinance.Equipment] = []
     @State private var achievements: [CareerAchievement] = []
     @State private var rivals: [CareerHistory.Rival] = []
-    @State private var focus = "scoring"
-    @State private var intensity = "normal"
-    @State private var message: (text: String, ok: Bool)?
-
-    private let focuses: [(String, String, String)] = [
-        ("scoring", "Scoring", "Trefování trebles a vyšší průměr."),
-        ("finishing", "Zavírání", "Double a checkout."),
-        ("consistency", "Stabilita", "Méně slabých návštěv."),
-        ("mental", "Psychika", "Výkon pod tlakem a v rozhodujících legách."),
-        ("rest", "Odpočinek", "Sníží únavu, nic nestojí."),
-    ]
-    private let intensities: [(String, String, Int)] = [("light", "Lehký", 0), ("normal", "Normální", 40), ("hard", "Tvrdý", 100)]
+    /// Poslední dohrané zápasy tvého hráče, nil = ještě se načítají.
+    @State private var samples: [CareerMatchSample]?
 
     var body: some View {
-        List {
-            if let s = store.state, let p = s.player {
-                Section {
-                    HStack(spacing: 14) {
-                        CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 76)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: "\(p.firstName) \(p.lastName) \(CareerText.flag(p.country))").font(.title2.weight(.bold))
-                            if let nick = p.nickname, !nick.isEmpty { Text("„\(nick)“").font(.subheadline).foregroundStyle(.secondary) }
-                            Text(verbatim: [p.age.map { "\($0) let" }, p.tourCard.holder ? "Tour Card do \(p.tourCard.validUntilSeason ?? s.career.currentSeason)" : "bez Tour Card"]
-                                .compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 4)
+        ScrollView {
+            VStack(spacing: 18) {
+                if let s = store.state, let p = s.player {
+                    hero(s, p)
+                    CareerSkillsCard(attributes: p.attributes, samples: samples)
+                    trophies
+                    rivalsSection
+                } else {
+                    ProgressView().padding(.top, 160)
                 }
-                stats(p.attributes)
-                training(s)
-                equipmentSection
-                trophies
-                rivalsSection
-            } else {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 200).listRowBackground(Color.clear)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+            // Barva značky jede se scrollem jako na domovské obrazovce.
+            .background(alignment: .top) {
+                HomeHeroBackground()
+                    .offset(y: -HomeHeroBackground.overhang)
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("Hráč")
-        .refreshable {
-            await store.reload()
-            await load()
-        }
+        .scrollIndicators(.hidden)
+        // Obnova jako na domovské obrazovce: kapka z ostrůvku.
+        .islandRefresh { await store.reload(); await load() }
+        .background(Color(uiColor: .systemBackground))
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task(id: store.revision) { await load() }
     }
 
-    private func stats(_ a: CareerState.Attributes) -> some View {
-        Section("Statistiky") {
-            Grid(horizontalSpacing: 12, verticalSpacing: 14) {
-                GridRow {
-                    CareerMetric(title: "Průměr", value: String(format: "%.1f", a.threeDartAverage), symbol: "scope")
-                    CareerMetric(title: "Prvních 9", value: String(format: "%.1f", a.first9Average), symbol: "9.circle")
-                    CareerMetric(title: "Checkout", value: String(format: "%.0f %%", a.checkoutPct), symbol: "checkmark.circle")
-                }
-            }
-            .padding(.vertical, 4)
-            Grid(horizontalSpacing: 16, verticalSpacing: 12) {
-                GridRow {
-                    CareerMeter(title: "Scoring", value: a.scoring)
-                    CareerMeter(title: "Zavírání", value: a.finishing)
-                }
-                GridRow {
-                    CareerMeter(title: "Stabilita", value: a.consistency)
-                    CareerMeter(title: "Tlak", value: a.pressure)
-                }
-                GridRow {
-                    CareerMeter(title: "Psychika", value: a.mental)
-                    CareerMeter(title: "Rozhodující leg", value: a.decidingLeg)
-                }
-                GridRow {
-                    CareerMeter(title: "Forma", value: a.form)
-                    CareerMeter(title: "Únava", value: a.fatigue, good: false)
-                }
-            }
-            .padding(.vertical, 4)
-        }
-    }
+    // MARK: Hlavička
 
-    private func training(_ s: CareerState) -> some View {
-        Section {
-            Picker("Zaměření", selection: $focus) {
-                ForEach(focuses, id: \.0) { Text($0.1).tag($0.0) }
-            }
-            if focus != "rest" {
-                Picker("Intenzita", selection: $intensity) {
-                    ForEach(intensities, id: \.0) { key, label, _ in Text(label).tag(key) }
-                }
-                .pickerStyle(.segmented)
-            }
-            Button {
-                Task { await train() }
-            } label: {
-                HStack {
-                    Label("Trénovat", systemImage: "figure.run")
-                    Spacer()
-                    Text(cost == 0 ? "zdarma" : CareerText.money(Double(cost))).foregroundStyle(.secondary)
-                }
-            }
-            .disabled(!store.isIdle || store.busy)
-            if let message {
-                Label(message.text, systemImage: message.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(message.ok ? Theme.positive : .red)
-            }
-        } header: {
-            Text("Trénink")
-        } footer: {
-            Text(store.isIdle
-                 ? (focuses.first { $0.0 == focus }?.2 ?? "") + " Trénovat jde jednou za herní den, tvrdší trénink víc unaví."
-                 : "Trénovat jde, až nic nečeká na rozhodnutí.")
-        }
-    }
-
-    private var cost: Int { focus == "rest" ? 0 : (intensities.first { $0.0 == intensity }?.2 ?? 0) }
-
-    @ViewBuilder
-    private var equipmentSection: some View {
-        if !equipment.isEmpty {
-            Section("Vybavení") {
-                ForEach(equipment) { item in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.name).font(.subheadline)
-                            Text(CareerText.money(item.cost)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if item.owned {
-                            Label("Máš", systemImage: "checkmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(Theme.positive)
-                        } else {
-                            Button("Koupit") { Task { await buy(item) } }
-                                .buttonStyle(.bordered)
-                                .disabled(store.busy)
+    private func hero(_ s: CareerState, _ p: CareerState.Player) -> some View {
+        let a = p.attributes
+        return VStack(spacing: 0) {
+            ZStack {
+                HomeDots()
+                    .frame(height: 230)
+                    .mask(
+                        RadialGradient(colors: [.black, .black.opacity(0.6), .clear], center: .center, startRadius: 20, endRadius: 210)
+                    )
+                VStack(spacing: 10) {
+                    CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 104)
+                        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+                    VStack(spacing: 2) {
+                        Text(verbatim: "\(p.firstName) \(p.lastName)".uppercased())
+                            .font(.system(size: 30, weight: .black).width(.expanded))
+                            .kerning(-1)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .foregroundStyle(ProfileChrome.gradient)
+                            .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
+                        if let nick = p.nickname, !nick.isEmpty {
+                            Text(verbatim: "„\(nick)“")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Theme.brand)
                         }
                     }
+                    .padding(.horizontal, 8)
+                    Text(verbatim: [[CareerText.flag(p.country), CareerText.countryName(p.country)].compactMap { $0 }.joined(separator: " "),
+                                    p.age.map { "\($0) let" }].compactMap { $0 }.joined(separator: "  ·  "))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                    statusBadge(s, p)
                 }
+                .padding(.vertical, 14)
             }
+
+            // Skleněný panel jako na domovské obrazovce: průměr velký, vpravo prvních 9 a checkout s ukazateli.
+            HStack(spacing: 18) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("Ø")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(Theme.brand)
+                        Text(String(format: "%.1f", a.threeDartAverage))
+                            .font(.system(size: 40, weight: .black).width(.expanded))
+                            .kerning(-1.2)
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    panelLabel("PRŮMĚR")
+                }
+                .layoutPriority(1)
+                panelDivider
+                VStack(spacing: 12) {
+                    panelMeter("PRVNÍCH 9", String(format: "%.1f", a.first9Average), fraction: a.first9Average / 100, color: Theme.brand)
+                    panelMeter("CHECKOUT", String(format: "%.0f %%", a.checkoutPct), fraction: a.checkoutPct / 100, color: Theme.positive)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Průměr \(String(format: "%.1f", a.threeDartAverage)), prvních 9 \(String(format: "%.1f", a.first9Average)), checkout \(String(format: "%.0f", a.checkoutPct)) procent")
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+    }
+
+    /// Štítek pod jménem: Tour Card a do konce které sezóny platí, jinak úroveň hráče.
+    @ViewBuilder
+    private func statusBadge(_ s: CareerState, _ p: CareerState.Player) -> some View {
+        let season = s.career.currentSeason
+        if p.tourCard.holder {
+            let until = p.tourCard.validUntilSeason ?? season
+            let last = until <= season
+            HStack(spacing: 8) {
+                Image(systemName: "creditcard.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 22, height: 22)
+                    .background(Theme.brand, in: Circle())
+                Text("TOUR CARD")
+                    .font(.system(size: 11, weight: .heavy))
+                    .kerning(1)
+                    .foregroundStyle(.white)
+                Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 12)
+                Text(last ? "poslední sezóna \(String(until))" : "platí do konce \(String(until))")
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(last ? Color.orange : Theme.brand)
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, 12)
+            .padding(.vertical, 4)
+            .glassEffect(.regular.tint(Color.black.opacity(0.3)), in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(last ? "Tour Card, poslední sezóna \(until)" : "Tour Card platí do konce sezóny \(until)")
+        } else {
+            HStack(spacing: 8) {
+                Image(systemName: "person.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Color.white.opacity(0.18), in: Circle())
+                Text(CareerText.level(s.career.startLevel).uppercased())
+                    .font(.system(size: 11, weight: .heavy))
+                    .kerning(1)
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, 12)
+            .padding(.vertical, 4)
+            .glassEffect(.regular.tint(Color.black.opacity(0.3)), in: Capsule())
         }
     }
 
-    @ViewBuilder
+    /// Řádek v panelu: popisek, hodnota a tenký ukazatel pod nimi.
+    private func panelMeter(_ label: String, _ value: String, fraction: Double, color: Color) -> some View {
+        VStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                panelLabel(label)
+                Spacer(minLength: 6)
+                Text(value)
+                    .font(.system(size: 17, weight: .heavy).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule().fill(color)
+                        .frame(width: max(4, geo.size.width * CGFloat(min(max(fraction, 0), 1))))
+                }
+            }
+            .frame(height: 4)
+        }
+    }
+
+    private func panelLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .semibold))
+            .kerning(1)
+            .foregroundStyle(.white.opacity(0.5))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+
+    private var panelDivider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.12))
+            .frame(width: 1, height: 52)
+    }
+
     private var trophies: some View {
-        Section("Trofeje a milníky") {
+        OverviewSection(title: "Trofeje a milníky", symbol: "trophy.fill") {
             if achievements.isEmpty {
-                Text("První výhra, první titul, Tour Card… všechno se tu objeví.").font(.subheadline).foregroundStyle(.secondary)
-            }
-            ForEach(achievements) { a in
-                HStack(spacing: 12) {
-                    Image(systemName: symbol(a.type))
-                        .foregroundStyle(Theme.onAccent)
-                        .frame(width: 32, height: 32)
-                        .background(Theme.accentFill, in: Circle())
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(a.title).font(.subheadline.weight(.semibold))
-                        Text(verbatim: CareerText.date(a.date) + (a.detail.map { " · \($0)" } ?? ""))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                OverviewPlaceholder(symbol: "trophy", text: "První výhra, první titul, Tour Card… všechno se tu objeví.")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(achievements.enumerated()), id: \.element.id) { index, a in
+                        HStack(spacing: 14) {
+                            OverviewIcon(symbol: symbol(a.type), color: Theme.brand)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(a.title)
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                Text(verbatim: CareerText.date(a.date) + (a.detail.map { " · \($0)" } ?? ""))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.white.opacity(0.5))
+                                    .lineLimit(2)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        if index < achievements.count - 1 {
+                            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 70)
+                        }
                     }
                 }
+                .padding(.vertical, 4)
             }
         }
     }
@@ -175,20 +233,48 @@ struct CareerProfileView: View {
     @ViewBuilder
     private var rivalsSection: some View {
         if !rivals.isEmpty {
-            Section("Rivalové") {
-                ForEach(rivals) { r in
-                    NavigationLink(value: CareerRoute.player(r.player.id)) {
-                        HStack {
-                            r.player.avatar(size: 32)
-                            Text(verbatim: "\(r.player.name) \(CareerText.flag(r.player.country))")
-                            Spacer()
-                            Text(verbatim: "\(r.won):\(r.played - r.won)")
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(r.won * 2 >= r.played ? Theme.positive : .red)
+            OverviewSection(title: "Rivalové", symbol: "flame.fill") {
+                VStack(spacing: 0) {
+                    ForEach(Array(rivals.enumerated()), id: \.element.id) { index, r in
+                        let winning = r.won * 2 >= r.played
+                        NavigationLink(value: CareerRoute.player(r.player.id)) {
+                            HStack(spacing: 14) {
+                                r.player.avatar(size: 40)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: r.player.name)
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Text(verbatim: [CareerText.flag(r.player.country), "\(r.played) zápasů"].joined(separator: "  "))
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(.white.opacity(0.5))
+                                }
+                                Spacer(minLength: 8)
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(verbatim: "\(r.won):\(r.played - r.won)")
+                                        .font(.system(size: 20, weight: .heavy).width(.expanded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white)
+                                    Text(winning ? "VEDEŠ" : "ZTRÁCÍŠ")
+                                        .font(.system(size: 10, weight: .heavy))
+                                        .kerning(1)
+                                        .foregroundStyle(winning ? Theme.positive : .red)
+                                }
+                                Image(systemName: "arrowtriangle.right.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.white.opacity(0.35))
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(OverviewRowPressStyle())
+                        if index < rivals.count - 1 {
+                            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5).padding(.leading, 70)
                         }
                     }
                 }
+                .padding(.vertical, 4)
             }
         }
     }
@@ -204,26 +290,39 @@ struct CareerProfileView: View {
         }
     }
 
-    // MARK: Akce
-
-    private func train() async {
-        let label = focuses.first { $0.0 == focus }?.1 ?? focus
-        let err = await store.perform { api in try await api.train(store.careerID, focus: focus, intensity: focus == "rest" ? "light" : intensity) }
-        message = err.map { ($0, false) } ?? ("Trénink \(label.lowercased()) hotový.", true)
-    }
-
-    private func buy(_ item: CareerFinance.Equipment) async {
-        let err = await store.perform { api in try await api.buyEquipment(store.careerID, item: item.key) }
-        message = err.map { ($0, false) } ?? ("Koupeno: \(item.name).", true)
-    }
-
     private func load() async {
         guard let api = store.api else { return }
-        async let f = api.finance(store.careerID)
         async let a = api.achievements(store.careerID)
         async let h = api.history(store.careerID)
-        if let f = try? await f { equipment = f.equipment }
         if let a = try? await a { achievements = a }
         if let h = try? await h { rivals = h.rivals }
+        await loadSamples(api)
+    }
+
+    /// Posledních 10 dohraných zápasů tvého hráče a z nich statistiky pro dovednosti.
+    private func loadSamples(_ api: CareerAPI) async {
+        guard let p = store.state?.player else { return }
+        let career = store.careerID
+        guard let page = try? await api.players(career, search: "\(p.firstName) \(p.lastName)", filter: "all"),
+              let me = page.rows.first(where: { $0.isUser == true }),
+              let detail = try? await api.player(career, player: me.id) else {
+            if samples == nil { samples = [] }
+            return
+        }
+        let recent = detail.recent
+        let matches = await withTaskGroup(of: (Int, CareerMatch?).self) { group in
+            for (index, r) in recent.enumerated() {
+                group.addTask { (index, try? await api.match(career, match: r.id)) }
+            }
+            var out: [Int: CareerMatch] = [:]
+            for await (index, match) in group {
+                if let match { out[index] = match }
+            }
+            return out
+        }
+        let loaded = recent.enumerated().compactMap { index, r in
+            matches[index].flatMap { CareerMatchAnalyzer.sample($0, fallback: r) }
+        }
+        withAnimation(.easeOut(duration: 0.25)) { samples = loaded }
     }
 }

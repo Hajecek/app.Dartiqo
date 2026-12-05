@@ -60,6 +60,8 @@ struct CareerOverviewView: View {
             }
         }
         .scrollIndicators(.hidden)
+        // Obnova jako na domovské obrazovce: kapka z ostrůvku.
+        .islandRefresh { await store.reload(); await store.loadNews() }
         .background(Color(uiColor: .systemBackground))
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
@@ -91,10 +93,6 @@ struct CareerOverviewView: View {
             }
             .environmentObject(store)
             .presentationDetents([.medium, .large])
-        }
-        .refreshable {
-            await store.reload()
-            await store.loadNews()
         }
     }
 
@@ -560,7 +558,7 @@ private struct RankCounter: View, Animatable {
     }
 }
 
-private struct HeroMeter: View {
+struct HeroMeter: View {
     let title: String
     let value: Int
     var good = true
@@ -938,7 +936,7 @@ private struct RankingRow: View {
 // MARK: - Program a sekce ve stylu aplikace
 
 /// Nadpis sekce velkými písmeny se žlutou ikonou a pod ním tmavá karta, stejně jako v Tréninku a na Domů.
-private struct OverviewSection<Content: View>: View {
+struct OverviewSection<Content: View>: View {
     let title: String
     let symbol: String
     var action: (String, () -> Void)? = nil
@@ -984,7 +982,7 @@ private struct OverviewSection<Content: View>: View {
 }
 
 /// Čtvercová ikona v barvě kategorie s černým symbolem (neutrální šedá má bílý).
-private struct OverviewIcon: View {
+struct OverviewIcon: View {
     let symbol: String
     let color: Color
     var neutral: Bool { color == .gray }
@@ -999,7 +997,7 @@ private struct OverviewIcon: View {
     }
 }
 
-private struct OverviewPlaceholder: View {
+struct OverviewPlaceholder: View {
     let symbol: String
     let text: String
 
@@ -1017,7 +1015,7 @@ private struct OverviewPlaceholder: View {
     }
 }
 
-private struct OverviewRowPressStyle: ButtonStyle {
+struct OverviewRowPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(Color.white.opacity(configuration.isPressed ? 0.06 : 0))
