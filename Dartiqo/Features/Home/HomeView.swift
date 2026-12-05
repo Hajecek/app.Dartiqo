@@ -12,6 +12,8 @@ struct HomeView: View {
     @State private var showQuickPlay = false
     @State private var quickSetup: SetupDraft?
     @State private var openQuickSetup = false
+    /// Naposledy hraná kariéra pro kartu pod hlavními tlačítky.
+    @State private var activeCareer: CareerSummary?
     @State private var launchQuickMatch = false
     /// Jen zápis zdroje zoomu. Čtení `visible` drží malé podřízené pohledy, ať se při otevírání profilu nepřekresluje celá domovská obrazovka.
     @Environment(ProfileZoom.self) private var profileZoom
@@ -76,6 +78,11 @@ struct HomeView: View {
                         .simultaneousGesture(TapGesture().onEnded { store.tapHaptic() })
                         .accessibilityHint("Otevře historii zápasů a tréninků")
                     }
+                    // Rozehraná kariéra hned pod hlavními tlačítky, ať je na očích bez scrollování.
+                    if let activeCareer {
+                        HomeCareerCard(career: activeCareer, reload: loadActiveCareer)
+                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    }
                 }
                 .padding(.horizontal, 20)
 
@@ -111,7 +118,11 @@ struct HomeView: View {
         // Bez rozmazaného pozadí pod lištou: obsah při scrollu jede čistě pod logem a avatarem.
         .scrollEdgeEffectHidden(true, for: .top)
         // Potažení dolů a puštění: čerstvá data z účtu, kapka z ostrůvku mezitím ukazuje načítání.
-        .islandRefresh { await DartiqoAccount.shared.refresh(into: store) }
+        .islandRefresh {
+            await DartiqoAccount.shared.refresh(into: store)
+            await loadActiveCareer()
+        }
+        .task(id: store.profile?.id) { await loadActiveCareer() }
         .background(canvas.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -217,6 +228,12 @@ struct HomeView: View {
         }
         .tint(Theme.brand)
         .accessibilityLabel(left == 0 ? "Denní výzva, splněno" : "Denní výzva, \(done) z \(tasks.count)")
+    }
+
+    private func loadActiveCareer() async {
+        let latest = await HomeCareerCard.latest(current: activeCareer)
+        guard latest != activeCareer else { return }
+        withAnimation(.snappy(duration: 0.3)) { activeCareer = latest }
     }
 
     private func openProfile(from source: ProfileZoom.Source) {
