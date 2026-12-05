@@ -66,12 +66,6 @@ struct CareerOverviewView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             if let s = store.state {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { detail = .date } label: {
-                        CareerToolbarIcon(symbol: "calendar", badge: dayNumber(s.career.currentGameDate), tint: .white)
-                    }
-                    .accessibilityLabel("Herní datum " + CareerText.date(s.career.currentGameDate))
-                }
                 if let p = s.player {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { detail = .tourCard } label: {
@@ -230,11 +224,6 @@ struct CareerOverviewView: View {
                 .foregroundStyle(Theme.onAccent)
             }
         }
-    }
-
-    /// Den v měsíci pro odznak kalendáře v liště.
-    private func dayNumber(_ value: String) -> String {
-        value.split(separator: "-").last.flatMap { Int($0) }.map(String.init) ?? ""
     }
 
     /// Když zrovna není co rozhodnout: nejbližší přihlášený turnaj, jinak tvůj další zápas v běžícím turnaji.
