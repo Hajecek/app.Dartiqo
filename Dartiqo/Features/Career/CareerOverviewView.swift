@@ -368,14 +368,14 @@ private struct CareerHeroPanel: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: openMoney) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     label("banknote.fill", "PRIZE MONEY", Theme.positive)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("£")
-                            .font(.system(size: 20, weight: .bold))
+                            .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(Theme.brand)
                         MoneyCounter(value: prize * counted)
-                            .font(.system(size: 30, weight: .black).width(.expanded))
+                            .font(.system(size: 24, weight: .black).width(.expanded))
                             .kerning(-1)
                             .monospacedDigit()
                             .foregroundStyle(.white)
@@ -383,7 +383,7 @@ private struct CareerHeroPanel: View {
                             .minimumScaleFactor(0.5)
                     }
                     Text("Výdělky v kariéře")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.45))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -395,14 +395,14 @@ private struct CareerHeroPanel: View {
 
             Rectangle()
                 .fill(Color.white.opacity(0.12))
-                .frame(width: 1, height: 64)
+                .frame(width: 1, height: 52)
 
             rankSide
-                .padding(.leading, 16)
+                .padding(.leading, 14)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .sensoryFeedback(.selection, trigger: index)
         .onAppear {
             guard counted == 0 else { return }
@@ -414,13 +414,13 @@ private struct CareerHeroPanel: View {
     @ViewBuilder
     private var rankSide: some View {
         if ranks.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 label("list.number", "ŽEBŘÍČEK", .gray)
                 Text("–")
-                    .font(.system(size: 30, weight: .black).width(.expanded))
+                    .font(.system(size: 24, weight: .black).width(.expanded))
                     .foregroundStyle(.white)
                 Text("Zatím bez bodů")
-                    .font(.system(size: 12))
+                    .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.45))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -432,11 +432,11 @@ private struct CareerHeroPanel: View {
                 guard ranks.count > 1 else { return }
                 withAnimation(.snappy(duration: 0.35)) { index = (index + 1) % ranks.count }
             } label: {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     label(RankingGoal.symbol(item.code), CareerText.system(item.code).uppercased(), color)
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         RankCounter(value: Double(item.rank.position) * counted)
-                            .font(.system(size: 30, weight: .black).width(.expanded))
+                            .font(.system(size: 24, weight: .black).width(.expanded))
                             .kerning(-1)
                             .monospacedDigit()
                             .foregroundStyle(.white)
@@ -491,16 +491,16 @@ private struct CareerHeroPanel: View {
                             .frame(width: max(4, geo.size.width * min(1, Double(goal.position) / Double(max(position, 1))) * counted))
                     }
                 }
-                .frame(height: 4)
+                .frame(height: 3)
                 Text(done ? "V top \(goal.position) ✓" : "\(position - goal.position) míst do top \(goal.position)")
-                    .font(.system(size: 12))
+                    .font(.system(size: 11))
                     .foregroundStyle(done ? Theme.positive : .white.opacity(0.45))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
         } else {
             Text("Ve žebříčku")
-                .font(.system(size: 12))
+                .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.45))
         }
     }
@@ -508,11 +508,11 @@ private struct CareerHeroPanel: View {
     private func label(_ symbol: String, _ text: String, _ color: Color) -> some View {
         HStack(spacing: 5) {
             Image(systemName: symbol)
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(color)
             Text(text)
-                .font(.system(size: 10, weight: .semibold))
-                .kerning(1)
+                .font(.system(size: 9, weight: .semibold))
+                .kerning(0.9)
                 .foregroundStyle(.white.opacity(0.5))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
