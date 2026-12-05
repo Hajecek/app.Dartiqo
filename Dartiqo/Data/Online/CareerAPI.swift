@@ -113,6 +113,11 @@ struct CareerAPI {
         try await request(NewsResponse.self, "api/v1/careers/\(id)/news", method: "GET").news
     }
 
+    /// Článek ke zprávě. Poprvé ho server teprve píše (AI), proto delší timeout.
+    func newsArticle(_ id: String, news: Int) async throws -> CareerNewsArticle {
+        try await request(ArticleResponse.self, "api/v1/careers/\(id)/news/\(news)/article", method: "GET", timeout: 150).article
+    }
+
     func history(_ id: String) async throws -> CareerHistory {
         try await request(CareerHistory.self, "api/v1/careers/\(id)/history", method: "GET")
     }
@@ -140,6 +145,7 @@ struct CareerAPI {
 
     private struct CalendarResponse: Decodable { var calendar: [CareerCalendarItem] }
     private struct NewsResponse: Decodable { var news: [CareerNewsItem] }
+    private struct ArticleResponse: Decodable { var article: CareerNewsArticle }
     private struct AchievementsResponse: Decodable { var achievements: [CareerAchievement] }
 
     private struct ListResponse: Decodable { var careers: [CareerSummary] }
@@ -149,14 +155,14 @@ struct CareerAPI {
     private struct Empty: Decodable {}
     private struct Failure: Decodable { var message: String?; var error: String? }
 
-    private func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", query: [String: String] = [:], body: [String: Any]? = nil, idempotencyKey: String? = nil) async throws -> T {
+    private func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", query: [String: String] = [:], body: [String: Any]? = nil, idempotencyKey: String? = nil, timeout: TimeInterval = 30) async throws -> T {
         var url = baseURL.appending(path: path)
         if !query.isEmpty {
             url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let idempotencyKey { request.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key") }

@@ -369,6 +369,34 @@ struct CareerNewsItem: Decodable, Identifiable, Hashable {
     var aboutUser: Bool
     var title: String
     var body: String?
+    /// Titulek a motiv hotového článku (píše ho AI na serveru). Nil = článek ještě nevznikl.
+    var article: ArticleSummary?
+
+    struct ArticleSummary: Decodable, Hashable {
+        var kicker: String
+        var headline: String
+        var lede: String
+        var scene: String
+        var subject: String?
+    }
+}
+
+/// Celý článek ke zprávě, napsaný AI z faktů ze hry.
+struct CareerNewsArticle: Decodable, Hashable {
+    struct Quote: Decodable, Hashable { var text: String; var by: String }
+    var newsId: Int
+    var kicker: String
+    var headline: String
+    var lede: String
+    var paragraphs: [String]
+    var quote: Quote?
+    var caption: String?
+    var scene: String
+    var subject: String?
+
+    var summary: CareerNewsItem.ArticleSummary {
+        .init(kicker: kicker, headline: headline, lede: lede, scene: scene, subject: subject)
+    }
 }
 
 struct CareerHistory: Decodable {

@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Přehled kariéry: barevná hlavička s hráčem a datem, rozhodnutí, žebříčky, program a zprávy.
+/// Přehled kariéry: barevná hlavička s hráčem a datem, rozhodnutí, žebříčky a program. Zprávy jsou v toolbaru.
 struct CareerOverviewView: View {
     var openTab: (CareerShellView.Tab) -> Void
     @EnvironmentObject private var store: CareerStore
-    @State private var news: [CareerNewsItem] = []
     @State private var detail: OverviewDetail?
 
     var body: some View {
@@ -35,7 +34,6 @@ struct CareerOverviewView: View {
                     }
                     rankings(s)
                     upcoming(s)
-                    newsCard
                 } else if let error = store.error {
                     ContentUnavailableView("Kariéru se nepodařilo načíst", systemImage: "exclamationmark.triangle", description: Text(error))
                         .padding(.top, 80)
@@ -83,9 +81,8 @@ struct CareerOverviewView: View {
         }
         .refreshable {
             await store.reload()
-            await loadNews()
+            await store.loadNews()
         }
-        .task(id: store.revision) { await loadNews() }
     }
 
     // MARK: Hlavička
@@ -244,36 +241,6 @@ struct CareerOverviewView: View {
         return when + " · " + CareerText.date(e.date, year: false) + (e.requiresDecision ? " · rozhodnutí" : "")
     }
 
-    // MARK: Zprávy
-
-    @ViewBuilder
-    private var newsCard: some View {
-        if !news.isEmpty {
-            OverviewCard(title: "Zprávy", symbol: "newspaper.fill") {
-                VStack(alignment: .leading, spacing: 0) {
-                    let items = Array(news.prefix(4))
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        CareerNewsRow(item: item).padding(.vertical, 8)
-                        if index < items.count - 1 { Divider() }
-                    }
-                    NavigationLink(value: CareerRoute.news) {
-                        HStack {
-                            Text("Všechny zprávy").font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.weight(.bold))
-                        }
-                        .foregroundStyle(Theme.accent)
-                        .padding(.top, 10)
-                    }
-                }
-            }
-        }
-    }
-
-    private func loadNews() async {
-        guard let api = store.api, let items = try? await api.news(store.careerID) else { return }
-        news = items
-    }
 }
 
 // MARK: - Prvky přehledu
@@ -594,47 +561,6 @@ struct CareerTournamentRow: View {
                     .foregroundStyle(Theme.onAccent)
             }
         }
-    }
-}
-
-struct CareerNewsRow: View {
-    let item: CareerNewsItem
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                if item.aboutUser {
-                    Circle().fill(Theme.accentFill).frame(width: 7, height: 7).accessibilityHidden(true)
-                }
-                Text(CareerText.date(item.date, year: false)).font(.caption).foregroundStyle(.secondary)
-            }
-            Text(item.title).font(.subheadline.weight(item.aboutUser ? .semibold : .regular))
-            if let body = item.body, !body.isEmpty {
-                Text(body).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 2)
-    }
-}
-
-struct CareerNewsView: View {
-    @EnvironmentObject private var store: CareerStore
-    @State private var news: [CareerNewsItem] = []
-    @State private var onlyMine = false
-
-    var body: some View {
-        List(news.filter { !onlyMine || $0.aboutUser }) { CareerNewsRow(item: $0) }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Zprávy")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Toggle(isOn: $onlyMine) { Label("Jen o mně", systemImage: "person.fill") }
-                        .toggleStyle(.button)
-                }
-            }
-            .task(id: store.revision) {
-                if let api = store.api, let items = try? await api.news(store.careerID) { news = items }
-            }
     }
 }
 

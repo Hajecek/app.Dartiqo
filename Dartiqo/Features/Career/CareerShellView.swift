@@ -8,6 +8,7 @@ struct CareerShellView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: Tab = .overview
+    @State private var showNews = false
 
     enum Tab: Hashable { case overview, calendar, rankings, money, player }
 
@@ -37,8 +38,14 @@ struct CareerShellView: View {
         .tabViewBottomAccessory {
             CareerTimeBar(showDecision: { tab = .overview })
         }
+        .sheet(isPresented: $showNews) {
+            CareerNewsSheet()
+                .environmentObject(store)
+                .environmentObject(appStore)
+        }
         .environmentObject(store)
         .task { await store.reload() }
+        .task(id: store.revision) { await store.loadNews() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.reload() } }
         }
@@ -65,12 +72,32 @@ struct CareerShellView: View {
                         }
                         .accessibilityLabel("Zavřít kariéru")
                     }
+                    ToolbarSpacer(.fixed, placement: .topBarLeading)
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showNews = true
+                        } label: {
+                            Image(systemName: "newspaper")
+                                .overlay(alignment: .topTrailing) {
+                                    if store.unreadNews > 0 {
+                                        Text("\(min(store.unreadNews, 99))")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(Theme.onAccent)
+                                            .padding(.horizontal, 4)
+                                            .frame(minWidth: 16, minHeight: 16)
+                                            .background(Theme.accentFill, in: Capsule())
+                                            .offset(x: 10, y: -8)
+                                    }
+                                }
+                        }
+                        .accessibilityLabel(store.unreadNews > 0 ? "Zprávy, \(store.unreadNews) nových" : "Zprávy")
+                    }
                 }
                 .navigationDestination(for: CareerRoute.self) { route in
                     switch route {
                     case .tournament(let id): CareerTournamentView(tournamentID: id)
                     case .player(let id): CareerPlayerView(playerID: id)
-                    case .news: CareerNewsView()
                     }
                 }
         }
@@ -80,7 +107,6 @@ struct CareerShellView: View {
 enum CareerRoute: Hashable {
     case tournament(Int)
     case player(Int)
-    case news
 }
 
 private struct PlayingMatch: Identifiable {

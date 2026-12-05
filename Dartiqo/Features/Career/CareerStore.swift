@@ -13,11 +13,86 @@ final class CareerStore: ObservableObject {
     /// Zvýší se po každém posunu času nebo rozhodnutí.
     @Published private(set) var revision = 0
 
+    /// Zprávy z herního světa (nejnovější první). Načítají se po každém posunu času.
+    @Published private(set) var news: [CareerNewsItem] = []
+    /// Nejvyšší id zprávy, kterou už hráč viděl (pro odznak v toolbaru).
+    @Published private(set) var lastSeenNewsID: Int?
+
     init(careerID: String) {
         self.careerID = careerID
+        let stored = UserDefaults.standard.object(forKey: "career.newsSeen.\(careerID)") as? Int
+        lastSeenNewsID = stored
     }
 
     var api: CareerAPI? { CareerAPI() }
+
+    var unreadNews: Int {
+        guard let seen = lastSeenNewsID else { return 0 }
+        return news.filter { $0.id > seen }.count
+    }
+
+    func isUnread(_ item: CareerNewsItem) -> Bool {
+        guard let seen = lastSeenNewsID else { return false }
+        return item.id > seen
+    }
+
+    func loadNews() async {
+        guard let api, let items = try? await api.news(careerID) else { return }
+        news = items
+        // První otevření kariéry: dosavadní zprávy nejsou „nové“.
+        if lastSeenNewsID == nil { remember(items.map(\.id).max() ?? 0) }
+    }
+
+    // MARK: Články (AI)
+
+    /// Hotové články podle id zprávy.
+    @Published private(set) var articles: [Int: CareerNewsArticle] = [:]
+    /// Server AI články nepíše (chybí klíč, výpadek) – aplikace použije vlastní šablony.
+    @Published private(set) var articlesUnavailable = false
+    private var articleTasks: [Int: Task<CareerNewsArticle?, Never>] = [:]
+
+    func article(for newsID: Int) async -> CareerNewsArticle? {
+        if let done = articles[newsID] { return done }
+        if articlesUnavailable { return nil }
+        if let running = articleTasks[newsID] { return await running.value }
+        let task = Task<CareerNewsArticle?, Never> { [careerID] in
+            guard let api = CareerAPI() else { return nil }
+            do {
+                return try await api.newsArticle(careerID, news: newsID)
+            } catch let e as CareerAPIError where e.code == "ai_unavailable" {
+                self.articlesUnavailable = true
+                return nil
+            } catch {
+                return nil
+            }
+        }
+        articleTasks[newsID] = task
+        let result = await task.value
+        articleTasks[newsID] = nil
+        if let result {
+            articles[newsID] = result
+            if let i = news.firstIndex(where: { $0.id == newsID }) { news[i].article = result.summary }
+        }
+        return result
+    }
+
+    /// Dopíše články k nejnovějším zprávám, aby měl přehled zpráv hned skutečné titulky.
+    func prefetchArticles(limit: Int = 4) async {
+        for item in news.prefix(limit) where item.article == nil {
+            guard !articlesUnavailable, !Task.isCancelled else { return }
+            _ = await article(for: item.id)
+        }
+    }
+
+    func markNewsRead() {
+        guard let top = news.map(\.id).max(), top > (lastSeenNewsID ?? 0) else { return }
+        remember(top)
+    }
+
+    private func remember(_ id: Int) {
+        lastSeenNewsID = id
+        UserDefaults.standard.set(id, forKey: "career.newsSeen.\(careerID)")
+    }
 
     func reload() async {
         guard let api else { error = "Přihlas se ke svému účtu Dartiqo."; return }
