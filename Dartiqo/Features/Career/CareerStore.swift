@@ -10,6 +10,10 @@ final class CareerStore: ObservableObject {
     @Published private(set) var busy = false
     @Published var error: String?
     @Published var playingMatch: Int?
+    /// Živá simulace otevřená z přehledu.
+    @Published var liveSim: LiveSim?
+    /// Kalendář s posunem herního času.
+    @Published var showTimeTravel = false
     /// Zvýší se po každém posunu času nebo rozhodnutí.
     @Published private(set) var revision = 0
 
@@ -104,12 +108,12 @@ final class CareerStore: ObservableObject {
         }
     }
 
-    func advance(_ mode: String) async {
+    func advance(_ mode: String, until: String? = nil) async {
         guard let api, !busy else { return }
         busy = true
         defer { busy = false }
         do {
-            state = try await api.advance(careerID, mode: mode, version: state?.career.stateVersion)
+            state = try await api.advance(careerID, mode: mode, until: until, version: state?.career.stateVersion)
             error = nil
             revision += 1
         } catch let e as CareerAPIError where e.status == 409 {
@@ -120,7 +124,33 @@ final class CareerStore: ObservableObject {
         }
     }
 
+    struct LiveSim: Identifiable, Hashable {
+        var matchID: Int
+        var id: Int { matchID }
+    }
+
+    /// Zápas se rozehraje a místo hraní se otevře animovaná simulace, ve které občas zavíráš sám.
+    func simulateLive(_ decision: CareerState.Decision) async {
+        await decide(decision, "play", open: false)
+        if let match = state?.activeMatchId, state?.career.gameStatus == "in_match" {
+            liveSim = LiveSim(matchID: match)
+        }
+    }
+
+    func liveSimClosed() {
+        liveSim = nil
+        revision += 1
+        Task {
+            await reload()
+            if isIdle { await advance("next_event") }
+        }
+    }
+
     func decide(_ decision: CareerState.Decision, _ choice: String) async {
+        await decide(decision, choice, open: true)
+    }
+
+    private func decide(_ decision: CareerState.Decision, _ choice: String, open: Bool) async {
         guard let api, !busy else { return }
         busy = true
         defer { busy = false }
@@ -129,7 +159,7 @@ final class CareerStore: ObservableObject {
             if let next = response.state { state = next } else { await reload() }
             error = nil
             revision += 1
-            if choice == "play", let match = response.result?.match ?? response.state?.activeMatchId {
+            if open, choice == "play", let match = response.result?.match ?? response.state?.activeMatchId {
                 playingMatch = match
             }
         } catch let e as CareerAPIError where e.status == 409 {

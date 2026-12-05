@@ -582,9 +582,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Data/Online/CareerAPI.swift": {
-    "mtime": 1796473754.1976717,
-    "seen": 1796473937.626467,
-    "ast_hash": "d158089dd0ccd13a1bcb79d14de420c2",
+    "mtime": 1796475690.5205605,
+    "seen": 1796476324.647768,
+    "ast_hash": "50fea730d9d25d320b0c2b81aa1469a9",
     "semantic_hash": ""
   },
   "Dartiqo/Data/Online/CareerModels.swift": {
@@ -708,9 +708,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Career/CareerMatchView.swift": {
-    "mtime": 1796473754.1786773,
-    "seen": 1796473937.626476,
-    "ast_hash": "301ca1d83ba3009f4001ddb6b871e93d",
+    "mtime": 1796476557.8969963,
+    "seen": 1796476688.404295,
+    "ast_hash": "3a17cc473ef14fdb4d2d00196199dd6a",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Career/CareerMoneyView.swift": {
@@ -720,9 +720,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Career/CareerOverviewView.swift": {
-    "mtime": 1796473993.0193503,
-    "seen": 1796474010.412731,
-    "ast_hash": "3bb1c2e1eb252b5252f0432d08894b83",
+    "mtime": 1796476006.1678255,
+    "seen": 1796476324.6477818,
+    "ast_hash": "1926cb36ce0ddd14eed1e2b553c2601e",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Career/CareerPlayerView.swift": {
@@ -744,9 +744,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Career/CareerShellView.swift": {
-    "mtime": 1796473754.1831965,
-    "seen": 1796473937.6264791,
-    "ast_hash": "57aa741777a6421c4df745ea3b735840",
+    "mtime": 1796478561.4839516,
+    "seen": 1796479099.9587252,
+    "ast_hash": "5d996bbfddfc737d07489ee3431760a4",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Career/CareerSimulationViews.swift": {
@@ -756,15 +756,15 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Career/CareerStore.swift": {
-    "mtime": 1796473993.0227652,
-    "seen": 1796474010.412735,
-    "ast_hash": "8246b71d5b59ef8bd935f9115da282f3",
+    "mtime": 1796478484.4332733,
+    "seen": 1796479099.958726,
+    "ast_hash": "690df35f289e5df3057a0dc2d98beecf",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Career/CareerTournamentView.swift": {
-    "mtime": 1796473993.0260334,
-    "seen": 1796474010.412735,
-    "ast_hash": "7fbc8371deaed5a6c524a507968d96c7",
+    "mtime": 1796476128.2608829,
+    "seen": 1796476324.647785,
+    "ast_hash": "293f97d19d135003a9a417869cb1032c",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Home/HomeView.swift": {
@@ -792,9 +792,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/MatchView.swift": {
-    "mtime": 1796473754.2005043,
-    "seen": 1796473937.626483,
-    "ast_hash": "a0493a140a9cf98a9f7ba0c075d36cc8",
+    "mtime": 1796477539.744821,
+    "seen": 1796477746.962961,
+    "ast_hash": "d5cf300cebaa75d49da4564cb90c34e9",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/ScoringChrome.swift": {
@@ -1677,6 +1677,30 @@
     "mtime": 1796473754.2576141,
     "seen": 1796473937.626514,
     "ast_hash": "139649ff303cca3944fd84887357e726",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Career/CareerBracketView.swift": {
+    "mtime": 1796474637.2223196,
+    "seen": 1796474650.970985,
+    "ast_hash": "21a9cbad84180bc28a347b934e85c751",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Career/CareerNextMatchCard.swift": {
+    "mtime": 1796476540.0357437,
+    "seen": 1796476688.404296,
+    "ast_hash": "8ecce18d6883d751587dd66773ced51b",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Career/CareerLiveSimView.swift": {
+    "mtime": 1796477848.658697,
+    "seen": 1796477992.981494,
+    "ast_hash": "03bd40c67db56bea2ea83247fab7c03a",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Career/CareerTimeTravelView.swift": {
+    "mtime": 1796479005.5157666,
+    "seen": 1796479099.958727,
+    "ast_hash": "17abf0b0043d9d028ca1a46ec5c30c48",
     "semantic_hash": ""
   }
 }

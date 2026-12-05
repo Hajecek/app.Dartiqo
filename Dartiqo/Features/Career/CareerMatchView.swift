@@ -15,10 +15,14 @@ struct CareerMatchView: View {
     @State private var showForecast = false
     /// Dosimulovaný právě teď: výsledek se odkrývá leg po legu.
     @State private var animateResult = false
+    /// Zápas rozehraný jako živá simulace se otevírá zase v ní.
+    @State private var live: String?
 
     var body: some View {
         Group {
-            if let finished {
+            if live != nil {
+                CareerLiveSimView(careerID: careerID, matchID: matchID, onClose: onClose)
+            } else if let finished {
                 CareerMatchResult(match: finished, animate: animateResult, onClose: onClose)
                     .transition(.opacity)
             } else if let link {
@@ -61,6 +65,8 @@ struct CareerMatchView: View {
             let match = try await api.match(careerID, match: matchID)
             if match.finished {
                 finished = match
+            } else if let mode = match.live {
+                live = mode
             } else {
                 link = OnlineMatchLink(career: careerID, match: match, profileID: store.profile?.id)
             }

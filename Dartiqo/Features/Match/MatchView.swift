@@ -5013,7 +5013,7 @@ private extension View {
 }
 
 /// Oblá karta s lehkým výřezem ve tvaru šipky na spodní hraně, ve sloupci hráče na tahu.
-private struct ScoreboardBottomCutout: Shape {
+struct ScoreboardBottomCutout: Shape {
     /// Relativní střed výřezu na šířku karty (0…1).
     var centerX: CGFloat
     var corner: CGFloat = 22

@@ -49,6 +49,12 @@ struct CareerShellView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.reload() } }
         }
+        .sheet(isPresented: $store.showTimeTravel) {
+            CareerTimeTravelView(onDecision: { tab = .overview })
+                .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationBackground(.black)
+        }
         .fullScreenCover(item: Binding(
             get: { store.playingMatch.map(PlayingMatch.init) },
             set: { if $0 == nil, store.playingMatch != nil { store.matchClosed() } }
@@ -57,6 +63,14 @@ struct CareerShellView: View {
                 store.matchClosed()
             }
             .environmentObject(appStore)
+        }
+        .fullScreenCover(item: Binding(
+            get: { store.liveSim },
+            set: { if $0 == nil, store.liveSim != nil { store.liveSimClosed() } }
+        )) { sim in
+            CareerLiveSimView(careerID: store.careerID, matchID: sim.matchID) {
+                store.liveSimClosed()
+            }
         }
     }
 
@@ -77,21 +91,19 @@ struct CareerShellView: View {
                         Button {
                             showNews = true
                         } label: {
-                            Image(systemName: "newspaper")
-                                .overlay(alignment: .topTrailing) {
-                                    if store.unreadNews > 0 {
-                                        Text("\(min(store.unreadNews, 99))")
-                                            .font(.system(size: 10, weight: .bold))
-                                            .monospacedDigit()
-                                            .foregroundStyle(Theme.onAccent)
-                                            .padding(.horizontal, 4)
-                                            .frame(minWidth: 16, minHeight: 16)
-                                            .background(Theme.accentFill, in: Capsule())
-                                            .offset(x: 10, y: -8)
-                                    }
-                                }
+                            CareerToolbarIcon(symbol: "newspaper",
+                                              badge: store.unreadNews > 0 ? "\(min(store.unreadNews, 99))" : nil,
+                                              tint: .white)
                         }
                         .accessibilityLabel(store.unreadNews > 0 ? "Zprávy, \(store.unreadNews) nových" : "Zprávy")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            store.showTimeTravel = true
+                        } label: {
+                            Image(systemName: "forward.fill")
+                        }
+                        .accessibilityLabel("Posunout herní čas")
                     }
                 }
                 .navigationDestination(for: CareerRoute.self) { route in
@@ -135,7 +147,7 @@ struct CareerTimeBar: View {
         } else if let d = s.pendingDecision {
             playOrShow(d)
         } else {
-            Task { await store.advance("next_event") }
+            store.showTimeTravel = true
         }
     }
 
@@ -195,6 +207,7 @@ struct CareerTimeBar: View {
                 .foregroundStyle(Theme.onAccent)
         } else {
             Menu {
+                Button("Otevřít kalendář", systemImage: "calendar") { store.showTimeTravel = true }
                 Button("O jeden den", systemImage: "sun.max") { Task { await store.advance("day") } }
                 Button("K dalšímu turnaji", systemImage: "trophy") { Task { await store.advance("next_tournament") } }
             } label: {
@@ -203,7 +216,7 @@ struct CareerTimeBar: View {
                     .font(.headline)
                     .padding(.horizontal, 6)
             } primaryAction: {
-                Task { await store.advance("next_event") }
+                store.showTimeTravel = true
             }
             .accessibilityLabel("Posunout čas na další událost")
             .accessibilityHint("Podržením vybereš jiný posun")
