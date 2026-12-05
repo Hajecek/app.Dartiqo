@@ -330,6 +330,8 @@ struct CareerState: Decodable {
         var requiresDecision: Bool
         var inDays: Int
         var tournamentId: Int?
+        /// `open` / `invitation` / `none` – smí hráč na turnaj té události.
+        var access: String?
     }
     struct Finance: Decodable { var balance: Double; var careerEarnings: Double }
     struct Ranking: Decodable { var position: Int; var amount: Double; var previousPosition: Int? }

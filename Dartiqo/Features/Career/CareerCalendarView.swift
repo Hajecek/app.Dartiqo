@@ -31,7 +31,7 @@ struct CareerCalendarView: View {
                 Section(CareerText.monthTitle(month)) {
                     ForEach(grouped[month] ?? []) { t in
                         NavigationLink(value: CareerRoute.tournament(t.id)) {
-                            CareerTournamentRow(name: t.name, tier: t.tier, start: t.startDate, end: t.endDate, badge: badge(t), detail: detail(t))
+                            CareerTournamentRow(name: t.name, tier: t.tier, start: t.startDate, end: t.endDate, badge: badge(t), detail: detail(t), locked: locked(t))
                         }
                     }
                 }
@@ -76,6 +76,11 @@ struct CareerCalendarView: View {
         if t.qualification == "qualified" { return "Postupuješ" }
         if t.isMine { return t.status == "completed" ? "Hrál jsi" : "Přihlášen" }
         return nil
+    }
+
+    /// Nadcházející turnaj, na který hráč nesmí (majory řeší kvalifikace, ty se nešedí).
+    private func locked(_ t: CareerCalendarItem) -> Bool {
+        t.registration == "not_eligible" && t.tier != "major" && !t.isMine && t.status != "completed" && t.status != "cancelled"
     }
 
     private func detail(_ t: CareerCalendarItem) -> String {
