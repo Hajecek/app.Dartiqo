@@ -280,16 +280,12 @@ struct OnlineHomeView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.black.ignoresSafeArea())
-            .navigationTitle("Online lobby")
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Zavřít") { dismiss() }
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if account.user != nil { hallMenu }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                hallMenu
             }
             .navigationDestination(for: OnlineRoute.self) { route in
                 destination(route)
@@ -316,11 +312,12 @@ struct OnlineHomeView: View {
         case .create:
             SetupView(
                 mode: .x01,
+                onHome: { dismiss() },
                 online: OnlineSetupMode(finish: finishSetup),
                 onlineNotice: $setupNotice
             )
         case .join:
-            OnlineJoinView(session: session) { id in path = [.room(id)] }
+            OnlineJoinView(session: session, onHome: { dismiss() }) { id in path = [.room(id)] }
         case .room(let id):
             OnlineRoomView(
                 session: session,
@@ -334,6 +331,7 @@ struct OnlineHomeView: View {
                 SetupView(
                     mode: .x01,
                     preset: preset(for: match),
+                    onHome: { dismiss() },
                     online: OnlineSetupMode(
                         editing: true,
                         isPublic: match.isPublic,
@@ -423,92 +421,131 @@ struct OnlineHomeView: View {
     // MARK: Obrazovky
 
     private var signedOut: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: "person.crop.circle.badge.plus")
-                .font(.system(size: 40, weight: .semibold))
-                .foregroundStyle(.black)
-                .frame(width: 72, height: 72)
-                .background(Theme.brand, in: Circle())
-                .accessibilityHidden(true)
-            Text("Online zápas je na účtu")
-                .font(AppFont.title(32))
-                .foregroundStyle(.white)
-            Text("Přihlas se, ať můžeš založit lobby, připojit se k ostatním nebo přijmout pozvánku od kamaráda.")
-                .foregroundStyle(.white.opacity(0.62))
-            Button("Přihlásit se") {
-                dismiss()
-                account.leaveGuest()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                OnlineHeader(
+                    eyebrow: "Online",
+                    title: "Hrát online",
+                    subtitle: "Online zápas je na účtu. Přihlas se, ať můžeš založit lobby, připojit se k ostatním nebo přijmout pozvánku od kamaráda."
+                )
+                HStack(spacing: 14) {
+                    OnlineTileIcon(symbol: "person.crop.circle.badge.plus")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Účet Dartiqo")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text("Statistiky, kamarádi a online lobby na všech zařízeních.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .modifier(LobbyPanel())
             }
-            .buttonStyle(PrimaryButton())
-            Spacer()
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 20)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .padding(22)
     }
 
     private var hall: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 30) {
+                OnlineHeader(
+                    eyebrow: "Online",
+                    title: "Hrát online",
+                    subtitle: "Připoj se do otevřeného lobby, vstup kódem, nebo založ vlastní zápas."
+                )
                 if let notice = session.notice, !notice.isEmpty {
-                    hallNotice(notice)
+                    OnlineNotice(text: notice)
                 }
                 if let mine {
-                    myLobbyCard(mine)
+                    VStack(alignment: .leading, spacing: 12) {
+                        OnlineSectionHeader(title: mine.isLive ? "Rozehráno" : "Tvoje lobby")
+                        myLobbyCard(mine)
+                    }
                 }
                 if !session.invites.isEmpty {
                     invitesSection
                 }
                 lobbyList
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 20)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.hidden)
         .refreshable { await session.loadHall() }
     }
 
-    private func hallNotice(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.red)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    /// Spodní menu jako u lokálního průvodce: založit vlastní zápas, nebo vstoupit kódem.
+    /// Spodní lišta jako v průvodci zápasem: Domů, vstup kódem a založení zápasu.
     private var hallMenu: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
-                NavigationLink(value: OnlineRoute.join) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "number")
-                            .font(.subheadline.weight(.bold))
-                        Text("Připojit")
-                            .font(.headline)
-                    }
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .contentShape(Capsule())
+                Button { dismiss() } label: {
+                    Image(systemName: "house.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 56, height: 56)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: Capsule())
-                .accessibilityHint("Vstup do lobby kódem")
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Domů")
 
-                NavigationLink(value: OnlineRoute.create) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus")
-                            .font(.subheadline.weight(.bold))
-                        Text("Vytvořit zápas")
-                            .font(.headline)
+                if account.user == nil {
+                    Button {
+                        dismiss()
+                        account.leaveGuest()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("Přihlásit se").font(.headline)
+                            Image(systemName: "arrow.right").font(.subheadline.weight(.bold))
+                        }
+                        .foregroundStyle(Color.black)
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .contentShape(Capsule())
                     }
-                    .foregroundStyle(Color.black)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .contentShape(Capsule())
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(Theme.brand).interactive(), in: Capsule())
+                } else {
+                    NavigationLink(value: OnlineRoute.join) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "number")
+                                .font(.subheadline.weight(.bold))
+                            Text("Kód")
+                                .font(.headline)
+                        }
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .accessibilityLabel("Připojit kódem")
+                    .accessibilityHint("Vstup do lobby kódem")
+
+                    NavigationLink(value: OnlineRoute.create) {
+                        HStack(spacing: 8) {
+                            Text("Vytvořit")
+                                .font(.headline)
+                            Image(systemName: "plus")
+                                .font(.subheadline.weight(.bold))
+                        }
+                        .foregroundStyle(Color.black)
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(Theme.brand).interactive(), in: Capsule())
+                    .accessibilityLabel("Vytvořit zápas")
                 }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.tint(Theme.brand).interactive(), in: Capsule())
             }
         }
         .padding(.horizontal, 20)
@@ -516,73 +553,77 @@ struct OnlineHomeView: View {
         .padding(.bottom, 6)
     }
 
+    /// Vlastní lobby nebo rozehraný zápas jako karta hry z průvodce.
     private func myLobbyCard(_ match: OnlineMatch) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         let colors = match.playRules.gameMode.tileColors
         let symbol = match.isLive ? "target" : match.playRules.gameMode.symbol
         let title = match.isLive ? "Rozehraný zápas" : (match.isHost ? "Tvoje lobby" : "Jsi v lobby")
         return Button { path = [.room(match.id)] } label: {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top, spacing: 12) {
                     Image(systemName: symbol)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
-                        .background(.white.opacity(0.18), in: Circle())
+                        .frame(width: 42, height: 42)
+                        .background(
+                            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        )
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
                             Text(title)
-                                .font(.headline)
+                                .font(.system(size: 20, weight: .heavy).width(.expanded))
+                                .kerning(-0.4)
                                 .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                             if match.isLive {
-                                Text("LIVE")
-                                    .font(.caption2.weight(.heavy))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Theme.brand, in: Capsule())
+                                OnlinePill(text: "LIVE")
                             }
                         }
                         Text(lobbyLine(match))
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.85))
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.5))
                             .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.7))
+                    Spacer(minLength: 4)
+                    Image(systemName: "arrowtriangle.right.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .padding(.top, 6)
                         .accessibilityHidden(true)
                 }
                 HStack(spacing: 0) {
                     hallSeat(match, slot: 0)
                     Text("VS")
-                        .font(AppFont.display(16))
+                        .font(.system(size: 16, weight: .black).width(.expanded))
                         .foregroundStyle(Theme.brand)
-                        .frame(width: 40)
+                        .frame(width: 44)
                         .accessibilityHidden(true)
                     hallSeat(match, slot: 1)
                 }
             }
             .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 ZStack(alignment: .bottomTrailing) {
-                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Color(white: 0.085)
+                    RadialGradient(colors: [(colors.first ?? Theme.brand).opacity(0.22), .clear], center: .topLeading, startRadius: 0, endRadius: 240)
                     Image(systemName: symbol)
-                        .font(.system(size: 120, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.14))
-                        .rotationEffect(.degrees(-12))
-                        .offset(x: 28, y: 34)
+                        .font(.system(size: 130, weight: .bold))
+                        .foregroundStyle((colors.first ?? .white).opacity(0.08))
+                        .offset(x: 30, y: 30)
                         .accessibilityHidden(true)
                 }
             }
             .clipShape(shape)
-            .overlay(shape.stroke(.white.opacity(0.14), lineWidth: 1))
-            .shadow(color: colors[0].opacity(0.35), radius: 14, y: 8)
+            .overlay(shape.strokeBorder(Theme.brand, lineWidth: 1.5))
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OnlinePressScale())
         .accessibilityElement(children: .combine)
     }
 
@@ -591,23 +632,25 @@ struct OnlineHomeView: View {
         return VStack(spacing: 6) {
             if let player {
                 Avatar(name: player.name, size: 52, photo: hallPhoto(player))
-                    .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 2))
+                    .padding(3)
+                    .overlay(Circle().strokeBorder(player.ready ? Theme.positive : Color.white.opacity(0.16), lineWidth: 2))
                 Text(player.you ? "Ty" : player.name)
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             } else {
                 Image(systemName: "person.badge.plus")
                     .font(.title3)
-                    .foregroundStyle(.white)
-                    .frame(width: 52, height: 52)
+                    .foregroundStyle(Theme.brand)
+                    .frame(width: 58, height: 58)
+                    .background(Theme.brand.opacity(0.08), in: Circle())
                     .overlay(
-                        Circle().strokeBorder(.white.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        Circle().strokeBorder(Theme.brand.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     )
                 Text("Volné")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.5))
             }
         }
         .frame(maxWidth: .infinity)
@@ -627,47 +670,55 @@ struct OnlineHomeView: View {
     }
 
     private var invitesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Pozvánky")
-                .font(.headline)
-                .foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 12) {
+            OnlineSectionHeader(title: "Pozvánky", value: "\(session.invites.count)")
             ForEach(session.invites) { invite in
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 14) {
                         Text(String(invite.from.prefix(1)).uppercased())
-                            .font(.headline)
+                            .font(.system(size: 18, weight: .heavy))
                             .foregroundStyle(.black)
                             .frame(width: 44, height: 44)
-                            .background(Theme.brand, in: Circle())
+                            .background(Theme.brand, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                             .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("\(invite.from) tě zve")
-                                .font(.headline)
+                                .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                             Text("@\(invite.username) · \(invite.summary)")
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.62))
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(0.5))
                                 .lineLimit(2)
                         }
+                        Spacer(minLength: 0)
                     }
                     HStack(spacing: 10) {
-                        Button("Přijmout") {
+                        Button { Task { await session.decline(invite.id) } } label: {
+                            Text("Odmítnout")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .background(Color.white.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(OnlinePressScale())
+                        Button {
                             Task {
                                 if let id = await session.accept(invite.id) { path = [.room(id)] }
                             }
+                        } label: {
+                            Text("Přijmout")
+                                .font(.headline)
+                                .foregroundStyle(.black)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .background(Theme.brand, in: Capsule())
                         }
-                        .buttonStyle(PrimaryButton())
-                        Button("Odmítnout") { Task { await session.decline(invite.id) } }
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .foregroundStyle(.white)
-                            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .buttonStyle(OnlinePressScale())
                     }
+                    .disabled(session.busy)
                 }
                 .padding(16)
-                .modifier(LobbyPanel())
+                .modifier(LobbyPanel(highlight: true))
             }
         }
     }
@@ -675,40 +726,25 @@ struct OnlineHomeView: View {
     private var lobbyList: some View {
         let open = session.lobbies.filter(\.open).count
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text("Otevřená lobby")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                Spacer()
-                if session.loaded, open > 0 {
-                    Text("\(open) volných")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Theme.brand, in: Capsule())
-                }
-            }
+            OnlineSectionHeader(
+                title: "Otevřená lobby",
+                value: session.loaded && open > 0 ? "\(open) volných" : nil
+            )
             if !session.loaded {
                 ProgressView()
                     .tint(Theme.brand)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 36)
+                    .padding(.vertical, 40)
                     .modifier(LobbyPanel())
             } else if session.lobbies.isEmpty {
                 VStack(spacing: 10) {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(Theme.brand)
-                        .frame(width: 64, height: 64)
-                        .background(Theme.brand.opacity(0.12), in: Circle())
-                        .accessibilityHidden(true)
+                    OnlineTileIcon(symbol: "dot.radiowaves.left.and.right", filled: false, size: 56)
                     Text("Teď nikdo nečeká")
-                        .font(.headline)
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white)
                     Text("Založ vlastní veřejný zápas a ostatní se k tobě připojí.")
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.62))
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.5))
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
@@ -716,74 +752,61 @@ struct OnlineHomeView: View {
                 .padding(.horizontal, 16)
                 .modifier(LobbyPanel())
             } else {
-                ForEach(session.lobbies) { lobby in
-                    lobbyRow(lobby)
+                VStack(spacing: 0) {
+                    ForEach(Array(session.lobbies.enumerated()), id: \.element.id) { index, lobby in
+                        if index > 0 { OnlineRowDivider(leading: 82) }
+                        lobbyRow(lobby)
+                    }
                 }
+                .modifier(LobbyPanel())
             }
         }
     }
 
     private func lobbyRow(_ lobby: OnlineLobby) -> some View {
         let colors = lobby.playRules.gameMode.tileColors
-        return HStack(spacing: 12) {
+        return HStack(spacing: 14) {
             Avatar(name: lobby.host.name, size: 52, photo: session.photo(lobby.host.photo))
+                .padding(3)
                 .overlay(
-                    Circle().stroke(
+                    Circle().strokeBorder(
                         LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
                         lineWidth: 2
                     )
                 )
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(lobby.host.name)
-                    .font(.headline)
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Text(lobby.playRules.summary)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.62))
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(2)
                 HStack(spacing: 6) {
-                    Text(lobby.playRules.gameMode.shortTitle)
-                        .font(.caption2.weight(.heavy))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.1), in: Capsule())
-                    Text("\(lobby.seated)/2")
-                        .font(.caption2.weight(.heavy))
-                        .foregroundStyle(lobby.open ? .black : .white.opacity(0.7))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(lobby.open ? Theme.brand : Color.white.opacity(0.1), in: Capsule())
+                    OnlinePill(text: lobby.playRules.gameMode.shortTitle.uppercased(), accent: false)
+                    OnlinePill(text: "\(lobby.seated)/2", accent: lobby.open)
                 }
             }
             Spacer(minLength: 8)
             if lobby.open {
-                Button { tryJoin(lobby) } label: {
-                    Text("Připojit")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Theme.brand, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(session.busy)
-                .opacity(session.busy ? 0.45 : 1)
+                OnlineCapsuleButton(title: "Připojit") { tryJoin(lobby) }
+                    .disabled(session.busy)
+                    .opacity(session.busy ? 0.45 : 1)
             } else {
                 Text("Plné")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.35))
             }
         }
         .padding(14)
-        .modifier(LobbyPanel())
         .accessibilityElement(children: .combine)
     }
 }
 
 private struct OnlineJoinView: View {
     @ObservedObject var session: OnlineSession
+    var onHome: () -> Void
     var onOpen: (String) -> Void
     @State private var code = ""
     @FocusState private var focus: Bool
@@ -796,60 +819,67 @@ private struct OnlineJoinView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Vstup do lobby")
-                        .font(AppFont.title(32))
-                        .foregroundStyle(.white)
-                    Text("Zadej šest znaků, které ti poslal hostitel.")
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.62))
-                }
+            VStack(alignment: .leading, spacing: 24) {
+                OnlineHeader(
+                    eyebrow: "Připojit kódem",
+                    title: "Zadej kód",
+                    subtitle: "Šest znaků, které ti poslal hostitel lobby."
+                )
 
-                codeField
-
-                HStack {
-                    PasteButton(payloadType: String.self) { values in
-                        guard let first = values.first else { return }
-                        Task { @MainActor in
-                            code = Self.clean(first)
+                VStack(alignment: .leading, spacing: 12) {
+                    OnlineSectionHeader(title: "Kód lobby", value: "\(code.count)/\(Self.length)")
+                    VStack(spacing: 14) {
+                        codeField
+                        HStack {
+                            PasteButton(payloadType: String.self) { values in
+                                guard let first = values.first else { return }
+                                Task { @MainActor in
+                                    code = Self.clean(first)
+                                }
+                            }
+                            .buttonBorderShape(.capsule)
+                            .labelStyle(.titleAndIcon)
+                            .controlSize(.small)
+                            .tint(Theme.brand)
+                            Spacer(minLength: 8)
+                            if !code.isEmpty {
+                                Button("Smazat", systemImage: "delete.left") {
+                                    code = ""
+                                    focus = true
+                                }
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.5))
+                            }
                         }
                     }
-                    .buttonBorderShape(.capsule)
-                    .labelStyle(.titleAndIcon)
-                    .controlSize(.small)
-                    Spacer(minLength: 8)
-                    if !code.isEmpty {
-                        Button("Smazat", systemImage: "delete.left") {
-                            code = ""
-                            focus = true
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.62))
-                    }
+                    .padding(16)
+                    .modifier(LobbyPanel(highlight: complete))
                 }
 
                 if let notice = session.notice, !notice.isEmpty {
-                    Label(notice, systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.red)
+                    OnlineNotice(text: notice)
                 }
 
                 Label("Do veřejného lobby se připojíš i rovnou ze seznamu, bez kódu.", systemImage: "globe")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.62))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
             }
-            .padding(22)
-            .frame(maxWidth: 560, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 20)
+            .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.ignoresSafeArea())
-        .navigationTitle("Připojit")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .safeAreaInset(edge: .bottom) { joinBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { joinBar }
         .onAppear { focus = true }
         .onChange(of: code) { _, next in
             let cleaned = Self.clean(next)
@@ -880,14 +910,13 @@ private struct OnlineJoinView: View {
                 ForEach(0..<Self.length, id: \.self) { index in
                     let active = focus && index == min(characters.count, Self.length - 1)
                     Text(index < characters.count ? String(characters[index]) : "")
-                        .font(AppFont.display(30))
-                        .monospaced()
+                        .font(.system(size: 30, weight: .black).width(.expanded))
                         .foregroundStyle(Theme.brand)
                         .frame(maxWidth: .infinity, minHeight: 64)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(tileStroke(active: active, filled: index < characters.count), lineWidth: active ? 2 : 1.5)
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(tileStroke(active: active, filled: index < characters.count), lineWidth: active ? 2 : 1)
                         )
                         .contentTransition(.numericText())
                 }
@@ -900,33 +929,47 @@ private struct OnlineJoinView: View {
     }
 
     private func tileStroke(active: Bool, filled: Bool) -> Color {
-        if complete { return Theme.positive.opacity(0.7) }
+        if complete { return Theme.brand.opacity(0.7) }
         if active { return Theme.brand }
-        return filled ? Color.primary.opacity(0.25) : Color.primary.opacity(0.1)
+        return filled ? Color.white.opacity(0.2) : Color.white.opacity(0.06)
     }
 
+    /// Stejná lišta jako v průvodci: Domů a hlavní akce.
     private var joinBar: some View {
-        GlassEffectContainer {
-            Button(action: join) {
-                HStack(spacing: 8) {
-                    if session.busy {
-                        ProgressView().tint(.black)
-                    } else {
-                        Image(systemName: "arrow.right.circle.fill")
-                            .font(.subheadline.weight(.bold))
-                    }
-                    Text(session.busy ? "Vstupuju…" : "Vstoupit")
-                        .font(.headline)
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                Button(action: onHome) {
+                    Image(systemName: "house.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 56, height: 56)
+                        .contentShape(Circle())
                 }
-                .foregroundStyle(complete ? Color.black : Color.secondary)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .contentShape(Capsule())
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Domů")
+
+                Button(action: join) {
+                    HStack(spacing: 8) {
+                        Text(session.busy ? "Vstupuju…" : "Vstoupit")
+                            .font(.headline)
+                        if session.busy {
+                            ProgressView().tint(.black)
+                        } else {
+                            Image(systemName: "arrow.right")
+                                .font(.subheadline.weight(.bold))
+                        }
+                    }
+                    .foregroundStyle(complete ? Color.black : Color.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(complete ? .regular.tint(Theme.brand).interactive() : .regular, in: Capsule())
+                .disabled(session.busy || !complete)
+                .animation(.smooth(duration: 0.25), value: complete)
+                .accessibilityHint(complete ? "Vstoupí do lobby" : "Nejdřív zadej celý kód")
             }
-            .buttonStyle(.plain)
-            .glassEffect(complete ? .regular.tint(Theme.brand).interactive() : .regular, in: Capsule())
-            .disabled(session.busy || !complete)
-            .animation(.smooth(duration: 0.25), value: complete)
-            .accessibilityHint(complete ? "Vstoupí do lobby" : "Nejdřív zadej celý kód")
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)

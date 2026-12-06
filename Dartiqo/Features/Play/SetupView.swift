@@ -700,7 +700,7 @@ struct SetupView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .kerning(1.2)
                     .foregroundStyle(Theme.brand)
-                Text("Hrát")
+                Text(isOnline ? "Online zápas" : "Hrát")
                     .font(.system(size: 46, weight: .black).width(.expanded))
                     .kerning(-1.4)
                     .foregroundStyle(.white)
