@@ -460,6 +460,7 @@ struct OnlineHomeView: View {
                     title: "Hrát online",
                     subtitle: "Připoj se do otevřeného lobby, vstup kódem, nebo založ vlastní zápas."
                 )
+                completionCard
                 if let notice = session.notice, !notice.isEmpty {
                     OnlineNotice(text: notice)
                 }
@@ -481,7 +482,61 @@ struct OnlineHomeView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
-        .refreshable { await session.loadHall() }
+        .refreshable {
+            await session.loadHall()
+            await account.refreshMatchCompletion(into: store)
+        }
+        .task { await account.refreshMatchCompletion(into: store) }
+    }
+
+    /// Kolik rozehraných zápasů hráč dohrál. Stejné číslo vidí soupeř v lobby, proto je hned nahoře.
+    private var completionCard: some View {
+        let ledger = store.matchCompletion
+        let percent = ledger.percent
+        let tint = OnlineCompletion.color(percent)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(percent.map { "\(Int($0.rounded())) %" } ?? "—")
+                    .font(.system(size: 44, weight: .black).width(.expanded))
+                    .kerning(-1.2)
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+                    .contentTransition(.numericText())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Dokončené zápasy")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text(ledger.decided > 0
+                         ? "\(ledger.completed) z \(ledger.decided) dohráno · \(ledger.abandoned) vzdáno"
+                         : "Zatím žádný rozhodnutý zápas")
+                        .font(.system(size: 13))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                Spacer(minLength: 0)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule()
+                        .fill(tint)
+                        .frame(width: proxy.size.width * CGFloat((percent ?? 0) / 100))
+                }
+            }
+            .frame(height: 8)
+            .accessibilityHidden(true)
+            Label("Tohle číslo vidí soupeř u tebe v lobby. Vzdaný nebo opuštěný zápas ho snižuje.", systemImage: "eye")
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.5))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .modifier(LobbyPanel())
+        .animation(.smooth, value: ledger.completed)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(percent.map {
+            "Dokončené zápasy \(Int($0.rounded())) procent, \(ledger.completed) z \(ledger.decided)."
+        } ?? "Dokončené zápasy: zatím žádný rozhodnutý zápas.")
     }
 
     /// Spodní lišta jako v průvodci zápasem: Domů, vstup kódem a založení zápasu.

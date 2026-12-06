@@ -151,3 +151,13 @@ struct OnlineCapsuleButton: View {
         .buttonStyle(OnlinePressScale())
     }
 }
+
+/// Barva procenta dokončených zápasů: zelená spolehlivý, žlutá průměr, červená časté vzdávání.
+enum OnlineCompletion {
+    static func color(_ percent: Double?) -> Color {
+        guard let percent else { return .white.opacity(0.5) }
+        if percent >= 90 { return Theme.positive }
+        if percent >= 70 { return Theme.brand }
+        return .red
+    }
+}

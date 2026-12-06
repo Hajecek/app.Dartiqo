@@ -303,12 +303,8 @@ struct OnlineRoomView: View {
                     .font(.system(size: 10, weight: .heavy))
                     .kerning(0.8)
                     .foregroundStyle(.white.opacity(0.42))
-                Text(completionCaption(player))
-                    .font(.system(size: 12, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                completionBadge(player)
+                    .padding(.top, 4)
                 OnlinePill(text: player.ready ? "PŘIPRAVEN" : "ČEKÁ", accent: false)
                     .foregroundStyle(player.ready ? Theme.positive : .white.opacity(0.75))
                     .padding(.top, 2)
@@ -342,8 +338,8 @@ struct OnlineRoomView: View {
         }
     }
 
-    /// Procento dokončených zápasů. Bez rozhodnuté hry zůstane pomlčka.
-    private func completionCaption(_ player: OnlinePlayer) -> String {
+    /// Procento dokončených zápasů velkým číslem pod hráčem. Bez rozhodnuté hry zůstane pomlčka.
+    private func completionBadge(_ player: OnlinePlayer) -> some View {
         let percent: Double?
         if let remote = player.matchCompletion {
             percent = remote.percent
@@ -352,8 +348,23 @@ struct OnlineRoomView: View {
         } else {
             percent = nil
         }
-        guard let percent else { return "Dokončeno —" }
-        return "Dokončeno \(Int(percent.rounded())) %"
+        return VStack(spacing: 0) {
+            Text(percent.map { "\(Int($0.rounded())) %" } ?? "—")
+                .font(.system(size: 22, weight: .black).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(OnlineCompletion.color(percent))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text("DOKONČENO")
+                .font(.system(size: 10, weight: .heavy))
+                .kerning(0.8)
+                .foregroundStyle(.white.opacity(0.42))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(percent.map { "Dokončeno \(Int($0.rounded())) procent zápasů" } ?? "Dokončené zápasy zatím nejsou")
     }
 
     private func photo(of player: OnlinePlayer) -> Data? {
