@@ -14,6 +14,8 @@ struct OnlineRoomView: View {
     @State private var confirmLeave = false
     /// Jakmile zápas jednou běžel, opuštění ukáže vzdání, ne zrušené lobby.
     @State private var sawLive = false
+    /// Soupeř otevřený klepnutím na jeho místo.
+    @State private var profilePlayer: OnlinePlayer?
 
     private var match: OnlineMatch? { session.match?.id == matchID ? session.match : nil }
 
@@ -144,36 +146,40 @@ struct OnlineRoomView: View {
 
     private func lobby(_ match: OnlineMatch) -> some View {
         let waiting = match.players.count < 2
-        return ScrollView {
+        return ScrollViewReader { proxy in ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                VStack(alignment: .leading, spacing: 18) {
-                    OnlineHeader(
-                        eyebrow: match.isPublic ? "Veřejné lobby" : "Uzavřené lobby",
-                        title: match.isHost ? "Tvoje lobby" : "Lobby",
-                        subtitle: match.playRules.gameMode.shortTitle
-                    )
-                    rulesStrip(match.playRules)
-                }
+                OnlineHeader(
+                    eyebrow: match.isPublic ? "Veřejné lobby" : "Uzavřené lobby",
+                    title: match.isHost ? "Tvoje lobby" : "Lobby",
+                    subtitle: nil
+                )
                 VStack(alignment: .leading, spacing: 12) {
                     OnlineSectionHeader(title: "Hráči", value: "\(match.players.count)/2")
-                    overview(match)
+                    overview(match) {
+                        withAnimation(.smooth) { proxy.scrollTo("invite", anchor: .top) }
+                    }
                 }
                 if let notice = session.notice, !notice.isEmpty {
                     OnlineNotice(text: notice)
                 }
-                // Pozvání má smysl jen s volným místem. Plné lobby ukáže jen hráče a start.
+                // Pozvání má smysl jen s volným místem. Plné lobby ukáže jen hráče, nastavení a start.
                 if waiting {
                     if let code = match.code {
                         VStack(alignment: .leading, spacing: 12) {
                             OnlineSectionHeader(title: "Kód lobby", value: copied ? "Zkopírováno" : nil)
                             codeCard(match, code: code)
                         }
+                        .id("invite")
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         OnlineSectionHeader(title: "Pozvat kamaráda")
                         invites(match)
                     }
                     .transition(.opacity)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    OnlineSectionHeader(title: "Nastavení")
+                    settingsCard(match.playRules)
                 }
             }
             .padding(.horizontal, 20)
@@ -184,72 +190,113 @@ struct OnlineRoomView: View {
             .animation(.smooth(duration: 0.3), value: waiting)
         }
         .scrollIndicators(.hidden)
+        }
+        .sheet(item: $profilePlayer) { player in
+            playerSheet(player, host: player.slot == 0)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
     }
 
-    /// Pravidla v jednom pruhu hodnot, jako souhrn průměru a výher na Domů.
-    private func rulesStrip(_ rules: OnlineRules) -> some View {
-        let chips = rules.overviewChips
-        return HStack(spacing: 0) {
-            ForEach(Array(chips.enumerated()), id: \.element.id) { index, chip in
-                if index > 0 {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(width: 1, height: 36)
-                }
-                // Dlouhá hodnota (sety · legy) jde po částech pod sebe, ať se nic neusekne.
-                let parts = chip.value.components(separatedBy: " · ")
-                VStack(spacing: 4) {
-                    if parts.count > 1 {
-                        VStack(spacing: 1) {
-                            ForEach(parts, id: \.self) { part in
-                                Text(part)
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                            }
-                        }
-                    } else {
-                        Text(chip.value)
-                            .font(.system(size: 19, weight: .heavy).width(.expanded))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                    }
-                    Text(chip.title.uppercased())
-                        .font(.system(size: 11, weight: .semibold))
-                        .kerning(1)
-                        .foregroundStyle(.white.opacity(0.42))
+    /// Hra nahoře jako dlaždice z průvodce, pod ní jedno pravidlo na řádek.
+    private func settingsCard(_ rules: OnlineRules) -> some View {
+        let mode = rules.gameMode
+        let colors = mode.tileColors
+        let rows = settingsRows(rules)
+        return VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                Image(systemName: mode.symbol)
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(mode == .x01 ? "\(rules.startingScore)" : mode.shortTitle)
+                        .font(.system(size: 28, weight: .black).width(.expanded))
+                        .foregroundStyle(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text(mode == .x01 ? "X01 · startovní skóre" : "Online zápas")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 6)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(chip.title): \(chip.value)")
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .accessibilityElement(children: .combine)
+
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                OnlineRowDivider(leading: 16)
+                HStack(spacing: 12) {
+                    Text(row.title)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                    Spacer(minLength: 12)
+                    Text(row.value)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .accessibilityElement(children: .combine)
             }
         }
-        .padding(.vertical, 16)
         .modifier(LobbyPanel())
     }
 
-    /// Kdo proti komu hraje, kdo je připravený a co se čeká. Stav je přímo pod hráči.
-    private func overview(_ match: OnlineMatch) -> some View {
+    /// Pravidla po jednom. Délku dělí na sety a legy, aby nebyla jedna dlouhá věta.
+    private func settingsRows(_ rules: OnlineRules) -> [(title: String, value: String)] {
+        let config = rules.config
+        var rows: [(title: String, value: String)] = []
+        switch rules.gameMode {
+        case .x01:
+            rows.append(("Zavření", rules.outLabel))
+        case .cricket:
+            rows.append(("Body", rules.cricketNoScore == true ? "Bez bodů" : "S body"))
+            rows.append(("Čísla", MatchOptions.cricketNumbersLine(rules.cricketNumbers ?? MatchOptions.standardCricketNumbers)))
+        case .countUp:
+            let rounds = rules.countUpRounds ?? 10
+            rows.append(("Kola", "\(rounds)"))
+            rows.append(("Šipky", "\(rounds * 3)"))
+            return rows
+        case .aroundClock:
+            let style = ClockStyle(rawValue: rules.clockStyle ?? "") ?? .any
+            rows.append(("Zásah", style.title))
+            return rows
+        }
+        if config.playsSets {
+            rows.append(("Sety", "\(config.format.title) \(config.shownSets)"))
+            rows.append(("Legy v setu", "\(config.format.title) \(config.shownLegs)"))
+        } else {
+            rows.append(("Legy", "\(config.format.title) \(config.shownLegs)"))
+        }
+        return rows
+    }
+
+    /// Dva hráči proti sobě, stav lobby jednou větou dole. Místa jdou otevřít klepnutím.
+    private func overview(_ match: OnlineMatch, onInvite: @escaping () -> Void) -> some View {
         let colors = match.playRules.gameMode.tileColors
         let status = lobbyState(match)
         return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
-                seat(match, slot: 0)
+                seat(match, slot: 0, onInvite: onInvite)
                 Text("VS")
-                    .font(.system(size: 18, weight: .black).width(.expanded))
-                    .foregroundStyle(Theme.brand)
-                    .frame(width: 44)
-                    .padding(.top, 34)
+                    .font(.system(size: 13, weight: .black).width(.expanded))
+                    .foregroundStyle(.black)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.brand, in: Circle())
+                    .overlay(Circle().strokeBorder(Color(white: 0.085), lineWidth: 4).padding(-4))
+                    .padding(.top, 25)
                     .accessibilityHidden(true)
-                seat(match, slot: 1)
+                seat(match, slot: 1, onInvite: onInvite)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.top, 22)
-            .padding(.bottom, 18)
+            .padding(.bottom, 20)
 
             OnlineRowDivider()
             HStack(spacing: 10) {
@@ -265,22 +312,16 @@ struct OnlineRoomView: View {
                     .contentTransition(.opacity)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .background(status.color.opacity(0.08))
             .accessibilityElement(children: .combine)
             .animation(.smooth(duration: 0.3), value: status.text)
         }
-        .frame(maxWidth: .infinity)
         .background {
-            ZStack(alignment: .topTrailing) {
+            ZStack {
                 Color(white: 0.085)
-                RadialGradient(colors: [(colors.first ?? Theme.brand).opacity(0.18), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
-                Image(systemName: match.playRules.gameMode.symbol)
-                    .font(.system(size: 120, weight: .bold))
-                    .foregroundStyle((colors.first ?? .white).opacity(0.06))
-                    .offset(x: 30, y: -24)
-                    .accessibilityHidden(true)
+                RadialGradient(colors: [(colors.first ?? Theme.brand).opacity(0.16), .clear], center: .top, startRadius: 0, endRadius: 240)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -357,89 +398,182 @@ struct OnlineRoomView: View {
     }
 
     @ViewBuilder
-    private func seat(_ match: OnlineMatch, slot: Int) -> some View {
+    private func seat(_ match: OnlineMatch, slot: Int, onInvite: @escaping () -> Void) -> some View {
         if let player = match.players.first(where: { $0.slot == slot }) {
-            VStack(spacing: 6) {
-                Avatar(name: player.name, size: 76, photo: photo(of: player))
-                    .padding(4)
-                    .overlay(
-                        Circle().strokeBorder(player.ready ? Theme.positive : Color.white.opacity(0.16), lineWidth: 3)
-                    )
-                    .overlay(alignment: .bottomTrailing) {
-                        if player.ready {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.title2)
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.black, Theme.positive)
-                                .background(Circle().fill(Color(white: 0.085)).padding(-2))
-                                .transition(.scale.combined(with: .opacity))
-                        }
-                    }
-                    .animation(.smooth(duration: 0.3), value: player.ready)
-                    .padding(.bottom, 6)
-                Text(player.you ? "Ty" : player.name)
-                    .font(.system(size: 17, weight: .heavy).width(.expanded))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text((player.slot == 0 ? "Hostitel" : "Soupeř").uppercased())
-                    .font(.system(size: 10, weight: .heavy))
-                    .kerning(0.8)
-                    .foregroundStyle(.white.opacity(0.42))
-                completionBadge(player)
-                    .padding(.top, 4)
+            Button {
+                if player.you {
+                    Task { await session.setReady(!player.ready) }
+                } else {
+                    profilePlayer = player
+                }
+            } label: {
+                seatBody(player, slot: slot)
             }
-            .frame(maxWidth: .infinity)
+            .buttonStyle(OnlinePressScale())
+            .disabled(player.you && session.busy)
             .accessibilityElement(children: .combine)
             .accessibilityValue(player.ready ? "Připraven" : "Nepřipraven")
+            .accessibilityHint(player.you ? (player.ready ? "Zruší připravenost" : "Označí tě jako připraveného") : "Ukáže hráče")
         } else {
-            VStack(spacing: 6) {
-                Image(systemName: "person.badge.plus")
-                    .font(.title)
-                    .foregroundStyle(Theme.brand)
-                    .frame(width: 76, height: 76)
-                    .padding(4)
-                    .background(Theme.brand.opacity(0.08), in: Circle())
-                    .overlay(
-                        Circle().strokeBorder(Theme.brand.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
-                    )
-                    .padding(.bottom, 6)
-                Text("Volné místo")
-                    .font(.system(size: 17, weight: .heavy).width(.expanded))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text("Pozvi soupeře níž")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .multilineTextAlignment(.center)
+            Button(action: onInvite) {
+                VStack(spacing: 0) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                        .frame(width: 86, height: 86)
+                        .background(Theme.brand.opacity(0.07), in: Circle())
+                        .overlay(Circle().strokeBorder(Theme.brand.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [6, 5])))
+                    Text("Volné místo")
+                        .font(.system(size: 16, weight: .heavy).width(.expanded))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.top, 12)
+                    Text("Soupeř")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.top, 2)
+                    Label("Pozvat", systemImage: "person.badge.plus")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Theme.brand, in: Capsule())
+                        .padding(.top, 12)
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity)
-            .accessibilityElement(children: .combine)
+            .buttonStyle(OnlinePressScale())
+            .accessibilityLabel("Volné místo")
+            .accessibilityHint("Přejde ke kódu a pozvánkám")
         }
     }
 
-    /// Procento dokončených online zápasů velkým číslem pod hráčem. Bez rozhodnuté hry zůstane pomlčka.
+    private func seatBody(_ player: OnlinePlayer, slot: Int) -> some View {
+        VStack(spacing: 0) {
+            Avatar(name: player.name, size: 80, photo: photo(of: player))
+                .padding(3)
+                .overlay(Circle().strokeBorder(player.ready ? Theme.positive : Color.white.opacity(0.14), lineWidth: 3))
+                .overlay(alignment: .bottomTrailing) {
+                    if player.ready {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 24))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.black, Theme.positive)
+                            .background(Circle().fill(Color(white: 0.085)).padding(-2))
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .animation(.smooth(duration: 0.3), value: player.ready)
+            Text(player.you ? "Ty" : player.name)
+                .font(.system(size: 16, weight: .heavy).width(.expanded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.top, 12)
+            Text(slot == 0 ? "Hostitel" : "Soupeř")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.45))
+                .padding(.top, 2)
+            HStack(spacing: 5) {
+                Image(systemName: player.ready ? "checkmark" : "hourglass")
+                    .font(.system(size: 11, weight: .bold))
+                Text(player.ready ? "Připraven" : "Nepřipraven")
+                    .font(.system(size: 13, weight: .bold))
+            }
+            .foregroundStyle(player.ready ? Theme.positive : .white.opacity(0.7))
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background((player.ready ? Theme.positive.opacity(0.14) : Color.white.opacity(0.08)), in: Capsule())
+            .contentTransition(.opacity)
+            .padding(.top, 12)
+            completionBadge(player)
+                .padding(.top, 12)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    /// Procento dokončených online zápasů pod hráčem.
     private func completionBadge(_ player: OnlinePlayer) -> some View {
         // Server posílá bilanci jen z online zápasů. Lokální bilance by sem míchala i hry doma.
         let percent = player.matchCompletion?.percent
-        return VStack(spacing: 0) {
+        return VStack(spacing: 1) {
             Text(percent.map { "\(Int($0.rounded())) %" } ?? "—")
-                .font(.system(size: 22, weight: .black).width(.expanded))
+                .font(.system(size: 20, weight: .black).width(.expanded))
                 .monospacedDigit()
                 .foregroundStyle(OnlineCompletion.color(percent))
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
             Text("DOKONČENO")
                 .font(.system(size: 10, weight: .heavy))
                 .kerning(0.8)
                 .foregroundStyle(.white.opacity(0.42))
+                .lineLimit(1)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(percent.map { "Dokončeno \(Int($0.rounded())) procent online zápasů" } ?? "Dokončené zápasy zatím nejsou")
+    }
+
+    /// Detail soupeře po klepnutí na jeho místo.
+    private func playerSheet(_ player: OnlinePlayer, host: Bool) -> some View {
+        let completion = player.matchCompletion
+        let percent = completion?.percent
+        return VStack(spacing: 0) {
+            Avatar(name: player.name, size: 96, photo: photo(of: player))
+                .padding(3)
+                .overlay(Circle().strokeBorder(player.ready ? Theme.positive : Color.white.opacity(0.14), lineWidth: 3))
+                .padding(.top, 28)
+            Text(player.name)
+                .font(.system(size: 24, weight: .black).width(.expanded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.top, 14)
+            Text("@\(player.username) · \(host ? "Hostitel" : "Soupeř")")
+                .font(.system(size: 15))
+                .foregroundStyle(.white.opacity(0.5))
+                .padding(.top, 4)
+
+            HStack(spacing: 0) {
+                sheetStat(percent.map { "\(Int($0.rounded())) %" } ?? "—", label: "Dokončeno", color: OnlineCompletion.color(percent))
+                Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1, height: 36)
+                sheetStat("\(completion?.completed ?? 0)", label: "Dohráno", color: .white)
+                Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1, height: 36)
+                sheetStat("\(completion?.abandoned ?? 0)", label: "Opuštěno", color: (completion?.abandoned ?? 0) > 0 ? .red : .white)
+            }
+            .padding(.vertical, 16)
+            .modifier(LobbyPanel())
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+
+            Label(player.ready ? "Připraven ke hře" : "Zatím není připravený", systemImage: player.ready ? "checkmark.circle.fill" : "hourglass")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(player.ready ? Theme.positive : .white.opacity(0.6))
+                .padding(.top, 18)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity)
+        .background(Color.black)
+        .preferredColorScheme(.dark)
+    }
+
+    private func sheetStat(_ value: String, label: String, color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(.system(size: 22, weight: .black).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(label.uppercased())
+                .font(.system(size: 11, weight: .semibold))
+                .kerning(1)
+                .foregroundStyle(.white.opacity(0.42))
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private func photo(of player: OnlinePlayer) -> Data? {
