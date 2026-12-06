@@ -496,55 +496,76 @@ struct OnlineHomeView: View {
         let decided = completed + abandoned
         let percent = stats?.percent
         let tint = OnlineCompletion.color(percent)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(percent.map { "\(Int($0.rounded())) %" } ?? "—")
-                    .font(.system(size: 44, weight: .black).width(.expanded))
-                    .kerning(-1.2)
-                    .monospacedDigit()
-                    .foregroundStyle(tint)
-                    .contentTransition(.numericText())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Dokončené online zápasy")
+        return HStack(spacing: 20) {
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.08), lineWidth: 10)
+                Circle()
+                    .trim(from: 0, to: CGFloat((percent ?? 0) / 100))
+                    .stroke(tint, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                VStack(spacing: 0) {
+                    Text(percent.map { "\(Int($0.rounded()))" } ?? "—")
+                        .font(.system(size: 34, weight: .black).width(.expanded))
+                        .monospacedDigit()
+                        .foregroundStyle(tint)
+                        .contentTransition(.numericText())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    if percent != nil {
+                        Text("%")
+                            .font(.system(size: 13, weight: .heavy))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .frame(width: 104, height: 104)
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("DOKONČENÉ ONLINE ZÁPASY")
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1.0)
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if stats == nil || decided == 0 {
+                    Text(stats == nil ? (session.loaded ? "Zatím bez dat" : "Načítám…") : "Zatím žádný dohraný zápas")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text(subtitle(completed: completed, abandoned: abandoned, decided: decided))
-                        .font(.system(size: 13))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-                Spacer(minLength: 0)
-            }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.08))
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: proxy.size.width * CGFloat((percent ?? 0) / 100))
+                } else {
+                    HStack(alignment: .top, spacing: 18) {
+                        completionStat(completed, label: "dohráno", color: Theme.positive)
+                        completionStat(abandoned, label: "opuštěno", color: abandoned > 0 ? .red : .white.opacity(0.35))
+                    }
                 }
             }
-            .frame(height: 8)
-            .accessibilityHidden(true)
-            Label("Počítají se jen online zápasy. Tohle číslo vidí soupeř u tebe v lobby a opuštěný zápas ho snižuje.", systemImage: "eye")
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.5))
-                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
-        .padding(16)
+        .padding(18)
         .modifier(LobbyPanel())
         .animation(.smooth, value: completed)
+        .animation(.smooth, value: abandoned)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(percent.map {
-            "Dokončené online zápasy \(Int($0.rounded())) procent, \(completed) z \(decided)."
+            "Dokončené online zápasy \(Int($0.rounded())) procent. Dohráno \(completed), opuštěno \(abandoned)."
         } ?? "Dokončené online zápasy: zatím žádný rozhodnutý zápas.")
     }
 
-    private func subtitle(completed: Int, abandoned: Int, decided: Int) -> String {
-        guard session.completion != nil else { return session.loaded ? "Server bilanci zatím neposlal" : "Načítám…" }
-        guard decided > 0 else { return "Zatím žádný dohraný online zápas" }
-        return "\(completed) z \(decided) dohráno · \(abandoned) opuštěno"
+    private func completionStat(_ value: Int, label: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(value)")
+                .font(.system(size: 28, weight: .heavy).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .contentTransition(.numericText())
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(label)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
     }
 
     /// Spodní lišta jako v průvodci zápasem: Domů, vstup kódem a založení zápasu.
