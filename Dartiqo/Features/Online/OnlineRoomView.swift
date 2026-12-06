@@ -338,16 +338,10 @@ struct OnlineRoomView: View {
         }
     }
 
-    /// Procento dokončených zápasů velkým číslem pod hráčem. Bez rozhodnuté hry zůstane pomlčka.
+    /// Procento dokončených online zápasů velkým číslem pod hráčem. Bez rozhodnuté hry zůstane pomlčka.
     private func completionBadge(_ player: OnlinePlayer) -> some View {
-        let percent: Double?
-        if let remote = player.matchCompletion {
-            percent = remote.percent
-        } else if player.you {
-            percent = store.matchCompletion.percent
-        } else {
-            percent = nil
-        }
+        // Server posílá bilanci jen z online zápasů. Lokální bilance by sem míchala i hry doma.
+        let percent = player.matchCompletion?.percent
         return VStack(spacing: 0) {
             Text(percent.map { "\(Int($0.rounded())) %" } ?? "—")
                 .font(.system(size: 22, weight: .black).width(.expanded))
@@ -364,7 +358,7 @@ struct OnlineRoomView: View {
         .padding(.vertical, 6)
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(percent.map { "Dokončeno \(Int($0.rounded())) procent zápasů" } ?? "Dokončené zápasy zatím nejsou")
+        .accessibilityLabel(percent.map { "Dokončeno \(Int($0.rounded())) procent online zápasů" } ?? "Dokončené zápasy zatím nejsou")
     }
 
     private func photo(of player: OnlinePlayer) -> Data? {

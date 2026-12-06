@@ -12,6 +12,8 @@ struct OnlineSnapshot: Decodable {
     var invites: [OnlineInvite]
     var lobbyInvites: [OnlineLobbyInvite]
     var lobbies: [OnlineLobby]
+    /// Dokončené online zápasy přihlášeného hráče. Posílá ho jen seznam lobby.
+    var completion: MatchCompletionSnapshot?
 
     init() {
         invites = []
@@ -26,10 +28,11 @@ struct OnlineSnapshot: Decodable {
         invites = try container.decodeIfPresent([OnlineInvite].self, forKey: .invites) ?? []
         lobbyInvites = try container.decodeIfPresent([OnlineLobbyInvite].self, forKey: .lobbyInvites) ?? []
         lobbies = try container.decodeIfPresent([OnlineLobby].self, forKey: .lobbies) ?? []
+        completion = try? container.decodeIfPresent(MatchCompletionSnapshot.self, forKey: .completion)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case message, match, invites, lobbyInvites, lobbies
+        case message, match, invites, lobbyInvites, lobbies, completion
     }
 }
 
