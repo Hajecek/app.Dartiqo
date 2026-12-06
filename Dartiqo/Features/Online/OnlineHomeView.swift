@@ -934,37 +934,6 @@ private struct OnlineJoinView: View {
                     OnlineNotice(text: failure)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-
-                HStack(spacing: 10) {
-                    PasteButton(payloadType: String.self) { values in
-                        guard let first = values.first else { return }
-                        Task { @MainActor in
-                            code = Self.clean(first)
-                        }
-                    }
-                    .buttonBorderShape(.capsule)
-                    .labelStyle(.titleAndIcon)
-                    .tint(Color(white: 0.16))
-                    .foregroundStyle(.white)
-
-                    if !code.isEmpty {
-                        Button {
-                            code = ""
-                            focus = true
-                        } label: {
-                            Label("Smazat", systemImage: "delete.left")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.7))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
-                                .background(Color.white.opacity(0.08), in: Capsule())
-                        }
-                        .buttonStyle(OnlinePressScale())
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .animation(.smooth(duration: 0.25), value: code.isEmpty)
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -1096,6 +1065,33 @@ private struct OnlineJoinView: View {
                 .glassEffect(.regular.interactive(), in: Circle())
                 .accessibilityLabel("Domů")
 
+                // Prázdný kód se vkládá ze schránky, rozepsaný se stejným tlačítkem smaže.
+                ZStack {
+                    if code.isEmpty {
+                        CodePasteControl { text in code = Self.clean(text) }
+                            .frame(width: 56, height: 56)
+                            .accessibilityLabel("Vložit kód ze schránky")
+                        .transition(.scale.combined(with: .opacity))
+                    } else {
+                        Button {
+                            code = ""
+                            focus = true
+                        } label: {
+                            Image(systemName: "delete.left")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 56, height: 56)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                        .accessibilityLabel("Smazat kód")
+                        .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .frame(width: 56, height: 56)
+                .animation(.smooth(duration: 0.25), value: code.isEmpty)
+
                 Button(action: join) {
                     HStack(spacing: 8) {
                         Text(session.busy ? "Vstupuju…" : "Vstoupit")
@@ -1137,6 +1133,56 @@ private struct OnlineJoinView: View {
 
     private static func clean(_ raw: String) -> String {
         String(raw.uppercased().filter { alphabet.contains($0) }.prefix(length))
+    }
+}
+
+/// Systémové tlačítko Vložit ve velikosti ostatních koleček v liště.
+/// Na rozdíl od vlastního tlačítka se iOS nezeptá „Povolit vložení?“.
+private struct CodePasteControl: UIViewRepresentable {
+    var onPaste: (String) -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let target = PasteTarget()
+        target.onPaste = onPaste
+        let configuration = UIPasteControl.Configuration()
+        configuration.displayMode = .iconOnly
+        configuration.cornerStyle = .capsule
+        configuration.baseBackgroundColor = UIColor(white: 0.16, alpha: 1)
+        configuration.baseForegroundColor = .white
+        let control = UIPasteControl(configuration: configuration)
+        control.target = target
+        control.translatesAutoresizingMaskIntoConstraints = false
+        target.addSubview(control)
+        NSLayoutConstraint.activate([
+            control.leadingAnchor.constraint(equalTo: target.leadingAnchor),
+            control.trailingAnchor.constraint(equalTo: target.trailingAnchor),
+            control.topAnchor.constraint(equalTo: target.topAnchor),
+            control.bottomAnchor.constraint(equalTo: target.bottomAnchor)
+        ])
+        return target
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        (view as? PasteTarget)?.onPaste = onPaste
+    }
+
+    final class PasteTarget: UIView {
+        var onPaste: ((String) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func paste(itemProviders: [NSItemProvider]) {
+            guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return }
+            _ = provider.loadObject(ofClass: NSString.self) { [weak self] value, _ in
+                guard let text = value as? String else { return }
+                DispatchQueue.main.async { self?.onPaste?(text) }
+            }
+        }
     }
 }
 
