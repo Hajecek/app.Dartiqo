@@ -93,6 +93,22 @@ struct OnlineRoomView: View {
                 await session.pull(matchID)
             }
         }
+        .overlay(alignment: .top) {
+            if let toast = session.toast, lobbyChrome {
+                OnlineToastView(toast: toast)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 20)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .id(toast.serial)
+                    .task {
+                        UIAccessibility.post(notification: .announcement, argument: toast.text)
+                        try? await Task.sleep(for: .seconds(2))
+                        withAnimation(.smooth) { session.clearToast(toast) }
+                    }
+            }
+        }
+        .animation(.smooth(duration: 0.3), value: session.toast)
+        .sensoryFeedback(.success, trigger: session.toast?.serial) { _, now in now != nil }
         .confirmationDialog(leaveTitle, isPresented: $confirmLeave, titleVisibility: .visible) {
             Button(leaveAction, role: .destructive) {
                 Task {
@@ -151,7 +167,7 @@ struct OnlineRoomView: View {
                     }
                 }
                 if let notice = session.notice, !notice.isEmpty {
-                    OnlineNotice(text: notice, success: notice == "Pozvánka je odeslaná.")
+                    OnlineNotice(text: notice)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     OnlineSectionHeader(title: "Pravidla")

@@ -161,3 +161,34 @@ enum OnlineCompletion {
         return .red
     }
 }
+
+struct OnlineToast: Equatable {
+    var text: String
+    var serial: Int
+}
+
+/// Potvrzení ve skleněné kapsli nahoře nad obsahem. Samo zmizí po dvou sekundách.
+struct OnlineToastView: View {
+    var toast: OnlineToast
+
+    var body: some View {
+        Label(toast.text, systemImage: "checkmark.circle.fill")
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .symbolRenderingMode(.palette)
+            .labelStyle(OnlineToastLabel())
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .glassEffect(.regular, in: Capsule())
+            .accessibilityAddTraits(.isStaticText)
+    }
+}
+
+private struct OnlineToastLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon.foregroundStyle(Theme.positive)
+            configuration.title
+        }
+    }
+}

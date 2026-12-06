@@ -20,6 +20,8 @@ final class OnlineSession: ObservableObject {
     @Published var completion: MatchCompletionSnapshot?
     @Published var friends: [FriendLink] = []
     @Published var notice: String?
+    /// Krátké potvrzení, které na chvíli vyjede nahoře a zase zmizí. Číslo ho spustí znovu i se stejným textem.
+    @Published private(set) var toast: OnlineToast?
     @Published var busy = false
     @Published var loaded = false
     /// Stažené profilové fotky podle cesty na serveru. Cesta nese revizi, takže nová fotka má nový klíč.
@@ -71,6 +73,10 @@ final class OnlineSession: ObservableObject {
             notice = error.localizedDescription
             loaded = true
         }
+    }
+
+    func clearToast(_ shown: OnlineToast) {
+        if toast == shown { toast = nil }
     }
 
     func returnToHall() {
@@ -184,7 +190,8 @@ final class OnlineSession: ObservableObject {
         defer { busy = false }
         do {
             _ = try await api.inviteOnline(id, userId: userId)
-            notice = "Pozvánka je odeslaná."
+            notice = nil
+            toast = OnlineToast(text: "Pozvánka je odeslaná.", serial: (toast?.serial ?? 0) + 1)
             await fetch(id)
         } catch let failure as OnlineFailure {
             if let next = failure.match { apply(next) }
