@@ -901,6 +901,11 @@ private struct OnlineJoinView: View {
     var onOpen: (String) -> Void
     @State private var code = ""
     @FocusState private var focus: Bool
+    /// Chyba z posledního pokusu. Zmizí, jakmile hráč kód upraví.
+    @State private var failure: String?
+    /// Každý neúspěšný pokus políčky zatřese.
+    @State private var shakes = 0
+    @State private var caretOn = true
 
     /// Stejná abeceda jako generátor kódů na serveru, bez zaměnitelných 0, O, 1 a I.
     private static let alphabet = Set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
@@ -910,58 +915,63 @@ private struct OnlineJoinView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 32) {
                 OnlineHeader(
                     eyebrow: "Připojit kódem",
                     title: "Zadej kód",
                     subtitle: "Šest znaků, které ti poslal hostitel lobby."
                 )
 
-                VStack(alignment: .leading, spacing: 12) {
-                    OnlineSectionHeader(title: "Kód lobby", value: "\(code.count)/\(Self.length)")
-                    VStack(spacing: 14) {
-                        codeField
-                        HStack {
-                            PasteButton(payloadType: String.self) { values in
-                                guard let first = values.first else { return }
-                                Task { @MainActor in
-                                    code = Self.clean(first)
-                                }
-                            }
-                            .buttonBorderShape(.capsule)
-                            .labelStyle(.titleAndIcon)
-                            .controlSize(.small)
-                            .tint(Theme.brand)
-                            Spacer(minLength: 8)
-                            if !code.isEmpty {
-                                Button("Smazat", systemImage: "delete.left") {
-                                    code = ""
-                                    focus = true
-                                }
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.5))
-                            }
+                VStack(spacing: 18) {
+                    codeField
+                        .modifier(Shake(amount: CGFloat(shakes)))
+                        .animation(.linear(duration: 0.4), value: shakes)
+                    progress
+                }
+                .padding(.horizontal, 2)
+
+                if let failure {
+                    OnlineNotice(text: failure)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
+                HStack(spacing: 10) {
+                    PasteButton(payloadType: String.self) { values in
+                        guard let first = values.first else { return }
+                        Task { @MainActor in
+                            code = Self.clean(first)
                         }
                     }
-                    .padding(16)
-                    .modifier(LobbyPanel(highlight: complete))
-                }
+                    .buttonBorderShape(.capsule)
+                    .labelStyle(.titleAndIcon)
+                    .tint(Color(white: 0.16))
+                    .foregroundStyle(.white)
 
-                if let notice = session.notice, !notice.isEmpty {
-                    OnlineNotice(text: notice)
+                    if !code.isEmpty {
+                        Button {
+                            code = ""
+                            focus = true
+                        } label: {
+                            Label("Smazat", systemImage: "delete.left")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.7))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .background(Color.white.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(OnlinePressScale())
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    }
                 }
-
-                Label("Do veřejného lobby se připojíš i rovnou ze seznamu, bez kódu.", systemImage: "globe")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .animation(.smooth(duration: 0.25), value: code.isEmpty)
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 20)
-            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity)
+            .animation(.smooth(duration: 0.3), value: failure)
         }
         .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -975,10 +985,19 @@ private struct OnlineJoinView: View {
         .onChange(of: code) { _, next in
             let cleaned = Self.clean(next)
             if cleaned != next { code = cleaned }
+            failure = nil
         }
+        .task {
+            // Blikající kurzor v aktivním políčku jako u systémového pole.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(530))
+                caretOn.toggle()
+            }
+        }
+        .sensoryFeedback(.error, trigger: shakes)
     }
 
-    /// Šest políček nad skrytým polem. Klepnutí kamkoli otevře klávesnici.
+    /// Šest políček ve dvou trojicích nad skrytým polem. Klepnutí kamkoli otevře klávesnici.
     private var codeField: some View {
         let characters = Array(code)
         return ZStack {
@@ -998,19 +1017,12 @@ private struct OnlineJoinView: View {
                 .accessibilityValue(code.map(String.init).joined(separator: " "))
 
             HStack(spacing: 8) {
-                ForEach(0..<Self.length, id: \.self) { index in
-                    let active = focus && index == min(characters.count, Self.length - 1)
-                    Text(index < characters.count ? String(characters[index]) : "")
-                        .font(.system(size: 30, weight: .black).width(.expanded))
-                        .foregroundStyle(Theme.brand)
-                        .frame(maxWidth: .infinity, minHeight: 64)
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(tileStroke(active: active, filled: index < characters.count), lineWidth: active ? 2 : 1)
-                        )
-                        .contentTransition(.numericText())
-                }
+                ForEach(0..<3, id: \.self) { index in tile(index, characters: characters) }
+                Capsule()
+                    .fill(Color.white.opacity(0.25))
+                    .frame(width: 10, height: 3)
+                    .padding(.horizontal, 2)
+                ForEach(3..<Self.length, id: \.self) { index in tile(index, characters: characters) }
             }
             .animation(.snappy(duration: 0.2), value: code)
             .contentShape(Rectangle())
@@ -1019,10 +1031,54 @@ private struct OnlineJoinView: View {
         }
     }
 
+    private func tile(_ index: Int, characters: [Character]) -> some View {
+        let filled = index < characters.count
+        let active = focus && !complete && index == characters.count
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return ZStack {
+            if filled {
+                Text(String(characters[index]))
+                    .font(.system(size: 34, weight: .black).width(.expanded))
+                    .foregroundStyle(failure != nil ? Color.red : Theme.brand)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            } else if active {
+                Capsule()
+                    .fill(Theme.brand)
+                    .frame(width: 3, height: 32)
+                    .opacity(caretOn ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.15), value: caretOn)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 78)
+        .background(tileFill(filled: filled), in: shape)
+        .overlay(shape.strokeBorder(tileStroke(active: active, filled: filled), lineWidth: active || complete ? 2 : 1))
+        .scaleEffect(active ? 1.04 : 1)
+    }
+
+    private func tileFill(filled: Bool) -> Color {
+        if failure != nil { return Color.red.opacity(0.10) }
+        if complete { return Theme.brand.opacity(0.10) }
+        return filled ? Color(white: 0.11) : Color(white: 0.085)
+    }
+
     private func tileStroke(active: Bool, filled: Bool) -> Color {
-        if complete { return Theme.brand.opacity(0.7) }
-        if active { return Theme.brand }
-        return filled ? Color.white.opacity(0.2) : Color.white.opacity(0.06)
+        if failure != nil { return Color.red.opacity(0.8) }
+        if complete || active { return Theme.brand }
+        return filled ? Color.white.opacity(0.18) : Color.white.opacity(0.06)
+    }
+
+    /// Šest teček pod kódem: kolik znaků zbývá.
+    private var progress: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<Self.length, id: \.self) { index in
+                Capsule()
+                    .fill(index < code.count ? Theme.brand : Color.white.opacity(0.12))
+                    .frame(width: index < code.count ? 18 : 8, height: 6)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: code.count)
+        .accessibilityHidden(true)
     }
 
     /// Stejná lišta jako v průvodci: Domů a hlavní akce.
@@ -1072,11 +1128,27 @@ private struct OnlineJoinView: View {
         Task {
             if let id = await session.join(code: code) {
                 onOpen(id)
+            } else {
+                failure = session.notice ?? "Kód nesedí. Zkontroluj ho a zkus to znovu."
+                shakes += 1
             }
         }
     }
 
     private static func clean(_ raw: String) -> String {
         String(raw.uppercased().filter { alphabet.contains($0) }.prefix(length))
+    }
+}
+
+/// Vodorovné zatřesení po špatném kódu.
+private struct Shake: GeometryEffect {
+    var amount: CGFloat
+    var animatableData: CGFloat {
+        get { amount }
+        set { amount = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 10 * sin(amount * .pi * 4), y: 0))
     }
 }
