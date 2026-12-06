@@ -107,7 +107,11 @@ final class OnlineSession: ObservableObject {
     }
 
     func create(_ settings: OnlineLobbySettings) async -> String? {
-        await perform {
+        if let current, current.isOpen {
+            notice = "Už máš otevřené lobby. Nejdřív ho opusť."
+            return nil
+        }
+        return await perform {
             let created = try await $0.createOnline(settings)
             apply(created)
             current = created
@@ -622,6 +626,8 @@ struct OnlineHomeView: View {
                     .accessibilityLabel("Připojit kódem")
                     .accessibilityHint("Vstup do lobby kódem")
 
+                    // Každý hráč může mít jen jedno lobby. Dokud nějaké má, nové nezaloží.
+                    let blocked = mine != nil
                     NavigationLink(value: OnlineRoute.create) {
                         HStack(spacing: 8) {
                             Text("Vytvořit")
@@ -629,13 +635,15 @@ struct OnlineHomeView: View {
                             Image(systemName: "plus")
                                 .font(.subheadline.weight(.bold))
                         }
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(blocked ? Color.white.opacity(0.35) : Color.black)
                         .frame(maxWidth: .infinity, minHeight: 56)
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(Theme.brand).interactive(), in: Capsule())
+                    .disabled(blocked)
+                    .glassEffect(blocked ? .regular : .regular.tint(Theme.brand).interactive(), in: Capsule())
                     .accessibilityLabel("Vytvořit zápas")
+                    .accessibilityHint(blocked ? "Už máš otevřené lobby. Nejdřív ho opusť." : "")
                 }
             }
         }
