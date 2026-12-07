@@ -30,7 +30,14 @@ struct HomeView: View {
                     matches: store.matches.count,
                     level: store.level
                 )
-                    .padding(.bottom, 26)
+                    .padding(.bottom, 14)
+                // Ranked hned pod hlavičkou, stejně na očích jako lokální hra.
+                HomeRankedCard(open: showRanked) {
+                    store.tapHaptic()
+                    showRanked = true
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 14)
                 VStack(spacing: 14) {
                     Button {
                         store.tapHaptic()
@@ -315,11 +322,6 @@ struct HomeView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-
-            Button { showRanked = true } label: {
-                // Po zavření rankedu se body načtou znovu.
-                HomeRankedCell(open: showRanked)
-            }
 
             HStack(spacing: 12) {
                 Button { showOnline = true } label: {
@@ -1480,32 +1482,32 @@ private struct HomeHero: View {
             VStack(spacing: 0) {
                 ZStack {
                     HomeTicks()
-                        .frame(height: 80)
-                    VStack(spacing: 6) {
+                        .frame(height: 60)
+                    VStack(spacing: 3) {
                         Text("DNES")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .kerning(1)
                             .foregroundStyle(.white.opacity(0.55))
                         Text(dateText)
-                            .font(.system(size: 22, weight: .bold).width(.expanded))
+                            .font(.system(size: 18, weight: .bold).width(.expanded))
                             .kerning(-0.6)
                             .foregroundStyle(.white)
                     }
                 }
-                .padding(.top, 8)
+                .padding(.top, 2)
 
                 ZStack {
                     HomeDots()
-                        .frame(height: 210)
+                        .frame(height: 120)
                         .mask(
-                            RadialGradient(colors: [.black, .black.opacity(0.6), .clear], center: .center, startRadius: 20, endRadius: 210)
+                            RadialGradient(colors: [.black, .black.opacity(0.6), .clear], center: .center, startRadius: 20, endRadius: 160)
                         )
-                    VStack(spacing: -6) {
+                    VStack(spacing: -4) {
                         Text("VÍTEJ")
                         Text(name.uppercased())
                     }
-                    .font(.system(size: 52, weight: .black).width(.expanded))
-                    .kerning(-2)
+                    .font(.system(size: 36, weight: .black).width(.expanded))
+                    .kerning(-1.4)
                     .lineLimit(1)
                     .minimumScaleFactor(0.4)
                     .foregroundStyle(ProfileChrome.gradient)
@@ -1516,7 +1518,7 @@ private struct HomeHero: View {
 
                 statsPanel
                     .padding(.horizontal, 20)
-                    .padding(.top, -6)
+                    .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity)
@@ -1947,54 +1949,128 @@ private struct HomeCell<Content: View>: View {
     }
 }
 
-/// Ranked na Domů: odznak ligy hráče a body do postupu. Bez účtu láká na první zápas.
-private struct HomeRankedCell: View {
+/// Ranked na Domů hned pod hlavičkou: odznak ligy, body do postupu a bilance.
+/// Klepnutí na kartu otevře přehled rankedu. Bez účtu láká na první zápas.
+private struct HomeRankedCard: View {
     var open: Bool
+    var onOpen: () -> Void
     @ObservedObject private var account = DartiqoAccount.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var standing: RankedStanding?
+    /// Lišta bodů naběhne od nuly, až se data načtou.
+    @State private var filled = false
+    /// Odznak se jemně vznáší.
+    @State private var hover = false
 
     var body: some View {
         let league = standing?.league ?? .bronze
-        HomeCell(symbol: "shield.lefthalf.filled", label: "RANKED") {
-            HStack(spacing: 14) {
-                RankedBadge(league: league, division: standing?.division ?? 3, size: 46)
-                    .frame(width: 62, height: 62)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(standing?.title ?? "Ranked")
-                            .font(.system(size: 20, weight: .heavy).width(.expanded))
-                            .kerning(-0.4)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+        let style = league.style
+        let signedIn = account.user != nil
+        VStack(spacing: 0) {
+            Button(action: onOpen) {
+                HStack(spacing: 14) {
+                    RankedBadge(league: league, division: standing?.division ?? 3, size: 50)
+                        .frame(width: 68, height: 68)
+                        .offset(y: hover ? -3 : 3)
+                        .rotation3DEffect(.degrees(hover ? 8 : -8), axis: (x: 0, y: 1, z: 0))
+                        .shadow(color: style.mid.opacity(0.45), radius: 14)
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(standing?.title ?? "Ligy od Bronzu po Legendu")
+                                .font(.system(size: standing == nil ? 17 : 22, weight: .heavy).width(.expanded))
+                                .kerning(-0.5)
+                                .foregroundStyle(standing == nil ? AnyShapeStyle(Color.white) : AnyShapeStyle(style.gradient))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                            Spacer(minLength: 6)
+                            if let standing, standing.played > 0 {
+                                record(standing)
+                            } else {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.4))
+                            }
+                        }
                         if let standing {
-                            Text(standing.promoteAt.map { "\(standing.points)/\($0)" } ?? "\(standing.points) b.")
-                                .font(.system(size: 13, weight: .bold))
-                                .monospacedDigit()
-                                .foregroundStyle(league.style.light)
+                            HStack(spacing: 10) {
+                                RankedPointsBar(league: league, points: filled ? standing.points : 0, promoteAt: standing.promoteAt, height: 7)
+                                Text(standing.promoteAt.map { "\(standing.points)/\($0)" } ?? "\(standing.points) b.")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(style.light)
+                                    .fixedSize()
+                            }
+                        } else {
+                            Text(signedIn ? "Sbírej body a postupuj" : "Zápasy se stejnými pravidly pro všechny")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(0.5))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                     }
-                    if let standing {
-                        RankedPointsBar(league: league, points: standing.points, promoteAt: standing.promoteAt, height: 6)
-                    } else {
-                        Text("Ligy od Bronzu po Legendu")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.45))
-                            .lineLimit(1)
-                    }
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(HomePressStyle())
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Otevře přehled rankedu")
         }
+        .padding(16)
+        .background {
+            // Záře v overlayi: velikost pozadí určuje jen karta, ne kruh.
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(LinearGradient(colors: [style.dark.opacity(0.7), Color(white: 0.07)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(alignment: .topLeading) {
+                    Circle()
+                        .fill(style.mid.opacity(0.35))
+                        .frame(width: 160, height: 160)
+                        .blur(radius: 50)
+                        .offset(x: -30, y: -50)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [style.mid.opacity(0.6), .white.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+        )
+        .animation(.smooth(duration: 0.4), value: standing)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) { hover = true }
+        }
+        // Po zavření rankedu se body načtou znovu.
         .task(id: "\(account.user?.id ?? 0)-\(open)") {
             guard !open else { return }
             guard let api = account.api, account.user != nil else {
                 standing = nil
+                filled = false
                 return
             }
             if let overview = try? await api.rankedOverview() {
                 standing = overview.standing
+                try? await Task.sleep(for: .milliseconds(250))
+                filled = true
             }
         }
+    }
+
+    private func record(_ standing: RankedStanding) -> some View {
+        HStack(spacing: 6) {
+            Text("\(standing.wins)V")
+                .foregroundStyle(Theme.positive)
+            Text("\(standing.losses)P")
+                .foregroundStyle(Color(red: 1, green: 0.42, blue: 0.42))
+            if standing.streak > 1 {
+                HStack(spacing: 1) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 9, weight: .bold))
+                    Text("\(standing.streak)")
+                }
+                .foregroundStyle(Theme.brand)
+            }
+        }
+        .font(.system(size: 12, weight: .heavy, design: .rounded))
+        .monospacedDigit()
     }
 }
 
