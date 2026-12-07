@@ -41,7 +41,8 @@ struct IslandPullRefresh: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            IslandBlob(drop: drop, neck: refreshing ? 0 : 1, tension: refreshing ? 0 : progress)
+            // Na prahu se kapka utrhne už při táhnutí; když prst povolí, zase se přilepí.
+            IslandBlob(drop: drop, neck: refreshing || armed ? 0 : 1, tension: refreshing ? 0 : progress)
             // Šipka i kolečko jsou ve stromu pořád: odcházející pohled by zůstal viset dole,
             // zatímco se kapka vtahuje zpět. Takhle jedou s kapkou a jen se prolnou.
             ZStack {
@@ -100,8 +101,8 @@ struct IslandBlob: View, Animatable {
             context.addFilter(.blur(radius: 9))
             context.drawLayer { layer in
                 layer.fill(Path(roundedRect: island.insetBy(dx: 4, dy: 0), cornerRadius: island.height / 2), with: .color(.black))
-                // Krk mezi ostrůvkem a kapkou: s délkou se ztenčuje, ale drží, dokud se po puštění kapka neutrhne.
-                let width = max(0, 30 - drop * 12) * neck
+                // Krk mezi ostrůvkem a kapkou: s délkou se ztenčuje a na prahu se pružně utrhne.
+                let width = max(0, 30 - drop * 14) * neck
                 if width > 0.5 {
                     layer.fill(
                         Path(roundedRect: CGRect(x: island.midX - width / 2, y: island.midY, width: width, height: center.y - island.midY),
@@ -189,8 +190,12 @@ private struct IslandRefreshModifier: ViewModifier {
     /// Práh s hysterezí: nahodí se na plném tahu, shodí až když prst povolí pod tři čtvrtiny.
     private func updateArm() {
         guard interacting, !refreshing else { return }
-        if pullProgress >= 1, !armed { armed = true }
-        else if pullProgress < 0.75, armed { armed = false }
+        // Pružina s překmitem: krk praskne, kapka se zhoupne a zakulatí.
+        if pullProgress >= 1, !armed {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.5)) { armed = true }
+        } else if pullProgress < 0.75, armed {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { armed = false }
+        }
     }
 
     private func start() {
