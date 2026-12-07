@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum RankedRoute: Hashable {
+    case search
     case room(String)
     case league(Int)
 }
@@ -70,6 +71,13 @@ struct RankedHomeView: View {
     @ViewBuilder
     private func destination(_ route: RankedRoute) -> some View {
         switch route {
+        case .search:
+            RankedSearchView(
+                session: session,
+                standing: standing,
+                onFound: open,
+                onCancel: leaveRoom
+            )
         case .room(let id):
             OnlineRoomView(
                 session: session,
@@ -109,28 +117,14 @@ struct RankedHomeView: View {
     }
 
     private func findMatch() {
-        guard let api, !searching else { return }
+        guard api != nil, !searching else { return }
         if let current {
             open(current.id)
             return
         }
-        searching = true
         store.tapHaptic(.medium)
-        Task {
-            defer { searching = false }
-            do {
-                let found = try await api.rankedQueue()
-                session.adopt(found.match)
-                open(found.match.id)
-            } catch let failure as OnlineFailure {
-                notice = failure.message
-                if let match = failure.match, match.member {
-                    open(match.id)
-                }
-            } catch {
-                notice = error.localizedDescription
-            }
-        }
+        notice = nil
+        path = [.search]
     }
 
     private func open(_ id: String) {

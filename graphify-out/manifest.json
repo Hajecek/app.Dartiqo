@@ -768,9 +768,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Home/HomeView.swift": {
-    "mtime": 1796643200.085003,
-    "seen": 1796643379.590378,
-    "ast_hash": "097fd227c5ff8a693d7f207fdfa6c1dd",
+    "mtime": 1796643600.9810605,
+    "seen": 1796643690.0808802,
+    "ast_hash": "aa621223713cbcd174d21fd7d9b347df",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/CameraScoreView.swift": {
@@ -1752,15 +1752,21 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Ranked/RankedHomeView.swift": {
-    "mtime": 1796643347.668298,
-    "seen": 1796643379.59039,
-    "ast_hash": "742cb5c320a1d5033e2a72bf93c8ec64",
+    "mtime": 1796643589.5530481,
+    "seen": 1796643690.080894,
+    "ast_hash": "3f19fc28d1cd5f6f2e76c4b1eea9c231",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Ranked/RankedResultView.swift": {
     "mtime": 1796643167.5403793,
     "seen": 1796643379.59039,
     "ast_hash": "77496a3b905156bedb9ce74fc3b15e3a",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Ranked/RankedSearchView.swift": {
+    "mtime": 1796643671.603732,
+    "seen": 1796643690.080895,
+    "ast_hash": "7918cf13a783c1b3dd5f8f6cab915d0a",
     "semantic_hash": ""
   }
 }

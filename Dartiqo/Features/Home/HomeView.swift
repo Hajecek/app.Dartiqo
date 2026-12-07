@@ -136,6 +136,10 @@ struct HomeView: View {
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
+                HomeRankedChip(open: showRanked) { showRanked = true }
+            }
+            .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     openProfile(from: .toolbar)
                 } label: {
@@ -1948,6 +1952,47 @@ private struct HomeCell<Content: View>: View {
 }
 
 /// Ranked na Domů: odznak ligy hráče a body do postupu. Bez účtu láká na první zápas.
+/// Ranked v horní liště: odznak ligy a body. Klepnutím se otevře Ranked.
+private struct HomeRankedChip: View {
+    var open: Bool
+    var action: () -> Void
+    @ObservedObject private var account = DartiqoAccount.shared
+    @State private var standing: RankedStanding?
+
+    var body: some View {
+        Button(action: action) {
+            let league = standing?.league ?? .bronze
+            HStack(spacing: 6) {
+                RankedBadge(league: league, division: standing?.division ?? 3, size: 22)
+                    .frame(width: 30, height: 32)
+                Text(standing.map { "\($0.points)" } ?? "–")
+                    .font(.system(size: 15, weight: .heavy).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 12)
+            .frame(height: 44)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .accessibilityLabel("Ranked")
+        .accessibilityValue(standing.map { "\($0.title), \($0.points) bodů" } ?? "Bez ligy")
+        .task(id: "\(account.user?.id ?? 0)-\(open)") {
+            guard !open else { return }
+            guard let api = account.api, account.user != nil else {
+                standing = nil
+                return
+            }
+            if let overview = try? await api.rankedOverview() {
+                withAnimation(.smooth) { standing = overview.standing }
+            }
+        }
+    }
+}
+
 private struct HomeRankedCell: View {
     var open: Bool
     @ObservedObject private var account = DartiqoAccount.shared
