@@ -5,7 +5,8 @@ import SwiftUI
 /// Úvod ukáže vzájemné zápasy a formu obou hráčů a odpočet hráče přesune do hry.
 struct RankedSearchView: View {
     @ObservedObject var session: OnlineSession
-    var standing: RankedStanding
+    /// Stav z ranked obrazovky. Může být ještě prázdný, proto se při otevření načte znovu.
+    var initialStanding: RankedStanding
     /// Zápas běží nebo soupeř dlouho nepotvrzuje: pokračuje se do místnosti.
     var onFound: (String) -> Void
     var onCancel: () -> Void
@@ -31,6 +32,10 @@ struct RankedSearchView: View {
     @State private var versusIn = false
     /// Nové hledání po propadlém zápase spustí průběh znovu.
     @State private var attempt = 0
+    /// Čerstvě načtený stav hráče ze serveru.
+    @State private var loadedStanding: RankedStanding?
+
+    private var standing: RankedStanding { loadedStanding ?? initialStanding }
 
     /// Na potvrzení zápasu je patnáct sekund.
     private static let acceptWindow: TimeInterval = 15
@@ -39,7 +44,7 @@ struct RankedSearchView: View {
     /// Když potvrdili oba, čeká se ještě na spuštění od hostitele.
     private static let startGrace: TimeInterval = 12
     /// Úvod zápasu s odpočtem.
-    private static let introSeconds = 5
+    private static let introSeconds = 8
 
     private enum Phase: Equatable {
         case queueing
@@ -77,6 +82,11 @@ struct RankedSearchView: View {
             .toolbar { actions }
             // Během odpočtu se už nic nevolí, lišta zmizí.
             .toolbar(phase == .starting ? Visibility.hidden : Visibility.visible, for: .bottomBar)
+            .task {
+                if let fresh = try? await account.api?.rankedOverview().standing {
+                    loadedStanding = fresh
+                }
+            }
             .task(id: attempt) { await run() }
             .modifier(feedback)
     }
@@ -397,10 +407,18 @@ struct RankedSearchView: View {
                 .fill(Color.black)
             Circle()
                 .strokeBorder(Theme.brand, lineWidth: 2)
-            Text("VS")
-                .font(.system(size: 16, weight: .black).width(.expanded))
-                .italic()
-                .foregroundStyle(Theme.brand)
+            if phase == .starting {
+                Text("\(countdown)")
+                    .font(.system(size: 24, weight: .black).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.brand)
+                    .contentTransition(.numericText(countsDown: true))
+            } else {
+                Text("VS")
+                    .font(.system(size: 16, weight: .black).width(.expanded))
+                    .italic()
+                    .foregroundStyle(Theme.brand)
+            }
         }
         .frame(width: 48, height: 48)
         .shadow(color: Theme.brand.opacity(0.45), radius: 14)
@@ -511,24 +529,20 @@ struct RankedSearchView: View {
     private var pairedStatus: some View {
         switch phase {
         case .starting:
-            HStack(spacing: 16) {
-                Text("\(countdown)")
-                    .font(.system(size: 64, weight: .black).width(.expanded))
-                    .monospacedDigit()
+            HStack(spacing: 8) {
+                Image(systemName: "timer")
                     .foregroundStyle(Theme.brand)
+                Text("Hra začíná za \(countdown) s")
+                    .foregroundStyle(.white)
                     .contentTransition(.numericText(countsDown: true))
-                    .id(countdown)
-                    .transition(.scale(scale: 1.6).combined(with: .opacity))
-                    .frame(minWidth: 70)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Hra začíná")
-                        .font(.system(size: 17, weight: .heavy))
-                        .foregroundStyle(.white)
-                    Text("501 · double out · na 3 vítězné legy")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.5))
-                }
+                Text("·").foregroundStyle(.white.opacity(0.3))
+                Text("501 · double out · na 3 legy")
+                    .foregroundStyle(.white.opacity(0.5))
             }
+            .font(.system(size: 13, weight: .semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
         case .accepted where opponentReady:
@@ -617,65 +631,167 @@ struct RankedSearchView: View {
 
     /// Vzájemné zápasy a forma obou hráčů. Do příchodu dat drží místo.
     private var versusPanel: some View {
-        VStack(spacing: 14) {
+        let mine = standing.league.style
+        let theirs = RankedLeague(tier: opponent?.tier ?? 0).style
+        return VStack(spacing: 18) {
             if let versus {
-                mutualHeader(versus.mutual)
+                headToHead(versus.mutual, mine: mine, theirs: theirs)
                 if !versus.recent.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(Array(versus.recent.enumerated()), id: \.offset) { _, game in
-                            resultChip(game)
-                        }
-                    }
+                    recentGames(versus.recent)
                 }
-                Divider().overlay(Color.white.opacity(0.08))
-                VStack(spacing: 10) {
-                    formRow("Průměr", you: versus.you.average.map { String(format: "%.1f", $0) } ?? "–",
-                            opponent: versus.opponent.average.map { String(format: "%.1f", $0) } ?? "–",
-                            better: compare(versus.you.average, versus.opponent.average))
-                    formRow("Ranked bilance", you: "\(versus.you.wins)–\(versus.you.losses)",
-                            opponent: "\(versus.opponent.wins)–\(versus.opponent.losses)",
-                            better: compare(rate(versus.you), rate(versus.opponent)))
-                    formRow("Série", you: streak(versus.you.streak), opponent: streak(versus.opponent.streak),
-                            better: compare(Double(versus.you.streak), Double(versus.opponent.streak)))
-                }
+                tape(versus, mine: mine, theirs: theirs)
             } else {
                 ProgressView()
                     .tint(.white)
-                    .frame(maxWidth: .infinity, minHeight: 120)
+                    .frame(maxWidth: .infinity, minHeight: 140)
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 18)
         .modifier(LobbyPanel())
     }
 
-    private func mutualHeader(_ mutual: RankedVersus.Mutual) -> some View {
-        VStack(spacing: 4) {
-            Text("VZÁJEMNÉ ZÁPASY")
-                .font(.system(size: 12, weight: .semibold))
-                .kerning(1.2)
-                .foregroundStyle(.white.opacity(0.45))
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .bold))
+            .kerning(1.3)
+            .foregroundStyle(.white.opacity(0.4))
+            .frame(maxWidth: .infinity)
+    }
+
+    /// Bilance vzájemných zápasů: výhry obou stran v barvách jejich lig a pruh převahy.
+    private func headToHead(_ mutual: RankedVersus.Mutual, mine: RankedLeagueStyle, theirs: RankedLeagueStyle) -> some View {
+        VStack(spacing: 10) {
+            sectionLabel("VZÁJEMNÉ ZÁPASY")
             if mutual.played == 0 {
-                Text("První vzájemný zápas")
-                    .font(.system(size: 20, weight: .heavy).width(.expanded))
-                    .foregroundStyle(.white)
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 14) {
-                    Text("\(mutual.wins)")
-                        .foregroundStyle(mutual.wins >= mutual.losses ? Theme.positive : .white)
-                    Text(":")
-                        .foregroundStyle(.white.opacity(0.3))
-                    Text("\(mutual.losses)")
-                        .foregroundStyle(mutual.losses > mutual.wins ? .red : .white)
+                VStack(spacing: 4) {
+                    Text("První vzájemný zápas")
+                        .font(.system(size: 19, weight: .heavy).width(.expanded))
+                        .foregroundStyle(.white)
+                    Text("Kdo dnes vyhraje, povede vzájemnou bilanci.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.5))
                 }
-                .font(.system(size: 40, weight: .black).width(.expanded))
-                .monospacedDigit()
-                Text(mutual.draws > 0 ? "\(mutual.played) zápasů · \(mutual.draws) remíz" : "\(mutual.played) \(mutual.played == 1 ? "zápas" : mutual.played < 5 ? "zápasy" : "zápasů")")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.45))
+                .multilineTextAlignment(.center)
+            } else {
+                HStack(alignment: .center) {
+                    scoreColumn(mutual.wins, label: "TY", style: mine, leading: mutual.wins >= mutual.losses)
+                    Spacer()
+                    VStack(spacing: 1) {
+                        Text("\(mutual.played)")
+                            .font(.system(size: 17, weight: .heavy).width(.expanded))
+                            .foregroundStyle(.white)
+                        Text(mutual.draws > 0 ? "\(matchWord(mutual.played)) · \(mutual.draws) R" : matchWord(mutual.played))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Color.white.opacity(0.06), in: Capsule())
+                    Spacer()
+                    scoreColumn(mutual.losses, label: "SOUPEŘ", style: theirs, leading: mutual.losses >= mutual.wins)
+                }
+                dominanceBar(left: mutual.wins, draws: mutual.draws, right: mutual.losses, mine: mine, theirs: theirs)
+                Text(leaderText(mutual))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(mutual.wins > mutual.losses ? Theme.brand : .white.opacity(0.6))
             }
         }
-        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+
+    private func scoreColumn(_ value: Int, label: String, style: RankedLeagueStyle, leading: Bool) -> some View {
+        VStack(spacing: 0) {
+            Text("\(value)")
+                .font(.system(size: 44, weight: .black).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(leading ? AnyShapeStyle(LinearGradient(colors: [style.light, style.mid], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Color.white.opacity(0.4)))
+            Text(label)
+                .font(.system(size: 10, weight: .black).width(.expanded))
+                .kerning(1)
+                .foregroundStyle(.white.opacity(0.4))
+        }
+        .frame(minWidth: 72)
+    }
+
+    private func dominanceBar(left: Int, draws: Int, right: Int, mine: RankedLeagueStyle, theirs: RankedLeagueStyle) -> some View {
+        let total = max(1, left + draws + right)
+        return GeometryReader { proxy in
+            let gaps = CGFloat([left, draws, right].filter { $0 > 0 }.count - 1) * 3
+            let width = max(0, proxy.size.width - max(0, gaps))
+            HStack(spacing: 3) {
+                if left > 0 {
+                    Capsule().fill(LinearGradient(colors: [mine.light, mine.mid], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: width * CGFloat(left) / CGFloat(total))
+                }
+                if draws > 0 {
+                    Capsule().fill(Color.white.opacity(0.25))
+                        .frame(width: width * CGFloat(draws) / CGFloat(total))
+                }
+                if right > 0 {
+                    Capsule().fill(LinearGradient(colors: [theirs.mid, theirs.light], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: width * CGFloat(right) / CGFloat(total))
+                }
+            }
+        }
+        .frame(height: 8)
+    }
+
+    private func leaderText(_ mutual: RankedVersus.Mutual) -> String {
+        if mutual.wins > mutual.losses { return "Vedeš \(mutual.wins):\(mutual.losses)" }
+        if mutual.losses > mutual.wins { return "Soupeř vede \(mutual.losses):\(mutual.wins). Čas to otočit." }
+        return "Vyrovnaná bilance \(mutual.wins):\(mutual.losses)"
+    }
+
+    private func matchWord(_ count: Int) -> String {
+        count == 1 ? "zápas" : (2...4).contains(count) ? "zápasy" : "zápasů"
+    }
+
+    /// Poslední vzájemné zápasy od nejnovějšího: výsledek, kdy a průměry obou.
+    private func recentGames(_ games: [RankedVersus.Game]) -> some View {
+        VStack(spacing: 6) {
+            sectionLabel("POSLEDNÍ ZÁPASY")
+                .padding(.bottom, 2)
+            ForEach(Array(games.sorted { $0.playedAt > $1.playedAt }.prefix(3).enumerated()), id: \.offset) { _, game in
+                recentRow(game)
+            }
+        }
+    }
+
+    private func recentRow(_ game: RankedVersus.Game) -> some View {
+        let mineBetter = (game.myAverage ?? 0) >= (game.theirAverage ?? 0)
+        return HStack(spacing: 10) {
+            resultChip(game)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(playedText(game.playedAt))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(game.ranked ? "Ranked" : "Online")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(game.ranked ? Theme.brand : .white.opacity(0.4))
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Text(game.myAverage.map { String(format: "%.1f", $0) } ?? "–")
+                    .foregroundStyle(mineBetter ? .white : .white.opacity(0.45))
+                Text(":").foregroundStyle(.white.opacity(0.25))
+                Text(game.theirAverage.map { String(format: "%.1f", $0) } ?? "–")
+                    .foregroundStyle(mineBetter ? .white.opacity(0.45) : .white)
+            }
+            .font(.system(size: 14, weight: .heavy).width(.expanded))
+            .monospacedDigit()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func playedText(_ iso: String) -> String {
+        guard let date = ISO8601DateFormatter().date(from: iso) else { return "Dříve" }
+        if Calendar.current.isDateInToday(date) { return "Dnes" }
+        if Calendar.current.isDateInYesterday(date) { return "Včera" }
+        return date.formatted(.relative(presentation: .named).locale(Locale(identifier: "cs_CZ")))
     }
 
     private func resultChip(_ game: RankedVersus.Game) -> some View {
@@ -684,30 +800,71 @@ struct RankedSearchView: View {
         return Text(won ? "V" : lost ? "P" : "R")
             .font(.system(size: 13, weight: .black))
             .foregroundStyle(won ? .black : .white)
-            .frame(width: 26, height: 26)
-            .background(won ? Theme.positive : lost ? Color.red.opacity(0.8) : Color.white.opacity(0.2), in: Circle())
+            .frame(width: 28, height: 28)
+            .background(won ? Theme.positive : lost ? Color.red.opacity(0.8) : Color.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .accessibilityLabel(won ? "Výhra" : lost ? "Prohra" : "Remíza")
     }
 
-    /// Řádek srovnání: tvoje hodnota vlevo, soupeřova vpravo, lepší je zvýrazněná.
-    private func formRow(_ label: String, you: String, opponent: String, better: ComparisonResult) -> some View {
-        HStack {
-            Text(you)
-                .foregroundStyle(better == .orderedDescending ? Theme.brand : .white)
-                .frame(width: 80, alignment: .leading)
-            Spacer()
-            Text(label)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
-            Spacer()
-            Text(opponent)
-                .foregroundStyle(better == .orderedAscending ? Theme.brand : .white)
-                .frame(width: 80, alignment: .trailing)
+    /// Srovnání formy: hodnoty obou a oboustranný pruh, delší má lepší hráč.
+    private func tape(_ versus: RankedVersus, mine: RankedLeagueStyle, theirs: RankedLeagueStyle) -> some View {
+        VStack(spacing: 12) {
+            sectionLabel("FORMA")
+            tapeRow("Průměr",
+                    left: versus.you.average.map { String(format: "%.1f", $0) } ?? "–",
+                    right: versus.opponent.average.map { String(format: "%.1f", $0) } ?? "–",
+                    values: (versus.you.average, versus.opponent.average), mine: mine, theirs: theirs)
+            tapeRow("Výhry",
+                    left: rate(versus.you).map { "\(Int(($0 * 100).rounded())) %" } ?? "–",
+                    right: rate(versus.opponent).map { "\(Int(($0 * 100).rounded())) %" } ?? "–",
+                    values: (rate(versus.you), rate(versus.opponent)), mine: mine, theirs: theirs)
+            tapeRow("Série",
+                    left: streak(versus.you.streak),
+                    right: streak(versus.opponent.streak),
+                    values: (Double(max(0, versus.you.streak)), Double(max(0, versus.opponent.streak))), mine: mine, theirs: theirs)
         }
-        .font(.system(size: 17, weight: .heavy).width(.expanded))
-        .monospacedDigit()
+    }
+
+    private func tapeRow(_ label: String, left: String, right: String, values: (Double?, Double?), mine: RankedLeagueStyle, theirs: RankedLeagueStyle) -> some View {
+        let better = compare(values.0, values.1)
+        let top = max(values.0 ?? 0, values.1 ?? 0)
+        let leftShare = top > 0 ? CGFloat((values.0 ?? 0) / top) : 0
+        let rightShare = top > 0 ? CGFloat((values.1 ?? 0) / top) : 0
+        return VStack(spacing: 6) {
+            HStack {
+                Text(left)
+                    .foregroundStyle(better == .orderedAscending ? .white.opacity(0.5) : .white)
+                    .frame(width: 90, alignment: .leading)
+                Spacer()
+                Text(label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.45))
+                Spacer()
+                Text(right)
+                    .foregroundStyle(better == .orderedDescending ? .white.opacity(0.5) : .white)
+                    .frame(width: 90, alignment: .trailing)
+            }
+            .font(.system(size: 16, weight: .heavy).width(.expanded))
+            .monospacedDigit()
+            HStack(spacing: 4) {
+                halfBar(share: leftShare, colors: [mine.mid, mine.light], alignment: .trailing, dim: better == .orderedAscending)
+                halfBar(share: rightShare, colors: [theirs.light, theirs.mid], alignment: .leading, dim: better == .orderedDescending)
+            }
+            .frame(height: 5)
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label): ty \(you), soupeř \(opponent)")
+        .accessibilityLabel("\(label): ty \(left), soupeř \(right)")
+    }
+
+    private func halfBar(share: CGFloat, colors: [Color], alignment: Alignment, dim: Bool) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: alignment) {
+                Capsule().fill(Color.white.opacity(0.06))
+                Capsule()
+                    .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                    .frame(width: proxy.size.width * min(1, max(0, share)))
+                    .opacity(dim ? 0.45 : 1)
+            }
+        }
     }
 
     private func compare(_ mine: Double?, _ theirs: Double?) -> ComparisonResult {

@@ -69,9 +69,10 @@ struct RankedHomeView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .task(id: path.isEmpty) {
-            guard path.isEmpty else { return }
-            await load()
+        .task { await load() }
+        .onChange(of: path.isEmpty) { _, empty in
+            // Samostatná úloha: přechod na hledání ji nezruší, takže body se vždy načtou.
+            if empty { Task { await load() } }
         }
         .sheet(isPresented: $showRules) {
             RankedRulesSheet(rules: overview?.rules)
@@ -90,7 +91,7 @@ struct RankedHomeView: View {
         case .search:
             RankedSearchView(
                 session: session,
-                standing: standing,
+                initialStanding: standing,
                 onFound: open,
                 onCancel: leaveRoom,
                 onHome: {
