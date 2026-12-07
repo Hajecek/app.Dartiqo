@@ -10,6 +10,8 @@ struct OnlineRoomView: View {
     /// Zrušení lobby nebo zápasu zavře online a vrátí na Domů.
     var onCancel: () -> Void
     var onEdit: () -> Void
+    /// Ranked: soupeř zápas opustil a výhra je hráčova. Místo obecné obrazovky ukáže ranked výsledek.
+    var onRankedWin: (() -> Void)? = nil
     @State private var copied = false
     @State private var confirmLeave = false
     /// Jakmile zápas jednou běžel, opuštění ukáže vzdání, ne zrušené lobby.
@@ -25,6 +27,10 @@ struct OnlineRoomView: View {
                 switch match.status {
                 case "live", "finished":
                     OnlineLiveMatch(session: session, match: match, onLeave: onLeave, onCancel: onCancel)
+                case "abandoned" where match.isRanked && onRankedWin != nil && match.winner != nil && match.winner == match.yourSlot:
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .task { onRankedWin?() }
                 case "abandoned":
                     closed(match, forfeited: sawLive)
                         .task {

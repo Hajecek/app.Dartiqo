@@ -6,6 +6,8 @@ struct RankedResultView: View {
     var change: RankedChange
     /// Prohra odchodem ze zápasu.
     var forfeit = false
+    /// Soupeř zápas opustil a výhra připadla hráči.
+    var opponentLeft = false
     var onClose: () -> Void
 
     private var moved: Bool { change.event == .promoted || change.event == .relegated }
@@ -22,7 +24,7 @@ struct RankedResultView: View {
             .ignoresSafeArea()
             VStack(spacing: 22) {
                 Spacer(minLength: 20)
-                Text(change.won ? "VÝHRA V RANKEDU" : forfeit ? "PROHRA ODCHODEM ZE ZÁPASU" : "PROHRA V RANKEDU")
+                Text(change.won ? (opponentLeft ? "VÝHRA · SOUPEŘ ODEŠEL" : "VÝHRA V RANKEDU") : forfeit ? "PROHRA ODCHODEM ZE ZÁPASU" : "PROHRA V RANKEDU")
                     .font(.system(size: 13, weight: .semibold))
                     .kerning(1.4)
                     .foregroundStyle(change.won ? Theme.brand : forfeit ? .red : .white.opacity(0.5))
@@ -90,7 +92,8 @@ struct RankedResultView: View {
     }
 
     private var detail: String {
-        let reason = forfeit ? "Odešel jsi ze zápasu, soupeř dostal výhru. " : ""
+        let reason = forfeit ? "Odešel jsi ze zápasu, soupeř dostal výhru. "
+            : opponentLeft ? "Soupeř odešel ze zápasu, výhra je tvoje. " : ""
         return reason + outcome
     }
 
