@@ -188,7 +188,7 @@ struct RankedSearchView: View {
         versus = nil
         versusFailed = false
         cancelling = false
-        let id: String
+        var id: String
         do {
             let found = try await api.rankedQueue()
             session.adopt(found.match)
@@ -250,7 +250,15 @@ struct RankedSearchView: View {
                 phase = .searching
             }
             try? await Task.sleep(for: .milliseconds(paired ? 700 : 2000))
-            await session.pull(id)
+            if paired || Task.isCancelled || cancelling {
+                await session.pull(id)
+            } else if let next = try? await api.rankedQueue().match {
+                // Během čekání se fronta volá znovu: server rozšíří okruh lig a spojí nás s jiným čekajícím.
+                session.adopt(next)
+                id = next.id
+            } else {
+                await session.pull(id)
+            }
         }
     }
 
@@ -344,12 +352,15 @@ struct RankedSearchView: View {
                     .kerning(1.2)
                     .foregroundStyle(.white.opacity(0.45))
                 TimelineView(.periodic(from: started, by: 1)) { context in
-                    Text(elapsed(at: context.date))
-                        .font(.system(size: 64, weight: .black).width(.expanded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .contentTransition(.numericText(countsDown: false))
-                        .animation(.smooth, value: elapsed(at: context.date))
+                    VStack(spacing: 12) {
+                        Text(elapsed(at: context.date))
+                            .font(.system(size: 64, weight: .black).width(.expanded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .contentTransition(.numericText(countsDown: false))
+                            .animation(.smooth, value: elapsed(at: context.date))
+                        searchScope(stage: scopeStage(at: context.date))
+                    }
                 }
                 Text("501 · double out · na 3 vítězné legy")
                     .font(.system(size: 14))
@@ -357,6 +368,41 @@ struct RankedSearchView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Okruh hledání se s čekáním rozšiřuje stejně jako na serveru (RankedLeagues::SEARCH_STEPS).
+    private static let scopeSteps: [TimeInterval] = [20, 45]
+
+    private func scopeStage(at date: Date) -> Int {
+        let waited = date.timeIntervalSince(started)
+        return Self.scopeSteps.filter { waited >= $0 }.count
+    }
+
+    private func searchScope(stage: Int) -> some View {
+        let text: String
+        switch stage {
+        case 0: text = "Hledám v lize \(standing.league.name)"
+        case 1: text = "Hledám i o ligu výš a níž"
+        default: text = "Hledám ve všech ligách"
+        }
+        return HStack(spacing: 8) {
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { index in
+                    Capsule()
+                        .fill(index <= stage ? standing.league.style.light : Color.white.opacity(0.15))
+                        .frame(width: index <= stage ? 14 : 6, height: 6)
+                }
+            }
+            Text(text)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.75))
+                .contentTransition(.opacity)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.white.opacity(0.06), in: Capsule())
+        .animation(.spring(duration: 0.5, bounce: 0.3), value: stage)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Nalezený soupeř
