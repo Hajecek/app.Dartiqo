@@ -17,7 +17,6 @@ struct RankedHomeView: View {
     @State private var overview: RankedOverview?
     @State private var board: RankedLeaderboard?
     @State private var screenWidth: CGFloat = 390
-    @State private var current: OnlineMatch?
     @State private var notice: String?
     @State private var playedMatch: String?
     @State private var result: RankedResult?
@@ -107,10 +106,7 @@ struct RankedHomeView: View {
         guard let api else { return }
         do {
             async let fetched = api.rankedOverview()
-            async let open = api.currentOnline()
             let next = try await fetched
-            let match = try? await open
-            current = (match?.isRanked == true && match?.isOpen == true) ? match : nil
             let leaderboard = try? await api.rankedLeaderboard(tier: next.standing.tier)
             withAnimation(.smooth) {
                 overview = next
@@ -130,12 +126,9 @@ struct RankedHomeView: View {
         result = RankedResult(id: entry.id, change: entry.change)
     }
 
+    /// Vždy přes obrazovku hledání. Rozehraný ranked zápas si fronta najde sama a pošle hráče rovnou do něj.
     private func findMatch() {
         guard api != nil else { return }
-        if let current {
-            open(current.id)
-            return
-        }
         store.tapHaptic(.medium)
         notice = nil
         path = [.search]
@@ -434,7 +427,7 @@ struct RankedHomeView: View {
     private var searchButton: some View {
         Button(action: findMatch) {
             // Ikona je součástí textu: lišta z tlačítka s obrázkem a textem nechá jen obrázek.
-            Text("\(Image(systemName: current == nil ? "bolt.fill" : "play.fill"))  \(playTitle)")
+            Text("\(Image(systemName: "bolt.fill"))  Hledat soupeře")
                 .font(.headline)
                 .lineLimit(1)
                 // Lišta položku sama neroztáhne, šířka se proto bere z obrazovky.
@@ -477,11 +470,6 @@ struct RankedHomeView: View {
                     .padding(30)
             }
         }
-    }
-
-    private var playTitle: String {
-        guard let current else { return "Hledat soupeře" }
-        return current.isLive ? "Pokračovat" : "Do lobby"
     }
 
     private func matchWord(_ count: Int) -> String {

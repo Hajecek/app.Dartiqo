@@ -12,6 +12,8 @@ struct RankedSearchView: View {
     @ObservedObject private var account = DartiqoAccount.shared
     @State private var phase: Phase = .queueing
     @State private var started = Date()
+    /// Čas se po nalezení soupeře zastaví.
+    @State private var foundAt: Date?
     @State private var notice: String?
     @State private var cancelling = false
 
@@ -27,11 +29,20 @@ struct RankedSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 20)
+            Text(headline)
+                .font(.system(size: 26, weight: .heavy).width(.expanded))
+                .kerning(-0.4)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .contentTransition(.opacity)
+                .padding(.top, 24)
+            Spacer(minLength: 8)
             radar
-            Spacer(minLength: 28)
+            Spacer(minLength: 8)
             status
             Spacer(minLength: 20)
+            pointsCard
+                .padding(.bottom, 16)
             cancelButton
         }
         .padding(.horizontal, 24)
@@ -86,6 +97,7 @@ struct RankedSearchView: View {
             if match.players.count == 2 {
                 if pairedAt == nil {
                     pairedAt = .now
+                    foundAt = .now
                     withAnimation(.smooth) { phase = .found }
                 }
                 if match.you?.ready != true {
@@ -102,6 +114,7 @@ struct RankedSearchView: View {
             } else if pairedAt != nil {
                 // Soupeř odešel dřív, než zápas začal.
                 pairedAt = nil
+                foundAt = nil
                 withAnimation(.smooth) { phase = .searching }
             }
             try? await Task.sleep(for: .seconds(pairedAt == nil ? 2 : 1))
@@ -139,45 +152,81 @@ struct RankedSearchView: View {
                 }
             }
         }
-        .frame(height: 280)
+        .frame(height: 250)
         .frame(maxWidth: .infinity)
         .animation(.spring(duration: 0.5, bounce: 0.25), value: phase)
     }
 
+    /// Pod odznakem velký čas hledání, po nalezení soupeř.
     private var status: some View {
-        VStack(spacing: 10) {
-            Text(headline)
-                .font(.system(size: 26, weight: .heavy).width(.expanded))
-                .kerning(-0.4)
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .contentTransition(.opacity)
+        VStack(spacing: 8) {
             if let notice {
                 Text(notice)
                     .font(.system(size: 15))
                     .foregroundStyle(.red.opacity(0.9))
                     .multilineTextAlignment(.center)
             } else if phase == .found, let opponent {
-                Text("\(opponent.name) · \(RankedLeague(tier: opponent.tier ?? 0).name)")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                Text("Zápas se spouští…")
+                Text(opponent.name)
+                    .font(.system(size: 24, weight: .heavy).width(.expanded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text("\(RankedLeague(tier: opponent.tier ?? 0).name) · zápas se spouští…")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+                Text("Nalezen za \(elapsed(at: foundAt ?? .now))")
                     .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.4))
             } else {
-                Text("\(standing.title) · \(standing.points) bodů")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(standing.league.style.light)
+                Text("ČAS HLEDÁNÍ")
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.45))
                 TimelineView(.periodic(from: started, by: 1)) { context in
-                    Text("Čekáš \(elapsed(at: context.date)) · 501, double out, na 3 legy")
-                        .font(.system(size: 14))
+                    Text(elapsed(at: context.date))
+                        .font(.system(size: 64, weight: .black).width(.expanded))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText(countsDown: false))
+                        .animation(.smooth, value: elapsed(at: context.date))
                 }
+                Text("501 · double out · na 3 vítězné legy")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.4))
             }
         }
         .frame(maxWidth: .infinity)
         .animation(.smooth, value: phase)
+    }
+
+    /// Tvoje liga a body. O ty se v zápase hraje.
+    private var pointsCard: some View {
+        let league = standing.league
+        return HStack(spacing: 14) {
+            RankedBadge(league: league, division: standing.division, size: 40)
+                .frame(width: 54, height: 56)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(standing.title)
+                        .font(.system(size: 17, weight: .heavy).width(.expanded))
+                        .foregroundStyle(league.style.gradient)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("\(standing.points)")
+                        .font(.system(size: 28, weight: .black).width(.expanded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                    Text(standing.promoteAt.map { "/ \($0) b." } ?? "bodů")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                RankedPointsBar(league: league, points: standing.points, promoteAt: standing.promoteAt, height: 8)
+            }
+        }
+        .padding(16)
+        .modifier(LobbyPanel())
+        .accessibilityElement(children: .combine)
     }
 
     private var headline: String {
