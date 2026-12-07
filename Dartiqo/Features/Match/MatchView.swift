@@ -175,7 +175,7 @@ struct MatchView: View {
                 link.notice = nil
             }
             .alert("Opustit zápas?", isPresented: $showOnlineLeave) {
-                Button("Opustit zápas", role: .destructive) {
+                Button(link.isRanked ? "Odejít a prohrát" : "Opustit zápas", role: .destructive) {
                     Task {
                         if await link.abandon() {
                             await DartiqoAccount.shared.refreshMatchCompletion(into: store)
@@ -184,7 +184,11 @@ struct MatchView: View {
                     }
                 }
                 Button("Zůstat", role: .cancel) {}
-            } message: { Text("Zápas skončí a soupeř uvidí, že jsi odešel. Počítá se do % dokončených zápasů.") }
+            } message: {
+                Text(link.isRanked
+                     ? "Zápas se ti započítá jako prohra a přijdeš o body v rankedu. Soupeř dostane výhru."
+                     : "Zápas skončí a soupeř uvidí, že jsi odešel. Počítá se do % dokončených zápasů.")
+            }
     }
     /// Šipky soupeře se ukážou stejně jako kolo bota. Během pauzy po kole nebo ceremonie počkají.
     private func applyRemote() {

@@ -18,6 +18,8 @@ final class OnlineMatchLink: ObservableObject {
     let isOnline: Bool
     /// Kariérní zápas: šipky drží kariérní server, soupeř je AI. Nic se neukládá do Moje hry ani do statistik Dartiqo.
     var isCareer: Bool { career != nil }
+    /// Ranked zápas: odchod se počítá jako prohra a bere body.
+    var isRanked: Bool { session?.match?.isRanked == true }
     /// Název nahoře v zápase (kariéra: kolo turnaje).
     private(set) var title: String?
     let yourSlot: Int

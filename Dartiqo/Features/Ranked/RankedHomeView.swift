@@ -92,7 +92,7 @@ struct RankedHomeView: View {
                 session: session,
                 matchID: id,
                 onLeave: leaveRoom,
-                onCancel: leaveRoom,
+                onCancel: leaveRanked,
                 onEdit: {}
             )
         case .league(let tier):
@@ -142,6 +142,12 @@ struct RankedHomeView: View {
     private func leaveRoom() {
         session.returnToHall()
         path = []
+    }
+
+    /// Opuštěný ranked zápas (prohra, body pryč) nebo zrušené lobby zavře celý ranked a vrátí Domů.
+    private func leaveRanked() {
+        session.returnToHall()
+        dismiss()
     }
 
     // MARK: Obrazovky
