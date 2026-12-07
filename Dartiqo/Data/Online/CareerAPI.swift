@@ -289,6 +289,7 @@ struct CareerState: Decodable {
         var fieldSize: Int?
         var isSimulated: Bool
         var inDays: Int?
+        var defending: CareerDefending?
     }
     struct Opponent: Decodable, Hashable {
         var id: Int

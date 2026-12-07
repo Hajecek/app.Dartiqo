@@ -75,6 +75,17 @@ struct CareerRankingPage: Decodable {
     var rows: [Row]
 }
 
+// MARK: Obhajoba prize money
+
+/// Prize money z ročníku turnaje před dvěma lety, kterou hráč uživatele obhajuje:
+/// se startem turnaje se odečte z PDC Order of Merit.
+struct CareerDefending: Decodable, Hashable {
+    var amount: Double
+    var result: String?
+    var season: Int
+    var tournamentId: Int
+}
+
 // MARK: Kalendář
 
 struct CareerCalendarItem: Decodable, Identifiable, Hashable {
@@ -89,6 +100,7 @@ struct CareerCalendarItem: Decodable, Identifiable, Hashable {
     var entryRequirement: String?
     var isSimulated: Bool
     var inDays: Int?
+    var defending: CareerDefending?
     var category: String?
     var entry: String?
     var registration: String?
@@ -128,6 +140,7 @@ struct CareerTournamentDetail: Decodable {
         var rankingSystems: [String]?
         var winner: CareerPlayerRef?
         var userEntry: String?
+        var defending: CareerDefending?
     }
     struct Reference: Decodable {
         var dateStatus: String?

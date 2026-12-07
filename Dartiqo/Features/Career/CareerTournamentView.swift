@@ -108,8 +108,36 @@ struct CareerTournamentView: View {
                 stat(shortFormat(d), "formát")
             }
             .padding(.top, 4)
+            if let def = t.defending { defendingCard(def, done: t.status == "completed") }
         }
         .padding(.top, 4)
+    }
+
+    /// Kolik prize money hráč u turnaje obhajuje (ročník před dvěma lety odpadne z žebříčku).
+    private func defendingCard(_ def: CareerDefending, done: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "shield.lefthalf.filled")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.orange)
+                .frame(width: 40, height: 40)
+                .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: (done ? "Obhajoval jsi " : "Obhajuješ ") + CareerText.money(def.amount))
+                    .font(.headline.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                Text(verbatim: CareerText.defendingSource(def) + (done
+                    ? " · peníze z ročníku \(def.season) odpadly ze žebříčku"
+                    : " · se startem turnaje se odečtou z Order of Merit"))
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private func stat(_ value: String, _ title: String) -> some View {

@@ -253,6 +253,16 @@ extension CareerText {
         ][type] ?? type.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
+    /// „Obhajuješ £20 tis.“ – prize money z ročníku před dvěma lety.
+    static func defending(_ d: CareerDefending, done: Bool = false) -> String {
+        (done ? "Obhajoval jsi " : "Obhajuješ ") + compactMoney(d.amount)
+    }
+
+    /// „Finále 2026“ – za co peníze hráč získal.
+    static func defendingSource(_ d: CareerDefending) -> String {
+        [d.result.map { result($0) }, String(d.season)].compactMap { $0 }.joined(separator: " ")
+    }
+
     static func compactMoney(_ value: Double) -> String {
         let a = abs(value)
         let sign = value < 0 ? "−" : ""
