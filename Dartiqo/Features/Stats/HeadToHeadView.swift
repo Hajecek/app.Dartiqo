@@ -868,6 +868,8 @@ struct HeadToHeadStandingView: View {
         let theirs = series.side(me: me, mine: false)
         let percent: (Double?) -> String = { $0.map { "\(Int($0.rounded())) %" } ?? "—" }
         var rows: [(String, String, String, Double, Double)] = []
+        /// Řádky, kde vede ten s menším číslem.
+        var lowerIsBetter: Set<String> = []
         if mine.average != nil || theirs.average != nil {
             rows.append(("Průměr", decimal(mine.average), decimal(theirs.average), mine.average ?? 0, theirs.average ?? 0))
         }
@@ -909,6 +911,7 @@ struct HeadToHeadStandingView: View {
         }
         if mine.darts > 0 || theirs.darts > 0 {
             rows.append(("Šipky", "\(mine.darts)", "\(theirs.darts)", Double(mine.darts), Double(theirs.darts)))
+            lowerIsBetter.insert("Šipky")
         }
 
         return OverviewSection(title: "Výkon", symbol: "chart.bar.fill") {
@@ -935,7 +938,7 @@ struct HeadToHeadStandingView: View {
                     .padding(.top, 16)
                     .padding(.bottom, 6)
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        duelRow(row.0, row.1, row.2, row.3, row.4)
+                        duelRow(row.0, row.1, row.2, row.3, row.4, lowerIsBetter: lowerIsBetter.contains(row.0))
                     }
                 }
                 .padding(.bottom, 8)
@@ -944,10 +947,11 @@ struct HeadToHeadStandingView: View {
     }
 
     /// Ty | metrika | soupeř, pod tím pruh rozdělený uprostřed.
-    private func duelRow(_ title: String, _ mine: String, _ theirs: String, _ mineValue: Double, _ theirValue: Double) -> some View {
+    /// U `lowerIsBetter` (šipky) vede ten, kdo má méně. Délka pruhu dál ukazuje skutečné číslo.
+    private func duelRow(_ title: String, _ mine: String, _ theirs: String, _ mineValue: Double, _ theirValue: Double, lowerIsBetter: Bool = false) -> some View {
         let ceiling = max(mineValue, theirValue, 1)
-        let mineLead = mineValue > theirValue
-        let theirLead = theirValue > mineValue
+        let mineLead = lowerIsBetter ? mineValue < theirValue : mineValue > theirValue
+        let theirLead = lowerIsBetter ? theirValue < mineValue : theirValue > mineValue
         return VStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(mine)
