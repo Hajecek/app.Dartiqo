@@ -10,7 +10,9 @@ struct RankedSearchView: View {
     var onFound: (String) -> Void
     var onCancel: () -> Void
 
+    @EnvironmentObject private var store: AppStore
     @ObservedObject private var account = DartiqoAccount.shared
+    @State private var screenWidth: CGFloat = 390
     @State private var phase: Phase = .queueing
     @State private var started = Date()
     /// Čas hledání se po nalezení soupeře zastaví.
@@ -66,9 +68,12 @@ struct RankedSearchView: View {
                 status
             }
             Spacer(minLength: 20)
-            pointsCard
-                .padding(.bottom, 16)
-            actions
+            // Body obou hráčů ukazuje karta zápasu, pod ní už by se opakovaly.
+            if !paired {
+                pointsCard
+                    .padding(.bottom, 8)
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 12)
@@ -83,8 +88,12 @@ struct RankedSearchView: View {
             }
         }
         .animation(.spring(duration: 0.5, bounce: 0.2), value: phase)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .navigationBarBackButtonHidden()
         .toolbar(.hidden, for: .navigationBar)
+        .toolbar { actions }
+        // Během odpočtu se už nic nevolí, lišta zmizí.
+        .toolbar(phase == .starting ? .hidden : .visible, for: .bottomBar)
         .task { await run() }
         .sensoryFeedback(.success, trigger: phase) { _, now in now == .found }
         .sensoryFeedback(.impact(weight: .heavy), trigger: countdown) { _, _ in phase == .starting }
@@ -244,52 +253,83 @@ struct RankedSearchView: View {
 
     // MARK: Nalezený soupeř
 
-    /// Oba hráči proti sobě: odznak, jméno, liga a jestli už zápas potvrdili.
+    /// Oba hráči proti sobě: fotka s odznakem, jméno, liga s úrovní, body a jestli už zápas potvrdili.
     private func matchCard(_ opponent: OnlinePlayer) -> some View {
-        let opponentLeague = RankedLeague(tier: opponent.tier ?? 0)
         let me = session.match?.you
+        let opponentLeague = RankedLeague(tier: opponent.tier ?? 0)
         return HStack(alignment: .top, spacing: 0) {
             playerColumn(
+                name: me?.name ?? "Ty",
+                photo: store.profile?.photoJPEG ?? me.flatMap { session.photo($0.photo) },
                 league: standing.league,
                 division: standing.division,
-                name: me?.name ?? "Ty",
-                detail: standing.title,
+                points: standing.points,
                 ready: me?.ready == true || phase == .starting,
                 you: true
             )
             Text("VS")
-                .font(.system(size: 24, weight: .black).width(.expanded))
-                .foregroundStyle(.white.opacity(0.35))
-                .frame(width: 56)
-                .padding(.top, 44)
+                .font(.system(size: 22, weight: .black).width(.expanded))
+                .foregroundStyle(.white.opacity(0.3))
+                .frame(width: 44)
+                .padding(.top, 46)
             playerColumn(
+                name: opponent.name,
+                photo: session.photo(opponent.photo),
                 league: opponentLeague,
                 division: opponent.division,
-                name: opponent.name,
-                detail: RankedRank.title(opponentLeague, opponent.division),
+                points: opponent.rankedPoints,
                 ready: opponent.ready || phase == .starting,
                 you: false
             )
         }
-        .padding(.vertical, 22)
-        .padding(.horizontal, 10)
+        .padding(.vertical, 24)
+        .padding(.horizontal, 8)
         .modifier(LobbyPanel(highlight: true))
     }
 
-    private func playerColumn(league: RankedLeague, division: Int?, name: String, detail: String, ready: Bool, you: Bool) -> some View {
-        VStack(spacing: 10) {
-            RankedBadge(league: league, division: division, size: 72)
-                .frame(height: 100)
-            VStack(spacing: 3) {
-                Text(name)
-                    .font(.system(size: 17, weight: .heavy))
+    private func playerColumn(
+        name: String,
+        photo: Data?,
+        league: RankedLeague,
+        division: Int?,
+        points: Int?,
+        ready: Bool,
+        you: Bool
+    ) -> some View {
+        let title = RankedRank.title(league, division)
+        return VStack(spacing: 12) {
+            Avatar(name: name, size: 96, photo: photo)
+                .padding(4)
+                .overlay(Circle().strokeBorder(league.style.gradient, lineWidth: 3))
+                .overlay(alignment: .bottom) {
+                    RankedBadge(league: league, division: division, size: 36)
+                        .offset(y: 22)
+                }
+                .padding(.bottom, 18)
+            VStack(spacing: 4) {
+                Text(you ? "Ty" : name)
+                    .font(.system(size: 18, weight: .heavy))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Text(detail)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(league.style.light)
+                Text(title)
+                    .font(.system(size: 14, weight: .bold).width(.expanded))
+                    .foregroundStyle(league.style.gradient)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let points {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text("\(points)")
+                            .font(.system(size: 22, weight: .black).width(.expanded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                        Text(league.isTop ? "b." : "/ 100 b.")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
+                    RankedPointsBar(league: league, points: points, promoteAt: league.isTop ? nil : 100, height: 5)
+                        .frame(width: 96)
+                }
             }
             Label(ready ? "Potvrzeno" : "Čeká", systemImage: ready ? "checkmark.circle.fill" : "clock")
                 .font(.system(size: 12, weight: .bold))
@@ -302,7 +342,7 @@ struct RankedSearchView: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(you ? "Ty, \(detail)" : "\(name), \(detail)")
+        .accessibilityLabel("\(you ? "Ty" : name), \(title)\(points.map { ", \($0) bodů" } ?? "")")
         .accessibilityValue(ready ? "Potvrzeno" : "Čeká na potvrzení")
     }
 
@@ -404,41 +444,49 @@ struct RankedSearchView: View {
         }
     }
 
-    @ViewBuilder
-    private var actions: some View {
+    /// Šířka, kterou lišta dole nabízí. Sama položky neroztáhne.
+    private var barWidth: CGFloat { max(200, min(screenWidth, 760) - 72) }
+
+    /// Volby drží spodní lišta: potvrzení s červeným odmítnutím, jinak zrušení hledání.
+    @ToolbarContentBuilder
+    private var actions: some ToolbarContent {
         if phase == .found {
-            VStack(spacing: 6) {
-                Button(action: accept) {
-                    Label("Přijmout zápas", systemImage: "checkmark")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 56)
-                        .contentShape(Capsule())
+            ToolbarItem(placement: .bottomBar) {
+                Button(role: .destructive, action: cancel) {
+                    // Ikona je součástí textu: lišta z tlačítka s obrázkem a textem nechá jen obrázek.
+                    Text("\(Image(systemName: "xmark"))  Odmítnout")
+                        .font(.headline)
+                        .foregroundStyle(.red)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.tint(Theme.brand).interactive(), in: Capsule())
-                Button("Odmítnout", action: cancel)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .frame(height: 36)
-                    .disabled(cancelling)
+                .disabled(cancelling)
             }
-        } else if phase == .starting {
-            // Během odpočtu už se nic nevolí, místo zůstane, ať karta neposkočí.
-            Color.clear.frame(height: 56)
-        } else {
-            Button(action: cancel) {
-                Text(cancelTitle)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 56)
-                    .contentShape(Capsule())
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                Button(action: accept) {
+                    Text("\(Image(systemName: "checkmark"))  Přijmout")
+                        .font(.headline)
+                        .foregroundStyle(.black)
+                        .lineLimit(1)
+                        // Zbytek lišty po „Odmítnout“ a mezerách. Širší položku by lišta schovala do menu.
+                        .frame(width: max(110, barWidth - 205))
+                }
+                .buttonStyle(.glassProminent)
+                .tint(Theme.brand)
+                .accessibilityLabel("Přijmout zápas")
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Capsule())
-            .disabled(cancelling)
+        } else if phase != .starting {
+            ToolbarItem(placement: .bottomBar) {
+                Button(role: phase == .accepted ? .destructive : nil, action: cancel) {
+                    Text(cancelTitle)
+                        .font(.headline)
+                        .foregroundStyle(phase == .accepted ? .red : .white)
+                        .lineLimit(1)
+                        .frame(width: barWidth)
+                }
+                .disabled(cancelling)
+            }
         }
     }
 

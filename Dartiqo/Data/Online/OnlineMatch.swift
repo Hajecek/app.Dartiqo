@@ -170,6 +170,8 @@ struct OnlinePlayer: Codable, Equatable, Identifiable {
     var tier: Int?
     /// Úroveň v lize (1–3). Legenda a starší odpověď ji nemají.
     var division: Int?
+    /// Body v rankedu. Posílá je jen ranked zápas.
+    var rankedPoints: Int?
 }
 
 struct OnlineBoard: Codable, Equatable {
