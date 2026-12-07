@@ -62,7 +62,10 @@ struct OnlineRoomView: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Menu {
                         if match.isHost {
-                            Button("Upravit lobby", systemImage: "slider.horizontal.3") { onEdit() }
+                            // Ranked má pevná pravidla pro všechny, upravit nejde.
+                            if !match.isRanked {
+                                Button("Upravit lobby", systemImage: "slider.horizontal.3") { onEdit() }
+                            }
                             Button("Smazat lobby", systemImage: "trash", role: .destructive) { confirmLeave = true }
                         } else {
                             Button("Odejít z lobby", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLeave = true }

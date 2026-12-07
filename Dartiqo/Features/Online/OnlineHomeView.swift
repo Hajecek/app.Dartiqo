@@ -57,7 +57,8 @@ final class OnlineSession: ObservableObject {
         do {
             async let current = api.currentOnline()
             async let invites = api.onlineInvites()
-            async let hall = api.onlineLobbies(kind: nil)
+            // Ranked má vlastní obrazovku a hledání soupeře, v online seznamu se neukazuje.
+            async let hall = api.onlineLobbies(kind: "classic")
             let match = try await current
             let incoming = try await invites
             let listed = try await hall

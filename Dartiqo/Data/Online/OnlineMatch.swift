@@ -51,6 +51,10 @@ struct OnlineMatch: Codable, Equatable, Identifiable {
     var rules: OnlineRules
     var players: [OnlinePlayer]
     var state: OnlineBoard
+    /// Body a liga po dohraném ranked zápase. Jen pro přihlášeného hráče.
+    var leagueChange: RankedChange?
+
+    var isRanked: Bool { kind == "ranked" }
 
     /// Pravidla i se hrou, když ji server posílá jako `kind` mimo `rules`.
     var playRules: OnlineRules { rules.applying(kind: kind) }
@@ -162,6 +166,8 @@ struct OnlinePlayer: Codable, Equatable, Identifiable {
     var sets: Int?
     /// Bilance ze serveru. Starší odpověď klíč nemá.
     var matchCompletion: MatchCompletionSnapshot?
+    /// Liga v rankedu. Posílá ji jen ranked zápas.
+    var tier: Int?
 }
 
 struct OnlineBoard: Codable, Equatable {

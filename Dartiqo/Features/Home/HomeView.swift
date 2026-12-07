@@ -6,6 +6,7 @@ struct HomeView: View {
     @EnvironmentObject private var store: AppStore
     @State private var preview: LockedPreview?
     @State private var showOnline = false
+    @State private var showRanked = false
     @State private var showDaily = false
     @State private var showStreak = false
     @State private var openLocalSetup = false
@@ -154,6 +155,10 @@ struct HomeView: View {
         }
         .fullScreenCover(isPresented: $showOnline) {
             OnlineHomeView()
+                .environmentObject(store)
+        }
+        .fullScreenCover(isPresented: $showRanked) {
+            RankedHomeView()
                 .environmentObject(store)
         }
         .sheet(item: $preview) { item in
@@ -310,6 +315,11 @@ struct HomeView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+
+            Button { showRanked = true } label: {
+                // Po zavření rankedu se body načtou znovu.
+                HomeRankedCell(open: showRanked)
+            }
 
             HStack(spacing: 12) {
                 Button { showOnline = true } label: {
@@ -1934,6 +1944,57 @@ private struct HomeCell<Content: View>: View {
         )
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Ranked na Domů: odznak ligy hráče a body do postupu. Bez účtu láká na první zápas.
+private struct HomeRankedCell: View {
+    var open: Bool
+    @ObservedObject private var account = DartiqoAccount.shared
+    @State private var standing: RankedStanding?
+
+    var body: some View {
+        let league = standing?.league ?? .bronze
+        HomeCell(symbol: "shield.lefthalf.filled", label: "RANKED") {
+            HStack(spacing: 14) {
+                RankedBadge(league: league, size: 46)
+                    .frame(width: 62, height: 62)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(standing == nil ? "Ranked" : league.name)
+                            .font(.system(size: 20, weight: .heavy).width(.expanded))
+                            .kerning(-0.4)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        if let standing {
+                            Text(standing.promoteAt.map { "\(standing.points)/\($0)" } ?? "\(standing.points) b.")
+                                .font(.system(size: 13, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(league.style.light)
+                        }
+                    }
+                    if let standing {
+                        RankedPointsBar(league: league, points: standing.points, promoteAt: standing.promoteAt, height: 6)
+                    } else {
+                        Text("Ligy od Bronzu po Legendu")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.45))
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .task(id: "\(account.user?.id ?? 0)-\(open)") {
+            guard !open else { return }
+            guard let api = account.api, account.user != nil else {
+                standing = nil
+                return
+            }
+            if let overview = try? await api.rankedOverview() {
+                standing = overview.standing
+            }
+        }
     }
 }
 

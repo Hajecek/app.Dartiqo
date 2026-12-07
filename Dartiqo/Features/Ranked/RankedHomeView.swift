@@ -1,0 +1,632 @@
+import SwiftUI
+
+enum RankedRoute: Hashable {
+    case room(String)
+    case league(Int)
+}
+
+/// Ranked: samostatný online režim s ligami. Hráč hledá soupeře, sbírá body a postupuje.
+/// Samotný zápas běží jako ranked online lobby se stejnými pravidly pro všechny.
+struct RankedHomeView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: AppStore
+    @ObservedObject private var account = DartiqoAccount.shared
+    @StateObject private var session = OnlineSession()
+    @State private var path: [RankedRoute] = []
+    @State private var overview: RankedOverview?
+    @State private var current: OnlineMatch?
+    @State private var notice: String?
+    @State private var searching = false
+    @State private var playedMatch: String?
+    @State private var result: RankedResult?
+    @State private var showRules = false
+
+    private var api: DartiqoAPI? { account.api }
+    private var standing: RankedStanding { overview?.standing ?? .empty }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Group {
+                if account.user == nil {
+                    signedOut
+                } else {
+                    content
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Zavřít", systemImage: "xmark") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Pravidla", systemImage: "info.circle") { showRules = true }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if account.user != nil { playBar }
+            }
+            .navigationDestination(for: RankedRoute.self) { route in
+                destination(route)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .task(id: path.isEmpty) {
+            guard path.isEmpty else { return }
+            await load()
+        }
+        .sheet(isPresented: $showRules) {
+            RankedRulesSheet(rules: overview?.rules)
+        }
+        .fullScreenCover(item: $result) { item in
+            RankedResultView(change: item.change) { result = nil }
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ route: RankedRoute) -> some View {
+        switch route {
+        case .room(let id):
+            OnlineRoomView(
+                session: session,
+                matchID: id,
+                onLeave: leaveRoom,
+                onCancel: leaveRoom,
+                onEdit: {}
+            )
+        case .league(let tier):
+            RankedLeagueBoardView(league: RankedLeague(tier: tier), standing: standing, players: overview?.leagues.first { $0.tier == tier }?.players)
+        }
+    }
+
+    // MARK: Data
+
+    private func load() async {
+        guard let api else { return }
+        do {
+            async let fetched = api.rankedOverview()
+            async let open = api.currentOnline()
+            let next = try await fetched
+            let match = try? await open
+            current = (match?.isRanked == true && match?.isOpen == true) ? match : nil
+            withAnimation(.smooth) { overview = next }
+            notice = nil
+            showResultIfNew(next)
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
+
+    /// Po návratu ze zápasu ukáže výsledek, když server už zápas započítal.
+    private func showResultIfNew(_ next: RankedOverview) {
+        guard let played = playedMatch, let entry = next.history.first, entry.matchId == played else { return }
+        playedMatch = nil
+        result = RankedResult(id: entry.id, change: entry.change)
+    }
+
+    private func findMatch() {
+        guard let api, !searching else { return }
+        if let current {
+            open(current.id)
+            return
+        }
+        searching = true
+        store.tapHaptic(.medium)
+        Task {
+            defer { searching = false }
+            do {
+                let found = try await api.rankedQueue()
+                session.adopt(found.match)
+                open(found.match.id)
+            } catch let failure as OnlineFailure {
+                notice = failure.message
+                if let match = failure.match, match.member {
+                    open(match.id)
+                }
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
+    }
+
+    private func open(_ id: String) {
+        playedMatch = id
+        path = [.room(id)]
+    }
+
+    private func leaveRoom() {
+        session.returnToHall()
+        path = []
+    }
+
+    // MARK: Obrazovky
+
+    private var signedOut: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                OnlineHeader(
+                    eyebrow: "Ranked",
+                    title: "Ranked",
+                    subtitle: "Ranked se hraje online na účtu. Přihlas se a začni sbírat body v Bronzu."
+                )
+                ladder
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 20)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var content: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 30) {
+                OnlineHeader(
+                    eyebrow: overview?.season.name ?? "Ranked",
+                    title: "Ranked",
+                    subtitle: "Vyhrávej, sbírej body a postupuj ligami až do Legendy."
+                )
+                if let notice, !notice.isEmpty {
+                    OnlineNotice(text: notice)
+                }
+                hero
+                statsRow
+                VStack(alignment: .leading, spacing: 12) {
+                    OnlineSectionHeader(title: "Ligy", value: "\(RankedLeague.allCases.count)")
+                    ladder
+                }
+                if let history = overview?.history, !history.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        OnlineSectionHeader(title: "Poslední zápasy")
+                        historyCard(history)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 20)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .refreshable { await load() }
+    }
+
+    private var hero: some View {
+        let league = standing.league
+        return Button {
+            path.append(.league(league.rawValue))
+        } label: {
+            VStack(spacing: 18) {
+                RankedBadge(league: league, size: 140)
+                    .padding(.top, 6)
+                VStack(spacing: 4) {
+                    Text(league.name)
+                        .font(.system(size: 34, weight: .black).width(.expanded))
+                        .kerning(-1)
+                        .foregroundStyle(league.style.gradient)
+                    Text(positionLine)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(standing.points)")
+                            .font(.system(size: 28, weight: .black).width(.expanded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .contentTransition(.numericText(value: Double(standing.points)))
+                        Text(standing.promoteAt.map { "/ \($0) bodů" } ?? "bodů")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.45))
+                        Spacer()
+                        if let next = league.next {
+                            HStack(spacing: 6) {
+                                Text("Postup")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.45))
+                                RankedBadge(league: next, size: 22, animated: false)
+                                    .frame(width: 30, height: 30)
+                            }
+                        }
+                    }
+                    RankedPointsBar(league: league, points: standing.points, promoteAt: standing.promoteAt, height: 14)
+                    if standing.shield > 0 {
+                        Label("Ochrana po postupu: ještě \(standing.shield) \(matchWord(standing.shield)) bez sestupu", systemImage: "shield.lefthalf.filled")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.positive)
+                    } else if league != .bronze && standing.points < 20 && standing.played > 0 {
+                        Label("Pozor, další prohra může znamenat sestup.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity)
+            .modifier(LobbyPanel())
+        }
+        .buttonStyle(OnlinePressScale())
+        .accessibilityHint("Otevře žebříček ligy")
+    }
+
+    private var positionLine: String {
+        guard standing.played > 0 else { return "Odehraj první zápas a objevíš se v žebříčku" }
+        var parts: [String] = []
+        if let leaguePosition = standing.leaguePosition { parts.append("\(leaguePosition). v lize") }
+        if let position = standing.position { parts.append("\(position). celkově") }
+        return parts.joined(separator: " · ")
+    }
+
+    private var statsRow: some View {
+        HStack(spacing: 12) {
+            stat("\(standing.wins)", label: "Výhry", color: Theme.positive)
+            stat("\(standing.losses)", label: "Prohry", color: .white)
+            stat(streakText, label: "Série", color: standing.streak > 0 ? Theme.brand : .white)
+            stat(standing.peak.name, label: "Maximum", color: standing.peak.style.light)
+        }
+    }
+
+    private var streakText: String {
+        if standing.streak > 0 { return "\(standing.streak)V" }
+        if standing.streak < 0 { return "\(-standing.streak)P" }
+        return "—"
+    }
+
+    private func stat(_ value: String, label: String, color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(.system(size: 18, weight: .heavy).width(.expanded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(color)
+            Text(label.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .kerning(0.8)
+                .foregroundStyle(.white.opacity(0.4))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .modifier(LobbyPanel())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var ladder: some View {
+        VStack(spacing: 0) {
+            ForEach(RankedLeague.allCases.reversed()) { league in
+                let info = overview?.leagues.first { $0.tier == league.rawValue }
+                let mine = account.user != nil && league == standing.league
+                let reached = league <= standing.peak
+                Button {
+                    path.append(.league(league.rawValue))
+                } label: {
+                    HStack(spacing: 14) {
+                        RankedBadge(league: league, size: 40, animated: mine, locked: !reached && !mine)
+                            .frame(width: 56, height: 56)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                Text(league.name)
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(reached ? .white : .white.opacity(0.55))
+                                if mine { OnlinePill(text: "TY") }
+                            }
+                            Text(league.tagline)
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+                        Spacer(minLength: 8)
+                        if let players = info?.players {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("\(players)")
+                                    .font(.system(size: 16, weight: .heavy))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(0.8))
+                                Text("hráčů")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.white.opacity(0.4))
+                            }
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.3))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(mine ? league.style.mid.opacity(0.12) : .clear)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if league != .bronze { OnlineRowDivider(leading: 84) }
+            }
+        }
+        .modifier(LobbyPanel())
+    }
+
+    private func historyCard(_ history: [RankedHistoryEntry]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(history.prefix(10).enumerated()), id: \.element.id) { index, entry in
+                HStack(spacing: 12) {
+                    Text(entry.won ? "V" : "P")
+                        .font(.system(size: 14, weight: .black))
+                        .foregroundStyle(entry.won ? Color.black : .white)
+                        .frame(width: 30, height: 30)
+                        .background(entry.won ? Theme.positive : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.opponent.map { "vs \($0)" } ?? "Ranked zápas")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(eventLine(entry))
+                            .font(.system(size: 12))
+                            .foregroundStyle(eventColor(entry))
+                    }
+                    Spacer(minLength: 8)
+                    Text(entry.delta > 0 ? "+\(entry.delta)" : "\(entry.delta)")
+                        .font(.system(size: 17, weight: .heavy).width(.expanded))
+                        .monospacedDigit()
+                        .foregroundStyle(entry.delta >= 0 ? Theme.positive : .red)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
+                if index < min(history.count, 10) - 1 { OnlineRowDivider(leading: 58) }
+            }
+        }
+        .modifier(LobbyPanel())
+    }
+
+    private func eventLine(_ entry: RankedHistoryEntry) -> String {
+        switch entry.event {
+        case .promoted: return "Postup do ligy \(RankedLeague(tier: entry.tierAfter).name)"
+        case .relegated: return "Sestup do ligy \(RankedLeague(tier: entry.tierAfter).name)"
+        case .shielded: return "Ochrana zabránila sestupu"
+        case nil: return "\(RankedLeague(tier: entry.tierAfter).name) · \(entry.pointsAfter) bodů"
+        }
+    }
+
+    private func eventColor(_ entry: RankedHistoryEntry) -> Color {
+        switch entry.event {
+        case .promoted: return Theme.brand
+        case .relegated: return .red
+        case .shielded: return Theme.positive
+        case nil: return .white.opacity(0.45)
+        }
+    }
+
+    private var playBar: some View {
+        VStack(spacing: 0) {
+            Button(action: findMatch) {
+                HStack(spacing: 10) {
+                    if searching {
+                        ProgressView().tint(.black)
+                    } else {
+                        Image(systemName: current == nil ? "bolt.fill" : "play.fill")
+                    }
+                    Text(playTitle)
+                }
+                .font(.system(size: 18, weight: .bold).width(.expanded))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity)
+                .frame(height: 58)
+                .background(Theme.brand, in: Capsule())
+            }
+            .buttonStyle(OnlinePressScale())
+            .disabled(searching || api == nil)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
+        }
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) {
+            LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
+        }
+    }
+
+    private var playTitle: String {
+        if searching { return "Hledám soupeře…" }
+        guard let current else { return "Hledat soupeře" }
+        return current.isLive ? "Pokračovat v zápase" : "Zpátky do lobby"
+    }
+
+    private func matchWord(_ count: Int) -> String {
+        count == 1 ? "zápas" : (2...4).contains(count) ? "zápasy" : "zápasů"
+    }
+}
+
+/// Výsledek k zobrazení jen jednou.
+struct RankedResult: Identifiable {
+    var id: Int
+    var change: RankedChange
+}
+
+// MARK: Žebříček ligy
+
+struct RankedLeagueBoardView: View {
+    var league: RankedLeague
+    var standing: RankedStanding
+    var players: Int?
+    @ObservedObject private var account = DartiqoAccount.shared
+    @State private var board: RankedLeaderboard?
+    @State private var notice: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                VStack(spacing: 10) {
+                    RankedBadge(league: league, size: 120)
+                    Text(league.name)
+                        .font(.system(size: 34, weight: .black).width(.expanded))
+                        .foregroundStyle(league.style.gradient)
+                    Text(rangeLine)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+
+                if let notice {
+                    OnlineNotice(text: notice)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    OnlineSectionHeader(title: "Žebříček", value: players.map { "\($0) hráčů" })
+                    if let board {
+                        if board.players.isEmpty {
+                            Text("V téhle lize zatím nikdo nehraje.")
+                                .font(.system(size: 15))
+                                .foregroundStyle(.white.opacity(0.5))
+                                .frame(maxWidth: .infinity)
+                                .padding(24)
+                                .modifier(LobbyPanel())
+                        } else {
+                            rows(board.players)
+                        }
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(30)
+                    }
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .background(Color.black.ignoresSafeArea())
+        .background {
+            RadialGradient(colors: [league.style.glow.opacity(0.25), .clear], center: .top, startRadius: 10, endRadius: 380)
+                .ignoresSafeArea()
+        }
+        .navigationTitle(league.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private var rangeLine: String {
+        switch league {
+        case .bronze: return "Startovní liga. Tady se nesestupuje a prohra bere jen polovinu bodů."
+        case .legend: return "Nejvyšší liga. Body nemají strop a určují pořadí nejlepších hráčů."
+        default: return "100 bodů znamená postup do ligy \(league.next?.name ?? ""). Pod nulou hrozí sestup do ligy \(league.previous?.name ?? "")."
+        }
+    }
+
+    private func load() async {
+        guard let api = account.api, account.user != nil else {
+            board = RankedLeaderboard(tier: league.rawValue, leagueName: league.name, players: [])
+            notice = "Žebříček uvidíš po přihlášení k účtu Dartiqo."
+            return
+        }
+        do {
+            board = try await api.rankedLeaderboard(tier: league.rawValue)
+            notice = nil
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
+
+    private func rows(_ list: [RankedBoardPlayer]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { index, player in
+                HStack(spacing: 12) {
+                    Text("\(player.position)")
+                        .font(.system(size: 15, weight: .heavy))
+                        .monospacedDigit()
+                        .foregroundStyle(player.position <= 3 ? league.style.light : .white.opacity(0.5))
+                        .frame(width: 28)
+                    Text(initials(player.name))
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(league.style.mid.opacity(0.35), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(player.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            if player.you { OnlinePill(text: "TY") }
+                        }
+                        Text("\(player.wins)V · \(player.losses)P")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
+                    Spacer(minLength: 8)
+                    Text("\(player.points)")
+                        .font(.system(size: 17, weight: .heavy).width(.expanded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                    Text("b.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.4))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(player.you ? league.style.mid.opacity(0.14) : .clear)
+                .accessibilityElement(children: .combine)
+                if index < list.count - 1 { OnlineRowDivider(leading: 54) }
+            }
+        }
+        .modifier(LobbyPanel())
+    }
+
+    private func initials(_ name: String) -> String {
+        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+    }
+}
+
+// MARK: Pravidla
+
+private struct RankedRulesSheet: View {
+    var rules: RankedRules?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    rule("bolt.fill", "Zápas", "Každý ranked zápas je 501, double out, na tři vítězné legy (nejvýš pět). Stejná pravidla pro všechny.")
+                    rule("plus.circle.fill", "Body za výhru", "Výhra dá 25 bodů. Za každou ligu, o kterou je soupeř výš, +5, za každou níž −5. Třetí výhra v řadě přidá bonus +5.")
+                    rule("minus.circle.fill", "Body za prohru", "Prohra vezme 20 bodů, se silnějším soupeřem méně. V Bronzu jen polovinu.")
+                    rule("arrow.up.circle.fill", "Postup", "Na \(rules?.promoteAt ?? 100) bodech postoupíš do vyšší ligy. Body navíc si neseš s sebou.")
+                    rule("shield.lefthalf.filled", "Ochrana", "Po postupu máš \(rules?.shieldMatches ?? 3) zápasy ochranu. Během ní nesestoupíš.")
+                    rule("arrow.down.circle.fill", "Sestup", "Když body klesnou pod nulu, sestoupíš o ligu níž a začneš na \(rules?.relegatedPoints ?? 70) bodech. Z Bronzu se nesestupuje.")
+                    rule("flame.fill", "Legenda", "Nejvyšší liga nemá strop. Body rozhodují o pořadí nejlepších.")
+                    rule("flag.checkered", "Opuštění zápasu", "Kdo rozehraný ranked zápas opustí, prohrává a soupeř bere body za výhru.")
+                }
+                .padding(20)
+            }
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle("Pravidla rankedu")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Hotovo") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .presentationDetents([.large])
+    }
+
+    private func rule(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            OnlineTileIcon(symbol: symbol, filled: false, size: 40)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                Text(text)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}

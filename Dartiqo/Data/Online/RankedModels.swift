@@ -1,0 +1,228 @@
+import Foundation
+
+/// Liga rankedu. Pořadí odpovídá `tier` ze serveru: 0 Bronz … 6 Legenda.
+enum RankedLeague: Int, CaseIterable, Identifiable, Codable, Comparable {
+    case bronze, silver, gold, platinum, diamond, master, legend
+
+    var id: Int { rawValue }
+
+    init(tier: Int) {
+        self = RankedLeague(rawValue: min(max(tier, 0), RankedLeague.legend.rawValue)) ?? .bronze
+    }
+
+    static func < (lhs: RankedLeague, rhs: RankedLeague) -> Bool { lhs.rawValue < rhs.rawValue }
+
+    var name: String {
+        switch self {
+        case .bronze: "Bronz"
+        case .silver: "Stříbro"
+        case .gold: "Zlato"
+        case .platinum: "Platina"
+        case .diamond: "Diamant"
+        case .master: "Mistr"
+        case .legend: "Legenda"
+        }
+    }
+
+    /// Krátký popis ligy na kartě v seznamu lig.
+    var tagline: String {
+        switch self {
+        case .bronze: "Tady začíná každý"
+        case .silver: "První stálé zásahy"
+        case .gold: "Jistota na doublech"
+        case .platinum: "Pravidelné stovky"
+        case .diamond: "Checkouty pod tlakem"
+        case .master: "Špička žebříčku"
+        case .legend: "Bez stropu, jen pořadí"
+        }
+    }
+
+    var next: RankedLeague? { RankedLeague(rawValue: rawValue + 1) }
+    var previous: RankedLeague? { RankedLeague(rawValue: rawValue - 1) }
+    var isTop: Bool { self == .legend }
+}
+
+/// Pořadí hráče v sezóně.
+struct RankedStanding: Codable, Equatable {
+    var tier: Int
+    var points: Int
+    var promoteAt: Int?
+    var peakTier: Int
+    var played: Int
+    var wins: Int
+    var losses: Int
+    var streak: Int
+    var shield: Int
+    var position: Int?
+    var leaguePosition: Int?
+    var leaguePlayers: Int?
+
+    var league: RankedLeague { RankedLeague(tier: tier) }
+    var peak: RankedLeague { RankedLeague(tier: peakTier) }
+
+    /// 0…1 k postupu. Legenda nemá strop, tak ukazuje plnou lištu.
+    var progress: Double {
+        guard let promoteAt, promoteAt > 0 else { return 1 }
+        return min(max(Double(points) / Double(promoteAt), 0), 1)
+    }
+
+    var winRate: Double? { played > 0 ? Double(wins) / Double(played) : nil }
+
+    static let empty = RankedStanding(tier: 0, points: 0, promoteAt: 100, peakTier: 0, played: 0, wins: 0, losses: 0, streak: 0, shield: 0)
+}
+
+struct RankedSeason: Codable, Equatable {
+    var id: Int
+    var name: String
+}
+
+struct RankedLeagueInfo: Codable, Equatable, Identifiable {
+    var tier: Int
+    var key: String
+    var name: String
+    var promoteAt: Int?
+    var canRelegate: Bool
+    var players: Int?
+
+    var id: Int { tier }
+    var league: RankedLeague { RankedLeague(tier: tier) }
+}
+
+struct RankedRules: Codable, Equatable {
+    var promoteAt: Int
+    var relegatedPoints: Int
+    var shieldMatches: Int
+}
+
+/// Co se stalo s ligou po jednom zápase.
+enum RankedEvent: String, Codable {
+    case promoted, relegated, shielded
+}
+
+struct RankedHistoryEntry: Codable, Equatable, Identifiable {
+    var id: Int
+    var matchId: String?
+    var opponent: String?
+    var won: Bool
+    var delta: Int
+    var tierBefore: Int
+    var pointsBefore: Int
+    var tierAfter: Int
+    var pointsAfter: Int
+    var event: RankedEvent?
+    var playedAt: String
+
+    var change: RankedChange {
+        RankedChange(delta: delta, event: event, won: won, tierBefore: tierBefore, pointsBefore: pointsBefore, tierAfter: tierAfter, pointsAfter: pointsAfter)
+    }
+}
+
+/// Změna ligy a bodů po zápase. Posílá ji i online zápas jako `leagueChange`.
+struct RankedChange: Codable, Equatable {
+    var delta: Int
+    var event: RankedEvent?
+    var won: Bool
+    var tierBefore: Int
+    var pointsBefore: Int
+    var tierAfter: Int
+    var pointsAfter: Int
+
+    var before: RankedLeague { RankedLeague(tier: tierBefore) }
+    var after: RankedLeague { RankedLeague(tier: tierAfter) }
+}
+
+struct RankedOverview: Decodable, Equatable {
+    var season: RankedSeason
+    var standing: RankedStanding
+    var leagues: [RankedLeagueInfo]
+    var rules: RankedRules
+    var history: [RankedHistoryEntry]
+}
+
+struct RankedBoardPlayer: Codable, Equatable, Identifiable {
+    var position: Int
+    var id: String
+    var name: String
+    var username: String
+    var photo: String?
+    var points: Int
+    var wins: Int
+    var losses: Int
+    var streak: Int
+    var you: Bool
+}
+
+struct RankedLeaderboard: Decodable, Equatable {
+    var tier: Int
+    var leagueName: String
+    var players: [RankedBoardPlayer]
+}
+
+struct RankedQueueResult {
+    var match: OnlineMatch
+    /// Hráč založil vlastní lobby a čeká, než ho někdo najde.
+    var searching: Bool
+}
+
+private struct RankedFailure: Decodable {
+    var message: String?
+    var match: OnlineMatch?
+}
+
+extension DartiqoAPI {
+    func rankedOverview() async throws -> RankedOverview {
+        try await rankedRequest("api/v1/ranked", method: "GET")
+    }
+
+    func rankedLeaderboard(tier: Int) async throws -> RankedLeaderboard {
+        try await rankedRequest("api/v1/ranked/leaderboard", method: "GET", query: [URLQueryItem(name: "tier", value: String(tier))])
+    }
+
+    func rankedQueue() async throws -> RankedQueueResult {
+        struct Payload: Decodable {
+            var match: OnlineMatch?
+            var searching: Bool?
+            var message: String?
+        }
+        let payload: Payload = try await rankedRequest("api/v1/ranked/queue", method: "POST", body: Data("{}".utf8))
+        guard let match = payload.match else { throw APIError.server(payload.message ?? "Server vrátil neúplnou odpověď.") }
+        return RankedQueueResult(match: match, searching: payload.searching ?? false)
+    }
+
+    private func rankedRequest<T: Decodable>(_ path: String, method: String, body: Data? = nil, query: [URLQueryItem] = []) async throws -> T {
+        var url = baseURL.appending(path: path)
+        if !query.isEmpty { url.append(queryItems: query) }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = 12
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await APIConnection.shared.data(for: request)
+        } catch {
+            throw APIError.network(error.localizedDescription)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 {
+            let failure = try? JSONDecoder().decode(RankedFailure.self, from: data)
+            throw APIError.unauthorized(failure?.message ?? "Přihlášení vypršelo.")
+        }
+        guard (200..<300).contains(status) else {
+            let failure = try? JSONDecoder().decode(RankedFailure.self, from: data)
+            throw OnlineFailure(message: failure?.message ?? "Server odpověděl chybou \(status).", match: failure?.match)
+        }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw APIError.server("Server poslal nečekanou odpověď.")
+        }
+    }
+}
