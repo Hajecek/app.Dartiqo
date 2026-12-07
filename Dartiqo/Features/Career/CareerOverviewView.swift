@@ -300,7 +300,7 @@ struct CareerOverviewView: View {
             let tier = t?.tier ?? Self.guessedTier(name)
             let tierText = tier.map { CareerText.tier($0) }
             let tint = tier.map { CareerText.tierColor($0) } ?? .gray
-            let defendingText = t?.defending.map { CareerText.defending($0).lowercased() }
+            let defendingText = t.flatMap { CareerText.defensesShort($0.defenses) }
             let (title, detail, symbol, color): (String, String, String, Color) = switch e.type {
             case "round": (e.title, "Tvůj zápas", "target", Theme.brand)
             case "registration": (name, ["Přihláška", tierText, defendingText].compactMap { $0 }.joined(separator: " · "), "hand.raised.fill", tint)
@@ -316,7 +316,7 @@ struct CareerOverviewView: View {
         }
         for t in s.registrations where (t.inDays ?? 0) >= 0 && t.id != shown && !covered.contains(t.id) {
             items.append(ProgramItem(id: "t\(t.id)", date: t.startDate, inDays: t.inDays ?? 0, title: t.name,
-                                     detail: [CareerText.tier(t.tier), t.city, t.defending.map { CareerText.defending($0).lowercased() }].compactMap { $0 }.joined(separator: " · "),
+                                     detail: [CareerText.tier(t.tier), t.city, CareerText.defensesShort(t.defenses)].compactMap { $0 }.joined(separator: " · "),
                                      symbol: CareerText.tierSymbol(t.tier), color: CareerText.tierColor(t.tier),
                                      badge: "Přihlášen", urgent: false, tournamentID: t.id))
         }
@@ -613,21 +613,23 @@ private struct OverviewCard<Content: View>: View {
     }
 }
 
-/// Malý řádek „Obhajuješ £20 tis. · Finále 2026“ pod názvem turnaje.
+/// Malý řádek „Obhajuješ £20 tis. · Světový“ pod názvem turnaje. Za co peníze byly, je v detailu turnaje.
 struct CareerDefendingLabel: View {
-    let defending: CareerDefending
+    let defense: CareerDefense
     var done = false
 
     var body: some View {
+        let d = defense.value
         Label {
-            Text(verbatim: CareerText.defending(defending, done: done) + " · " + CareerText.defendingSource(defending))
+            Text(verbatim: CareerText.defending(d, done: done) + " · " + defense.ranking.short)
         } icon: {
             Image(systemName: "shield.lefthalf.filled")
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(.orange)
+        .foregroundStyle(RankingGoal.color(defense.ranking.code))
         .lineLimit(1)
-        .accessibilityLabel(CareerText.defending(defending, done: done) + " z ročníku " + String(defending.season))
+        .minimumScaleFactor(0.85)
+        .accessibilityLabel(CareerText.defending(d, done: done) + ", " + defense.ranking.rawValue + ", " + CareerText.defendingSource(d))
     }
 }
 
@@ -651,9 +653,7 @@ struct CareerDecisionCard: View {
                             Text(verbatim: "\(CareerText.tier(t.tier)) · \(CareerText.range(t.startDate, t.endDate))\(t.city.map { " · \($0)" } ?? "")")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            if let d = t.defending {
-                                CareerDefendingLabel(defending: d).padding(.top, 2)
-                            }
+                            ForEach(t.defenses) { CareerDefendingLabel(defense: $0).padding(.top, 2) }
                         }
                     }
                 } else {
@@ -817,8 +817,8 @@ struct CareerTournamentRow: View {
     var detail: String? = nil
     /// Hráč na turnaj nesmí (např. Q-School s Tour Card) – řádek je šedý.
     var locked = false
-    /// Prize money, kterou hráč u turnaje obhajuje.
-    var defending: CareerDefending? = nil
+    /// Prize money, kterou hráč u turnaje obhajuje (Order of Merit, ProTour).
+    var defenses: [CareerDefense] = []
 
     var body: some View {
         HStack(spacing: 12) {
@@ -834,9 +834,7 @@ struct CareerTournamentRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if let defending {
-                    CareerDefendingLabel(defending: defending)
-                }
+                ForEach(defenses) { CareerDefendingLabel(defense: $0) }
             }
             Spacer(minLength: 0)
             if locked {

@@ -108,27 +108,33 @@ struct CareerTournamentView: View {
                 stat(shortFormat(d), "formát")
             }
             .padding(.top, 4)
-            if let def = t.defending { defendingCard(def, done: t.status == "completed") }
+            ForEach(t.defenses) { defendingCard($0, done: t.status == "completed") }
         }
         .padding(.top, 4)
     }
 
-    /// Kolik prize money hráč u turnaje obhajuje (ročník před dvěma lety odpadne z žebříčku).
-    private func defendingCard(_ def: CareerDefending, done: Bool) -> some View {
-        HStack(spacing: 12) {
+    /// Kolik prize money hráč u turnaje obhajuje: světový žebříček (ročník před dvěma lety), ProTour (před rokem).
+    private func defendingCard(_ defense: CareerDefense, done: Bool) -> some View {
+        let def = defense.value
+        let tint = RankingGoal.color(defense.ranking.code)
+        return HStack(spacing: 12) {
             Image(systemName: "shield.lefthalf.filled")
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(tint)
                 .frame(width: 40, height: 40)
-                .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
+                Text(defense.ranking.rawValue.uppercased())
+                    .font(.caption2.weight(.heavy))
+                    .kerning(1)
+                    .foregroundStyle(tint)
                 Text(verbatim: (done ? "Obhajoval jsi " : "Obhajuješ ") + CareerText.money(def.amount))
                     .font(.headline.weight(.bold))
                     .monospacedDigit()
                     .foregroundStyle(.white)
                 Text(verbatim: CareerText.defendingSource(def) + (done
                     ? " · peníze z ročníku \(def.season) odpadly ze žebříčku"
-                    : " · se startem turnaje se odečtou z Order of Merit"))
+                    : " · se startem turnaje se odečtou z žebříčku"))
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)

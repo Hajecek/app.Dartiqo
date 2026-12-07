@@ -32,7 +32,7 @@ struct CareerCalendarView: View {
                     ForEach(grouped[month] ?? []) { t in
                         NavigationLink(value: CareerRoute.tournament(t.id)) {
                             CareerTournamentRow(name: t.name, tier: t.tier, start: t.startDate, end: t.endDate, badge: badge(t), detail: detail(t), locked: locked(t),
-                                                defending: t.status == "cancelled" ? nil : t.defending)
+                                                defenses: t.status == "cancelled" ? [] : t.defenses)
                         }
                     }
                 }

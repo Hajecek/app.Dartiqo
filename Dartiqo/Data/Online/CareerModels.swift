@@ -86,6 +86,24 @@ struct CareerDefending: Decodable, Hashable {
     var tournamentId: Int
 }
 
+/// Obhajoba v jednom žebříčku: světový žebříček PDC (104 týdnů, ročník před dvěma lety) nebo ProTour (52 týdnů, před rokem).
+struct CareerDefense: Hashable, Identifiable {
+    enum Ranking: String {
+        case oom = "Světový žebříček", protour = "ProTour žebříček"
+        /// Krátký název do řádků v seznamech.
+        var short: String { self == .oom ? "Světový" : "ProTour" }
+        /// Kód žebříčku na serveru (barva a ikona jako na obrazovce žebříčků).
+        var code: String { self == .oom ? "pdc_order_of_merit" : "protour_order_of_merit" }
+    }
+    let ranking: Ranking
+    let value: CareerDefending
+    var id: String { ranking.rawValue }
+
+    static func list(_ oom: CareerDefending?, _ protour: CareerDefending?) -> [CareerDefense] {
+        [oom.map { CareerDefense(ranking: .oom, value: $0) }, protour.map { CareerDefense(ranking: .protour, value: $0) }].compactMap { $0 }
+    }
+}
+
 // MARK: Kalendář
 
 struct CareerCalendarItem: Decodable, Identifiable, Hashable {
@@ -101,6 +119,7 @@ struct CareerCalendarItem: Decodable, Identifiable, Hashable {
     var isSimulated: Bool
     var inDays: Int?
     var defending: CareerDefending?
+    var defendingProtour: CareerDefending?
     var category: String?
     var entry: String?
     var registration: String?
@@ -111,6 +130,7 @@ struct CareerCalendarItem: Decodable, Identifiable, Hashable {
     var qualification: String?
 
     var isMine: Bool { entry == "registered" }
+    var defenses: [CareerDefense] { CareerDefense.list(defending, defendingProtour) }
     var month: String { String(startDate.prefix(7)) }
 }
 
@@ -141,6 +161,9 @@ struct CareerTournamentDetail: Decodable {
         var winner: CareerPlayerRef?
         var userEntry: String?
         var defending: CareerDefending?
+        var defendingProtour: CareerDefending?
+
+        var defenses: [CareerDefense] { CareerDefense.list(defending, defendingProtour) }
     }
     struct Reference: Decodable {
         var dateStatus: String?
