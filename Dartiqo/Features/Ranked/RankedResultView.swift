@@ -138,7 +138,10 @@ struct RankedResultView: View {
 
     private var closeButton: some View {
         Button(action: onClose) {
-            Text(forfeit ? "Zpět domů" : "Pokračovat")
+            HStack(spacing: 10) {
+                if opponentLeft && !forfeit { Image(systemName: "magnifyingglass") }
+                Text(forfeit ? "Zpět domů" : opponentLeft ? "Hledat další zápas" : "Pokračovat")
+            }
                 .font(.system(size: 18, weight: .bold).width(.expanded))
                 .foregroundStyle(.black)
                 .frame(maxWidth: .infinity)

@@ -85,7 +85,15 @@ struct RankedHomeView: View {
         .fullScreenCover(item: $result) { item in
             RankedResultView(change: item.change, forfeit: item.forfeit, opponentLeft: item.opponentLeft) {
                 result = nil
-                if exitAfterResult { dismiss() }
+                if exitAfterResult {
+                    dismiss()
+                } else if item.opponentLeft {
+                    // Soupeř odešel: hned se hledá další zápas, až se výsledek zavře.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(350))
+                        findMatch()
+                    }
+                }
             }
         }
     }
