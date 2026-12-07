@@ -86,6 +86,18 @@ struct CareerDefending: Decodable, Hashable {
     var tournamentId: Int
 }
 
+/// Obhajoba v jednom žebříčku: PDC Order of Merit (ročník před dvěma lety) nebo ProTour (před rokem).
+struct CareerDefense: Hashable, Identifiable {
+    enum Ranking: String { case oom = "Order of Merit", protour = "ProTour" }
+    let ranking: Ranking
+    let value: CareerDefending
+    var id: String { ranking.rawValue }
+
+    static func list(_ oom: CareerDefending?, _ protour: CareerDefending?) -> [CareerDefense] {
+        [oom.map { CareerDefense(ranking: .oom, value: $0) }, protour.map { CareerDefense(ranking: .protour, value: $0) }].compactMap { $0 }
+    }
+}
+
 // MARK: Kalendář
 
 struct CareerCalendarItem: Decodable, Identifiable, Hashable {
@@ -101,6 +113,7 @@ struct CareerCalendarItem: Decodable, Identifiable, Hashable {
     var isSimulated: Bool
     var inDays: Int?
     var defending: CareerDefending?
+    var defendingProtour: CareerDefending?
     var category: String?
     var entry: String?
     var registration: String?
@@ -111,6 +124,7 @@ struct CareerCalendarItem: Decodable, Identifiable, Hashable {
     var qualification: String?
 
     var isMine: Bool { entry == "registered" }
+    var defenses: [CareerDefense] { CareerDefense.list(defending, defendingProtour) }
     var month: String { String(startDate.prefix(7)) }
 }
 
@@ -141,6 +155,9 @@ struct CareerTournamentDetail: Decodable {
         var winner: CareerPlayerRef?
         var userEntry: String?
         var defending: CareerDefending?
+        var defendingProtour: CareerDefending?
+
+        var defenses: [CareerDefense] { CareerDefense.list(defending, defendingProtour) }
     }
     struct Reference: Decodable {
         var dateStatus: String?

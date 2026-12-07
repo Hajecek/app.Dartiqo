@@ -290,6 +290,9 @@ struct CareerState: Decodable {
         var isSimulated: Bool
         var inDays: Int?
         var defending: CareerDefending?
+        var defendingProtour: CareerDefending?
+
+        var defenses: [CareerDefense] { CareerDefense.list(defending, defendingProtour) }
     }
     struct Opponent: Decodable, Hashable {
         var id: Int
