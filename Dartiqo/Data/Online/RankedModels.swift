@@ -135,6 +135,8 @@ struct RankedRules: Codable, Equatable {
 /// Co se stalo s ligou po jednom zápase.
 enum RankedEvent: String, Codable {
     case promoted, relegated, shielded
+    /// Výhra se nezapočítala: soupeř odešel dřív, než skončil první leg.
+    case void
 }
 
 struct RankedHistoryEntry: Codable, Equatable, Identifiable {

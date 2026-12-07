@@ -506,11 +506,12 @@ struct RankedHomeView: View {
         VStack(spacing: 0) {
             ForEach(Array(history.prefix(10).enumerated()), id: \.element.id) { index, entry in
                 HStack(spacing: 12) {
-                    Text(entry.won ? "V" : "P")
+                    let counted = entry.won && entry.event != .void
+                    Text(entry.event == .void ? "–" : entry.won ? "V" : "P")
                         .font(.system(size: 14, weight: .black))
-                        .foregroundStyle(entry.won ? Color.black : .white)
+                        .foregroundStyle(counted ? Color.black : .white)
                         .frame(width: 30, height: 30)
-                        .background(entry.won ? Theme.positive : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(counted ? Theme.positive : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.opponent.map { "vs \($0)" } ?? "Ranked zápas")
                             .font(.system(size: 15, weight: .semibold))
@@ -521,10 +522,10 @@ struct RankedHomeView: View {
                             .foregroundStyle(eventColor(entry))
                     }
                     Spacer(minLength: 8)
-                    Text(entry.delta > 0 ? "+\(entry.delta)" : "\(entry.delta)")
+                    Text(entry.delta > 0 ? "+\(entry.delta)" : entry.delta == 0 ? "±0" : "\(entry.delta)")
                         .font(.system(size: 17, weight: .heavy).width(.expanded))
                         .monospacedDigit()
-                        .foregroundStyle(entry.delta >= 0 ? Theme.positive : .red)
+                        .foregroundStyle(entry.delta > 0 ? Theme.positive : entry.delta < 0 ? .red : .white.opacity(0.45))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -540,6 +541,7 @@ struct RankedHomeView: View {
         case .promoted: return "Postup na \(entry.change.afterTitle)"
         case .relegated: return "Sestup na \(entry.change.afterTitle)"
         case .shielded: return "Ochrana zabránila sestupu"
+        case .void: return "Soupeř odešel hned na začátku · nezapočítáno"
         case nil: return "\(entry.change.afterTitle) · \(entry.pointsAfter) bodů"
         }
     }
@@ -549,7 +551,7 @@ struct RankedHomeView: View {
         case .promoted: return Theme.brand
         case .relegated: return .red
         case .shielded: return Theme.positive
-        case nil: return .white.opacity(0.45)
+        case .void, nil: return .white.opacity(0.45)
         }
     }
 
@@ -1104,7 +1106,7 @@ private struct RankedRulesSheet: View {
         case .promoted: Theme.brand
         case .relegated: Self.lossRed
         case .shielded: Theme.positive
-        case nil: .white.opacity(0.6)
+        case .void, nil: .white.opacity(0.6)
         }
     }
 

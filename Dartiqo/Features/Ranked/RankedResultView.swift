@@ -9,19 +9,150 @@ struct RankedResultView: View {
     /// Soupeř zápas opustil a výhra připadla hráči.
     var opponentLeft = false
     var onClose: () -> Void
+    /// Lišta bodů na obrazovce odchodu soupeře naběhne ze stavu před zápasem.
+    @State private var appeared = false
 
     private var moved: Bool { change.event == .promoted || change.event == .relegated }
+    /// Výhra odchodem soupeře, která se nezapočítala (odešel před koncem prvního legu).
+    private var voided: Bool { change.event == .void }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             RadialGradient(
-                colors: [change.after.style.mid.opacity(0.3), .clear],
+                colors: [(voided ? Color.white.opacity(0.4) : change.after.style.mid).opacity(0.3), .clear],
                 center: .init(x: 0.5, y: 0.3),
                 startRadius: 10,
                 endRadius: 420
             )
             .ignoresSafeArea()
+            if opponentLeft && change.won {
+                opponentLeftContent
+            } else {
+                standardContent
+            }
+        }
+        .preferredColorScheme(.dark)
+        .sensoryFeedback(change.event == .relegated || voided ? .warning : .success, trigger: true)
+        .onAppear {
+            withAnimation(.spring(duration: 0.7, bounce: 0.25).delay(0.15)) { appeared = true }
+        }
+    }
+
+    // MARK: Soupeř odešel
+
+    /// Vlastní obrazovka pro výhru odchodem soupeře: ikona odchodu, jasný verdikt a liga s body pod ním.
+    private var opponentLeftContent: some View {
+        let accent: Color = voided ? .white.opacity(0.75) : Theme.positive
+        return VStack(spacing: 0) {
+            Spacer(minLength: 16)
+            ZStack {
+                Circle()
+                    .fill(accent.opacity(0.12))
+                Circle()
+                    .strokeBorder(accent.opacity(0.35), lineWidth: 1.5)
+                Image(systemName: "figure.walk.departure")
+                    .font(.system(size: 54, weight: .semibold))
+                    .foregroundStyle(accent)
+            }
+            .frame(width: 132, height: 132)
+            .scaleEffect(appeared ? 1 : 0.6)
+            .opacity(appeared ? 1 : 0)
+            .accessibilityHidden(true)
+
+            Text(voided ? "SOUPEŘ ODEŠEL HNED NA ZAČÁTKU" : "SOUPEŘ ODEŠEL ZE ZÁPASU")
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.4)
+                .foregroundStyle(voided ? .white.opacity(0.5) : Theme.brand)
+                .padding(.top, 28)
+            Text(voided ? "Zápas se\nnezapočítal" : "Výhra\nkontumačně")
+                .font(.system(size: 36, weight: .black).width(.expanded))
+                .kerning(-1.2)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white)
+                .minimumScaleFactor(0.7)
+                .padding(.top, 10)
+            Text(voided
+                 ? "Odešel dřív, než skončil první leg. Za takovou výhru body nejsou, soupeř o své body přišel."
+                 : "Soupeř zápas opustil, výhra je tvoje. " + outcome)
+                .font(.system(size: 15))
+                .foregroundStyle(.white.opacity(0.55))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 28)
+                .padding(.top, 10)
+
+            leagueRow
+                .padding(.horizontal, 20)
+                .padding(.top, 28)
+
+            if voided {
+                Label("Výhra odchodem soupeře se počítá až po prvním dohraném legu, aby se body nedaly nahrávat.", systemImage: "lock.shield.fill")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+            }
+
+            Spacer(minLength: 20)
+            closeButton
+        }
+        .frame(maxWidth: 520)
+    }
+
+    /// Liga po zápase: odznak, název, změna bodů a lišta, která naběhne ze stavu před zápasem.
+    private var leagueRow: some View {
+        let league = change.after
+        let shown = appeared ? change.pointsAfter : (change.changedLeague ? 0 : change.pointsBefore)
+        return HStack(spacing: 16) {
+            RankedBadge(league: league, division: change.divisionAfter, size: 54)
+                .frame(width: 74, height: 74)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(change.afterTitle)
+                        .font(.system(size: 20, weight: .heavy).width(.expanded))
+                        .kerning(-0.4)
+                        .foregroundStyle(league.style.gradient)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Spacer(minLength: 8)
+                    Text(shownDelta > 0 ? "+\(shownDelta)" : shownDelta == 0 ? "±0" : "\(shownDelta)")
+                        .font(.system(size: 20, weight: .heavy).width(.expanded))
+                        .monospacedDigit()
+                        .foregroundStyle(shownDelta > 0 ? Theme.positive : shownDelta < 0 ? .red : .white.opacity(0.45))
+                }
+                RankedPointsBar(league: league, points: shown, promoteAt: league.isTop ? nil : 100, height: 10)
+                Text(league.isTop ? "\(change.pointsAfter) bodů" : "\(change.pointsAfter) / 100 bodů")
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+        }
+        .padding(18)
+        .modifier(LobbyPanel())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var closeButton: some View {
+        Button(action: onClose) {
+            Text(forfeit ? "Zpět domů" : "Pokračovat")
+                .font(.system(size: 18, weight: .bold).width(.expanded))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity)
+                .frame(height: 58)
+                .background(Theme.brand, in: Capsule())
+        }
+        .buttonStyle(OnlinePressScale())
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+    }
+
+    // MARK: Běžný výsledek
+
+    private var standardContent: some View {
             VStack(spacing: 22) {
                 Spacer(minLength: 20)
                 Text(change.won ? (opponentLeft ? "VÝHRA · SOUPEŘ ODEŠEL" : "VÝHRA V RANKEDU") : forfeit ? "PROHRA ODCHODEM ZE ZÁPASU" : "PROHRA V RANKEDU")
@@ -46,22 +177,9 @@ struct RankedResultView: View {
                 pointsCard
                     .padding(.horizontal, 20)
                 Spacer(minLength: 20)
-                Button(action: onClose) {
-                    Text(forfeit ? "Zpět domů" : "Pokračovat")
-                        .font(.system(size: 18, weight: .bold).width(.expanded))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 58)
-                        .background(Theme.brand, in: Capsule())
-                }
-                .buttonStyle(OnlinePressScale())
-                .padding(.horizontal, 20)
-                .padding(.bottom, 12)
+                closeButton
             }
             .frame(maxWidth: 520)
-        }
-        .preferredColorScheme(.dark)
-        .sensoryFeedback(change.event == .relegated ? .warning : .success, trigger: true)
     }
 
     @ViewBuilder
@@ -87,12 +205,13 @@ struct RankedResultView: View {
         case .promoted: return change.changedLeague ? "Nová liga: \(change.afterTitle)" : "Postup na \(change.afterTitle)"
         case .relegated: return "Sestup na \(change.afterTitle)"
         case .shielded: return "Ochrana tě podržela"
+        case .void: return "Zápas se nezapočítal"
         case nil: return change.afterTitle
         }
     }
 
     private var detail: String {
-        let reason = forfeit ? "Odešel jsi ze zápasu, soupeř dostal výhru. "
+        let reason = forfeit ? "Odešel jsi ze zápasu, prohra se ti započítala. "
             : opponentLeft ? "Soupeř odešel ze zápasu, výhra je tvoje. " : ""
         return reason + outcome
     }
@@ -103,6 +222,7 @@ struct RankedResultView: View {
         case .promoted: return "O úroveň výš. Další krok je \(nextTitle ?? "Legenda")."
         case .relegated: return "Začínáš na \(change.pointsAfter) bodech. Pár výher a jsi zpátky."
         case .shielded: return "Body klesly na nulu, ale po postupu do nové ligy ještě nesestupuješ."
+        case .void: return "Soupeř odešel dřív, než skončil první leg. Za takovou výhru body nejsou."
         case nil:
             if change.after.isTop { return "Legenda nemá strop. Body rozhodují o pořadí nejlepších." }
             let left = max(0, 100 - change.pointsAfter)
@@ -146,6 +266,22 @@ struct RankedResultView: View {
         .modifier(LobbyPanel())
         .accessibilityElement(children: .combine)
     }
+}
+
+#Preview("Soupeř odešel") {
+    RankedResultView(
+        change: RankedChange(delta: 25, event: nil, won: true, tierBefore: 0, divisionBefore: 3, pointsBefore: 0, tierAfter: 0, divisionAfter: 3, pointsAfter: 25),
+        opponentLeft: true,
+        onClose: {}
+    )
+}
+
+#Preview("Soupeř odešel hned") {
+    RankedResultView(
+        change: RankedChange(delta: 0, event: .void, won: true, tierBefore: 0, divisionBefore: 3, pointsBefore: 25, tierAfter: 0, divisionAfter: 3, pointsAfter: 25),
+        opponentLeft: true,
+        onClose: {}
+    )
 }
 
 #Preview("Postup") {

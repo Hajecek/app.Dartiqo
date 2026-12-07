@@ -1,7 +1,7 @@
 {
   "Dartiqo/App/DartiqoApp.swift": {
-    "mtime": 1796678966.4870305,
-    "seen": 1796679154.3773289,
+    "mtime": 1796679922.701702,
+    "seen": 1796679925.8230479,
     "ast_hash": "46a98a2c706298b32ae7082c71394e77",
     "semantic_hash": ""
   },
@@ -1740,9 +1740,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Data/Online/RankedModels.swift": {
-    "mtime": 1796678966.4977531,
-    "seen": 1796679154.3774111,
-    "ast_hash": "7ae85b4e93479621ed802c9277bb60b2",
+    "mtime": 1796679793.2646184,
+    "seen": 1796679925.8231108,
+    "ast_hash": "4bc9aedca5804368c2d5fc717eac5ad1",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Ranked/RankedBadge.swift": {
@@ -1752,15 +1752,15 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Ranked/RankedHomeView.swift": {
-    "mtime": 1796679241.617665,
-    "seen": 1796679333.268358,
-    "ast_hash": "6730aeab9727d3e387fb3a661eb291d2",
+    "mtime": 1796679793.2658033,
+    "seen": 1796679925.8231392,
+    "ast_hash": "8f96eeb3b53a017427a63a03f496d216",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Ranked/RankedResultView.swift": {
-    "mtime": 1796678966.4916105,
-    "seen": 1796679154.37745,
-    "ast_hash": "a8a5cf8fd2e47a8ee9680a61c4b6cd20",
+    "mtime": 1796679837.0721343,
+    "seen": 1796679925.8231401,
+    "ast_hash": "1d62deaa05d122c581e17b4de1992ca3",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Ranked/RankedSearchView.swift": {
