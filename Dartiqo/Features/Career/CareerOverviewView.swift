@@ -335,7 +335,7 @@ struct CareerOverviewView: View {
     private static func guessedTier(_ name: String) -> String? {
         let n = name.lowercased()
         let rules: [(String, String)] = [
-            ("q-school", "qschool"), ("qualifying", "qschool"), ("protour", "protour"), ("players championship", "protour"),
+            ("darts masters", "world_series"), ("q-school", "qschool"), ("qualifying", "qschool"), ("protour", "protour"), ("players championship", "protour"),
             ("challenge", "challenge"), ("development", "development"), ("women", "womens"),
             ("european", "european"), ("regional", "regional"),
         ]

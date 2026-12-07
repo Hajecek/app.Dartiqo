@@ -347,6 +347,7 @@ extension CareerText {
     static func tierSymbol(_ tier: String) -> String {
         switch tier {
         case "major": "trophy.fill"
+        case "world_series": "globe.americas.fill"
         case "european": "globe.europe.africa.fill"
         case "protour": "target"
         case "challenge", "development": "chart.line.uptrend.xyaxis"
@@ -359,6 +360,7 @@ extension CareerText {
     static func tierColor(_ tier: String) -> Color {
         switch tier {
         case "major": .yellow
+        case "world_series": .cyan
         case "european": .blue
         case "protour": .orange
         case "challenge": .teal
