@@ -264,9 +264,9 @@ struct RankedSearchView: View {
                 .padding(.top, 44)
             playerColumn(
                 league: opponentLeague,
-                division: nil,
+                division: opponent.division,
                 name: opponent.name,
-                detail: opponentLeague.name,
+                detail: RankedRank.title(opponentLeague, opponent.division),
                 ready: opponent.ready || phase == .starting,
                 you: false
             )
