@@ -30,4 +30,27 @@ struct CareerDefendingDecodeTests {
         #expect(CareerText.defending(items[0].defending!) == "Obhajuješ £20 tis.")
         #expect(CareerText.defendingSource(items[0].defending!) == "Finále 2026")
     }
+
+    @Test func detailDefenceHasProjectionAndResult() throws {
+        let json = """
+        {"amount":10000,"result":"runner_up","season":2026,"tournament_id":7,"earned":15000,
+         "projection":{"position_now":12,"amount_now":90000,"position_after":18,"amount_after":80000}}
+        """.data(using: .utf8)!
+        let d = try decoder().decode(CareerDefending.self, from: json)
+        #expect(d.net == 5000)
+        #expect(d.projection?.positionAfter == 18)
+    }
+
+    @Test func breakEvenPicksTheLowestResultCoveringTheDefence() {
+        let prizes: [String: Double?] = ["winner": 15000, "runner_up": 10000, "semi_final": 5000, "quarter_final": 3000, "last_16": 2000, "last_128": nil, "night_winner_bonus": 50000]
+        #expect(CareerText.breakEven(10000, prizes: prizes)?.result == "runner_up")
+        #expect(CareerText.breakEven(2500, prizes: prizes)?.result == "quarter_final")
+        #expect(CareerText.breakEven(1000, prizes: prizes)?.result == "last_16")
+        #expect(CareerText.breakEven(20000, prizes: prizes) == nil)
+        #expect(CareerText.defenceCount(1) == "1 turnaj s obhajobou")
+        #expect(CareerText.defenceCount(4) == "4 turnaje s obhajobou")
+        #expect(CareerText.defenceCount(7) == "7 turnajů s obhajobou")
+        #expect(CareerText.inDays(1) == "zítra")
+        #expect(CareerText.inDays(35) == "za 35 dní")
+    }
 }

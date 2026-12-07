@@ -264,6 +264,36 @@ extension CareerText {
         return "obhajuješ " + list.map { compactMoney($0.value.amount) + " (" + ($0.ranking == .oom ? "světový" : "ProTour") + ")" }.joined(separator: ", ")
     }
 
+    /// „za 3 dny“, „zítra“, „dnes“, „probíhá“.
+    static func inDays(_ days: Int) -> String {
+        switch days {
+        case ..<0: "probíhá"
+        case 0: "dnes"
+        case 1: "zítra"
+        case 2...4: "za \(days) dny"
+        default: "za \(days) dní"
+        }
+    }
+
+    /// „5 turnajů s obhajobou“.
+    static func defenceCount(_ n: Int) -> String {
+        switch n {
+        case 1: "1 turnaj s obhajobou"
+        case 2...4: "\(n) turnaje s obhajobou"
+        default: "\(n) turnajů s obhajobou"
+        }
+    }
+
+    /// Nejhorší výsledek, jehož prize money pokryje obhajovanou částku (`nil` = nepokryje ji ani výhra).
+    static func breakEven(_ amount: Double, prizes: [String: Double?]) -> (result: String, prize: Double)? {
+        let ranked = prizes.compactMap { key, value -> (String, Double)? in
+            guard let value, value > 0, key != "night_winner_bonus", resultOrder.contains(key) else { return nil }
+            return (key, value)
+        }
+        .sorted { resultOrder.firstIndex(of: $0.0)! > resultOrder.firstIndex(of: $1.0)! }
+        return ranked.first { $0.1 >= amount }.map { (result: $0.0, prize: $0.1) }
+    }
+
     /// „Finále 2026“ – za co peníze hráč získal.
     static func defendingSource(_ d: CareerDefending) -> String {
         [d.result.map { result($0) }, String(d.season)].compactMap { $0 }.joined(separator: " ")
