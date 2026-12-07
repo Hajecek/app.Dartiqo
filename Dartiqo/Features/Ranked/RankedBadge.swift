@@ -2,21 +2,14 @@ import SwiftUI
 
 // MARK: Vzhled lig
 
-/// Barvy a ozdoby jedné ligy. Vyšší liga má víc světla, paprsků a jisker.
+/// Barvy a emblém jedné ligy. Odznaky jsou statické, ať jsou čisté a čitelné i v malém.
 struct RankedLeagueStyle {
     var light: Color
     var mid: Color
     var dark: Color
-    var glow: Color
     var emblem: String
-    /// Otáčející se paprsky za odznakem.
-    var rays: Int
-    /// Jiskry obíhající kolem odznaku.
-    var sparks: Int
     /// Vavříny po stranách (Mistr a Legenda).
     var laurels: Bool
-    /// Síla záře 0…1.
-    var glowStrength: Double
 
     /// Barvy pro text a lištu postupu.
     var gradient: LinearGradient {
@@ -28,26 +21,19 @@ extension RankedLeague {
     var style: RankedLeagueStyle {
         switch self {
         case .bronze:
-            RankedLeagueStyle(light: Color(hex: 0xF3B985), mid: Color(hex: 0xB5683A), dark: Color(hex: 0x4E2711), glow: Color(hex: 0xD9844A),
-                              emblem: "target", rays: 0, sparks: 0, laurels: false, glowStrength: 0.25)
+            RankedLeagueStyle(light: Color(hex: 0xF3B985), mid: Color(hex: 0xB5683A), dark: Color(hex: 0x4E2711), emblem: "target", laurels: false)
         case .silver:
-            RankedLeagueStyle(light: Color(hex: 0xFFFFFF), mid: Color(hex: 0xA9B4C0), dark: Color(hex: 0x3D4550), glow: Color(hex: 0xC9D3DE),
-                              emblem: "scope", rays: 0, sparks: 0, laurels: false, glowStrength: 0.3)
+            RankedLeagueStyle(light: Color(hex: 0xFFFFFF), mid: Color(hex: 0xA9B4C0), dark: Color(hex: 0x3D4550), emblem: "scope", laurels: false)
         case .gold:
-            RankedLeagueStyle(light: Color(hex: 0xFFF0A0), mid: Color(hex: 0xF2B10C), dark: Color(hex: 0x6B4300), glow: Color(hex: 0xFFC930),
-                              emblem: "star.fill", rays: 8, sparks: 0, laurels: false, glowStrength: 0.45)
+            RankedLeagueStyle(light: Color(hex: 0xFFF0A0), mid: Color(hex: 0xF2B10C), dark: Color(hex: 0x6B4300), emblem: "star.fill", laurels: false)
         case .platinum:
-            RankedLeagueStyle(light: Color(hex: 0xD8FFF7), mid: Color(hex: 0x3FC9B9), dark: Color(hex: 0x0E4B47), glow: Color(hex: 0x5EF0DC),
-                              emblem: "bolt.fill", rays: 10, sparks: 3, laurels: false, glowStrength: 0.55)
+            RankedLeagueStyle(light: Color(hex: 0xD8FFF7), mid: Color(hex: 0x3FC9B9), dark: Color(hex: 0x0E4B47), emblem: "bolt.fill", laurels: false)
         case .diamond:
-            RankedLeagueStyle(light: Color(hex: 0xE2F1FF), mid: Color(hex: 0x4E9BFF), dark: Color(hex: 0x15277A), glow: Color(hex: 0x6FB4FF),
-                              emblem: "diamond.fill", rays: 12, sparks: 5, laurels: false, glowStrength: 0.65)
+            RankedLeagueStyle(light: Color(hex: 0xE2F1FF), mid: Color(hex: 0x4E9BFF), dark: Color(hex: 0x15277A), emblem: "diamond.fill", laurels: false)
         case .master:
-            RankedLeagueStyle(light: Color(hex: 0xF8D6FF), mid: Color(hex: 0xA54BFF), dark: Color(hex: 0x33106B), glow: Color(hex: 0xC27BFF),
-                              emblem: "crown.fill", rays: 14, sparks: 6, laurels: true, glowStrength: 0.8)
+            RankedLeagueStyle(light: Color(hex: 0xF8D6FF), mid: Color(hex: 0xA54BFF), dark: Color(hex: 0x33106B), emblem: "crown.fill", laurels: true)
         case .legend:
-            RankedLeagueStyle(light: Color(hex: 0xFFF6B0), mid: Color(hex: 0xFF7A1A), dark: Color(hex: 0x7A0A12), glow: Color(hex: 0xFF8A2A),
-                              emblem: "flame.fill", rays: 16, sparks: 8, laurels: true, glowStrength: 1)
+            RankedLeagueStyle(light: Color(hex: 0xFFF6B0), mid: Color(hex: 0xFF7A1A), dark: Color(hex: 0x7A0A12), emblem: "flame.fill", laurels: true)
         }
     }
 }
@@ -169,86 +155,46 @@ struct RankedBadgeShape: Shape {
 
 // MARK: Odznak
 
-/// Animovaný odznak ligy. Lesk přejíždí po kovu, vyšší ligy září, mají paprsky a jiskry.
-/// `locked` ukáže ligu, kam hráč ještě nedosáhl: šedě a se zámkem.
+/// Statický odznak ligy: kovový rám, emblém ligy a štítek s úrovní (III, II, I).
+/// `division` je nil u Legendy nebo tam, kde se ukazuje jen liga.
+/// `locked` ukáže ligu, kam hráč ještě nedosáhl: tlumeně a se zámkem.
 struct RankedBadge: View {
     var league: RankedLeague
+    var division: Int? = nil
     var size: CGFloat = 120
-    var animated = true
     var locked = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        Group {
-            if animated && !reduceMotion && !locked {
-                TimelineView(.animation) { context in
-                    badge(time: context.date.timeIntervalSinceReferenceDate)
-                }
-            } else {
-                badge(time: 0.6)
-            }
+        let style = league.style
+        ZStack {
+            if style.laurels { laurels(style) }
+            plate(style)
         }
         .frame(width: size * 1.36, height: size * 1.36)
-        .accessibilityElement()
-        .accessibilityLabel(locked ? "Liga \(league.name), zatím zamčená" : "Liga \(league.name)")
-    }
-
-    private func badge(time: Double) -> some View {
-        let style = league.style
-        let pulse = 0.5 + 0.5 * sin(time * 2.1)
-        let float = reduceMotion || !animated ? 0 : sin(time * 1.4) * size * 0.025
-        return ZStack {
-            if !locked {
-                glow(style, pulse: pulse)
-                if style.rays > 0 { rays(style, time: time) }
-                if style.laurels { laurels(style) }
-            }
-            plate(style, time: time)
-                .offset(y: float)
-            if !locked && style.sparks > 0 {
-                sparks(style, time: time)
+        .overlay(alignment: .bottom) {
+            if let division, !league.isTop {
+                divisionTag(style, division: division)
             }
         }
         .saturation(locked ? 0.35 : 1)
         .opacity(locked ? 0.6 : 1)
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .topTrailing) {
             if locked {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: size * 0.16, weight: .bold))
+                    .font(.system(size: size * 0.15, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
-                    .padding(size * 0.08)
+                    .padding(size * 0.07)
                     .background(Color(white: 0.16), in: Circle())
-                    .offset(x: -size * 0.12, y: -size * 0.12)
+                    .offset(x: -size * 0.1, y: size * 0.1)
             }
         }
+        .accessibilityElement()
+        .accessibilityLabel(accessibilityText)
     }
 
-    private func glow(_ style: RankedLeagueStyle, pulse: Double) -> some View {
-        Circle()
-            .fill(style.glow)
-            .frame(width: size * 0.95, height: size * 0.95)
-            .blur(radius: size * 0.22)
-            .opacity(style.glowStrength * (0.45 + 0.35 * pulse))
-            .scaleEffect(1 + 0.08 * pulse)
-    }
-
-    private func rays(_ style: RankedLeagueStyle, time: Double) -> some View {
-        let count = style.rays
-        return ZStack {
-            ForEach(0..<count, id: \.self) { index in
-                Capsule()
-                    .fill(
-                        LinearGradient(colors: [style.light.opacity(0.55), style.light.opacity(0)], startPoint: .top, endPoint: .bottom)
-                    )
-                    .frame(width: size * 0.045, height: size * 0.66)
-                    .offset(y: -size * 0.33)
-                    .rotationEffect(.degrees(Double(index) / Double(count) * 360))
-            }
-        }
-        .rotationEffect(.degrees(time * 14))
-        .blendMode(.screen)
-        .opacity(0.4 + 0.25 * style.glowStrength)
+    private var accessibilityText: String {
+        let name = RankedRank.title(league, division)
+        return locked ? "\(name), zatím zamčeno" : name
     }
 
     private func laurels(_ style: RankedLeagueStyle) -> some View {
@@ -258,11 +204,10 @@ struct RankedBadge: View {
         }
         .font(.system(size: size * 0.5, weight: .semibold))
         .foregroundStyle(LinearGradient(colors: [style.light, style.mid], startPoint: .top, endPoint: .bottom))
-        .shadow(color: style.dark.opacity(0.6), radius: 2, y: 1)
-        .offset(y: size * 0.08)
+        .offset(y: size * 0.06)
     }
 
-    private func plate(_ style: RankedLeagueStyle, time: Double) -> some View {
+    private func plate(_ style: RankedLeagueStyle) -> some View {
         let shape = RankedBadgeShape(league: league)
         let width = size * (league == .legend ? 1.02 : 0.86)
         let height = size * (league == .legend || league == .platinum ? 1.02 : 1)
@@ -272,79 +217,46 @@ struct RankedBadge: View {
                 .fill(LinearGradient(colors: [style.light, style.mid, style.dark], startPoint: .topLeading, endPoint: .bottomTrailing))
             // Vnitřní pole o kus menší a tmavší, ať rám vystoupí.
             shape
-                .fill(
-                    RadialGradient(colors: [style.mid, style.dark], center: .init(x: 0.5, y: 0.35), startRadius: 0, endRadius: size * 0.6)
-                )
+                .fill(RadialGradient(colors: [style.mid, style.dark], center: .init(x: 0.5, y: 0.3), startRadius: 0, endRadius: size * 0.6))
                 .padding(size * 0.075)
             shape
                 .stroke(style.light.opacity(0.7), lineWidth: max(1, size * 0.012))
                 .padding(size * 0.075)
-            emblem(style)
-            // Lesk leží v překryvu, ať jeho dlouhý pruh nemění velikost odznaku.
-            Color.clear
-                .overlay { shine(time: time) }
-                .mask(shape)
+            // Jemný odlesk v horní polovině, statický.
+            shape
+                .fill(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0)], startPoint: .top, endPoint: .center))
+                .padding(size * 0.075)
+            Image(systemName: style.emblem)
+                .font(.system(size: size * 0.36, weight: .black))
+                .foregroundStyle(LinearGradient(colors: [.white, style.light], startPoint: .top, endPoint: .bottom))
+                .shadow(color: style.dark.opacity(0.9), radius: size * 0.015, y: size * 0.015)
+                .offset(y: emblemOffset)
         }
         .frame(width: width, height: height)
         .compositingGroup()
-        .shadow(color: .black.opacity(0.5), radius: size * 0.06, y: size * 0.04)
+        .shadow(color: .black.opacity(0.45), radius: size * 0.04, y: size * 0.03)
     }
 
-    private func emblem(_ style: RankedLeagueStyle) -> some View {
-        VStack(spacing: size * 0.03) {
-            Image(systemName: style.emblem)
-                .font(.system(size: size * 0.34, weight: .black))
-                .foregroundStyle(LinearGradient(colors: [.white, style.light], startPoint: .top, endPoint: .bottom))
-                .shadow(color: style.dark.opacity(0.9), radius: size * 0.02, y: size * 0.015)
-            pips(style)
+    private var emblemOffset: CGFloat {
+        switch league {
+        case .diamond: -size * 0.1
+        case .master: size * 0.06
+        case .bronze, .silver, .gold: -size * 0.03
+        default: 0
         }
-        .offset(y: league == .diamond ? -size * 0.08 : league == .master ? size * 0.05 : 0)
     }
 
-    /// Tečky pod emblémem: kolikátá liga to je.
-    private func pips(_ style: RankedLeagueStyle) -> some View {
-        HStack(spacing: size * 0.025) {
-            ForEach(0..<(league.rawValue + 1), id: \.self) { _ in
-                Circle()
-                    .fill(style.light)
-                    .frame(width: size * 0.035, height: size * 0.035)
-            }
-        }
-        .opacity(0.9)
-    }
-
-    /// Lesklý pruh, který jednou za pár vteřin přejede přes odznak.
-    private func shine(time: Double) -> some View {
-        let period = 3.2
-        let phase = (time.truncatingRemainder(dividingBy: period)) / period
-        let x = -size + phase * size * 3
-        return LinearGradient(
-            colors: [.white.opacity(0), .white.opacity(0.55), .white.opacity(0)],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
-        .frame(width: size * 0.32, height: size * 2)
-        .rotationEffect(.degrees(24))
-        .offset(x: x)
-        .blendMode(.overlay)
-        .allowsHitTesting(false)
-    }
-
-    private func sparks(_ style: RankedLeagueStyle, time: Double) -> some View {
-        ZStack {
-            ForEach(0..<style.sparks, id: \.self) { index in
-                let seed = Double(index)
-                let angle = time * (0.6 + seed * 0.07) + seed * 2 * .pi / Double(style.sparks)
-                let radius = size * (0.56 + 0.06 * sin(time * 1.3 + seed))
-                let twinkle = 0.5 + 0.5 * sin(time * 3 + seed * 1.7)
-                Image(systemName: "sparkle")
-                    .font(.system(size: size * (0.07 + 0.04 * twinkle), weight: .bold))
-                    .foregroundStyle(style.light)
-                    .shadow(color: style.glow, radius: size * 0.04)
-                    .opacity(0.35 + 0.65 * twinkle)
-                    .offset(x: cos(angle) * radius, y: sin(angle) * radius)
-            }
-        }
+    /// Štítek s římskou číslicí přes spodní hranu odznaku.
+    private func divisionTag(_ style: RankedLeagueStyle, division: Int) -> some View {
+        Text(RankedRank.roman(division))
+            .font(.system(size: max(9, size * 0.17), weight: .black).width(.expanded))
+            .foregroundStyle(style.light)
+            .padding(.horizontal, size * 0.1)
+            .padding(.vertical, size * 0.025)
+            .background(style.dark, in: Capsule())
+            .overlay(Capsule().strokeBorder(style.light.opacity(0.8), lineWidth: max(1, size * 0.015)))
+            .offset(y: -size * 0.06)
+            .fixedSize()
     }
 }
 
@@ -366,7 +278,7 @@ struct RankedPointsBar: View {
                 Capsule()
                     .fill(style.gradient)
                     .frame(width: max(height, proxy.size.width * progress))
-                    .shadow(color: style.glow.opacity(0.6), radius: 6)
+                    .shadow(color: style.mid.opacity(0.5), radius: 6)
                     .opacity(points > 0 || promoteAt == nil ? 1 : 0.25)
             }
         }
@@ -379,14 +291,15 @@ struct RankedPointsBar: View {
 
 #Preview("Ligy") {
     ScrollView {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], spacing: 24) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110))], spacing: 20) {
             ForEach(RankedLeague.allCases) { league in
-                VStack {
-                    RankedBadge(league: league, size: 100)
-                    Text(league.name).font(.headline).foregroundStyle(.white)
+                ForEach(league.isTop ? [1] : [3, 2, 1], id: \.self) { division in
+                    VStack {
+                        RankedBadge(league: league, division: league.isTop ? nil : division, size: 80)
+                        Text(RankedRank.title(league, league.isTop ? nil : division)).font(.caption).foregroundStyle(.white)
+                    }
                 }
             }
-            RankedBadge(league: .master, size: 100, locked: true)
         }
         .padding()
     }

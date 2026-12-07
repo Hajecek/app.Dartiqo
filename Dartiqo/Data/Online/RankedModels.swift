@@ -42,12 +42,38 @@ enum RankedLeague: Int, CaseIterable, Identifiable, Codable, Comparable {
     var isTop: Bool { self == .legend }
 }
 
+/// Stupeň v rankedu: liga a úroveň. Úrovně jdou III → II → I, Legenda žádnou nemá.
+enum RankedRank {
+    static let divisions = 3
+
+    static func roman(_ division: Int) -> String {
+        switch division {
+        case 1: "I"
+        case 2: "II"
+        default: "III"
+        }
+    }
+
+    static func title(_ league: RankedLeague, _ division: Int?) -> String {
+        guard let division, !league.isTop else { return league.name }
+        return "\(league.name) \(roman(division))"
+    }
+
+    /// Pořadové číslo stupně, ať jde porovnat Zlato I se Platinou III.
+    static func step(_ league: RankedLeague, _ division: Int?) -> Int {
+        league.rawValue * divisions + (divisions - min(max(division ?? 1, 1), divisions))
+    }
+}
+
 /// Pořadí hráče v sezóně.
 struct RankedStanding: Codable, Equatable {
     var tier: Int
+    /// 3, 2 nebo 1. U Legendy nil.
+    var division: Int?
     var points: Int
     var promoteAt: Int?
     var peakTier: Int
+    var peakDivision: Int?
     var played: Int
     var wins: Int
     var losses: Int
@@ -59,6 +85,16 @@ struct RankedStanding: Codable, Equatable {
 
     var league: RankedLeague { RankedLeague(tier: tier) }
     var peak: RankedLeague { RankedLeague(tier: peakTier) }
+    var title: String { RankedRank.title(league, division) }
+    var peakTitle: String { RankedRank.title(peak, peakDivision) }
+
+    /// Další stupeň nahoru: úroveň v lize, nebo z úrovně I do další ligy na III.
+    var next: (league: RankedLeague, division: Int?)? {
+        guard !league.isTop else { return nil }
+        if let division, division > 1 { return (league, division - 1) }
+        guard let up = league.next else { return nil }
+        return (up, up.isTop ? nil : RankedRank.divisions)
+    }
 
     /// 0…1 k postupu. Legenda nemá strop, tak ukazuje plnou lištu.
     var progress: Double {
@@ -68,7 +104,7 @@ struct RankedStanding: Codable, Equatable {
 
     var winRate: Double? { played > 0 ? Double(wins) / Double(played) : nil }
 
-    static let empty = RankedStanding(tier: 0, points: 0, promoteAt: 100, peakTier: 0, played: 0, wins: 0, losses: 0, streak: 0, shield: 0)
+    static let empty = RankedStanding(tier: 0, division: 3, points: 0, promoteAt: 100, peakTier: 0, peakDivision: 3, played: 0, wins: 0, losses: 0, streak: 0, shield: 0)
 }
 
 struct RankedSeason: Codable, Equatable {
@@ -80,6 +116,7 @@ struct RankedLeagueInfo: Codable, Equatable, Identifiable {
     var tier: Int
     var key: String
     var name: String
+    var divisions: Int?
     var promoteAt: Int?
     var canRelegate: Bool
     var players: Int?
@@ -92,6 +129,7 @@ struct RankedRules: Codable, Equatable {
     var promoteAt: Int
     var relegatedPoints: Int
     var shieldMatches: Int
+    var divisions: Int?
 }
 
 /// Co se stalo s ligou po jednom zápase.
@@ -106,14 +144,20 @@ struct RankedHistoryEntry: Codable, Equatable, Identifiable {
     var won: Bool
     var delta: Int
     var tierBefore: Int
+    var divisionBefore: Int?
     var pointsBefore: Int
     var tierAfter: Int
+    var divisionAfter: Int?
     var pointsAfter: Int
     var event: RankedEvent?
     var playedAt: String
 
     var change: RankedChange {
-        RankedChange(delta: delta, event: event, won: won, tierBefore: tierBefore, pointsBefore: pointsBefore, tierAfter: tierAfter, pointsAfter: pointsAfter)
+        RankedChange(
+            delta: delta, event: event, won: won,
+            tierBefore: tierBefore, divisionBefore: divisionBefore, pointsBefore: pointsBefore,
+            tierAfter: tierAfter, divisionAfter: divisionAfter, pointsAfter: pointsAfter
+        )
     }
 }
 
@@ -123,12 +167,18 @@ struct RankedChange: Codable, Equatable {
     var event: RankedEvent?
     var won: Bool
     var tierBefore: Int
+    var divisionBefore: Int?
     var pointsBefore: Int
     var tierAfter: Int
+    var divisionAfter: Int?
     var pointsAfter: Int
 
     var before: RankedLeague { RankedLeague(tier: tierBefore) }
     var after: RankedLeague { RankedLeague(tier: tierAfter) }
+    var beforeTitle: String { RankedRank.title(before, divisionBefore) }
+    var afterTitle: String { RankedRank.title(after, divisionAfter) }
+    /// Postup nebo sestup změnil ligu, ne jen úroveň.
+    var changedLeague: Bool { tierBefore != tierAfter }
 }
 
 struct RankedOverview: Decodable, Equatable {
@@ -145,6 +195,7 @@ struct RankedBoardPlayer: Codable, Equatable, Identifiable {
     var name: String
     var username: String
     var photo: String?
+    var division: Int?
     var points: Int
     var wins: Int
     var losses: Int

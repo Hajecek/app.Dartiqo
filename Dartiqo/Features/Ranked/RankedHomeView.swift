@@ -202,10 +202,10 @@ struct RankedHomeView: View {
             path.append(.league(league.rawValue))
         } label: {
             VStack(spacing: 18) {
-                RankedBadge(league: league, size: 140)
+                RankedBadge(league: league, division: standing.division, size: 140)
                     .padding(.top, 6)
                 VStack(spacing: 4) {
-                    Text(league.name)
+                    Text(standing.title)
                         .font(.system(size: 34, weight: .black).width(.expanded))
                         .kerning(-1)
                         .foregroundStyle(league.style.gradient)
@@ -224,12 +224,12 @@ struct RankedHomeView: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.45))
                         Spacer()
-                        if let next = league.next {
+                        if let next = standing.next {
                             HStack(spacing: 6) {
-                                Text("Postup")
+                                Text("Další: \(RankedRank.title(next.league, next.division))")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.45))
-                                RankedBadge(league: next, size: 22, animated: false)
+                                RankedBadge(league: next.league, size: 22)
                                     .frame(width: 30, height: 30)
                             }
                         }
@@ -239,7 +239,7 @@ struct RankedHomeView: View {
                         Label("Ochrana po postupu: ještě \(standing.shield) \(matchWord(standing.shield)) bez sestupu", systemImage: "shield.lefthalf.filled")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.positive)
-                    } else if league != .bronze && standing.points < 20 && standing.played > 0 {
+                    } else if !(league == .bronze && standing.division == RankedRank.divisions) && standing.points < 20 && standing.played > 0 {
                         Label("Pozor, další prohra může znamenat sestup.", systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.orange)
@@ -267,7 +267,7 @@ struct RankedHomeView: View {
             stat("\(standing.wins)", label: "Výhry", color: Theme.positive)
             stat("\(standing.losses)", label: "Prohry", color: .white)
             stat(streakText, label: "Série", color: standing.streak > 0 ? Theme.brand : .white)
-            stat(standing.peak.name, label: "Maximum", color: standing.peak.style.light)
+            stat(standing.peakTitle, label: "Maximum", color: standing.peak.style.light)
         }
     }
 
@@ -305,7 +305,7 @@ struct RankedHomeView: View {
                     path.append(.league(league.rawValue))
                 } label: {
                     HStack(spacing: 14) {
-                        RankedBadge(league: league, size: 40, animated: mine, locked: !reached && !mine)
+                        RankedBadge(league: league, division: mine ? standing.division : nil, size: 40, locked: !reached && !mine)
                             .frame(width: 56, height: 56)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 8) {
@@ -314,9 +314,11 @@ struct RankedHomeView: View {
                                     .foregroundStyle(reached ? .white : .white.opacity(0.55))
                                 if mine { OnlinePill(text: "TY") }
                             }
-                            Text(league.tagline)
+                            Text(mine && !league.isTop ? "Teď \(standing.title) · \(standing.points) bodů" : league.isTop ? league.tagline : "\(league.tagline) · III, II, I")
                                 .font(.system(size: 13))
-                                .foregroundStyle(.white.opacity(0.45))
+                                .foregroundStyle(mine ? league.style.light : .white.opacity(0.45))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                         Spacer(minLength: 8)
                         if let players = info?.players {
@@ -381,10 +383,10 @@ struct RankedHomeView: View {
 
     private func eventLine(_ entry: RankedHistoryEntry) -> String {
         switch entry.event {
-        case .promoted: return "Postup do ligy \(RankedLeague(tier: entry.tierAfter).name)"
-        case .relegated: return "Sestup do ligy \(RankedLeague(tier: entry.tierAfter).name)"
+        case .promoted: return "Postup na \(entry.change.afterTitle)"
+        case .relegated: return "Sestup na \(entry.change.afterTitle)"
         case .shielded: return "Ochrana zabránila sestupu"
-        case nil: return "\(RankedLeague(tier: entry.tierAfter).name) · \(entry.pointsAfter) bodů"
+        case nil: return "\(entry.change.afterTitle) · \(entry.pointsAfter) bodů"
         }
     }
 
@@ -467,6 +469,10 @@ struct RankedLeagueBoardView: View {
                         .font(.system(size: 14))
                         .foregroundStyle(.white.opacity(0.5))
                         .multilineTextAlignment(.center)
+                    if !league.isTop {
+                        divisions
+                            .padding(.top, 6)
+                    }
                 }
                 .frame(maxWidth: .infinity)
 
@@ -500,7 +506,7 @@ struct RankedLeagueBoardView: View {
         .scrollIndicators(.hidden)
         .background(Color.black.ignoresSafeArea())
         .background {
-            RadialGradient(colors: [league.style.glow.opacity(0.25), .clear], center: .top, startRadius: 10, endRadius: 380)
+            RadialGradient(colors: [league.style.mid.opacity(0.22), .clear], center: .top, startRadius: 10, endRadius: 380)
                 .ignoresSafeArea()
         }
         .navigationTitle(league.name)
@@ -509,11 +515,24 @@ struct RankedLeagueBoardView: View {
         .refreshable { await load() }
     }
 
+    /// Tři úrovně ligy vedle sebe, od III po I. Hráčova úroveň je zvýrazněná.
+    private var divisions: some View {
+        HStack(spacing: 18) {
+            ForEach([3, 2, 1], id: \.self) { division in
+                let mine = standing.league == league && standing.division == division && account.user != nil
+                RankedBadge(league: league, division: division, size: 48)
+                    .frame(width: 66, height: 66)
+                    .padding(6)
+                .background(mine ? league.style.mid.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
+    }
+
     private var rangeLine: String {
         switch league {
-        case .bronze: return "Startovní liga. Tady se nesestupuje a prohra bere jen polovinu bodů."
-        case .legend: return "Nejvyšší liga. Body nemají strop a určují pořadí nejlepších hráčů."
-        default: return "100 bodů znamená postup do ligy \(league.next?.name ?? ""). Pod nulou hrozí sestup do ligy \(league.previous?.name ?? "")."
+        case .bronze: return "Startovní liga. Začínáš v Bronzu III a stovka bodů tě posune o úroveň výš. Prohra tu bere jen polovinu bodů."
+        case .legend: return "Nejvyšší liga bez úrovní. Body nemají strop a určují pořadí nejlepších hráčů."
+        default: return "Úrovně III, II a I. Ze stovky bodů v úrovni I postoupíš do ligy \(league.next?.name ?? ""). Pod nulou v úrovni III sestoupíš do ligy \(league.previous?.name ?? "")."
         }
     }
 
@@ -553,7 +572,7 @@ struct RankedLeagueBoardView: View {
                                 .lineLimit(1)
                             if player.you { OnlinePill(text: "TY") }
                         }
-                        Text("\(player.wins)V · \(player.losses)P")
+                        Text(player.division.map { "\(league.name) \(RankedRank.roman($0)) · \(player.wins)V · \(player.losses)P" } ?? "\(player.wins)V · \(player.losses)P")
                             .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.45))
                     }
@@ -592,11 +611,12 @@ private struct RankedRulesSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     rule("bolt.fill", "Zápas", "Každý ranked zápas je 501, double out, na tři vítězné legy (nejvýš pět). Stejná pravidla pro všechny.")
+                    rule("chart.bar.fill", "Ligy a úrovně", "Sedm lig od Bronzu po Legendu. Každá kromě Legendy má tři úrovně: III, II a I. Začínáš v Bronzu III.")
                     rule("plus.circle.fill", "Body za výhru", "Výhra dá 25 bodů. Za každou ligu, o kterou je soupeř výš, +5, za každou níž −5. Třetí výhra v řadě přidá bonus +5.")
                     rule("minus.circle.fill", "Body za prohru", "Prohra vezme 20 bodů, se silnějším soupeřem méně. V Bronzu jen polovinu.")
-                    rule("arrow.up.circle.fill", "Postup", "Na \(rules?.promoteAt ?? 100) bodech postoupíš do vyšší ligy. Body navíc si neseš s sebou.")
-                    rule("shield.lefthalf.filled", "Ochrana", "Po postupu máš \(rules?.shieldMatches ?? 3) zápasy ochranu. Během ní nesestoupíš.")
-                    rule("arrow.down.circle.fill", "Sestup", "Když body klesnou pod nulu, sestoupíš o ligu níž a začneš na \(rules?.relegatedPoints ?? 70) bodech. Z Bronzu se nesestupuje.")
+                    rule("arrow.up.circle.fill", "Postup", "Na \(rules?.promoteAt ?? 100) bodech postoupíš o úroveň výš: III → II → I. Z úrovně I jdeš do další ligy na III. Body navíc si neseš s sebou.")
+                    rule("shield.lefthalf.filled", "Ochrana", "Po postupu do nové ligy máš \(rules?.shieldMatches ?? 3) zápasy ochranu. Během ní nesestoupíš.")
+                    rule("arrow.down.circle.fill", "Sestup", "Když body klesnou pod nulu, spadneš o úroveň níž (z III do předchozí ligy na I) a začneš na \(rules?.relegatedPoints ?? 70) bodech. Z Bronzu III se nesestupuje.")
                     rule("flame.fill", "Legenda", "Nejvyšší liga nemá strop. Body rozhodují o pořadí nejlepších.")
                     rule("flag.checkered", "Opuštění zápasu", "Kdo rozehraný ranked zápas opustí, prohrává a soupeř bere body za výhru.")
                 }

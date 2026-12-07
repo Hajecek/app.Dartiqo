@@ -1957,11 +1957,11 @@ private struct HomeRankedCell: View {
         let league = standing?.league ?? .bronze
         HomeCell(symbol: "shield.lefthalf.filled", label: "RANKED") {
             HStack(spacing: 14) {
-                RankedBadge(league: league, size: 46)
+                RankedBadge(league: league, division: standing?.division ?? 3, size: 46)
                     .frame(width: 62, height: 62)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(standing == nil ? "Ranked" : league.name)
+                        Text(standing?.title ?? "Ranked")
                             .font(.system(size: 20, weight: .heavy).width(.expanded))
                             .kerning(-0.4)
                             .foregroundStyle(.white)
