@@ -351,9 +351,19 @@ struct CareerState: Decodable {
     var finance: Finance?
     var rankings: [String: Ranking]?
     var activeMatchId: Int?
+    var defenceOutlook: DefenceOutlook?
+
+    /// Kolik hráč ještě letos obhajuje a nejbližší turnaje s obhajobou.
+    struct DefenceOutlook: Decodable {
+        var season: Int
+        var total: Double
+        var totalProtour: Double
+        var count: Int
+        var next: [Tournament]
+    }
 
     enum CodingKeys: String, CodingKey {
-        case career, player, season, pendingDecision, upcomingEvents, nextTournament, registrations, finance, rankings, activeMatchId
+        case career, player, season, pendingDecision, upcomingEvents, nextTournament, registrations, finance, rankings, activeMatchId, defenceOutlook
     }
 
     init(from decoder: Decoder) throws {
@@ -369,6 +379,7 @@ struct CareerState: Decodable {
         // Prázdný žebříček přijde z PHP jako [] místo {}
         rankings = try? c.decodeIfPresent([String: Ranking].self, forKey: .rankings)
         activeMatchId = try c.decodeIfPresent(Int.self, forKey: .activeMatchId)
+        defenceOutlook = try? c.decodeIfPresent(DefenceOutlook.self, forKey: .defenceOutlook)
     }
 }
 

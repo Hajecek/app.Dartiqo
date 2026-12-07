@@ -77,13 +77,26 @@ struct CareerRankingPage: Decodable {
 
 // MARK: Obhajoba prize money
 
-/// Prize money z ročníku turnaje před dvěma lety, kterou hráč uživatele obhajuje:
-/// se startem turnaje se odečte z PDC Order of Merit.
+/// Prize money ze stejného turnaje dřív (světový žebříček před dvěma lety, ProTour před rokem), kterou hráč obhajuje:
+/// po skončení turnaje se odečte ze žebříčku a zároveň přibude nová, jako v oficiálním žebříčku PDC.
 struct CareerDefending: Decodable, Hashable {
+    /// Kde hráč je teď a kde bude po turnaji, když nic nezíská (jen v detailu před skončením turnaje).
+    struct Projection: Decodable, Hashable {
+        var positionNow: Int?
+        var amountNow: Double
+        var positionAfter: Int?
+        var amountAfter: Double
+    }
     var amount: Double
     var result: String?
     var season: Int
     var tournamentId: Int
+    /// Kolik hráč u turnaje do žebříčku získal (jen v detailu po skončení turnaje).
+    var earned: Double?
+    var projection: Projection?
+
+    /// Čistý pohyb v žebříčku po turnaji: získané minus obhajované.
+    var net: Double? { earned.map { $0 - amount } }
 }
 
 /// Obhajoba v jednom žebříčku: světový žebříček PDC (104 týdnů, ročník před dvěma lety) nebo ProTour (52 týdnů, před rokem).
