@@ -28,6 +28,7 @@ struct RankedSearchView: View {
     /// Vzájemné zápasy a forma pro úvod zápasu.
     @State private var versus: RankedVersus?
     @State private var versusFailed = false
+    @State private var versusIn = false
     /// Nové hledání po propadlém zápase spustí průběh znovu.
     @State private var attempt = 0
 
@@ -339,12 +340,13 @@ struct RankedSearchView: View {
 
     // MARK: Nalezený soupeř
 
-    /// Oba hráči proti sobě: fotka s odznakem, jméno, liga s úrovní, body a jestli už zápas potvrdili.
+    /// Souboj dvou stran: každá polovina v barvě ligy svého hráče, šikmý řez a VS uprostřed.
     private func matchCard(_ opponent: OnlinePlayer) -> some View {
         let me = session.match?.you
         let opponentLeague = RankedLeague(tier: opponent.tier ?? 0)
-        return HStack(alignment: .top, spacing: 0) {
-            playerColumn(
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        return HStack(spacing: 0) {
+            fighterSide(
                 name: me?.name ?? "Ty",
                 photo: store.profile?.photoJPEG ?? me.flatMap { session.photo($0.photo) },
                 league: standing.league,
@@ -353,12 +355,8 @@ struct RankedSearchView: View {
                 ready: me?.ready == true || phase == .starting,
                 you: true
             )
-            Text("VS")
-                .font(.system(size: 22, weight: .black).width(.expanded))
-                .foregroundStyle(.white.opacity(0.3))
-                .frame(width: 44)
-                .padding(.top, compact ? 28 : 46)
-            playerColumn(
+            .offset(x: versusIn ? 0 : -60)
+            fighterSide(
                 name: opponent.name,
                 photo: session.photo(opponent.photo),
                 league: opponentLeague,
@@ -367,16 +365,49 @@ struct RankedSearchView: View {
                 ready: opponent.ready || phase == .starting,
                 you: false
             )
+            .offset(x: versusIn ? 0 : 60)
         }
-        .padding(.vertical, compact ? 16 : 24)
-        .padding(.horizontal, 8)
-        .modifier(LobbyPanel(highlight: true))
+        .opacity(versusIn ? 1 : 0)
+        .background {
+            RankedVersusBackdrop(left: standing.league.style, right: opponentLeague.style)
+        }
+        .overlay(alignment: .top) {
+            versusEmblem
+                .padding(.top, fighterTop + avatarSize / 2 + 4 - 24)
+                .scaleEffect(versusIn ? 1 : 2.2)
+                .opacity(versusIn ? 1 : 0)
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+        .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+        .onAppear {
+            withAnimation(.spring(duration: 0.6, bounce: 0.32)) { versusIn = true }
+        }
+        .onDisappear { versusIn = false }
     }
 
     /// V úvodu zápasu se karta zmenší, ať se vejdou vzájemné zápasy.
     private var compact: Bool { phase == .starting }
+    private var avatarSize: CGFloat { compact ? 64 : 92 }
+    private var fighterTop: CGFloat { compact ? 18 : 26 }
 
-    private func playerColumn(
+    private var versusEmblem: some View {
+        ZStack {
+            Circle()
+                .fill(Color.black)
+            Circle()
+                .strokeBorder(Theme.brand, lineWidth: 2)
+            Text("VS")
+                .font(.system(size: 16, weight: .black).width(.expanded))
+                .italic()
+                .foregroundStyle(Theme.brand)
+        }
+        .frame(width: 48, height: 48)
+        .shadow(color: Theme.brand.opacity(0.45), radius: 14)
+        .accessibilityHidden(true)
+    }
+
+    private func fighterSide(
         name: String,
         photo: Data?,
         league: RankedLeague,
@@ -386,63 +417,93 @@ struct RankedSearchView: View {
         you: Bool
     ) -> some View {
         let title = RankedRank.title(league, division)
-        let size: CGFloat = compact ? 64 : 96
         // Po potvrzení se kroužek obarví zeleně, soupeř, na kterého se čeká, pulzuje.
         let waiting = phase == .accepted && !ready
-        return VStack(spacing: compact ? 8 : 12) {
-            Avatar(name: name, size: size, photo: photo)
+        let ringReady = ready && phase != .starting
+        return VStack(spacing: 0) {
+            Avatar(name: name, size: avatarSize, photo: photo)
                 .padding(4)
-                .overlay(Circle().strokeBorder(ready && phase != .starting ? AnyShapeStyle(Theme.positive) : AnyShapeStyle(league.style.gradient), lineWidth: 3))
+                .overlay(Circle().strokeBorder(ringReady ? AnyShapeStyle(Theme.positive) : AnyShapeStyle(league.style.gradient), lineWidth: 3))
                 .background {
+                    Circle()
+                        .fill(league.style.mid.opacity(0.35))
+                        .blur(radius: 22)
+                        .scaleEffect(1.25)
                     if waiting {
-                        RankedWaitingPulse(color: league.style.light, size: size + 8)
+                        RankedWaitingPulse(color: league.style.light, size: avatarSize + 8)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if you {
+                        Text("TY")
+                            .font(.system(size: 10, weight: .black).width(.expanded))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Theme.brand, in: Capsule())
+                            .offset(x: -2, y: 2)
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    RankedBadge(league: league, division: division, size: compact ? 28 : 36)
-                        .offset(y: compact ? 16 : 22)
+                    RankedBadge(league: league, division: division, size: compact ? 26 : 34)
+                        .offset(y: compact ? 14 : 20)
                 }
-                .padding(.bottom, compact ? 12 : 18)
-            VStack(spacing: 4) {
-                Text(you ? "Ty" : name)
-                    .font(.system(size: 18, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(title)
-                    .font(.system(size: 14, weight: .bold).width(.expanded))
-                    .foregroundStyle(league.style.gradient)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if let points, !compact {
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text("\(points)")
-                            .font(.system(size: 22, weight: .black).width(.expanded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                        Text(league.isTop ? "b." : "/ 100 b.")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.45))
-                    }
-                    RankedPointsBar(league: league, points: points, promoteAt: league.isTop ? nil : 100, height: 5)
-                        .frame(width: 96)
+                .padding(.top, fighterTop)
+                .padding(.bottom, compact ? 18 : 26)
+            Text(name)
+                .font(.system(size: compact ? 15 : 17, weight: .heavy))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .padding(.horizontal, 10)
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: .black).width(.expanded))
+                .tracking(1.2)
+                .foregroundStyle(league.style.gradient)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.top, 3)
+            if let points, !compact {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text("\(points)")
+                        .font(.system(size: 24, weight: .black).width(.expanded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                    Text(league.isTop ? "b." : "/ 100")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.4))
                 }
+                .padding(.top, 10)
+                RankedPointsBar(league: league, points: points, promoteAt: league.isTop ? nil : 100, height: 4)
+                    .frame(width: 88)
+                    .padding(.top, 6)
             }
             if !compact {
-            Label(ready ? "Potvrzeno" : "Čeká", systemImage: ready ? "checkmark.circle.fill" : "clock")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(ready ? Theme.positive : .white.opacity(0.4))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background((ready ? Theme.positive : Color.white).opacity(ready ? 0.14 : 0.06), in: Capsule())
-                .contentTransition(.symbolEffect(.replace))
-                .animation(.smooth, value: ready)
+                statusStrip(ready: ready)
+                    .padding(.top, 18)
             }
         }
+        .padding(.bottom, compact ? 16 : 0)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(you ? "Ty" : name), \(title)\(points.map { ", \($0) bodů" } ?? "")")
         .accessibilityValue(ready ? "Potvrzeno" : "Čeká na potvrzení")
+    }
+
+    /// Pruh přes spodek poloviny: zelený po potvrzení.
+    private func statusStrip(ready: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: ready ? "checkmark.circle.fill" : "clock")
+                .contentTransition(.symbolEffect(.replace))
+            Text(ready ? "POTVRZENO" : "ČEKÁ")
+                .tracking(1)
+        }
+        .font(.system(size: 11, weight: .black).width(.expanded))
+        .foregroundStyle(ready ? Theme.positive : .white.opacity(0.4))
+        .frame(maxWidth: .infinity)
+        .frame(height: 36)
+        .background((ready ? Theme.positive : Color.white).opacity(ready ? 0.16 : 0.04))
+        .animation(.smooth, value: ready)
     }
 
     /// Pod kartou: čas na potvrzení, čekání na soupeře, nebo odpočet do hry.
@@ -908,5 +969,57 @@ private struct RankedSearchFeedback: ViewModifier {
             .sensoryFeedback(.success, trigger: phase) { _, _ in success }
             .sensoryFeedback(.error, trigger: phase) { _, _ in failure }
             .sensoryFeedback(.impact(weight: .heavy), trigger: tick) { _, now in now > 0 }
+    }
+}
+
+/// Pozadí karty souboje: dvě poloviny v barvách lig, mezi nimi šikmý řez.
+private struct RankedVersusBackdrop: View {
+    var left: RankedLeagueStyle
+    var right: RankedLeagueStyle
+
+    var body: some View {
+        ZStack {
+            Color(white: 0.07)
+            RankedSlantHalf(leading: true)
+                .fill(LinearGradient(colors: [left.mid.opacity(0.5), left.dark.opacity(0.25), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+            RankedSlantHalf(leading: false)
+                .fill(LinearGradient(colors: [right.mid.opacity(0.5), right.dark.opacity(0.25), .clear], startPoint: .topTrailing, endPoint: .bottomLeading))
+            RankedSlantLine()
+                .stroke(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
+        }
+    }
+}
+
+/// Levá nebo pravá polovina karty, rozdělená šikmo.
+private struct RankedSlantHalf: Shape {
+    var leading: Bool
+    static let slant: CGFloat = 22
+
+    func path(in rect: CGRect) -> Path {
+        let mid = rect.midX
+        let s = Self.slant
+        var path = Path()
+        if leading {
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: mid + s, y: rect.minY))
+            path.addLine(to: CGPoint(x: mid - s, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        } else {
+            path.move(to: CGPoint(x: mid + s, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: mid - s, y: rect.maxY))
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct RankedSlantLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX + RankedSlantHalf.slant, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX - RankedSlantHalf.slant, y: rect.maxY))
+        return path
     }
 }
