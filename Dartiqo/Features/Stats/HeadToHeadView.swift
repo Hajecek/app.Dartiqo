@@ -198,6 +198,8 @@ struct HeadToHeadListView: View {
             }
         }
         .scrollIndicators(.hidden)
+        // Obnova jako na domovské obrazovce: kapka z ostrůvku, mezitím čerstvá data z účtu.
+        .islandRefresh { await DartiqoAccount.shared.refresh(into: store) }
         .background(Color.black.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .navigationTitle("Head-to-Head")
@@ -315,6 +317,8 @@ struct HeadToHeadDetailView: View {
                     }
                 }
                 .scrollIndicators(.hidden)
+                // Obnova jako na domovské obrazovce: kapka z ostrůvku, mezitím čerstvá data z účtu.
+                .islandRefresh { await DartiqoAccount.shared.refresh(into: store) }
             } else {
                 ContentUnavailableView(
                     "Soupeř nenalezen",
