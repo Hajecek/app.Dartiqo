@@ -26,7 +26,7 @@ struct CareerDefendingDecodeTests {
         #expect(items[0].defenses.map(\.ranking) == [.oom, .protour])
         #expect(items[0].defenses.last?.value.season == 2027)
         #expect(items[1].defenses.isEmpty)
-        #expect(CareerText.defensesShort(items[0].defenses) == "obhajuješ £20 tis. (OoM), £15 tis. (ProTour)")
+        #expect(CareerText.defensesShort(items[0].defenses) == "obhajuješ £20 tis. (světový), £15 tis. (ProTour)")
         #expect(CareerText.defending(items[0].defending!) == "Obhajuješ £20 tis.")
         #expect(CareerText.defendingSource(items[0].defending!) == "Finále 2026")
     }
