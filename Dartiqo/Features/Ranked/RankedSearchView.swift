@@ -75,6 +75,11 @@ struct RankedSearchView: View {
         phase == .found || phase == .accepted || phase == .starting
     }
 
+    /// Zápas je nalezený a čeká se na potvrzení jednoho z hráčů.
+    private var awaitingConfirm: Bool {
+        (phase == .found || phase == .accepted) && opponent != nil && notice == nil
+    }
+
     private var expired: Bool {
         phase == .missed || phase == .opponentMissed
     }
@@ -118,6 +123,12 @@ struct RankedSearchView: View {
             Spacer(minLength: 8)
             middle
             Spacer(minLength: 20)
+            // Potvrzení drží dole, hned nad tlačítky, kde má hráč palec.
+            if awaitingConfirm {
+                pairedStatus
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             // Body obou hráčů ukazuje karta zápasu, pod ní už by se opakovaly.
             if !paired {
                 pointsCard
@@ -169,8 +180,10 @@ struct RankedSearchView: View {
                     versusPanel
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                Spacer(minLength: 8)
-                pairedStatus
+                if phase == .starting {
+                    Spacer(minLength: 8)
+                    pairedStatus
+                }
             } else {
                 radar
                 Spacer(minLength: 8)
@@ -676,8 +689,8 @@ struct RankedSearchView: View {
                     title: Text("Přijmi zápas")
                         .foregroundStyle(.white),
                     caption: urgent
-                        ? "Pospěš si, jinak zápas propadne"
-                        : "Klepni na Přijmout a jde se hrát. Bez potvrzení zápas propadne."
+                        ? "Pospěš si, zápas za chvíli propadne"
+                        : "Klepni na Přijmout. Bez potvrzení zápas propadne."
                 )
             }
             .frame(maxWidth: .infinity)
@@ -686,51 +699,60 @@ struct RankedSearchView: View {
 
     private static let urgentRed = Color(red: 1, green: 0.27, blue: 0.27)
 
-    /// Odpočet potvrzení: velké sekundy a pruh, který ubývá zprava doleva.
+    /// Odpočet potvrzení: kruh se sekundami, který ubývá, a vedle něj co se po hráči chce.
     private func countdownBlock(left: TimeInterval, total: TimeInterval, tint: Color, title: Text, caption: String, warns: Bool = true) -> some View {
         let seconds = Int(left.rounded(.up))
         let progress = total > 0 ? min(max(left / total, 0), 1) : 0
         let urgent = warns && left <= 5
-        return VStack(spacing: 14) {
-            HStack(alignment: .lastTextBaseline) {
-                title
-                    .font(.system(size: 20, weight: .heavy))
-                Spacer(minLength: 12)
-                HStack(alignment: .lastTextBaseline, spacing: 2) {
+        let accent = urgent ? Self.urgentRed : tint
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return HStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(accent.opacity(0.1))
+                Circle()
+                    .stroke(Color.white.opacity(0.08), lineWidth: 6)
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(accent, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: accent.opacity(0.7), radius: urgent ? 8 : 5)
+                VStack(spacing: -2) {
                     Text("\(seconds)")
-                        .font(.system(size: 40, weight: .black).width(.expanded))
+                        .font(.system(size: 26, weight: .black).width(.expanded))
                         .monospacedDigit()
                         .contentTransition(.numericText(countsDown: true))
                         .animation(.snappy, value: seconds)
-                    Text("s")
-                        .font(.system(size: 17, weight: .heavy))
-                        .opacity(0.6)
+                    Text("SEK")
+                        .font(.system(size: 9, weight: .heavy).width(.expanded))
+                        .tracking(1)
+                        .opacity(0.55)
                 }
-                .foregroundStyle(urgent ? Self.urgentRed : .white)
-                .scaleEffect(urgent && seconds > 0 ? 1.06 : 1)
-                .animation(.spring(duration: 0.3, bounce: 0.5), value: seconds)
+                .foregroundStyle(urgent ? accent : .white)
             }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.08))
-                    Capsule()
-                        .fill(LinearGradient(colors: [tint.opacity(0.7), tint], startPoint: .leading, endPoint: .trailing))
-                        .frame(width: max(0, proxy.size.width * progress))
-                        .shadow(color: tint.opacity(0.6), radius: urgent ? 10 : 6)
-                }
+            .frame(width: 72, height: 72)
+            .scaleEffect(urgent && seconds > 0 ? 1.06 : 1)
+            .animation(.spring(duration: 0.3, bounce: 0.5), value: seconds)
+            VStack(alignment: .leading, spacing: 5) {
+                title
+                    .font(.system(size: 20, weight: .heavy))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(caption)
+                    .font(.system(size: 14))
+                    .foregroundStyle(urgent ? accent.opacity(0.9) : .white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
             }
-            .frame(height: 10)
-            Text(caption)
-                .font(.system(size: 14))
-                .monospacedDigit()
-                .foregroundStyle(urgent ? Self.urgentRed.opacity(0.85) : .white.opacity(0.5))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .contentTransition(.opacity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(18)
-        .background(tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(tint.opacity(0.25), lineWidth: 1))
+        .padding(14)
+        .padding(.trailing, 6)
+        .background {
+            shape.fill(LinearGradient(colors: [accent.opacity(0.16), accent.opacity(0.04)], startPoint: .leading, endPoint: .trailing))
+        }
+        .overlay(shape.strokeBorder(accent.opacity(0.3), lineWidth: 1))
+        .animation(.smooth, value: urgent)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(caption)
         .accessibilityValue("Zbývá \(seconds) sekund")
