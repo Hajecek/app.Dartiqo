@@ -261,7 +261,7 @@ extension CareerText {
     /// „obhajuješ £20 tis. (OoM), £5 tis. (ProTour)“ do jednořádkového popisu.
     static func defensesShort(_ list: [CareerDefense]) -> String? {
         guard !list.isEmpty else { return nil }
-        return "obhajuješ " + list.map { compactMoney($0.value.amount) + " (" + ($0.ranking == .oom ? "OoM" : "ProTour") + ")" }.joined(separator: ", ")
+        return "obhajuješ " + list.map { compactMoney($0.value.amount) + " (" + $0.ranking.short + ")" }.joined(separator: ", ")
     }
 
     /// „Finále 2026“ – za co peníze hráč získal.
