@@ -559,7 +559,7 @@ enum CareerText {
 
     static func tier(_ key: String) -> String {
         ["regional": "Regionální", "amateur": "Amatérský", "qschool": "Q-School", "development": "Development Tour", "challenge": "Challenge Tour",
-         "protour": "ProTour", "european": "European Tour", "major": "Major", "womens": "Women's Series", "other": "Ostatní"][key] ?? key
+         "protour": "ProTour", "european": "European Tour", "major": "Major", "world_series": "World Series", "womens": "Women's Series", "other": "Ostatní"][key] ?? key
     }
 
     /// 2026-04-20 → „po 20. 4. 2026“

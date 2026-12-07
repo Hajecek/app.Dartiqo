@@ -79,9 +79,9 @@ struct CareerCalendarView: View {
         return nil
     }
 
-    /// Nadcházející turnaj, na který hráč nesmí (majory řeší kvalifikace, ty se nešedí).
+    /// Nadcházející turnaj, na který hráč nesmí (majory a World Series řeší kvalifikace, ty se nešedí).
     private func locked(_ t: CareerCalendarItem) -> Bool {
-        t.registration == "not_eligible" && t.tier != "major" && !t.isMine && t.status != "completed" && t.status != "cancelled"
+        t.registration == "not_eligible" && t.tier != "major" && t.tier != "world_series" && !t.isMine && t.status != "completed" && t.status != "cancelled"
     }
 
     private func detail(_ t: CareerCalendarItem) -> String {
