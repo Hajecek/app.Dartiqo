@@ -34,6 +34,8 @@ struct RankedSearchView: View {
     @State private var attempt = 0
     /// Čerstvě načtený stav hráče ze serveru.
     @State private var loadedStanding: RankedStanding?
+    /// Kdy se po soupeřově nepotvrzení samo spustí nové hledání.
+    @State private var retryAt: Date?
 
     private var standing: RankedStanding { loadedStanding ?? initialStanding }
 
@@ -45,6 +47,8 @@ struct RankedSearchView: View {
     private static let startGrace: TimeInterval = 12
     /// Úvod zápasu s odpočtem.
     private static let introSeconds = 8
+    /// Po soupeřově nepotvrzení se za chvíli hledá samo znovu.
+    private static let autoRetry: TimeInterval = 5
 
     private enum Phase: Equatable {
         case queueing
@@ -88,6 +92,7 @@ struct RankedSearchView: View {
                 }
             }
             .task(id: attempt) { await run() }
+            .task(id: phase) { await autoSearchAgain() }
             .modifier(feedback)
     }
 
@@ -292,8 +297,21 @@ struct RankedSearchView: View {
     }
 
     private func searchAgain() {
+        retryAt = nil
         session.returnToHall()
         attempt += 1
+    }
+
+    /// Soupeř nepotvrdil: hráč za nic nemůže, takže se po chvíli hledá dál samo.
+    private func autoSearchAgain() async {
+        guard phase == .opponentMissed else {
+            retryAt = nil
+            return
+        }
+        retryAt = .now.addingTimeInterval(Self.autoRetry)
+        try? await Task.sleep(for: .seconds(Self.autoRetry))
+        guard !Task.isCancelled, phase == .opponentMissed else { return }
+        searchAgain()
     }
 
     private func accept() {
@@ -624,64 +642,90 @@ struct RankedSearchView: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
         case .accepted:
-            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            TimelineView(.animation(minimumInterval: 1 / 30)) { context in
                 let deadline = max(acceptBy, acceptedAt ?? acceptBy).addingTimeInterval(Self.opponentGrace)
                 let total = Self.acceptWindow + Self.opponentGrace
                 let left = max(0, deadline.timeIntervalSince(context.date))
-                VStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .stroke(Color.white.opacity(0.08), lineWidth: 5)
-                        Circle()
-                            .trim(from: 0, to: min(1, left / total))
-                            .stroke(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .animation(.linear(duration: 0.25), value: left)
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 26, weight: .heavy))
-                            .foregroundStyle(Theme.positive)
-                            .symbolEffect(.bounce, value: acceptedAt)
-                    }
-                    .frame(width: 64, height: 64)
-                    VStack(spacing: 4) {
-                        Text("Potvrdil jsi zápas")
-                            .font(.system(size: 17, weight: .heavy))
-                            .foregroundStyle(.white)
-                        Text("Soupeř má na potvrzení ještě \(Int(left.rounded(.up))) s")
-                            .font(.system(size: 14))
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.5))
-                            .contentTransition(.numericText(countsDown: true))
-                    }
-                }
+                countdownBlock(
+                    left: left,
+                    total: total,
+                    tint: Theme.positive,
+                    title: Text("\(Image(systemName: "checkmark.circle.fill")) Potvrzeno")
+                        .foregroundStyle(Theme.positive),
+                    caption: "Čekáme, až potvrdí i soupeř",
+                    warns: false
+                )
             }
             .frame(maxWidth: .infinity)
         default:
-            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            TimelineView(.animation(minimumInterval: 1 / 30)) { context in
                 let left = max(0, acceptBy.timeIntervalSince(context.date))
-                VStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .stroke(Color.white.opacity(0.1), lineWidth: 5)
-                        Circle()
-                            .trim(from: 0, to: left / Self.acceptWindow)
-                            .stroke(left <= 5 ? Color.red : Theme.brand, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .animation(.linear(duration: 0.25), value: left)
-                        Text("\(Int(left.rounded(.up)))")
-                            .font(.system(size: 24, weight: .black).width(.expanded))
-                            .monospacedDigit()
-                            .foregroundStyle(left <= 5 ? .red : .white)
-                    }
-                    .frame(width: 64, height: 64)
-                    Text("Potvrď zápas · nalezen za \(elapsed(at: foundAt ?? .now))")
-                        .font(.system(size: 14))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.5))
-                }
+                let urgent = left <= 5
+                countdownBlock(
+                    left: left,
+                    total: Self.acceptWindow,
+                    tint: urgent ? Self.urgentRed : Theme.brand,
+                    title: Text("Přijmi zápas")
+                        .foregroundStyle(.white),
+                    caption: urgent
+                        ? "Pospěš si, jinak zápas propadne"
+                        : "Klepni na Přijmout a jde se hrát. Bez potvrzení zápas propadne."
+                )
             }
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private static let urgentRed = Color(red: 1, green: 0.27, blue: 0.27)
+
+    /// Odpočet potvrzení: velké sekundy a pruh, který ubývá zprava doleva.
+    private func countdownBlock(left: TimeInterval, total: TimeInterval, tint: Color, title: Text, caption: String, warns: Bool = true) -> some View {
+        let seconds = Int(left.rounded(.up))
+        let progress = total > 0 ? min(max(left / total, 0), 1) : 0
+        let urgent = warns && left <= 5
+        return VStack(spacing: 14) {
+            HStack(alignment: .lastTextBaseline) {
+                title
+                    .font(.system(size: 20, weight: .heavy))
+                Spacer(minLength: 12)
+                HStack(alignment: .lastTextBaseline, spacing: 2) {
+                    Text("\(seconds)")
+                        .font(.system(size: 40, weight: .black).width(.expanded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                        .animation(.snappy, value: seconds)
+                    Text("s")
+                        .font(.system(size: 17, weight: .heavy))
+                        .opacity(0.6)
+                }
+                .foregroundStyle(urgent ? Self.urgentRed : .white)
+                .scaleEffect(urgent && seconds > 0 ? 1.06 : 1)
+                .animation(.spring(duration: 0.3, bounce: 0.5), value: seconds)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule()
+                        .fill(LinearGradient(colors: [tint.opacity(0.7), tint], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(0, proxy.size.width * progress))
+                        .shadow(color: tint.opacity(0.6), radius: urgent ? 10 : 6)
+                }
+            }
+            .frame(height: 10)
+            Text(caption)
+                .font(.system(size: 14))
+                .monospacedDigit()
+                .foregroundStyle(urgent ? Self.urgentRed.opacity(0.85) : .white.opacity(0.5))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .contentTransition(.opacity)
+        }
+        .padding(18)
+        .background(tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(tint.opacity(0.25), lineWidth: 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(caption)
+        .accessibilityValue("Zbývá \(seconds) sekund")
     }
 
     // MARK: Úvod zápasu
@@ -974,7 +1018,7 @@ struct RankedSearchView: View {
                 }
                 Text(mine
                      ? "Na Přijmout bylo \(Int(Self.acceptWindow)) sekund. Zápas propadl a soupeř už hledá dalšího hráče."
-                     : "Soupeř zápas včas nepotvrdil, takže se nespustil.")
+                     : "Soupeř zápas včas nepotvrdil, takže se nespustil. Hned ti najdu dalšího.")
                     .font(.system(size: 16))
                     .foregroundStyle(.white.opacity(mine ? 0.75 : 0.6))
                     .multilineTextAlignment(.center)
@@ -1106,8 +1150,9 @@ struct RankedSearchView: View {
     private var opponentMissedActions: some ToolbarContent {
         ToolbarItem(placement: .bottomBar) {
             Button(action: onHome) {
-                Text("Domů")
+                Text("\(Image(systemName: "house.fill"))  Domů")
                     .font(.headline)
+                    .foregroundStyle(.white)
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -1115,14 +1160,29 @@ struct RankedSearchView: View {
         ToolbarSpacer(.fixed, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
             Button(action: searchAgain) {
-                Text("\(Image(systemName: "bolt.fill"))  Hledat znovu")
-                    .font(.headline)
-                    .foregroundStyle(.black)
-                    .lineLimit(1)
-                    .frame(width: max(120, barWidth - 150))
+                retryLabel(width: max(120, barWidth - 170))
             }
             .buttonStyle(.glassProminent)
             .tint(Theme.brand)
+            .accessibilityHint("Hledání se spustí samo za pár sekund")
+        }
+    }
+
+    /// „Hledat znovu“ s pruhem, který se za pět sekund naplní a hledání spustí samo.
+    private func retryLabel(width: CGFloat) -> some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+            let left = max(0, (retryAt ?? context.date).timeIntervalSince(context.date))
+            let progress = retryAt == nil ? 0 : 1 - left / Self.autoRetry
+            Text("\(Image(systemName: "bolt.fill"))  Hledat znovu")
+                .font(.headline)
+                .foregroundStyle(.black)
+                .lineLimit(1)
+                .frame(width: width, height: 34)
+                .background(alignment: .leading) {
+                    Capsule()
+                        .fill(.black.opacity(0.18))
+                        .frame(width: max(0, width * progress))
+                }
         }
     }
 
