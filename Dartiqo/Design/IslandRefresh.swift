@@ -161,6 +161,7 @@ private struct IslandRefreshModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.islandOverscroll, pull.overscroll)
             .onScrollGeometryChange(for: IslandPull.self) { geo in
                 IslandPull(top: geo.contentInsets.top,
                            overscroll: max(0, (-(geo.contentOffset.y + geo.contentInsets.top) * 2).rounded() / 2))
@@ -207,6 +208,11 @@ private struct IslandRefreshModifier: ViewModifier {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { refreshing = false }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// O kolik je obsah právě přetažený dolů při obnově; pozadí hlavičky se tím drží na místě.
+    @Entry var islandOverscroll: CGFloat = 0
 }
 
 extension View {

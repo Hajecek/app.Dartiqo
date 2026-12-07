@@ -1650,6 +1650,7 @@ struct HomeHeroBackground: View {
     static let overhang: CGFloat = 130
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.launchCovering) private var launchCovering
+    @Environment(\.islandOverscroll) private var islandOverscroll
 
     /// Úvod: barva a záře se objeví.
     @State private var shown = false
@@ -1693,9 +1694,12 @@ struct HomeHeroBackground: View {
             glow(Color(red: 0.95, green: 0.62, blue: 0.0).opacity(0.22), size: 280, blur: 80)
                 .offset(x: cx ? 80 : -90, y: cy ? 220 : 140)
         }
-        .frame(height: 640)
+        // Při potažení na obnovu se pozadí natáhne: horní okraj drží nahoře, spodek jede s obsahem.
+        // Barva nahoře se tak nemění a nad hlavičkou nevykoukne jiná žlutá.
+        .frame(height: 640 + islandOverscroll)
         .frame(maxWidth: .infinity)
         .clipped()
+        .offset(y: -islandOverscroll)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         // Úvod hraje, až když je obrazovka opravdu vidět, ne pod úvodní animací aplikace.
