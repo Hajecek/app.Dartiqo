@@ -88,7 +88,11 @@ struct CareerDefending: Decodable, Hashable {
 
 /// Obhajoba v jednom žebříčku: PDC Order of Merit (ročník před dvěma lety) nebo ProTour (před rokem).
 struct CareerDefense: Hashable, Identifiable {
-    enum Ranking: String { case oom = "Order of Merit", protour = "ProTour" }
+    enum Ranking: String {
+        case oom = "Order of Merit", protour = "ProTour"
+        /// Krátký název do řádků v seznamech.
+        var short: String { self == .oom ? "OoM" : "ProTour" }
+    }
     let ranking: Ranking
     let value: CareerDefending
     var id: String { ranking.rawValue }

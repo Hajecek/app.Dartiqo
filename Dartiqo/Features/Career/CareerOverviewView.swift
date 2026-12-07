@@ -613,7 +613,7 @@ private struct OverviewCard<Content: View>: View {
     }
 }
 
-/// Malý řádek „Obhajuješ £20 tis. · Finále 2026“ pod názvem turnaje.
+/// Malý řádek „Obhajuješ £20 tis. · OoM“ pod názvem turnaje. Za co peníze byly, je v detailu turnaje.
 struct CareerDefendingLabel: View {
     let defense: CareerDefense
     var done = false
@@ -621,14 +621,15 @@ struct CareerDefendingLabel: View {
     var body: some View {
         let d = defense.value
         Label {
-            Text(verbatim: CareerText.defending(d, done: done) + " · " + defense.ranking.rawValue + " · " + CareerText.defendingSource(d))
+            Text(verbatim: CareerText.defending(d, done: done) + " · " + defense.ranking.short)
         } icon: {
             Image(systemName: "shield.lefthalf.filled")
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(defense.ranking == .oom ? Color.orange : Color.yellow)
         .lineLimit(1)
-        .accessibilityLabel(CareerText.defending(d, done: done) + " v " + defense.ranking.rawValue + " z ročníku " + String(d.season))
+        .minimumScaleFactor(0.85)
+        .accessibilityLabel(CareerText.defending(d, done: done) + " v " + defense.ranking.rawValue + " za " + CareerText.defendingSource(d))
     }
 }
 
