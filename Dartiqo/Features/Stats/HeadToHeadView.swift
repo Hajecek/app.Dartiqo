@@ -7,7 +7,137 @@ private func h2hStandingTint(mine: Int, theirs: Int) -> Color {
     return .orange
 }
 
+/// Barva proher, stejná jako na kartě Head-to-Head v profilu.
+private let h2hLoss = Color(red: 1, green: 0.36, blue: 0.33)
+
+// MARK: - Sdílené kusy stránek
+
+/// Česká čísla: 1 zápas, 2 zápasy, 5 zápasů.
+private func h2hCount(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
+    "\(count) " + (count == 1 ? one : (2...4).contains(count) ? few : many)
+}
+
+/// Výhra žlutě, prohra červeně, remíza šedě.
+private func h2hOutcomeColor(_ outcome: H2HOutcome) -> Color {
+    switch outcome {
+    case .win: return Theme.brand
+    case .loss: return h2hLoss
+    case .draw: return Color.white.opacity(0.45)
+    }
+}
+
+/// Popisek ve skleněném panelu.
+private struct H2HPanelLabel: View {
+    var text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .semibold))
+            .kerning(1)
+            .foregroundStyle(.white.opacity(0.5))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+}
+
+/// Ukazatel ve skleněném panelu: popisek, hodnota a pruh.
+private struct H2HPanelMeter: View {
+    var label: String
+    var value: String
+    var fraction: Double
+    var color: Color
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                H2HPanelLabel(text: label)
+                Spacer(minLength: 6)
+                Text(value)
+                    .font(.system(size: 17, weight: .heavy).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule().fill(color)
+                        .frame(width: max(4, geo.size.width * CGFloat(min(max(fraction, 0), 1))))
+                }
+            }
+            .frame(height: 4)
+        }
+    }
+}
+
+/// Skleněný štítek pod nadpisem: vedeš, prohráváš, nebo vyrovnáno.
+private struct H2HStandingBadge: View {
+    var wins: Int
+    var losses: Int
+
+    var body: some View {
+        let diff = abs(wins - losses)
+        let (title, symbol, color): (String, String, Color) = wins > losses
+            ? ("VEDEŠ", "arrow.up", Theme.brand)
+            : wins < losses ? ("PROHRÁVÁŠ", "arrow.down", h2hLoss) : ("VYROVNÁNO", "equal", .white)
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 22, height: 22)
+                .background(color, in: Circle())
+            Text(title)
+                .font(.system(size: 11, weight: .heavy))
+                .kerning(1)
+                .foregroundStyle(.white)
+            if diff > 0 {
+                Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 12)
+                Text("o " + h2hCount(diff, "výhru", "výhry", "výher"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(color)
+            }
+        }
+        .padding(.leading, 4)
+        .padding(.trailing, 12)
+        .padding(.vertical, 4)
+        .glassEffect(.regular.tint(Color.black.opacity(0.3)), in: Capsule())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Fotka, portrét bota, nebo iniciály v šedém kolečku jako na kartě v profilu.
+private struct H2HFace: View {
+    var name: String
+    var photo: Data?
+    var asset: String?
+    var size: CGFloat
+
+    var body: some View {
+        ZStack {
+            if let asset {
+                Image(asset)
+                    .resizable()
+                    .scaledToFill()
+            } else if let photo, let image = UIImage(data: photo) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Circle().fill(Color(white: 0.2))
+                Text(ProfileBadge.initials(name))
+                    .font(.system(size: size * 0.36, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+}
+
 /// Hub vzájemných zápasů — seznam soupeřů a bilancí.
+/// Kostra jako ostatní stránky: žlutá záře nahoře, velký nadpis, skleněný panel a sekce s kapitálkovým nadpisem.
 struct HeadToHeadListView: View {
     @EnvironmentObject private var store: AppStore
 
@@ -16,125 +146,142 @@ struct HeadToHeadListView: View {
         return HeadToHead.rivals(from: store.matches, me: me)
     }
 
-    private var totalWins: Int { rivals.reduce(0) { $0 + $1.myWins } }
-    private var totalLosses: Int { rivals.reduce(0) { $0 + $1.theirWins } }
-    private var standingTint: Color { h2hStandingTint(mine: totalWins, theirs: totalLosses) }
-
     var body: some View {
+        let rivals = rivals
+        let wins = rivals.reduce(0) { $0 + $1.myWins }
+        let losses = rivals.reduce(0) { $0 + $1.theirWins }
+        let played = rivals.reduce(0) { $0 + $1.played }
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(spacing: 18) {
+                hero(rivals: rivals.count, wins: wins, losses: losses, played: played)
                 if rivals.isEmpty {
-                    ContentUnavailableView(
-                        "Zatím žádné vzájemné zápasy",
-                        systemImage: "person.2",
-                        description: Text("Až dohraješ proti příteli, botovi nebo ghostovi, uvidíš tu bilanci.")
-                    )
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 40)
-                } else {
-                    hubHero
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Soupeři")
-                            .font(.title3.bold())
-                        ForEach(rivals) { series in
-                            NavigationLink {
-                                HeadToHeadDetailView(rivalKey: series.key)
-                            } label: {
-                                RivalRow(series: series)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        Text("Bilance jen ze zápasů, kde jsi hrál ty. Boti se sčítají podle úrovně.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 4)
+                    OverviewSection(title: "Soupeři", symbol: "person.2.fill") {
+                        Text("Až dohraješ proti příteli, botovi nebo ghostovi, uvidíš tu bilanci.")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .padding(18)
                     }
+                } else {
+                    OverviewSection(title: "Soupeři · \(rivals.count)", symbol: "person.2.fill") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(rivals.enumerated()), id: \.element.id) { index, series in
+                                if index > 0 {
+                                    Rectangle()
+                                        .fill(Color.white.opacity(0.08))
+                                        .frame(height: 1)
+                                        .padding(.leading, 76)
+                                }
+                                NavigationLink {
+                                    HeadToHeadDetailView(rivalKey: series.key)
+                                } label: {
+                                    RivalRow(series: series)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    Text("Bilance jen ze zápasů, kde jsi hrál ty. Boti se sčítají podle úrovně.")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.42))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 9)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
             .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+            // Barva značky jede se scrollem jako na domovské obrazovce.
+            .background(alignment: .top) {
+                HomeHeroBackground()
+                    .offset(y: -HomeHeroBackground.overhang)
+            }
         }
-        .screen()
+        .scrollIndicators(.hidden)
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
         .navigationTitle("Head-to-Head")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(removing: .title)
+        .toolbarBackground(.hidden, for: .navigationBar)
     }
 
-    private var hubHero: some View {
-        let played = rivals.reduce(0) { $0 + $1.played }
-        let decided = max(totalWins + totalLosses, 1)
-        let winShare = CGFloat(totalWins) / CGFloat(decided)
-        let tied = totalWins == totalLosses
-        return VStack(spacing: 18) {
-            HStack(alignment: .center, spacing: 16) {
-                Avatar(name: store.profile?.name ?? "Já", size: 72, photo: store.profile?.photoJPEG)
-                    .overlay(Circle().strokeBorder(standingTint.opacity(0.75), lineWidth: 2.5))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("CELKEM")
-                        .font(.caption.weight(.heavy))
-                        .tracking(0.8)
-                        .foregroundStyle(.secondary)
-                    Text("\(totalWins) : \(totalLosses)")
-                        .font(.system(size: 40, weight: .heavy))
+    // MARK: Hlavička
+
+    private func hero(rivals: Int, wins: Int, losses: Int, played: Int) -> some View {
+        let decided = wins + losses
+        let share = decided > 0 ? Double(wins) / Double(decided) : 0
+        return VStack(spacing: 0) {
+            ZStack {
+                HomeDots()
+                    .frame(height: 230)
+                    .mask(
+                        RadialGradient(colors: [.black, .black.opacity(0.6), .clear], center: .center, startRadius: 20, endRadius: 210)
+                    )
+                VStack(spacing: 10) {
+                    Avatar(name: store.profile?.name ?? "Já", size: 96, photo: store.profile?.photoJPEG)
+                        .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 3))
+                        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+                    Text("HEAD-TO-HEAD")
+                        .font(.system(size: 30, weight: .black).width(.expanded))
+                        .kerning(-1)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .foregroundStyle(ProfileChrome.gradient)
+                        .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
+                        .padding(.horizontal, 8)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(h2hCount(rivals, "soupeř", "soupeři", "soupeřů") + "  ·  " + h2hCount(played, "zápas", "zápasy", "zápasů"))
+                        .font(.system(size: 15, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(standingTint)
-                    Text(tied ? "Vyrovnáno" : (totalWins > totalLosses ? "Vedeš" : "Prohráváš"))
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(standingTint)
-                    Text(rivals.count == 1 ? "1 soupeř" : "\(rivals.count) soupeřů")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.75))
+                    if decided > 0 {
+                        H2HStandingBadge(wins: wins, losses: losses)
+                    }
                 }
-                Spacer(minLength: 0)
+                .padding(.vertical, 14)
             }
 
-            GeometryReader { geo in
-                HStack(spacing: 3) {
-                    Capsule()
-                        .fill(tied ? Color.orange : Theme.positive)
-                        .frame(width: max(totalWins > 0 ? 8 : 0, geo.size.width * winShare))
-                    Capsule()
-                        .fill(tied ? Color.orange.opacity(0.65) : Color.red.opacity(0.55))
+            // Skleněný panel jako na domovské obrazovce: bilance velká, vpravo úspěšnost a zápasy.
+            HStack(spacing: 18) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(wins)")
+                            .foregroundStyle(Theme.brand)
+                        Text(":")
+                            .foregroundStyle(.white.opacity(0.35))
+                        Text("\(losses)")
+                            .foregroundStyle(.white)
+                    }
+                    .font(.system(size: 40, weight: .black).width(.expanded))
+                    .kerning(-1.2)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    H2HPanelLabel(text: "VÝHRY : PROHRY")
                 }
+                .layoutPriority(1)
+                Rectangle()
+                    .fill(Color.white.opacity(0.12))
+                    .frame(width: 1, height: 52)
+                VStack(spacing: 12) {
+                    H2HPanelMeter(label: "ÚSPĚŠNOST", value: "\(Int((share * 100).rounded())) %", fraction: share, color: Theme.brand)
+                    H2HPanelMeter(label: "PROHRY", value: "\(losses)", fraction: decided > 0 ? Double(losses) / Double(decided) : 0, color: h2hLoss)
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(height: 10)
-            .clipShape(Capsule())
-            .background(Capsule().fill(Color.primary.opacity(0.06)))
-
-            HStack(spacing: 0) {
-                hubFact("\(totalWins)", "výher", Theme.positive)
-                Divider().frame(height: 36)
-                hubFact("\(totalLosses)", "proher", Color.red.opacity(0.8))
-                Divider().frame(height: 36)
-                hubFact("\(played)", "zápasů", Theme.accent)
-            }
-            .padding(.vertical, 12)
-            .background(Theme.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Celkem \(wins) výher a \(losses) proher, úspěšnost \(Int((share * 100).rounded())) procent")
         }
-        .padding(20)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(standingTint.opacity(0.35), lineWidth: 1.2)
-        )
-    }
-
-    private func hubFact(_ value: String, _ label: String, _ tint: Color) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.title3.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(tint)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
     }
 }
 
-/// Detail souboje s grafy a přehledem.
+/// Detail souboje s jedním soupeřem. Stejná kostra jako seznam: záře, velký nadpis, panel a sekce.
 struct HeadToHeadDetailView: View {
     @EnvironmentObject private var store: AppStore
     let rivalKey: RivalKey
@@ -146,6 +293,7 @@ struct HeadToHeadDetailView: View {
     }
 
     var body: some View {
+        let series = series
         Group {
             if let series, let me = store.profile?.id {
                 ScrollView {
@@ -155,14 +303,18 @@ struct HeadToHeadDetailView: View {
                         myName: store.profile?.name ?? "Já",
                         myPhoto: store.profile?.photoJPEG,
                         theirPhoto: opponentPhoto(series),
-                        style: .light,
                         onSelectMatch: { selectedMatch = $0 }
                     )
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
                     .frame(maxWidth: 700)
                     .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                    .background(alignment: .top) {
+                        HomeHeroBackground()
+                            .offset(y: -HomeHeroBackground.overhang)
+                    }
                 }
+                .scrollIndicators(.hidden)
             } else {
                 ContentUnavailableView(
                     "Soupeř nenalezen",
@@ -171,9 +323,13 @@ struct HeadToHeadDetailView: View {
                 )
             }
         }
-        .screen()
-        .navigationTitle("Head-to-Head")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .navigationTitle(series?.opponentName ?? "Head-to-Head")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(removing: .title)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .navigationDestination(item: $selectedMatch) { id in
             if let match = store.matches.first(where: { $0.id == id }) {
                 MatchDetailView(match: match, profileID: store.profile?.id, showsHeadToHeadLink: false)
@@ -548,472 +704,356 @@ private extension View {
 
 // MARK: - Přehled bilance
 
+/// Obsah detailu soupeře: hlavička s bilancí, výkon, terče a historie zápasů.
 struct HeadToHeadStandingView: View {
-    enum Style { case light, ceremony }
-
     @EnvironmentObject private var store: AppStore
     var series: HeadToHead
     var me: UUID
     var myName: String
     var myPhoto: Data?
     var theirPhoto: Data?
-    var style: Style
-    var compact = false
     var onSelectMatch: ((UUID) -> Void)?
 
     private var isBehind: Bool { series.myWins < series.theirWins }
     private var isAhead: Bool { series.myWins > series.theirWins }
-    private var isDebut: Bool { series.played == 0 }
-
-    private var leadAmber: Color { Color(red: 1, green: 0.60, blue: 0.10) }
-    private var lossRed: Color {
-        style == .ceremony ? Color(red: 1, green: 0.38, blue: 0.32) : Color.red.opacity(0.85)
-    }
-
-    private var myTint: Color {
-        if isBehind { return lossRed }
-        if isAhead { return Theme.positive }
-        return style == .ceremony ? leadAmber : .orange
-    }
-    private var theirTint: Color {
-        if isBehind { return Theme.positive }
-        if isAhead {
-            return style == .ceremony ? Color.white.opacity(0.45) : Color.secondary.opacity(0.55)
-        }
-        return style == .ceremony ? Color.white.opacity(0.55) : Color.secondary.opacity(0.55)
-    }
-    private var cardFill: Color { style == .ceremony ? Color.white.opacity(0.07) : Theme.card }
-    private var secondaryText: Color { style == .ceremony ? Color.white.opacity(0.55) : Color.secondary }
-    private var primaryText: Color { style == .ceremony ? Color.white : Color.primary }
-    private var historyMatches: [Match] {
-        Array(series.matches.prefix(compact ? 4 : 30))
-    }
+    private var decided: Int { series.myWins + series.theirWins }
+    private var opponentAsset: String? { series.opponentBotLevel.map { BotLevel.get($0).photo } }
+    private var historyMatches: [Match] { Array(series.matches.prefix(30)) }
 
     var body: some View {
-        VStack(spacing: compact ? 14 : 20) {
-            header
-            // Pregame je jen rychlý přehled bilance — terč a heatmapa patří do profilového H2H.
-            if style == .light {
-                performanceCard
-                boardsCard
-            }
-            if !historyMatches.isEmpty || !compact {
-                resultsCard
-            }
+        VStack(spacing: 18) {
+            hero
+            performanceSection
+            boardsSection
+            historySection
         }
     }
 
-    private var header: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 0) {
-                playerSide(name: myName, photo: myPhoto, bot: false, asset: nil, badge: nil, align: .leading, highlighted: !isDebut && !isBehind, completion: store.completionCaption(for: me), reservesCompletion: showsCompletion)
-                if isDebut {
-                    debutMark
-                } else {
-                    VStack(spacing: 4) {
-                        Text(series.recordLine)
-                            .font(.system(size: compact ? 34 : 40, weight: .heavy))
-                            .monospacedDigit()
-                            .foregroundStyle(myTint)
-                        Text(series.standingTitle.uppercased())
-                            .font(.caption.weight(.heavy))
-                            .tracking(0.6)
-                            .foregroundStyle(myTint.opacity(style == .ceremony ? 0.95 : 0.9))
-                    }
-                    .frame(minWidth: 96)
-                }
-                playerSide(
-                    name: series.opponentName,
-                    photo: theirPhoto,
-                    bot: series.opponentBotLevel != nil || series.isGhost,
-                    asset: series.opponentBotLevel.map { BotLevel.get($0).photo },
-                    badge: series.opponentBotLevel.map { "Lv. \($0)" },
-                    align: .trailing,
-                    highlighted: !isDebut && isBehind,
-                    completion: opponentCompletion,
-                    reservesCompletion: showsCompletion
-                )
-            }
+    // MARK: Hlavička
 
-            if isDebut {
-                debutNote
-            } else {
-                shareBar
-
-                HStack(spacing: 0) {
-                    metric("\(series.played)", "zápasů")
-                    metricDivider
-                    metric("\(series.myWins)", "výher", tint: series.myWins > 0 ? Theme.positive : nil)
-                    metricDivider
-                    metric("\(series.theirWins)", "proher", tint: series.theirWins > 0 ? lossRed : nil)
-                    metricDivider
-                    metric(
-                        winRateLabel,
-                        "úspěšnost",
-                        tint: series.myWins + series.theirWins > 0 ? myTint : nil
-                    )
-                }
-                .padding(.vertical, 10)
-                .background(
-                    (style == .light ? Theme.background : cardFill),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                )
-            }
-        }
-        .padding(compact ? 14 : 16)
-        .background(cardFill, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(headerStroke, lineWidth: style == .ceremony && !isBehind && !isAhead ? 1 : 1.2)
-        )
-    }
-
-    private var headerStroke: Color {
-        if isDebut { return leadAmber.opacity(style == .ceremony ? 0.45 : 0.35) }
-        if isBehind { return lossRed.opacity(style == .ceremony ? 0.55 : 0.28) }
-        if isAhead { return Theme.positive.opacity(style == .ceremony ? 0.45 : 0.28) }
-        if style == .ceremony { return Color.white.opacity(0.08) }
-        return Color.orange.opacity(0.4)
-    }
-
-    /// Zarovná „VS“ na portréty, ne mezi jméno a odznak.
-    private var debutMark: some View {
-        let mark: CGFloat = compact ? 52 : 58
-        return VStack(spacing: 8) {
-            Color.clear.frame(height: 18)
+    private var hero: some View {
+        VStack(spacing: 0) {
             ZStack {
-                Circle().fill(leadAmber.opacity(style == .ceremony ? 0.18 : 0.12))
-                Circle().strokeBorder(leadAmber.opacity(0.7), lineWidth: 1.5)
-                Text("VS")
-                    .font(.system(size: compact ? 15 : 17, weight: .heavy))
-                    .foregroundStyle(leadAmber)
-            }
-            .frame(width: mark, height: mark)
-            Color.clear.frame(height: 18)
-        }
-        .frame(minWidth: 72)
-        .accessibilityHidden(true)
-    }
-
-    private var debutNote: some View {
-        VStack(spacing: 4) {
-            Text("První vzájemný zápas")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(primaryText)
-            Text("Bilance se zapíše, až ho dohrajete.")
-                .font(.caption)
-                .foregroundStyle(secondaryText)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
-        .background(
-            leadAmber.opacity(style == .ceremony ? 0.14 : 0.10),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-        .accessibilityElement(children: .combine)
-    }
-
-    private var metricDivider: some View {
-        Divider().frame(height: 32).overlay(style == .ceremony ? Color.white.opacity(0.12) : Color.primary.opacity(0.1))
-    }
-
-    private var winRateLabel: String {
-        guard series.myWins + series.theirWins > 0 else { return "—" }
-        return "\(Int((series.myWinRate * 100).rounded())) %"
-    }
-
-    private var opponentCompletion: String? {
-        guard case .person(let id) = series.key.kind else { return nil }
-        return store.completionCaption(for: id)
-    }
-
-    private var showsCompletion: Bool {
-        store.completionCaption(for: me) != nil || opponentCompletion != nil
-    }
-
-    private func playerSide(
-        name: String,
-        photo: Data?,
-        bot: Bool,
-        asset: String?,
-        badge: String?,
-        align: HorizontalAlignment,
-        highlighted: Bool,
-        completion: String? = nil,
-        reservesCompletion: Bool = false
-    ) -> some View {
-        VStack(alignment: align, spacing: 8) {
-            if let badge {
-                Text(badge)
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(style == .ceremony ? Color.white.opacity(0.92) : Theme.brand, in: Capsule())
-                    .foregroundStyle(.black)
-            } else {
-                Color.clear.frame(height: 18)
-            }
-            Avatar(name: name, bot: bot, size: compact ? 56 : 64, photo: photo, asset: asset)
-                .overlay(
-                    Circle().strokeBorder(playerRing(highlighted: highlighted), lineWidth: highlighted && style == .light ? 2.5 : 2)
-                )
-            Text(name)
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, alignment: align == .leading ? .leading : .trailing)
-            if completion != nil || reservesCompletion {
-                Text(completion ?? " ")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(style == .ceremony ? Color.white.opacity(0.72) : Color.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, alignment: align == .leading ? .leading : .trailing)
-                    .opacity(completion == nil ? 0 : 1)
-                    .accessibilityHidden(completion == nil)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: align == .leading ? .leading : .trailing)
-        .opacity(!highlighted && (isAhead || isBehind) ? 0.72 : 1)
-    }
-
-    private func playerRing(highlighted: Bool) -> Color {
-        if highlighted { return Theme.positive }
-        if isBehind { return lossRed.opacity(0.7) }
-        if style == .ceremony { return .white.opacity(0.25) }
-        return Theme.stroke
-    }
-
-    private var shareBar: some View {
-        let total = max(series.myWins + series.theirWins + series.draws, 1)
-        let mine = CGFloat(series.myWins) / CGFloat(total)
-        let draws = CGFloat(series.draws) / CGFloat(total)
-        let tied = !isAhead && !isBehind && series.myWins + series.theirWins > 0
-        let myColor: Color = isBehind ? lossRed : (isAhead ? Theme.positive : leadAmber)
-        let theirColor: Color = {
-            if isBehind { return Theme.positive }
-            if tied { return leadAmber.opacity(0.7) }
-            return style == .ceremony ? Color.white.opacity(0.28) : Color.red.opacity(0.45)
-        }()
-        return GeometryReader { geo in
-            HStack(spacing: 3) {
-                Capsule().fill(myColor).frame(width: max(geo.size.width * mine, series.myWins > 0 ? 8 : 0))
-                if series.draws > 0 {
-                    Capsule().fill(leadAmber.opacity(0.85)).frame(width: max(geo.size.width * draws, 6))
+                HomeDots()
+                    .frame(height: 250)
+                    .mask(
+                        RadialGradient(colors: [.black, .black.opacity(0.6), .clear], center: .center, startRadius: 20, endRadius: 220)
+                    )
+                VStack(spacing: 10) {
+                    HStack(spacing: 16) {
+                        heroFace(name: myName, photo: myPhoto, asset: nil, leading: !isBehind && decided > 0, badge: nil)
+                        Text("VS")
+                            .font(.system(size: 15, weight: .black).width(.expanded))
+                            .foregroundStyle(.white.opacity(0.45))
+                        heroFace(
+                            name: series.opponentName,
+                            photo: theirPhoto,
+                            asset: opponentAsset,
+                            leading: isBehind,
+                            badge: series.opponentBotLevel.map { "\($0)" }
+                        )
+                    }
+                    Text(series.opponentName.uppercased())
+                        .font(.system(size: 30, weight: .black).width(.expanded))
+                        .kerning(-1)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .foregroundStyle(ProfileChrome.gradient)
+                        .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 4)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(subtitle)
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.75))
+                    if decided > 0 {
+                        H2HStandingBadge(wins: series.myWins, losses: series.theirWins)
+                    }
+                    if let completion = completionLine {
+                        Text(completion)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
                 }
-                Capsule().fill(theirColor)
+                .padding(.vertical, 14)
+            }
+
+            if series.played > 0 {
+                panel
             }
         }
-        .frame(height: 10)
-        .clipShape(Capsule())
-        .accessibilityLabel("Podíl výher \(series.myWins) ku \(series.theirWins)")
+        .padding(.top, 8)
+        .padding(.bottom, 6)
     }
 
-    private func metric(_ value: String, _ label: String, tint: Color? = nil) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.headline.weight(.bold))
+    private func heroFace(name: String, photo: Data?, asset: String?, leading: Bool, badge: String?) -> some View {
+        H2HFace(name: name, photo: photo, asset: asset, size: 84)
+            .overlay(Circle().strokeBorder(leading ? Theme.brand : Color.white.opacity(0.18), lineWidth: 3))
+            .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+            .overlay(alignment: .bottomTrailing) {
+                if let badge {
+                    Text("Lv.\(badge)")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Theme.brand, in: Capsule())
+                        .offset(x: 4, y: 2)
+                }
+            }
+    }
+
+    private var subtitle: String {
+        let games = h2hCount(series.played, "zápas", "zápasy", "zápasů")
+        if let level = series.opponentBotLevel { return "Bot · Lv. \(level)  ·  \(games)" }
+        if series.isGhost { return "Ghost  ·  \(games)" }
+        if series.draws > 0 { return "\(games)  ·  " + h2hCount(series.draws, "remíza", "remízy", "remíz") }
+        return games
+    }
+
+    /// Kolik zápasů kdo dohraje, jen když to aplikace ví.
+    private var completionLine: String? {
+        var parts: [String] = []
+        if let mine = store.completionCaption(for: me) { parts.append("Ty: \(mine.lowercased())") }
+        if case .person(let id) = series.key.kind, let theirs = store.completionCaption(for: id) {
+            parts.append("\(series.opponentName): \(theirs.lowercased())")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+    }
+
+    /// Skleněný panel: bilance velká, vpravo úspěšnost a forma.
+    private var panel: some View {
+        let outcomes = Array(series.outcomesChronological(me: me).suffix(5))
+        return HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(series.myWins)")
+                        .foregroundStyle(isBehind ? .white : Theme.brand)
+                    Text(":")
+                        .foregroundStyle(.white.opacity(0.35))
+                    Text("\(series.theirWins)")
+                        .foregroundStyle(isBehind ? h2hLoss : .white)
+                }
+                .font(.system(size: 40, weight: .black).width(.expanded))
+                .kerning(-1.2)
                 .monospacedDigit()
-                .foregroundStyle(tint ?? primaryText)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                H2HPanelLabel(text: "TY : SOUPEŘ")
+            }
+            .layoutPriority(1)
+            Rectangle()
+                .fill(Color.white.opacity(0.12))
+                .frame(width: 1, height: 52)
+            VStack(spacing: 12) {
+                H2HPanelMeter(
+                    label: "ÚSPĚŠNOST",
+                    value: decided > 0 ? "\(Int((series.myWinRate * 100).rounded())) %" : "—",
+                    fraction: series.myWinRate,
+                    color: Theme.brand
+                )
+                HStack {
+                    H2HPanelLabel(text: "FORMA")
+                    Spacer(minLength: 6)
+                    HStack(spacing: 5) {
+                        ForEach(0..<5, id: \.self) { index in
+                            let offset = index - (5 - outcomes.count)
+                            Circle()
+                                .fill(offset >= 0 ? h2hOutcomeColor(outcomes[offset]) : .clear)
+                                .strokeBorder(Color.white.opacity(0.28), lineWidth: offset >= 0 ? 0 : 1)
+                                .frame(width: 10, height: 10)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Bilance \(series.myWins) ku \(series.theirWins), úspěšnost \(Int((series.myWinRate * 100).rounded())) procent, forma \(outcomes.map(\.title).joined(separator: ", "))")
     }
 
-    private func dotColor(_ outcome: H2HOutcome) -> Color {
-        switch outcome {
-        case .win: return Theme.positive
-        case .loss: return lossRed
-        case .draw: return leadAmber
-        }
-    }
+    // MARK: Výkon
 
-    private var performanceCard: some View {
+    private var performanceSection: some View {
         let mine = series.side(me: me, mine: true)
         let theirs = series.side(me: me, mine: false)
-        let hasAvg = mine.average != nil || theirs.average != nil
-        let hasCheck = mine.checkout.hasData || theirs.checkout.hasData
+        let percent: (Double?) -> String = { $0.map { "\(Int($0.rounded())) %" } ?? "—" }
+        var rows: [(String, String, String, Double, Double)] = []
+        if mine.average != nil || theirs.average != nil {
+            rows.append(("Průměr", decimal(mine.average), decimal(theirs.average), mine.average ?? 0, theirs.average ?? 0))
+        }
+        if mine.first9 != nil || theirs.first9 != nil {
+            rows.append(("Prvních 9", decimal(mine.first9), decimal(theirs.first9), mine.first9 ?? 0, theirs.first9 ?? 0))
+        }
+        if mine.oneEighties > 0 || theirs.oneEighties > 0 {
+            rows.append(("180", "\(mine.oneEighties)", "\(theirs.oneEighties)", Double(mine.oneEighties), Double(theirs.oneEighties)))
+        }
+        if mine.tons > 0 || theirs.tons > 0 {
+            rows.append(("100+", "\(mine.tons)", "\(theirs.tons)", Double(mine.tons), Double(theirs.tons)))
+        }
+        if mine.bestVisit > 0 || theirs.bestVisit > 0 {
+            rows.append(("Nejlepší kolo", "\(mine.bestVisit)", "\(theirs.bestVisit)", Double(mine.bestVisit), Double(theirs.bestVisit)))
+        }
+        if mine.checkout.hasData || theirs.checkout.hasData {
+            rows.append(("Zavírání", percent(mine.checkout.percentage), percent(theirs.checkout.percentage), mine.checkout.percentage ?? 0, theirs.checkout.percentage ?? 0))
+        }
+        if mine.checkout.attempts > 0 || theirs.checkout.attempts > 0 {
+            rows.append((
+                "Zásahy na double",
+                "\(mine.checkout.hits)/\(mine.checkout.attempts)",
+                "\(theirs.checkout.hits)/\(theirs.checkout.attempts)",
+                mine.checkout.attempts > 0 ? Double(mine.checkout.hits) / Double(mine.checkout.attempts) : 0,
+                theirs.checkout.attempts > 0 ? Double(theirs.checkout.hits) / Double(theirs.checkout.attempts) : 0
+            ))
+        }
+        if mine.checkout.highest > 0 || theirs.checkout.highest > 0 {
+            rows.append((
+                "Nejvyšší checkout",
+                mine.checkout.highest > 0 ? "\(mine.checkout.highest)" : "—",
+                theirs.checkout.highest > 0 ? "\(theirs.checkout.highest)" : "—",
+                Double(mine.checkout.highest),
+                Double(theirs.checkout.highest)
+            ))
+        }
+        if mine.legsWon > 0 || theirs.legsWon > 0 {
+            rows.append(("Legy", "\(mine.legsWon)", "\(theirs.legsWon)", Double(mine.legsWon), Double(theirs.legsWon)))
+        }
+        if mine.darts > 0 || theirs.darts > 0 {
+            rows.append(("Šipky", "\(mine.darts)", "\(theirs.darts)", Double(mine.darts), Double(theirs.darts)))
+        }
 
-        return VStack(alignment: .leading, spacing: style == .light ? 18 : 14) {
-            if style == .light {
-                Label("Výkon", systemImage: "chart.bar.fill")
-                    .font(.headline)
-                    .foregroundStyle(primaryText)
-            } else {
-                Text("Výkon")
-                    .font(.caption.weight(.heavy))
-                    .foregroundStyle(secondaryText)
-            }
-
-            if !mine.hasNumbers && !theirs.hasNumbers {
+        return OverviewSection(title: "Výkon", symbol: "chart.bar.fill") {
+            if rows.isEmpty {
                 Text("Po společných zápasech tu uvidíš průměr, skóre, zavírání a hody.")
-                    .font(.subheadline)
-                    .foregroundStyle(secondaryText)
-            } else if style == .light {
-                VStack(spacing: 10) {
-                    if hasAvg {
-                        duelRow("Průměr", "target", decimal(mine.average), decimal(theirs.average), mine.average ?? 0, theirs.average ?? 0)
-                    }
-                    if mine.first9 != nil || theirs.first9 != nil {
-                        duelRow("Prvních 9", "9.circle.fill", decimal(mine.first9), decimal(theirs.first9), mine.first9 ?? 0, theirs.first9 ?? 0)
-                    }
-                    if mine.oneEighties > 0 || theirs.oneEighties > 0 {
-                        duelRow("180", "flame.fill", "\(mine.oneEighties)", "\(theirs.oneEighties)", Double(mine.oneEighties), Double(theirs.oneEighties))
-                    }
-                    if mine.tons > 0 || theirs.tons > 0 {
-                        duelRow("100+", "bolt.fill", "\(mine.tons)", "\(theirs.tons)", Double(mine.tons), Double(theirs.tons))
-                    }
-                    if mine.bestVisit > 0 || theirs.bestVisit > 0 {
-                        duelRow("Nejlepší kolo", "star.fill", "\(mine.bestVisit)", "\(theirs.bestVisit)", Double(mine.bestVisit), Double(theirs.bestVisit))
-                    }
-                    if hasCheck {
-                        duelRow(
-                            "Zavírání",
-                            "checkmark.seal.fill",
-                            mine.checkout.percentage.map { "\(Int($0.rounded())) %" } ?? "—",
-                            theirs.checkout.percentage.map { "\(Int($0.rounded())) %" } ?? "—",
-                            mine.checkout.percentage ?? 0,
-                            theirs.checkout.percentage ?? 0
-                        )
-                    }
-                    if mine.checkout.attempts > 0 || theirs.checkout.attempts > 0 {
-                        duelRow(
-                            "Zásahy na double",
-                            "scope",
-                            "\(mine.checkout.hits)/\(mine.checkout.attempts)",
-                            "\(theirs.checkout.hits)/\(theirs.checkout.attempts)",
-                            mine.checkout.attempts > 0 ? Double(mine.checkout.hits) / Double(mine.checkout.attempts) : 0,
-                            theirs.checkout.attempts > 0 ? Double(theirs.checkout.hits) / Double(theirs.checkout.attempts) : 0
-                        )
-                    }
-                    if mine.checkout.highest > 0 || theirs.checkout.highest > 0 {
-                        duelRow(
-                            "Nejvyšší checkout",
-                            "trophy.fill",
-                            mine.checkout.highest > 0 ? "\(mine.checkout.highest)" : "—",
-                            theirs.checkout.highest > 0 ? "\(theirs.checkout.highest)" : "—",
-                            Double(mine.checkout.highest),
-                            Double(theirs.checkout.highest)
-                        )
-                    }
-                    if mine.legsWon > 0 || theirs.legsWon > 0 {
-                        duelRow("Legy", "flag.fill", "\(mine.legsWon)", "\(theirs.legsWon)", Double(mine.legsWon), Double(theirs.legsWon))
-                    }
-                    if mine.darts > 0 || theirs.darts > 0 {
-                        duelRow("Šipky", "smallcircle.filled.circle", "\(mine.darts)", "\(theirs.darts)", Double(mine.darts), Double(theirs.darts))
-                    }
-                }
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .padding(18)
             } else {
-                if hasAvg {
-                    ceremonyMetric(
-                        title: "Průměr X01",
-                        mine: decimal(mine.average),
-                        theirs: decimal(theirs.average),
-                        mineRatio: relativeRatio(mine.average, theirs.average),
-                        theirRatio: relativeRatio(theirs.average, mine.average)
-                    )
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        H2HFace(name: myName, photo: myPhoto, asset: nil, size: 26)
+                        Text("Ty")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.7))
+                        Spacer(minLength: 8)
+                        Text(series.opponentName)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .lineLimit(1)
+                        H2HFace(name: series.opponentName, photo: theirPhoto, asset: opponentAsset, size: 26)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 16)
+                    .padding(.bottom, 6)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        duelRow(row.0, row.1, row.2, row.3, row.4)
+                    }
                 }
-                if hasCheck {
-                    ceremonyMetric(
-                        title: "Zavírání",
-                        mine: mine.checkout.percentage.map { "\(Int($0.rounded())) %" } ?? "—",
-                        theirs: theirs.checkout.percentage.map { "\(Int($0.rounded())) %" } ?? "—",
-                        mineRatio: relativeRatio(mine.checkout.percentage, theirs.checkout.percentage),
-                        theirRatio: relativeRatio(theirs.checkout.percentage, mine.checkout.percentage)
-                    )
-                }
-                if mine.oneEighties > 0 || theirs.oneEighties > 0 {
-                    ceremonyMetric(
-                        title: "180",
-                        mine: "\(mine.oneEighties)",
-                        theirs: "\(theirs.oneEighties)",
-                        mineRatio: relativeRatio(Double(mine.oneEighties), Double(theirs.oneEighties)),
-                        theirRatio: relativeRatio(Double(theirs.oneEighties), Double(mine.oneEighties))
-                    )
-                }
+                .padding(.bottom, 8)
             }
         }
-        .padding(compact ? 14 : 16)
-        .background(cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(style == .ceremony ? Color.white.opacity(0.08) : Theme.stroke, lineWidth: style == .ceremony ? 1 : 0.5)
-        )
     }
 
-    private func relativeRatio(_ a: Double?, _ b: Double?) -> Double {
-        let left = a ?? 0
-        let right = b ?? 0
-        let ceiling = max(left, right, 1)
-        return left / ceiling
+    /// Ty | metrika | soupeř, pod tím pruh rozdělený uprostřed.
+    private func duelRow(_ title: String, _ mine: String, _ theirs: String, _ mineValue: Double, _ theirValue: Double) -> some View {
+        let ceiling = max(mineValue, theirValue, 1)
+        let mineLead = mineValue > theirValue
+        let theirLead = theirValue > mineValue
+        return VStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(mine)
+                    .foregroundStyle(mineLead ? Theme.brand : .white.opacity(theirLead ? 0.55 : 0.9))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                H2HPanelLabel(text: title.uppercased())
+                    .fixedSize()
+                Text(theirs)
+                    .foregroundStyle(theirLead ? .white : .white.opacity(mineLead ? 0.55 : 0.9))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .font(.system(size: 20, weight: .heavy).width(.expanded))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+
+            GeometryReader { geo in
+                let half = geo.size.width / 2 - 1
+                HStack(spacing: 2) {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        Capsule()
+                            .fill(mineLead ? Theme.brand : Theme.brand.opacity(0.4))
+                            .frame(width: max(half * CGFloat(mineValue / ceiling), mineValue > 0 ? 4 : 0))
+                    }
+                    .frame(width: half)
+                    HStack(spacing: 0) {
+                        Capsule()
+                            .fill(theirLead ? h2hLoss : Color.white.opacity(0.3))
+                            .frame(width: max(half * CGFloat(theirValue / ceiling), theirValue > 0 ? 4 : 0))
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: half)
+                }
+                .frame(maxHeight: .infinity)
+                .background(Capsule().fill(Color.white.opacity(0.08)))
+            }
+            .frame(height: 4)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): ty \(mine), \(series.opponentName) \(theirs)")
     }
 
     private func decimal(_ value: Double?) -> String {
         value.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "—"
     }
 
+    // MARK: Terče
+
     @ViewBuilder
-    private var boardsCard: some View {
+    private var boardsSection: some View {
         let mine = series.side(me: me, mine: true)
         let theirs = series.side(me: me, mine: false)
         if !mine.positioned.isEmpty || !theirs.positioned.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Label("Terče", systemImage: "target")
-                    .font(.headline)
-                    .foregroundStyle(primaryText)
-                HStack(alignment: .top, spacing: 10) {
-                    boardLink(
-                        name: myName,
-                        photo: myPhoto,
-                        bot: false,
-                        asset: nil,
-                        darts: mine.positioned
-                    )
-                    boardLink(
-                        name: series.opponentName,
-                        photo: theirPhoto,
-                        bot: series.opponentBotLevel != nil || series.isGhost,
-                        asset: series.opponentBotLevel.map { BotLevel.get($0).photo },
-                        darts: theirs.positioned
-                    )
+            OverviewSection(title: "Terče", symbol: "target") {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .top, spacing: 12) {
+                        boardLink(name: myName, label: "Ty", photo: myPhoto, asset: nil, darts: mine.positioned)
+                        boardLink(name: series.opponentName, label: series.opponentName, photo: theirPhoto, asset: opponentAsset, darts: theirs.positioned)
+                    }
+                    Text("Klepnutím otevřeš heatmapu a rozpad zásahů.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.45))
                 }
-                Text("Klepnutím otevřeš heatmapu a rozpad zásahů.")
-                    .font(.caption)
-                    .foregroundStyle(secondaryText)
+                .padding(16)
             }
-            .padding(compact ? 14 : 16)
-            .background(cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Theme.stroke, lineWidth: 0.5)
-            )
         }
     }
 
     @ViewBuilder
-    private func boardLink(name: String, photo: Data?, bot: Bool, asset: String?, darts: [Dart]) -> some View {
+    private func boardLink(name: String, label: String, photo: Data?, asset: String?, darts: [Dart]) -> some View {
         let face = VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Avatar(name: name, bot: bot, size: 28, photo: photo, asset: asset)
-                Text(name)
-                    .font(.caption.weight(.bold))
+                H2HFace(name: name, photo: photo, asset: asset, size: 24)
+                Text(label)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
             }
             if darts.isEmpty {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color.white.opacity(0.05))
                     .aspectRatio(1, contentMode: .fit)
                     .overlay {
                         Text("Bez přesných hodů")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.45))
                             .multilineTextAlignment(.center)
                             .padding(8)
                     }
@@ -1021,11 +1061,8 @@ struct HeadToHeadStandingView: View {
                 TouchDartboard(marks: darts, interactive: false, showMarkNumbers: false) { _ in }
                     .allowsHitTesting(false)
                     .padding(6)
-                    .background(BoardFace.plate, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .environment(\.colorScheme, .dark)
-                Text("\(darts.count) šipek")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .background(BoardFace.plate, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                H2HPanelLabel(text: h2hCount(darts.count, "šipka", "šipky", "šipek").uppercased())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1042,230 +1079,65 @@ struct HeadToHeadStandingView: View {
         }
     }
 
-    /// Ty | metrika | soupeř — přehledné srovnání s pruhem uprostřed.
-    private func duelRow(
-        _ title: String,
-        _ symbol: String,
-        _ mine: String,
-        _ theirs: String,
-        _ mineValue: Double,
-        _ theirValue: Double
-    ) -> some View {
-        let ceiling = max(mineValue, theirValue, 1)
-        let mineLead = mineValue > theirValue
-        let theirLead = theirValue > mineValue
-        return VStack(spacing: 10) {
-            Label(title, systemImage: symbol)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
+    // MARK: Historie
 
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Avatar(name: myName, size: 18, photo: myPhoto)
-                        Text("Ty")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Text(mine)
-                        .font(.system(size: 26, weight: .heavy))
-                        .monospacedDigit()
-                        .foregroundStyle(mineLead ? Theme.positive : (theirLead ? Color.red.opacity(0.85) : .primary))
-                        .minimumScaleFactor(0.7)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(series.opponentName)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Avatar(
-                            name: series.opponentName,
-                            bot: series.opponentBotLevel != nil || series.isGhost,
-                            size: 18,
-                            photo: theirPhoto,
-                            asset: series.opponentBotLevel.map { BotLevel.get($0).photo }
-                        )
-                    }
-                    Text(theirs)
-                        .font(.system(size: 26, weight: .heavy))
-                        .monospacedDigit()
-                        .foregroundStyle(theirLead ? Theme.positive : (mineLead ? Color.secondary : .primary))
-                        .minimumScaleFactor(0.7)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-
-            GeometryReader { geo in
-                let mid = geo.size.width / 2 - 1
-                let mineW = mid * CGFloat(mineValue / ceiling)
-                let theirW = mid * CGFloat(theirValue / ceiling)
-                HStack(spacing: 2) {
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        Capsule()
-                            .fill(mineLead ? Theme.positive : Color.red.opacity(0.55))
-                            .frame(width: max(mineW, mineValue > 0 ? 8 : 0))
-                    }
-                    .frame(width: mid)
-                    HStack(spacing: 0) {
-                        Capsule()
-                            .fill(theirLead ? Theme.positive : Color.secondary.opacity(0.4))
-                            .frame(width: max(theirW, theirValue > 0 ? 8 : 0))
-                        Spacer(minLength: 0)
-                    }
-                    .frame(width: mid)
-                }
-                .frame(maxHeight: .infinity)
-                .background(Capsule().fill(Color.primary.opacity(0.07)))
-            }
-            .frame(height: 8)
-            .clipShape(Capsule())
-        }
-        .padding(14)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private func ceremonyMetric(title: String, mine: String, theirs: String, mineRatio: Double, theirRatio: Double) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(primaryText)
-            compareRow(label: "Ty", value: mine, ratio: mineRatio, tint: myTint, photo: myPhoto, bot: false, asset: nil)
-            compareRow(
-                label: series.opponentName,
-                value: theirs,
-                ratio: theirRatio,
-                tint: theirTint,
-                photo: theirPhoto,
-                bot: series.opponentBotLevel != nil || series.isGhost,
-                asset: series.opponentBotLevel.map { BotLevel.get($0).photo }
-            )
-        }
-    }
-
-    private func compareRow(label: String, value: String, ratio: Double, tint: Color, photo: Data?, bot: Bool, asset: String?) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
-                Avatar(name: label, bot: bot, size: 22, photo: photo, asset: asset)
-                Text(label)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(primaryText)
-                    .lineLimit(1)
-                Spacer()
-                Text(value)
-                    .font(.subheadline.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(tint)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: max(geo.size.width * CGFloat(min(max(ratio, 0), 1)), value == "—" ? 0 : 6))
-                }
-            }
-            .frame(height: 8)
-        }
-    }
-
-    private var resultsCard: some View {
+    private var historySection: some View {
         let matches = historyMatches
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                if style == .light {
-                    Label("Historie zápasů", systemImage: "clock.arrow.circlepath")
-                        .font(.headline)
-                        .foregroundStyle(primaryText)
-                } else {
-                    Text("POSLEDNÍ ZÁPASY")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(secondaryText)
-                }
-                Spacer()
-                if series.played > matches.count {
-                    Text("posledních \(matches.count)")
-                        .font(.caption)
-                        .foregroundStyle(secondaryText)
-                }
-            }
-
+        let title = series.played > matches.count ? "Posledních \(matches.count) zápasů" : "Historie zápasů"
+        return OverviewSection(title: title, symbol: "clock.arrow.circlepath") {
             if matches.isEmpty {
                 Text("Zatím žádný společný zápas")
-                    .font(.subheadline)
-                    .foregroundStyle(secondaryText)
-                    .padding(.vertical, 8)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .padding(18)
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(matches.enumerated()), id: \.element.id) { index, match in
-                        resultRow(match)
-                        if index < matches.count - 1 {
-                            Divider()
-                                .overlay(style == .ceremony ? Color.white.opacity(0.08) : Color.primary.opacity(0.08))
+                        if index > 0 {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.08))
+                                .frame(height: 1)
+                                .padding(.leading, 62)
                         }
+                        resultRow(match)
                     }
                 }
             }
         }
-        .padding(compact ? 14 : 16)
-        .background(cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(style == .ceremony ? Color.white.opacity(0.08) : Theme.stroke, lineWidth: style == .ceremony ? 1 : 0.5)
-        )
     }
 
     @ViewBuilder
     private func resultRow(_ match: Match) -> some View {
         let outcome = series.outcome(of: match, me: me)
         let date = match.completedAt ?? match.createdAt
-        let tone = dotColor(outcome)
-        let content = HStack(spacing: 12) {
+        let tone = h2hOutcomeColor(outcome)
+        let content = HStack(spacing: 14) {
             Text(outcome.short)
-                .font(.caption.weight(.heavy))
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(tone, in: Circle())
-
-            if style == .light {
-                HStack(spacing: -8) {
-                    Avatar(name: myName, size: 26, photo: myPhoto)
-                        .overlay(Circle().strokeBorder(cardFill, lineWidth: 1.5))
-                    Avatar(
-                        name: series.opponentName,
-                        bot: series.opponentBotLevel != nil || series.isGhost,
-                        size: 26,
-                        photo: theirPhoto,
-                        asset: series.opponentBotLevel.map { BotLevel.get($0).photo }
-                    )
-                    .overlay(Circle().strokeBorder(cardFill, lineWidth: 1.5))
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
+                .font(.system(size: 13, weight: .black).width(.expanded))
+                .foregroundStyle(outcome == .loss ? .white : .black)
+                .frame(width: 32, height: 32)
+                .background(outcome == .draw ? Color.white.opacity(0.7) : tone, in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
                 Text(series.scoreLine(of: match, me: me))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tone)
+                    .font(.system(size: 17, weight: .heavy).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(outcome == .draw ? .white : tone)
                 Text("\(match.config.mode.shortTitle) · \(date.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption)
-                    .foregroundStyle(secondaryText)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.5))
             }
             Spacer(minLength: 8)
             if onSelectMatch != nil {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(secondaryText)
+                    .foregroundStyle(.white.opacity(0.3))
             }
         }
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(outcome.title), \(series.scoreLine(of: match, me: me)), \(match.config.mode.shortTitle), \(date.formatted(date: .abbreviated, time: .shortened))")
 
         if let onSelectMatch {
             Button { onSelectMatch(match.id) } label: { content }
@@ -1282,8 +1154,12 @@ private struct RivalRow: View {
     @EnvironmentObject private var store: AppStore
     let series: HeadToHead
 
-    private var tint: Color { h2hStandingTint(mine: series.myWins, theirs: series.theirWins) }
-    private var tied: Bool { series.myWins == series.theirWins }
+    /// Skóre v akcentu, když vedeš, v červené, když prohráváš.
+    private var tint: Color {
+        if series.myWins > series.theirWins { return Theme.brand }
+        if series.myWins < series.theirWins { return h2hLoss }
+        return .white
+    }
 
     private var opponentPhoto: Data? {
         if series.isGhost { return store.profile?.photoJPEG }
@@ -1292,78 +1168,77 @@ private struct RivalRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
-            ZStack(alignment: .bottomLeading) {
-                Avatar(
-                    name: series.opponentName,
-                    bot: series.opponentBotLevel != nil || series.isGhost,
-                    size: 56,
-                    photo: opponentPhoto,
-                    asset: series.opponentBotLevel.map { BotLevel.get($0).photo }
-                )
-                .overlay(Circle().strokeBorder(tint.opacity(0.5), lineWidth: 2.5))
-                .offset(x: 14)
-                Avatar(name: store.profile?.name ?? "Já", size: 28, photo: store.profile?.photoJPEG)
-                    .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
+        HStack(spacing: 12) {
+            face
+            .overlay(alignment: .bottomTrailing) {
                 if let level = series.opponentBotLevel {
-                    Text("Lv.\(level)")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Theme.brand, in: Capsule())
-                        .offset(x: 46, y: 4)
+                    Text("\(level)")
+                        .font(.system(size: 10, weight: .heavy))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.brandBlack)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(Theme.brand, in: Circle())
+                        .overlay(Circle().strokeBorder(Color(white: 0.085), lineWidth: 2))
+                        .offset(x: 3, y: 3)
                 }
             }
-            .frame(width: 74, height: 60, alignment: .bottomLeading)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(series.opponentName)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                formDots
-
-                let total = max(series.myWins + series.theirWins, 1)
-                GeometryReader { geo in
-                    HStack(spacing: 2) {
-                        Capsule()
-                            .fill(tied ? Color.orange : Theme.positive)
-                            .frame(width: max(series.myWins > 0 ? 6 : 0, geo.size.width * CGFloat(series.myWins) / CGFloat(total)))
-                        Capsule()
-                            .fill(tied ? Color.orange.opacity(0.65) : Color.red.opacity(0.5))
-                    }
+                HStack(alignment: .firstTextBaseline) {
+                    Text(series.opponentName)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("\(series.myWins) : \(series.theirWins)")
+                        .font(.system(size: 17, weight: .heavy).width(.expanded))
+                        .monospacedDigit()
+                        .foregroundStyle(tint)
                 }
-                .frame(height: 5)
-                .clipShape(Capsule())
-                .background(Capsule().fill(Color.primary.opacity(0.06)))
+                HStack(spacing: 8) {
+                    Text(subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    formDots
+                }
+                bar
             }
 
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(series.recordLine)
-                    .font(.title2.weight(.heavy))
-                    .monospacedDigit()
-                    .foregroundStyle(tint)
-                Text(series.standingTitle)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(tint)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .padding(.top, 2)
-            }
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.3))
         }
-        .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(tint.opacity(0.28), lineWidth: 1)
-        )
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(series.opponentName), \(series.myWins) ku \(series.theirWins), \(series.standingTitle)")
+    }
+
+    private var face: some View {
+        H2HFace(
+            name: series.opponentName,
+            photo: opponentPhoto,
+            asset: series.opponentBotLevel.map { BotLevel.get($0).photo },
+            size: 46
+        )
+    }
+
+    private var bar: some View {
+        let total = max(series.myWins + series.theirWins, 1)
+        return GeometryReader { proxy in
+            HStack(spacing: 2) {
+                Capsule()
+                    .fill(Theme.brand)
+                    .frame(width: max(series.myWins > 0 ? 4 : 0, (proxy.size.width - 2) * CGFloat(series.myWins) / CGFloat(total)))
+                Capsule()
+                    .fill(series.theirWins > 0 ? h2hLoss.opacity(0.85) : Color.white.opacity(0.12))
+            }
+        }
+        .frame(height: 4)
+        .accessibilityHidden(true)
     }
 
     private var formDots: some View {
@@ -1378,16 +1253,10 @@ private struct RivalRow: View {
         .accessibilityHidden(true)
     }
 
-    private func dot(_ outcome: H2HOutcome) -> Color {
-        switch outcome {
-        case .win: return Theme.positive
-        case .loss: return Color.red.opacity(0.8)
-        case .draw: return .orange
-        }
-    }
+    private func dot(_ outcome: H2HOutcome) -> Color { h2hOutcomeColor(outcome) }
 
     private var subtitle: String {
-        let games = series.played == 1 ? "1 zápas" : "\(series.played) zápasů"
+        let games = h2hCount(series.played, "zápas", "zápasy", "zápasů")
         if let level = series.opponentBotLevel { return "Bot · Lv. \(level) · \(games)" }
         if series.isGhost { return "Ghost · \(games)" }
         return games

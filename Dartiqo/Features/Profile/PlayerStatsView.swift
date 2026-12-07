@@ -191,7 +191,7 @@ struct PlayerStatsView: View {
             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .padding(18)
-        .background { playerCardBackground }
+        .background { HeroCardBackground() }
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
     }
@@ -209,24 +209,6 @@ struct PlayerStatsView: View {
         }
         .frame(width: 76, height: 76)
         .accessibilityHidden(true)
-    }
-
-    private var playerCardBackground: some View {
-        RoundedRectangle(cornerRadius: 28, style: .continuous)
-            .fill(Theme.heroWash)
-            .overlay(alignment: .topLeading) {
-                Circle()
-                    .fill(Theme.brand.opacity(0.16))
-                    .frame(width: 140, height: 140)
-                    .blur(radius: 36)
-                    .offset(x: -36, y: -48)
-                    .accessibilityHidden(true)
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
     private var completionRow: some View {
@@ -1198,17 +1180,6 @@ private struct PlayTimeActivityCalendar: View {
         let date = day.date.formatted(date: .abbreviated, time: .omitted)
         if day.seconds <= 0 { return "\(date): bez hry" }
         return "\(date): \(PlayTime.format(day.seconds))"
-    }
-}
-
-private struct BlockLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.icon
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-            configuration.title
-        }
     }
 }
 

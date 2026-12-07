@@ -96,6 +96,42 @@ extension View {
     func screen() -> some View { frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background) }
 }
 
+/// Tmavé pozadí hlavní karty obrazovky (hráč, bilance): přechod, žlutá záře vlevo nahoře a jemný okraj.
+struct HeroCardBackground: View {
+    var cornerRadius: CGFloat = 28
+    var glow: Color = Theme.brand
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(Theme.heroWash)
+            .overlay(alignment: .topLeading) {
+                Circle()
+                    .fill(glow.opacity(0.16))
+                    .frame(width: 140, height: 140)
+                    .blur(radius: 36)
+                    .offset(x: -36, y: -48)
+                    .accessibilityHidden(true)
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+/// Nadpis sekce: ikona v akcentu a titulek.
+struct BlockLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+            configuration.title
+        }
+    }
+}
+
 struct Eyebrow: View {
     var text: String
     var body: some View {
