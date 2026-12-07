@@ -770,11 +770,6 @@ struct HeadToHeadStandingView: View {
                     if decided > 0 {
                         H2HStandingBadge(wins: series.myWins, losses: series.theirWins)
                     }
-                    if let completion = completionLine {
-                        Text(completion)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.45))
-                    }
                 }
                 .padding(.vertical, 14)
             }
@@ -810,16 +805,6 @@ struct HeadToHeadStandingView: View {
         if series.isGhost { return "Ghost  ·  \(games)" }
         if series.draws > 0 { return "\(games)  ·  " + h2hCount(series.draws, "remíza", "remízy", "remíz") }
         return games
-    }
-
-    /// Kolik zápasů kdo dohraje, jen když to aplikace ví.
-    private var completionLine: String? {
-        var parts: [String] = []
-        if let mine = store.completionCaption(for: me) { parts.append("Ty: \(mine.lowercased())") }
-        if case .person(let id) = series.key.kind, let theirs = store.completionCaption(for: id) {
-            parts.append("\(series.opponentName): \(theirs.lowercased())")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
     }
 
     /// Skleněný panel: bilance velká, vpravo úspěšnost a forma.
