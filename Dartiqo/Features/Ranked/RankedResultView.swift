@@ -4,6 +4,8 @@ import SwiftUI
 /// Odznaky jsou statické. Při změně stupně stojí starý a nový vedle sebe.
 struct RankedResultView: View {
     var change: RankedChange
+    /// Prohra odchodem ze zápasu.
+    var forfeit = false
     var onClose: () -> Void
 
     private var moved: Bool { change.event == .promoted || change.event == .relegated }
@@ -20,10 +22,10 @@ struct RankedResultView: View {
             .ignoresSafeArea()
             VStack(spacing: 22) {
                 Spacer(minLength: 20)
-                Text(change.won ? "VÝHRA V RANKEDU" : "PROHRA V RANKEDU")
+                Text(change.won ? "VÝHRA V RANKEDU" : forfeit ? "PROHRA ODCHODEM ZE ZÁPASU" : "PROHRA V RANKEDU")
                     .font(.system(size: 13, weight: .semibold))
                     .kerning(1.4)
-                    .foregroundStyle(change.won ? Theme.brand : .white.opacity(0.5))
+                    .foregroundStyle(change.won ? Theme.brand : forfeit ? .red : .white.opacity(0.5))
                 badges
                 VStack(spacing: 6) {
                     Text(headline)
@@ -43,7 +45,7 @@ struct RankedResultView: View {
                     .padding(.horizontal, 20)
                 Spacer(minLength: 20)
                 Button(action: onClose) {
-                    Text("Pokračovat")
+                    Text(forfeit ? "Zpět domů" : "Pokračovat")
                         .font(.system(size: 18, weight: .bold).width(.expanded))
                         .foregroundStyle(.black)
                         .frame(maxWidth: .infinity)
@@ -88,6 +90,11 @@ struct RankedResultView: View {
     }
 
     private var detail: String {
+        let reason = forfeit ? "Odešel jsi ze zápasu, soupeř dostal výhru. " : ""
+        return reason + outcome
+    }
+
+    private var outcome: String {
         switch change.event {
         case .promoted where change.changedLeague: return "Máš ochranu: další tři zápasy nemůžeš sestoupit."
         case .promoted: return "O úroveň výš. Další krok je \(nextTitle ?? "Legenda")."
@@ -108,6 +115,12 @@ struct RankedResultView: View {
         return standing.next.map { RankedRank.title($0.league, $0.division) }
     }
 
+    /// Kolik bodů opravdu přibylo nebo ubylo. Bez postupu a sestupu body neklesnou pod nulu,
+    /// takže prohra na nule ukáže 0 místo celé ztráty, kterou hráč neměl odkud zaplatit.
+    private var shownDelta: Int {
+        change.event == nil ? change.pointsAfter - change.pointsBefore : change.delta
+    }
+
     private var pointsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
@@ -119,10 +132,10 @@ struct RankedResultView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.45))
                 Spacer()
-                Text(change.delta > 0 ? "+\(change.delta)" : "\(change.delta)")
+                Text(shownDelta > 0 ? "+\(shownDelta)" : "\(shownDelta)")
                     .font(.system(size: 22, weight: .heavy).width(.expanded))
                     .monospacedDigit()
-                    .foregroundStyle(change.delta >= 0 ? Theme.positive : .red)
+                    .foregroundStyle(shownDelta > 0 ? Theme.positive : shownDelta < 0 ? .red : .white.opacity(0.45))
             }
             RankedPointsBar(league: change.after, points: change.pointsAfter, promoteAt: change.after.isTop ? nil : 100, height: 14)
         }

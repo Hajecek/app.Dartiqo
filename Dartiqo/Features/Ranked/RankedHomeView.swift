@@ -20,6 +20,8 @@ struct RankedHomeView: View {
     @State private var notice: String?
     @State private var playedMatch: String?
     @State private var result: RankedResult?
+    /// Hráč zápas opustil: po výsledku se ranked zavře a vrátí Domů.
+    @State private var exitAfterResult = false
     @State private var showRules = false
 
     private var api: DartiqoAPI? { account.api }
@@ -73,7 +75,10 @@ struct RankedHomeView: View {
             RankedRulesSheet(rules: overview?.rules)
         }
         .fullScreenCover(item: $result) { item in
-            RankedResultView(change: item.change) { result = nil }
+            RankedResultView(change: item.change, forfeit: item.forfeit) {
+                result = nil
+                if exitAfterResult { dismiss() }
+            }
         }
     }
 
@@ -117,13 +122,15 @@ struct RankedHomeView: View {
         } catch {
             notice = error.localizedDescription
         }
+        // Po odchodu bez započítaného výsledku (zrušené lobby) rovnou Domů.
+        if exitAfterResult, result == nil { dismiss() }
     }
 
     /// Po návratu ze zápasu ukáže výsledek, když server už zápas započítal.
     private func showResultIfNew(_ next: RankedOverview) {
         guard let played = playedMatch, let entry = next.history.first, entry.matchId == played else { return }
         playedMatch = nil
-        result = RankedResult(id: entry.id, change: entry.change)
+        result = RankedResult(id: entry.id, change: entry.change, forfeit: exitAfterResult)
     }
 
     /// Vždy přes obrazovku hledání. Rozehraný ranked zápas si fronta najde sama a pošle hráče rovnou do něj.
@@ -144,10 +151,18 @@ struct RankedHomeView: View {
         path = []
     }
 
-    /// Opuštěný ranked zápas (prohra, body pryč) nebo zrušené lobby zavře celý ranked a vrátí Domů.
+    /// Opuštěný ranked zápas: ukáže prohru se ztrátou bodů a pak zavře celý ranked a vrátí Domů.
+    /// Zrušené lobby nemá co ukázat, jde rovnou Domů.
     private func leaveRanked() {
+        if let id = session.match?.id { playedMatch = id }
+        exitAfterResult = true
         session.returnToHall()
-        dismiss()
+        if path.isEmpty {
+            Task { await load() }
+        } else {
+            // Návrat na ranked obrazovku spustí načtení přehledu a s ním výsledek.
+            path = []
+        }
     }
 
     // MARK: Obrazovky
@@ -487,6 +502,8 @@ struct RankedHomeView: View {
 struct RankedResult: Identifiable {
     var id: Int
     var change: RankedChange
+    /// Hráč zápas opustil.
+    var forfeit = false
 }
 
 // MARK: Žebříček ligy
