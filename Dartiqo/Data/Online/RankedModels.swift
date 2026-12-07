@@ -229,6 +229,11 @@ extension DartiqoAPI {
         try await rankedRequest("api/v1/ranked/leaderboard", method: "GET", query: [URLQueryItem(name: "tier", value: String(tier))])
     }
 
+    /// Úvod ranked zápasu: vzájemné zápasy a forma obou hráčů.
+    func rankedVersus(_ matchID: String) async throws -> RankedVersus {
+        try await rankedRequest("api/v1/ranked/versus/\(matchID)", method: "GET")
+    }
+
     func rankedQueue() async throws -> RankedQueueResult {
         struct Payload: Decodable {
             var match: OnlineMatch?
@@ -276,4 +281,36 @@ extension DartiqoAPI {
             throw APIError.server("Server poslal nečekanou odpověď.")
         }
     }
+}
+
+/// Úvod ranked zápasu: vzájemné zápasy obou hráčů a jejich forma.
+struct RankedVersus: Decodable, Equatable {
+    struct Mutual: Decodable, Equatable {
+        var played: Int
+        var wins: Int
+        var losses: Int
+        var draws: Int
+    }
+
+    struct Game: Decodable, Equatable {
+        /// won, lost nebo draw z pohledu přihlášeného hráče.
+        var result: String
+        var ranked: Bool
+        var myAverage: Double?
+        var theirAverage: Double?
+        var playedAt: String
+    }
+
+    struct Form: Decodable, Equatable {
+        var average: Double?
+        var played: Int
+        var wins: Int
+        var losses: Int
+        var streak: Int
+    }
+
+    var mutual: Mutual
+    var recent: [Game]
+    var you: Form
+    var opponent: Form
 }

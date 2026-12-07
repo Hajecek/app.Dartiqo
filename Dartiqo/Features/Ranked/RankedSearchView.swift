@@ -1,14 +1,16 @@
 import SwiftUI
 
 /// Hledání soupeře v rankedu. Zařadí hráče do fronty a čeká na soupeře.
-/// Nalezený zápas hráč potvrdí, po potvrzení obou hostitel zápas spustí
-/// a krátký odpočet hráče přesune do hry.
+/// Nalezený zápas hráč potvrdí, po potvrzení obou hostitel zápas spustí.
+/// Úvod ukáže vzájemné zápasy a formu obou hráčů a odpočet hráče přesune do hry.
 struct RankedSearchView: View {
     @ObservedObject var session: OnlineSession
     var standing: RankedStanding
     /// Zápas běží nebo soupeř dlouho nepotvrzuje: pokračuje se do místnosti.
     var onFound: (String) -> Void
     var onCancel: () -> Void
+    /// Zavře celý ranked a vrátí Domů.
+    var onHome: () -> Void
 
     @EnvironmentObject private var store: AppStore
     @ObservedObject private var account = DartiqoAccount.shared
@@ -20,12 +22,23 @@ struct RankedSearchView: View {
     /// Do kdy musí hráč zápas potvrdit.
     @State private var acceptBy = Date()
     @State private var acceptedAt: Date?
-    @State private var countdown = 3
+    @State private var countdown = 5
     @State private var notice: String?
     @State private var cancelling = false
+    /// Vzájemné zápasy a forma pro úvod zápasu.
+    @State private var versus: RankedVersus?
+    @State private var versusFailed = false
+    /// Nové hledání po propadlém zápase spustí průběh znovu.
+    @State private var attempt = 0
 
     /// Na potvrzení zápasu je patnáct sekund.
     private static let acceptWindow: TimeInterval = 15
+    /// Soupeř mohl zápas uvidět o chvíli později, má pár sekund navíc.
+    private static let opponentGrace: TimeInterval = 4
+    /// Když potvrdili oba, čeká se ještě na spuštění od hostitele.
+    private static let startGrace: TimeInterval = 12
+    /// Úvod zápasu s odpočtem.
+    private static let introSeconds = 5
 
     private enum Phase: Equatable {
         case queueing
@@ -34,9 +47,15 @@ struct RankedSearchView: View {
         case found
         /// Hráč potvrdil, čeká se na soupeře.
         case accepted
-        /// Zápas běží, odpočet do hry.
+        /// Oba potvrdili: úvod se vzájemnými zápasy a odpočet do hry.
         case starting
+        /// Hráč zápas nepotvrdil včas.
+        case missed
+        /// Soupeř zápas nepotvrdil, nebo se nespustil.
+        case opponentMissed
     }
+
+    private var opponentReady: Bool { opponent?.ready == true }
 
     private var opponent: OnlinePlayer? {
         session.match?.players.first { !$0.you }
@@ -46,27 +65,42 @@ struct RankedSearchView: View {
         phase == .found || phase == .accepted || phase == .starting
     }
 
+    private var expired: Bool {
+        phase == .missed || phase == .opponentMissed
+    }
+
     var body: some View {
+        screen
+            .navigationBarBackButtonHidden()
+            .toolbar(.hidden, for: .navigationBar)
+            .toolbar { actions }
+            // Během odpočtu se už nic nevolí, lišta zmizí.
+            .toolbar(phase == .starting ? Visibility.hidden : Visibility.visible, for: .bottomBar)
+            .task(id: attempt) { await run() }
+            .modifier(feedback)
+    }
+
+    private var feedback: RankedSearchFeedback {
+        RankedSearchFeedback(
+            success: phase == .found || phase == .starting,
+            failure: phase == .missed || phase == .opponentMissed,
+            phase: phase.hashValue,
+            tick: phase == .starting ? countdown : 0
+        )
+    }
+
+    private var screen: some View {
         VStack(spacing: 0) {
             Text(headline)
                 .font(.system(size: 26, weight: .heavy).width(.expanded))
                 .kerning(-0.4)
-                .foregroundStyle(phase == .found ? Theme.brand : .white)
+                .foregroundStyle(headlineColor)
                 .multilineTextAlignment(.center)
                 .contentTransition(.opacity)
                 .padding(.top, 24)
                 .animation(.smooth, value: phase)
             Spacer(minLength: 8)
-            if paired, let opponent, notice == nil {
-                matchCard(opponent)
-                    .transition(.scale(scale: 0.92).combined(with: .opacity))
-                Spacer(minLength: 8)
-                pairedStatus
-            } else {
-                radar
-                Spacer(minLength: 8)
-                status
-            }
+            middle
             Spacer(minLength: 20)
             // Body obou hráčů ukazuje karta zápasu, pod ní už by se opakovaly.
             if !paired {
@@ -80,23 +114,41 @@ struct RankedSearchView: View {
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.ignoresSafeArea())
-        .background {
-            if paired {
-                RadialGradient(colors: [Theme.brand.opacity(0.16), .clear], center: .top, startRadius: 10, endRadius: 420)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-            }
-        }
+        .background { glow }
         .animation(.spring(duration: 0.5, bounce: 0.2), value: phase)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
-        .navigationBarBackButtonHidden()
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar { actions }
-        // Během odpočtu se už nic nevolí, lišta zmizí.
-        .toolbar(phase == .starting ? .hidden : .visible, for: .bottomBar)
-        .task { await run() }
-        .sensoryFeedback(.success, trigger: phase) { _, now in now == .found }
-        .sensoryFeedback(.impact(weight: .heavy), trigger: countdown) { _, _ in phase == .starting }
+    }
+
+    @ViewBuilder
+    private var glow: some View {
+        if paired || expired {
+            RadialGradient(colors: [(expired ? Color.red : Theme.brand).opacity(0.16), .clear], center: .top, startRadius: 10, endRadius: 420)
+                .ignoresSafeArea()
+                .transition(.opacity)
+        }
+    }
+
+    /// Střed obrazovky podle fáze: hledání, nalezený zápas s úvodem, nebo propadlý zápas.
+    @ViewBuilder
+    private var middle: some View {
+            if expired {
+                expiredView
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            } else if paired, let opponent, notice == nil {
+                matchCard(opponent)
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+                if phase == .starting, !versusFailed {
+                    Spacer(minLength: 12)
+                    versusPanel
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                Spacer(minLength: 8)
+                pairedStatus
+            } else {
+                radar
+                Spacer(minLength: 8)
+                status
+            }
     }
 
     // MARK: Průběh
@@ -107,6 +159,13 @@ struct RankedSearchView: View {
             return
         }
         started = .now
+        phase = .queueing
+        notice = nil
+        foundAt = nil
+        acceptedAt = nil
+        versus = nil
+        versusFailed = false
+        cancelling = false
         let id: String
         do {
             let found = try await api.rankedQueue()
@@ -129,7 +188,7 @@ struct RankedSearchView: View {
         while !Task.isCancelled, !cancelling {
             guard let match = session.match, match.id == id else { return }
             if match.isLive {
-                await kickoff()
+                await kickoff(id)
                 if !Task.isCancelled, !cancelling { onFound(id) }
                 return
             }
@@ -151,13 +210,15 @@ struct RankedSearchView: View {
                         await session.start()
                     }
                     if session.match?.isLive == true { continue }
-                    // Soupeř nepotvrdil: dál se čeká v lobby, kde je vidět proč.
-                    if Date.now.timeIntervalSince(acceptedAt) > 25 {
-                        onFound(id)
+                    // Soupeř nestihl potvrdit, nebo se zápas nespustil.
+                    let bothReady = session.match?.players.allSatisfy(\.ready) == true
+                    let grace = bothReady ? Self.startGrace : Self.opponentGrace
+                    if Date.now > max(acceptBy, acceptedAt).addingTimeInterval(grace) {
+                        await expire(.opponentMissed)
                         return
                     }
                 } else if Date.now > acceptBy {
-                    await decline(reason: "Zápas jsi nepotvrdil včas.")
+                    await expire(.missed)
                     return
                 }
             } else if paired {
@@ -171,13 +232,38 @@ struct RankedSearchView: View {
         }
     }
 
-    /// Odpočet před vstupem do hry.
-    private func kickoff() async {
+    /// Úvod zápasu: vzájemné zápasy, forma a odpočet do hry.
+    private func kickoff(_ id: String) async {
+        countdown = Self.introSeconds
         phase = .starting
-        for value in stride(from: 3, through: 1, by: -1) {
-            withAnimation(.spring(duration: 0.35, bounce: 0.4)) { countdown = value }
-            try? await Task.sleep(for: .milliseconds(800))
+        if let api = account.api {
+            Task {
+                let loaded = try? await api.rankedVersus(id)
+                withAnimation(.smooth) {
+                    versus = loaded
+                    versusFailed = loaded == nil
+                }
+            }
         }
+        for value in stride(from: Self.introSeconds, through: 1, by: -1) {
+            withAnimation(.spring(duration: 0.35, bounce: 0.4)) { countdown = value }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    /// Zápas propadl: lobby se zruší a hráč už jen odejde nebo hledá znovu.
+    private func expire(_ next: Phase) async {
+        cancelling = true
+        if session.match != nil, session.match?.isLive != true {
+            _ = await session.abandon()
+        }
+        cancelling = false
+        phase = next
+    }
+
+    private func searchAgain() {
+        session.returnToHall()
+        attempt += 1
     }
 
     private func accept() {
@@ -271,7 +357,7 @@ struct RankedSearchView: View {
                 .font(.system(size: 22, weight: .black).width(.expanded))
                 .foregroundStyle(.white.opacity(0.3))
                 .frame(width: 44)
-                .padding(.top, 46)
+                .padding(.top, compact ? 28 : 46)
             playerColumn(
                 name: opponent.name,
                 photo: session.photo(opponent.photo),
@@ -282,10 +368,13 @@ struct RankedSearchView: View {
                 you: false
             )
         }
-        .padding(.vertical, 24)
+        .padding(.vertical, compact ? 16 : 24)
         .padding(.horizontal, 8)
         .modifier(LobbyPanel(highlight: true))
     }
+
+    /// V úvodu zápasu se karta zmenší, ať se vejdou vzájemné zápasy.
+    private var compact: Bool { phase == .starting }
 
     private func playerColumn(
         name: String,
@@ -297,15 +386,23 @@ struct RankedSearchView: View {
         you: Bool
     ) -> some View {
         let title = RankedRank.title(league, division)
-        return VStack(spacing: 12) {
-            Avatar(name: name, size: 96, photo: photo)
+        let size: CGFloat = compact ? 64 : 96
+        // Po potvrzení se kroužek obarví zeleně, soupeř, na kterého se čeká, pulzuje.
+        let waiting = phase == .accepted && !ready
+        return VStack(spacing: compact ? 8 : 12) {
+            Avatar(name: name, size: size, photo: photo)
                 .padding(4)
-                .overlay(Circle().strokeBorder(league.style.gradient, lineWidth: 3))
-                .overlay(alignment: .bottom) {
-                    RankedBadge(league: league, division: division, size: 36)
-                        .offset(y: 22)
+                .overlay(Circle().strokeBorder(ready && phase != .starting ? AnyShapeStyle(Theme.positive) : AnyShapeStyle(league.style.gradient), lineWidth: 3))
+                .background {
+                    if waiting {
+                        RankedWaitingPulse(color: league.style.light, size: size + 8)
+                    }
                 }
-                .padding(.bottom, 18)
+                .overlay(alignment: .bottom) {
+                    RankedBadge(league: league, division: division, size: compact ? 28 : 36)
+                        .offset(y: compact ? 16 : 22)
+                }
+                .padding(.bottom, compact ? 12 : 18)
             VStack(spacing: 4) {
                 Text(you ? "Ty" : name)
                     .font(.system(size: 18, weight: .heavy))
@@ -317,7 +414,7 @@ struct RankedSearchView: View {
                     .foregroundStyle(league.style.gradient)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                if let points {
+                if let points, !compact {
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(points)")
                             .font(.system(size: 22, weight: .black).width(.expanded))
@@ -331,6 +428,7 @@ struct RankedSearchView: View {
                         .frame(width: 96)
                 }
             }
+            if !compact {
             Label(ready ? "Potvrzeno" : "Čeká", systemImage: ready ? "checkmark.circle.fill" : "clock")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(ready ? Theme.positive : .white.opacity(0.4))
@@ -339,6 +437,7 @@ struct RankedSearchView: View {
                 .background((ready ? Theme.positive : Color.white).opacity(ready ? 0.14 : 0.06), in: Capsule())
                 .contentTransition(.symbolEffect(.replace))
                 .animation(.smooth, value: ready)
+            }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -351,27 +450,78 @@ struct RankedSearchView: View {
     private var pairedStatus: some View {
         switch phase {
         case .starting:
-            VStack(spacing: 4) {
+            HStack(spacing: 16) {
                 Text("\(countdown)")
-                    .font(.system(size: 96, weight: .black).width(.expanded))
+                    .font(.system(size: 64, weight: .black).width(.expanded))
                     .monospacedDigit()
                     .foregroundStyle(Theme.brand)
                     .contentTransition(.numericText(countsDown: true))
                     .id(countdown)
                     .transition(.scale(scale: 1.6).combined(with: .opacity))
-                Text("Hra začíná, připrav šipky")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .frame(minWidth: 70)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hra začíná")
+                        .font(.system(size: 17, weight: .heavy))
+                        .foregroundStyle(.white)
+                    Text("501 · double out · na 3 vítězné legy")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
             }
             .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+        case .accepted where opponentReady:
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .stroke(Theme.positive.opacity(0.35), lineWidth: 5)
+                    ProgressView()
+                        .controlSize(.large)
+                        .tint(Theme.positive)
+                }
+                .frame(width: 64, height: 64)
+                VStack(spacing: 4) {
+                    Text("Oba jste potvrdili")
+                        .font(.system(size: 17, weight: .heavy))
+                        .foregroundStyle(.white)
+                    Text("Připravuju zápas…")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
         case .accepted:
-            VStack(spacing: 10) {
-                ProgressView()
-                    .tint(.white)
-                Text("Potvrdil jsi zápas. Čeká se, až ho potvrdí i soupeř.")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .multilineTextAlignment(.center)
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                let deadline = max(acceptBy, acceptedAt ?? acceptBy).addingTimeInterval(Self.opponentGrace)
+                let total = Self.acceptWindow + Self.opponentGrace
+                let left = max(0, deadline.timeIntervalSince(context.date))
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .stroke(Color.white.opacity(0.08), lineWidth: 5)
+                        Circle()
+                            .trim(from: 0, to: min(1, left / total))
+                            .stroke(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(.linear(duration: 0.25), value: left)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 26, weight: .heavy))
+                            .foregroundStyle(Theme.positive)
+                            .symbolEffect(.bounce, value: acceptedAt)
+                    }
+                    .frame(width: 64, height: 64)
+                    VStack(spacing: 4) {
+                        Text("Potvrdil jsi zápas")
+                            .font(.system(size: 17, weight: .heavy))
+                            .foregroundStyle(.white)
+                        Text("Soupeř má na potvrzení ještě \(Int(left.rounded(.up))) s")
+                            .font(.system(size: 14))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.5))
+                            .contentTransition(.numericText(countsDown: true))
+                    }
+                }
             }
             .frame(maxWidth: .infinity)
         default:
@@ -383,13 +533,13 @@ struct RankedSearchView: View {
                             .stroke(Color.white.opacity(0.1), lineWidth: 5)
                         Circle()
                             .trim(from: 0, to: left / Self.acceptWindow)
-                            .stroke(Theme.brand, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            .stroke(left <= 5 ? Color.red : Theme.brand, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .animation(.linear(duration: 0.25), value: left)
                         Text("\(Int(left.rounded(.up)))")
                             .font(.system(size: 24, weight: .black).width(.expanded))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(left <= 5 ? .red : .white)
                     }
                     .frame(width: 64, height: 64)
                     Text("Potvrď zápas · nalezen za \(elapsed(at: foundAt ?? .now))")
@@ -400,6 +550,153 @@ struct RankedSearchView: View {
             }
             .frame(maxWidth: .infinity)
         }
+    }
+
+    // MARK: Úvod zápasu
+
+    /// Vzájemné zápasy a forma obou hráčů. Do příchodu dat drží místo.
+    private var versusPanel: some View {
+        VStack(spacing: 14) {
+            if let versus {
+                mutualHeader(versus.mutual)
+                if !versus.recent.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(Array(versus.recent.enumerated()), id: \.offset) { _, game in
+                            resultChip(game)
+                        }
+                    }
+                }
+                Divider().overlay(Color.white.opacity(0.08))
+                VStack(spacing: 10) {
+                    formRow("Průměr", you: versus.you.average.map { String(format: "%.1f", $0) } ?? "–",
+                            opponent: versus.opponent.average.map { String(format: "%.1f", $0) } ?? "–",
+                            better: compare(versus.you.average, versus.opponent.average))
+                    formRow("Ranked bilance", you: "\(versus.you.wins)–\(versus.you.losses)",
+                            opponent: "\(versus.opponent.wins)–\(versus.opponent.losses)",
+                            better: compare(rate(versus.you), rate(versus.opponent)))
+                    formRow("Série", you: streak(versus.you.streak), opponent: streak(versus.opponent.streak),
+                            better: compare(Double(versus.you.streak), Double(versus.opponent.streak)))
+                }
+            } else {
+                ProgressView()
+                    .tint(.white)
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+        .padding(16)
+        .modifier(LobbyPanel())
+    }
+
+    private func mutualHeader(_ mutual: RankedVersus.Mutual) -> some View {
+        VStack(spacing: 4) {
+            Text("VZÁJEMNÉ ZÁPASY")
+                .font(.system(size: 12, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.45))
+            if mutual.played == 0 {
+                Text("První vzájemný zápas")
+                    .font(.system(size: 20, weight: .heavy).width(.expanded))
+                    .foregroundStyle(.white)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text("\(mutual.wins)")
+                        .foregroundStyle(mutual.wins >= mutual.losses ? Theme.positive : .white)
+                    Text(":")
+                        .foregroundStyle(.white.opacity(0.3))
+                    Text("\(mutual.losses)")
+                        .foregroundStyle(mutual.losses > mutual.wins ? .red : .white)
+                }
+                .font(.system(size: 40, weight: .black).width(.expanded))
+                .monospacedDigit()
+                Text(mutual.draws > 0 ? "\(mutual.played) zápasů · \(mutual.draws) remíz" : "\(mutual.played) \(mutual.played == 1 ? "zápas" : mutual.played < 5 ? "zápasy" : "zápasů")")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func resultChip(_ game: RankedVersus.Game) -> some View {
+        let won = game.result == "won"
+        let lost = game.result == "lost"
+        return Text(won ? "V" : lost ? "P" : "R")
+            .font(.system(size: 13, weight: .black))
+            .foregroundStyle(won ? .black : .white)
+            .frame(width: 26, height: 26)
+            .background(won ? Theme.positive : lost ? Color.red.opacity(0.8) : Color.white.opacity(0.2), in: Circle())
+            .accessibilityLabel(won ? "Výhra" : lost ? "Prohra" : "Remíza")
+    }
+
+    /// Řádek srovnání: tvoje hodnota vlevo, soupeřova vpravo, lepší je zvýrazněná.
+    private func formRow(_ label: String, you: String, opponent: String, better: ComparisonResult) -> some View {
+        HStack {
+            Text(you)
+                .foregroundStyle(better == .orderedDescending ? Theme.brand : .white)
+                .frame(width: 80, alignment: .leading)
+            Spacer()
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.45))
+            Spacer()
+            Text(opponent)
+                .foregroundStyle(better == .orderedAscending ? Theme.brand : .white)
+                .frame(width: 80, alignment: .trailing)
+        }
+        .font(.system(size: 17, weight: .heavy).width(.expanded))
+        .monospacedDigit()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): ty \(you), soupeř \(opponent)")
+    }
+
+    private func compare(_ mine: Double?, _ theirs: Double?) -> ComparisonResult {
+        guard let mine, let theirs, mine != theirs else { return .orderedSame }
+        return mine > theirs ? .orderedDescending : .orderedAscending
+    }
+
+    private func rate(_ form: RankedVersus.Form) -> Double? {
+        form.played > 0 ? Double(form.wins) / Double(form.played) : nil
+    }
+
+    private func streak(_ value: Int) -> String {
+        if value > 0 { return "\(value)V" }
+        if value < 0 { return "\(-value)P" }
+        return "–"
+    }
+
+    // MARK: Propadlý zápas
+
+    /// Zápas se nepotvrdil včas: jen vysvětlení, body se nemění.
+    private var expiredView: some View {
+        let mine = phase == .missed
+        return VStack(spacing: 18) {
+            ZStack {
+                Circle()
+                    .fill((mine ? Color.red : Color.orange).opacity(0.14))
+                    .frame(width: 150, height: 150)
+                Circle()
+                    .strokeBorder((mine ? Color.red : Color.orange).opacity(0.4), lineWidth: 2)
+                    .frame(width: 150, height: 150)
+                Image(systemName: mine ? "timer" : "person.fill.questionmark")
+                    .font(.system(size: 56, weight: .semibold))
+                    .foregroundStyle(mine ? .red : .orange)
+                    .symbolEffect(.wiggle, options: .nonRepeating)
+            }
+            Text(mine
+                 ? "Na potvrzení bylo \(Int(Self.acceptWindow)) sekund. Zápas propadl a soupeř hledá dál."
+                 : "Soupeř zápas včas nepotvrdil, takže se nespustil.")
+                .font(.system(size: 16))
+                .foregroundStyle(.white.opacity(0.6))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Label("Body ani bilance se nezměnily", systemImage: "checkmark.shield.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.positive)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Theme.positive.opacity(0.12), in: Capsule())
+        }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: Spodek
@@ -439,8 +736,19 @@ struct RankedSearchView: View {
         case .queueing: return "Řadím tě do fronty…"
         case .searching: return "Hledám soupeře…"
         case .found: return "Soupeř nalezen!"
-        case .accepted: return "Čekám na soupeře…"
+        case .accepted: return opponentReady ? "Spouštím zápas…" : "Čekám na soupeře…"
         case .starting: return "Zápas začíná"
+        case .missed: return "Nepotvrdil jsi včas"
+        case .opponentMissed: return "Soupeř nepotvrdil"
+        }
+    }
+
+    private var headlineColor: Color {
+        switch phase {
+        case .found: return Theme.brand
+        case .missed: return .red
+        case .opponentMissed: return .orange
+        default: return .white
         }
     }
 
@@ -450,43 +758,93 @@ struct RankedSearchView: View {
     /// Volby drží spodní lišta: potvrzení s červeným odmítnutím, jinak zrušení hledání.
     @ToolbarContentBuilder
     private var actions: some ToolbarContent {
-        if phase == .found {
-            ToolbarItem(placement: .bottomBar) {
-                Button(role: .destructive, action: cancel) {
-                    // Ikona je součástí textu: lišta z tlačítka s obrázkem a textem nechá jen obrázek.
-                    Text("\(Image(systemName: "xmark"))  Odmítnout")
-                        .font(.headline)
-                        .foregroundStyle(.red)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                .disabled(cancelling)
+        switch phase {
+        case .found: foundActions
+        case .missed: missedActions
+        case .opponentMissed: opponentMissedActions
+        case .starting: ToolbarItem(placement: .bottomBar) { EmptyView() }
+        default: cancelActions
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var foundActions: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            Button(role: .destructive, action: cancel) {
+                // Ikona je součástí textu: lišta z tlačítka s obrázkem a textem nechá jen obrázek.
+                Text("\(Image(systemName: "xmark"))  Odmítnout")
+                    .font(.headline)
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+                    .fixedSize()
             }
-            ToolbarSpacer(.fixed, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) {
-                Button(action: accept) {
-                    Text("\(Image(systemName: "checkmark"))  Přijmout")
-                        .font(.headline)
-                        .foregroundStyle(.black)
-                        .lineLimit(1)
-                        // Zbytek lišty po „Odmítnout“ a mezerách. Širší položku by lišta schovala do menu.
-                        .frame(width: max(110, barWidth - 205))
-                }
-                .buttonStyle(.glassProminent)
-                .tint(Theme.brand)
-                .accessibilityLabel("Přijmout zápas")
+            .disabled(cancelling)
+        }
+        ToolbarSpacer(.fixed, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+            Button(action: accept) {
+                Text("\(Image(systemName: "checkmark"))  Přijmout")
+                    .font(.headline)
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                    // Zbytek lišty po „Odmítnout“ a mezerách. Širší položku by lišta schovala do menu.
+                    .frame(width: max(110, barWidth - 205))
             }
-        } else if phase != .starting {
-            ToolbarItem(placement: .bottomBar) {
-                Button(role: phase == .accepted ? .destructive : nil, action: cancel) {
-                    Text(cancelTitle)
-                        .font(.headline)
-                        .foregroundStyle(phase == .accepted ? .red : .white)
-                        .lineLimit(1)
-                        .frame(width: barWidth)
-                }
-                .disabled(cancelling)
+            .buttonStyle(.glassProminent)
+            .tint(Theme.brand)
+            .accessibilityLabel("Přijmout zápas")
+        }
+    }
+
+    /// Propadlý zápas: už nejde potvrdit ani odmítnout, jen odejít domů.
+    private var missedActions: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            Button(action: onHome) {
+                Text("\(Image(systemName: "house.fill"))  Zpět domů")
+                    .font(.headline)
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                    .frame(width: barWidth - 32)
             }
+            .buttonStyle(.glassProminent)
+            .tint(Theme.brand)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var opponentMissedActions: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            Button(action: onHome) {
+                Text("Domů")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        ToolbarSpacer(.fixed, placement: .bottomBar)
+        ToolbarItem(placement: .bottomBar) {
+            Button(action: searchAgain) {
+                Text("\(Image(systemName: "bolt.fill"))  Hledat znovu")
+                    .font(.headline)
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                    .frame(width: max(120, barWidth - 150))
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Theme.brand)
+        }
+    }
+
+    private var cancelActions: some ToolbarContent {
+        ToolbarItem(placement: .bottomBar) {
+            Button(role: phase == .accepted ? .destructive : nil, action: cancel) {
+                Text(cancelTitle)
+                    .font(.headline)
+                    .foregroundStyle(phase == .accepted ? Color.red : Color.white)
+                    .lineLimit(1)
+                    .frame(width: barWidth)
+            }
+            .disabled(cancelling)
         }
     }
 
@@ -518,5 +876,37 @@ private struct RankedSearchPulse: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Kroužek kolem soupeře, na jehož potvrzení se čeká.
+private struct RankedWaitingPulse: View {
+    var color: Color
+    var size: CGFloat
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let progress = CGFloat((context.date.timeIntervalSinceReferenceDate / 1.6).truncatingRemainder(dividingBy: 1))
+            let diameter: CGFloat = size + 34 * progress
+            Circle()
+                .stroke(color.opacity(Double(0.6 * (1 - progress))), lineWidth: 3)
+                .frame(width: diameter, height: diameter)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Hmatová odezva hledání: nalezení a začátek zápasu, propadlý zápas a tikání odpočtu.
+private struct RankedSearchFeedback: ViewModifier {
+    var success: Bool
+    var failure: Bool
+    var phase: Int
+    var tick: Int
+
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.success, trigger: phase) { _, _ in success }
+            .sensoryFeedback(.error, trigger: phase) { _, _ in failure }
+            .sensoryFeedback(.impact(weight: .heavy), trigger: tick) { _, now in now > 0 }
     }
 }

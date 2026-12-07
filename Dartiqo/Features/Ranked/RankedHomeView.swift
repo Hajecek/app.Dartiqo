@@ -90,7 +90,11 @@ struct RankedHomeView: View {
                 session: session,
                 standing: standing,
                 onFound: open,
-                onCancel: leaveRoom
+                onCancel: leaveRoom,
+                onHome: {
+                    session.returnToHall()
+                    dismiss()
+                }
             )
         case .room(let id):
             OnlineRoomView(
