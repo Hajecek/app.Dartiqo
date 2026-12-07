@@ -86,12 +86,14 @@ struct CareerDefending: Decodable, Hashable {
     var tournamentId: Int
 }
 
-/// Obhajoba v jednom žebříčku: PDC Order of Merit (ročník před dvěma lety) nebo ProTour (před rokem).
+/// Obhajoba v jednom žebříčku: světový žebříček PDC (104 týdnů, ročník před dvěma lety) nebo ProTour (52 týdnů, před rokem).
 struct CareerDefense: Hashable, Identifiable {
     enum Ranking: String {
-        case oom = "Order of Merit", protour = "ProTour"
+        case oom = "Světový žebříček", protour = "ProTour žebříček"
         /// Krátký název do řádků v seznamech.
-        var short: String { self == .oom ? "OoM" : "ProTour" }
+        var short: String { self == .oom ? "Světový" : "ProTour" }
+        /// Kód žebříčku na serveru (barva a ikona jako na obrazovce žebříčků).
+        var code: String { self == .oom ? "pdc_order_of_merit" : "protour_order_of_merit" }
     }
     let ranking: Ranking
     let value: CareerDefending

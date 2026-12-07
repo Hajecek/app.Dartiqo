@@ -113,10 +113,10 @@ struct CareerTournamentView: View {
         .padding(.top, 4)
     }
 
-    /// Kolik prize money hráč u turnaje obhajuje: Order of Merit (ročník před dvěma lety), ProTour (před rokem).
+    /// Kolik prize money hráč u turnaje obhajuje: světový žebříček (ročník před dvěma lety), ProTour (před rokem).
     private func defendingCard(_ defense: CareerDefense, done: Bool) -> some View {
         let def = defense.value
-        let tint: Color = defense.ranking == .oom ? .orange : .yellow
+        let tint = RankingGoal.color(defense.ranking.code)
         return HStack(spacing: 12) {
             Image(systemName: "shield.lefthalf.filled")
                 .font(.title3.weight(.semibold))
