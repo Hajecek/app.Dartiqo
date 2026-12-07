@@ -26,9 +26,7 @@ struct HomeView: View {
                 HomeHero(
                     name: store.profile?.name ?? "Hráč",
                     average: store.ownVisits.isEmpty ? nil : store.average,
-                    wins: store.wins,
-                    matches: store.matches.count,
-                    level: store.level
+                    trend: averageTrend
                 )
                     .padding(.bottom, 14)
                 // Ranked hned pod hlavičkou, stejně na očích jako lokální hra.
@@ -142,6 +140,14 @@ struct HomeView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             .sharedBackgroundVisibility(.hidden)
+            // Výhry a level v liště vedle avataru, průměr zůstává velký v hlavičce.
+            ToolbarItem(placement: .topBarTrailing) {
+                HomeToolbarStats(
+                    winRate: store.matches.isEmpty ? nil : Double(store.wins) / Double(store.matches.count) * 100,
+                    level: store.level
+                )
+            }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     openProfile(from: .toolbar)
@@ -240,6 +246,20 @@ struct HomeView: View {
         }
         .tint(Theme.brand)
         .accessibilityLabel(left == 0 ? "Denní výzva, splněno" : "Denní výzva, \(done) z \(tasks.count)")
+    }
+
+    /// Průměr z posledních dohraných X01 zápasů, od nejstaršího po nejnovější: křivka v hlavičce.
+    private var averageTrend: [Double] {
+        guard let me = store.profile?.id else { return [] }
+        return store.x01Matches
+            .filter { $0.finished && $0.onlineForfeit != true }
+            .sorted { $0.createdAt < $1.createdAt }
+            .suffix(20)
+            .compactMap { match -> Double? in
+                guard let index = match.players.firstIndex(where: { $0.id == me }) else { return nil }
+                let average = match.average(for: index)
+                return average > 0 ? average : nil
+            }
     }
 
     private func loadActiveCareer() async {
@@ -1469,9 +1489,8 @@ private struct FeaturePreview: View {
 private struct HomeHero: View {
     var name: String
     var average: Double?
-    var wins: Int
-    var matches: Int
-    var level: Int
+    /// Průměry posledních zápasů pro křivku vedle čísla.
+    var trend: [Double]
     @Environment(\.launchCovering) private var launchCovering
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 0…1: jak daleko čísla naběhla.
@@ -1538,10 +1557,9 @@ private struct HomeHero: View {
         withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 1.6).delay(0.45)) { counted = 1 }
     }
 
-    /// Průměr zakomponovaný do horního panelu: velké číslo vlevo, výhry a level vedle, skleněný podklad.
+    /// Průměr v horním panelu: velké číslo vlevo, vpravo křivka, jak se průměr vyvíjí zápas od zápasu.
     private var statsPanel: some View {
-        let winRate = matches > 0 ? Double(wins) / Double(matches) * 100 : nil
-        return HStack(spacing: 0) {
+        HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("Ø")
@@ -1559,38 +1577,17 @@ private struct HomeHero: View {
                     .kerning(1.2)
                     .foregroundStyle(.white.opacity(0.5))
             }
-            Spacer(minLength: 12)
-            Rectangle()
-                .fill(Color.white.opacity(0.12))
-                .frame(width: 1, height: 44)
-            stat(CountingNumber(value: winRate.map { $0 * counted }, format: "%.0f", suffix: " %"), "VÝHRY")
-                .frame(width: 84)
-            Rectangle()
-                .fill(Color.white.opacity(0.12))
-                .frame(width: 1, height: 44)
-            stat(CountingNumber(value: Double(level) * counted, format: "%.0f"), "LEVEL")
-                .frame(width: 70)
+            .fixedSize()
+            HomeAverageTrend(values: trend, progress: counted)
+                .frame(maxWidth: .infinity)
+                .frame(height: 58)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
         .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Průměr \(average.map { String(format: "%.1f", $0) } ?? "zatím žádný"), level \(level)")
-    }
-
-    private func stat(_ value: CountingNumber, _ label: String) -> some View {
-        VStack(spacing: 4) {
-            value
-                .font(.system(size: 20, weight: .heavy))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .kerning(1.2)
-                .foregroundStyle(.white.opacity(0.5))
-        }
+        .accessibilityLabel("Průměr \(average.map { String(format: "%.1f", $0) } ?? "zatím žádný")")
+        .accessibilityValue(HomeAverageTrend.summary(trend))
     }
 
     private var dateText: String {
@@ -2147,6 +2144,158 @@ private struct HomePressStyle: ButtonStyle {
 }
 
 /// Číslo, které při animaci plynule naběhne. Bez hodnoty ukáže pomlčku.
+/// Výhry a level ve skleněné kapsli v liště, stejně vysoké jako avatar vedle.
+private struct HomeToolbarStats: View {
+    var winRate: Double?
+    var level: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            item(winRate.map { String(format: "%.0f %%", $0) } ?? "—", "VÝHRY")
+            Rectangle()
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 1, height: 22)
+            item("\(level)", "LEVEL")
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 44)
+        .glassEffect(.regular, in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Výhry \(winRate.map { String(format: "%.0f procent", $0) } ?? "zatím žádné"), level \(level)")
+    }
+
+    private func item(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 1) {
+            Text(value)
+                .font(.system(size: 15, weight: .heavy).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+            Text(label)
+                .font(.system(size: 8, weight: .bold))
+                .kerning(0.9)
+                .foregroundStyle(.white.opacity(0.55))
+        }
+        .fixedSize()
+    }
+}
+
+/// Lehká křivka průměru z posledních zápasů: při úvodu se nakreslí zleva doprava,
+/// plocha pod ní se rozsvítí a poslední zápas dostane tečku. Nad ní posun proti dřívějším zápasům.
+private struct HomeAverageTrend: View {
+    var values: [Double]
+    /// 0…1 z úvodní animace hlavičky.
+    var progress: Double
+
+    private static let down = Color(red: 1, green: 0.36, blue: 0.33)
+
+    /// Posun: průměr novější poloviny proti starší.
+    static func delta(_ values: [Double]) -> Double? {
+        guard values.count >= 4 else { return nil }
+        let half = values.count / 2
+        let older = values.prefix(half), newer = values.suffix(half)
+        return newer.reduce(0, +) / Double(newer.count) - older.reduce(0, +) / Double(older.count)
+    }
+
+    static func summary(_ values: [Double]) -> String {
+        guard let delta = delta(values) else { return "Zatím málo zápasů na vývoj" }
+        let amount = String(format: "%.1f", abs(delta))
+        return delta >= 0 ? "Za posledních \(values.count) zápasů roste o \(amount)" : "Za posledních \(values.count) zápasů klesá o \(amount)"
+    }
+
+    var body: some View {
+        if values.count < 2 {
+            Text("Křivka se ukáže\npo pár zápasech")
+                .font(.system(size: 11, weight: .semibold))
+                .multilineTextAlignment(.trailing)
+                .foregroundStyle(.white.opacity(0.4))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        } else {
+            let delta = Self.delta(values)
+            let color = (delta ?? 0) >= 0 ? Theme.brand : Self.down
+            VStack(alignment: .trailing, spacing: 4) {
+                if let delta {
+                    HStack(spacing: 3) {
+                        Image(systemName: delta >= 0 ? "arrow.up.right" : "arrow.down.right")
+                            .font(.system(size: 9, weight: .heavy))
+                        Text(String(format: "%@%.1f", delta >= 0 ? "+" : "−", abs(delta)))
+                            .font(.system(size: 11, weight: .heavy).width(.expanded))
+                            .monospacedDigit()
+                        Text("· \(values.count) z.")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
+                    .foregroundStyle(color)
+                    .opacity(min(1, max(0, (progress - 0.55) / 0.3)))
+                }
+                GeometryReader { geo in
+                    let points = Self.points(values, in: geo.size)
+                    ZStack(alignment: .topLeading) {
+                        Self.area(points, height: geo.size.height)
+                            .fill(LinearGradient(colors: [color.opacity(0.32), color.opacity(0)], startPoint: .top, endPoint: .bottom))
+                            .opacity(progress)
+                            .mask(alignment: .leading) {
+                                Rectangle().frame(width: geo.size.width * progress)
+                            }
+                        Self.line(points)
+                            .trim(from: 0, to: progress)
+                            .stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                            .shadow(color: color.opacity(0.55), radius: 5)
+                        if let last = points.last {
+                            Circle()
+                                .fill(color)
+                                .frame(width: 7, height: 7)
+                                .background(Circle().fill(color.opacity(0.3)).frame(width: 15, height: 15))
+                                .position(last)
+                                .scaleEffect(progress > 0.97 ? 1 : 0.2, anchor: .center)
+                                .opacity(progress > 0.97 ? 1 : 0)
+                                .animation(.spring(response: 0.35, dampingFraction: 0.55), value: progress > 0.97)
+                        }
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    private static func points(_ values: [Double], in size: CGSize) -> [CGPoint] {
+        let low = values.min() ?? 0, high = values.max() ?? 1
+        let span = max(high - low, 4)
+        let mid = (high + low) / 2
+        let inset: CGFloat = 5
+        return values.enumerated().map { index, value in
+            CGPoint(
+                x: inset + (size.width - inset * 2) * CGFloat(index) / CGFloat(values.count - 1),
+                y: inset + (size.height - inset * 2) * CGFloat(0.5 - (value - mid) / span)
+            )
+        }
+    }
+
+    /// Hladká křivka přes body (střední body úseků jako kotvy).
+    private static func line(_ points: [CGPoint]) -> Path {
+        Path { path in
+            guard let first = points.first else { return }
+            path.move(to: first)
+            for index in 1..<points.count {
+                let previous = points[index - 1], point = points[index]
+                let mid = CGPoint(x: (previous.x + point.x) / 2, y: (previous.y + point.y) / 2)
+                path.addQuadCurve(to: mid, control: previous)
+                if index == points.count - 1 { path.addQuadCurve(to: point, control: point) }
+            }
+        }
+    }
+
+    private static func area(_ points: [CGPoint], height: CGFloat) -> Path {
+        var path = line(points)
+        guard let first = points.first, let last = points.last else { return path }
+        path.addLine(to: CGPoint(x: last.x, y: height))
+        path.addLine(to: CGPoint(x: first.x, y: height))
+        path.closeSubpath()
+        return path
+    }
+}
+
 struct CountingNumber: View, Animatable {
     var value: Double?
     var format: String
