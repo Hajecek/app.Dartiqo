@@ -454,7 +454,13 @@ struct RankedSearchView: View {
         }
         .opacity(versusIn ? 1 : 0)
         .background {
-            RankedVersusBackdrop(left: standing.league.style, right: opponentLeague.style)
+            RankedVersusBackdrop(
+                left: standing.league.style,
+                right: opponentLeague.style,
+                leftReady: me?.ready == true || phase == .starting,
+                rightReady: opponent.ready || phase == .starting,
+                stripHeight: compact ? 0 : Self.stripHeight
+            )
         }
         .overlay(alignment: .top) {
             versusEmblem
@@ -583,7 +589,10 @@ struct RankedSearchView: View {
         .accessibilityValue(ready ? "Potvrzeno" : "Čeká na potvrzení")
     }
 
-    /// Pruh přes spodek poloviny: zelený po potvrzení.
+    /// Výška stavového pruhu dole na kartě.
+    static let stripHeight: CGFloat = 36
+
+    /// Pruh přes spodek poloviny. Podklad kreslí pozadí karty, aby končil na šikmém řezu.
     private func statusStrip(ready: Bool) -> some View {
         HStack(spacing: 6) {
             Image(systemName: ready ? "checkmark.circle.fill" : "clock")
@@ -594,8 +603,7 @@ struct RankedSearchView: View {
         .font(.system(size: 11, weight: .black).width(.expanded))
         .foregroundStyle(ready ? Theme.positive : .white.opacity(0.4))
         .frame(maxWidth: .infinity)
-        .frame(height: 36)
-        .background((ready ? Theme.positive : Color.white).opacity(ready ? 0.16 : 0.04))
+        .frame(height: Self.stripHeight)
         .animation(.smooth, value: ready)
     }
 
@@ -1266,6 +1274,10 @@ private struct RankedSearchFeedback: ViewModifier {
 private struct RankedVersusBackdrop: View {
     var left: RankedLeagueStyle
     var right: RankedLeagueStyle
+    var leftReady = false
+    var rightReady = false
+    /// Spodní pruh se stavem potvrzení, každá polovina končí na šikmém řezu.
+    var stripHeight: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -1274,6 +1286,10 @@ private struct RankedVersusBackdrop: View {
                 .fill(LinearGradient(colors: [left.mid.opacity(0.5), left.dark.opacity(0.25), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
             RankedSlantHalf(leading: false)
                 .fill(LinearGradient(colors: [right.mid.opacity(0.5), right.dark.opacity(0.25), .clear], startPoint: .topTrailing, endPoint: .bottomLeading))
+            if stripHeight > 0 {
+                strip(leading: true, ready: leftReady)
+                strip(leading: false, ready: rightReady)
+            }
             RankedSlantLine()
                 .stroke(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
         }
@@ -1281,6 +1297,17 @@ private struct RankedVersusBackdrop: View {
 }
 
 /// Levá nebo pravá polovina karty, rozdělená šikmo.
+extension RankedVersusBackdrop {
+    private func strip(leading: Bool, ready: Bool) -> some View {
+        RankedSlantHalf(leading: leading)
+            .fill((ready ? Theme.positive : Color.white).opacity(ready ? 0.16 : 0.04))
+            .mask(alignment: .bottom) {
+                Rectangle().frame(height: stripHeight)
+            }
+            .animation(.smooth, value: ready)
+    }
+}
+
 private struct RankedSlantHalf: Shape {
     var leading: Bool
     static let slant: CGFloat = 22
