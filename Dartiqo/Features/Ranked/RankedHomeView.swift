@@ -15,6 +15,7 @@ struct RankedHomeView: View {
     @StateObject private var session = OnlineSession()
     @State private var path: [RankedRoute] = []
     @State private var overview: RankedOverview?
+    @State private var board: RankedLeaderboard?
     @State private var current: OnlineMatch?
     @State private var notice: String?
     @State private var playedMatch: String?
@@ -53,8 +54,7 @@ struct RankedHomeView: View {
                     Button("Pravidla", systemImage: "info.circle") { showRules = true }
                 }
                 if account.user != nil {
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .bottomBar) {
                         searchButton
                     }
                     .sharedBackgroundVisibility(.hidden)
@@ -110,7 +110,11 @@ struct RankedHomeView: View {
             let next = try await fetched
             let match = try? await open
             current = (match?.isRanked == true && match?.isOpen == true) ? match : nil
-            withAnimation(.smooth) { overview = next }
+            let leaderboard = try? await api.rankedLeaderboard(tier: next.standing.tier)
+            withAnimation(.smooth) {
+                overview = next
+                board = leaderboard
+            }
             notice = nil
             showResultIfNew(next)
         } catch {
@@ -178,16 +182,13 @@ struct RankedHomeView: View {
                 }
                 hero
                 statsRow
-                VStack(alignment: .leading, spacing: 12) {
-                    OnlineSectionHeader(title: "Ligy", value: "\(RankedLeague.allCases.count)")
-                    ladder
-                }
                 if let history = overview?.history, !history.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         OnlineSectionHeader(title: "Poslední zápasy")
                         historyCard(history)
                     }
                 }
+                leaderboard
             }
             .padding(.horizontal, 20)
             .padding(.top, 20)
@@ -440,13 +441,49 @@ struct RankedHomeView: View {
                     .lineLimit(1)
             }
             .foregroundStyle(.black)
-            .padding(.horizontal, 16)
-            .frame(height: 44)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
             .background(Theme.brand, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(OnlinePressScale())
         .disabled(api == nil)
+    }
+
+    /// Žebříček vlastní ligy. Celý i s úrovněmi je po klepnutí na hlavičku.
+    private var leaderboard: some View {
+        let league = standing.league
+        return VStack(alignment: .leading, spacing: 12) {
+            Button {
+                path.append(.league(league.rawValue))
+            } label: {
+                HStack(spacing: 6) {
+                    OnlineSectionHeader(title: "Žebříček · \(league.name)", value: "Celý")
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Otevře celý žebříček ligy")
+            if let board {
+                if board.players.isEmpty {
+                    Text("V téhle lize zatím nikdo nehraje. Odehraj zápas a budeš první.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(24)
+                        .modifier(LobbyPanel())
+                } else {
+                    RankedBoardRows(league: league, players: Array(board.players.prefix(10)))
+                }
+            } else if overview == nil {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(30)
+            }
+        }
     }
 
     private var playTitle: String {
@@ -569,7 +606,18 @@ struct RankedLeagueBoardView: View {
     }
 
     private func rows(_ list: [RankedBoardPlayer]) -> some View {
-        VStack(spacing: 0) {
+        RankedBoardRows(league: league, players: list)
+    }
+}
+
+/// Řádky žebříčku ligy: pořadí, hráč, úroveň a body.
+struct RankedBoardRows: View {
+    var league: RankedLeague
+    var players: [RankedBoardPlayer]
+
+    var body: some View {
+        let list = players
+        return VStack(spacing: 0) {
             ForEach(Array(list.enumerated()), id: \.element.id) { index, player in
                 HStack(spacing: 12) {
                     Text("\(player.position)")
