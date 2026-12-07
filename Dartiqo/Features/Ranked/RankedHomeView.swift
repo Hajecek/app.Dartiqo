@@ -16,6 +16,7 @@ struct RankedHomeView: View {
     @State private var path: [RankedRoute] = []
     @State private var overview: RankedOverview?
     @State private var board: RankedLeaderboard?
+    @State private var screenWidth: CGFloat = 390
     @State private var current: OnlineMatch?
     @State private var notice: String?
     @State private var playedMatch: String?
@@ -35,6 +36,7 @@ struct RankedHomeView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
             .background(Color.black.ignoresSafeArea())
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -57,7 +59,6 @@ struct RankedHomeView: View {
                     ToolbarItem(placement: .bottomBar) {
                         searchButton
                     }
-                    .sharedBackgroundVisibility(.hidden)
                 }
             }
             .navigationDestination(for: RankedRoute.self) { route in
@@ -405,48 +406,40 @@ struct RankedHomeView: View {
 
     /// Liga a body v horní liště. Klepnutím se otevře žebříček vlastní ligy.
     private var standingChip: some View {
-        Button {
-            path.append(.league(standing.league.rawValue))
-        } label: {
-            HStack(spacing: 6) {
-                RankedBadge(league: standing.league, division: standing.division, size: 22)
-                    .frame(width: 30, height: 32)
-                Text("\(standing.points)")
-                    .font(.system(size: 15, weight: .heavy).width(.expanded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .contentTransition(.numericText(value: Double(standing.points)))
-            }
-            .padding(.leading, 6)
-            .padding(.trailing, 12)
-            .frame(height: 44)
-            .contentShape(Capsule())
+        // Bez Buttonu: lišta by z tlačítka nechala jen odznak a body schovala.
+        HStack(spacing: 6) {
+            RankedBadge(league: standing.league, division: standing.division, size: 22)
+                .frame(width: 30, height: 32)
+            Text("\(standing.points)")
+                .font(.system(size: 15, weight: .heavy).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .contentTransition(.numericText(value: Double(standing.points)))
         }
-        .buttonStyle(.plain)
+        .padding(.leading, 6)
+        .padding(.trailing, 12)
+        .frame(height: 44)
+        .fixedSize()
+        .contentShape(Capsule())
         .glassEffect(.regular.interactive(), in: Capsule())
+        .onTapGesture { path.append(.league(standing.league.rawValue)) }
+        .accessibilityAddTraits(.isButton)
         .opacity(overview == nil ? 0.5 : 1)
         .animation(.smooth, value: standing.points)
         .accessibilityLabel("Moje liga")
         .accessibilityValue("\(standing.title), \(standing.points) bodů")
     }
 
-    /// Hledání soupeře je rovnou v horní liště.
+    /// Hledání soupeře jako běžná položka spodní lišty, přes celou šířku.
     private var searchButton: some View {
         Button(action: findMatch) {
-            HStack(spacing: 6) {
-                Image(systemName: current == nil ? "bolt.fill" : "play.fill")
-                    .font(.system(size: 14, weight: .bold))
-                Text(playTitle)
-                    .font(.system(size: 15, weight: .bold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(.black)
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .background(Theme.brand, in: Capsule())
-            .contentShape(Capsule())
+            // Ikona je součástí textu: lišta z tlačítka s obrázkem a textem nechá jen obrázek.
+            Text("\(Image(systemName: current == nil ? "bolt.fill" : "play.fill"))  \(playTitle)")
+                .font(.headline)
+                .lineLimit(1)
+                // Lišta položku sama neroztáhne, šířka se proto bere z obrazovky.
+                .frame(width: max(160, min(screenWidth, 760) - 72))
         }
-        .buttonStyle(OnlinePressScale())
         .disabled(api == nil)
     }
 

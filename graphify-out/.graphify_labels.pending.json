@@ -212,7 +212,7 @@
   "210": "RivalSummary",
   "211": "CareerSimulateSheet",
   "212": "Tab",
-  "213": "Equatable",
+  "213": "OnlineRules",
   "214": ".aim",
   "215": "MatchLiveActivityWidget",
   "216": ".rulesStep",
@@ -228,7 +228,10 @@
   "226": "MatchScoreboard",
   "227": "VisitScore",
   "228": "BotPortrait",
+  "229": "Equatable",
+  "230": "Status",
   "231": "StatsView.swift",
+  "232": "TrainingStatus",
   "236": "board.py",
   "238": ".pauseHero"
 }
