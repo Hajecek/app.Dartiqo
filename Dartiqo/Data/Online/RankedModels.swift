@@ -314,3 +314,22 @@ struct RankedVersus: Decodable, Equatable {
     var you: Form
     var opponent: Form
 }
+
+/// Body za zápas, stejný výpočet jako na serveru (RankedLeagues::winPoints a lossPoints).
+enum RankedPoints {
+    /// Výhra: 25, za každou ligu rozdílu ±5 (10–40). Od třetí výhry v řadě +5.
+    static func win(mine: RankedLeague, opponent: RankedLeague, streak: Int) -> Int {
+        let gap = opponent.rawValue - mine.rawValue
+        var points = max(10, min(40, 25 + 5 * gap))
+        if streak >= 2 { points += 5 }
+        return points
+    }
+
+    /// Prohra: 20, za každou ligu rozdílu ∓4 (8–32). V Bronzu polovina.
+    static func loss(mine: RankedLeague, opponent: RankedLeague) -> Int {
+        let gap = opponent.rawValue - mine.rawValue
+        var points = max(8, min(32, 20 - 4 * gap))
+        if mine == .bronze { points = (points + 1) / 2 }
+        return points
+    }
+}

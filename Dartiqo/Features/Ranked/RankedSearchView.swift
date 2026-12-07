@@ -124,20 +124,31 @@ struct RankedSearchView: View {
         .padding(.bottom, 12)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
         .background { glow }
+        .background(Color.black.ignoresSafeArea())
         .animation(.spring(duration: 0.5, bounce: 0.2), value: phase)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
     }
 
     @ViewBuilder
     private var glow: some View {
-        if paired || expired {
-            RadialGradient(colors: [(expired ? Color.red : Theme.brand).opacity(0.16), .clear], center: .top, startRadius: 10, endRadius: 420)
+        if phase == .missed {
+            // Propadlý zápas: celá obrazovka do červena, ať je hned jasné, co se stalo.
+            ZStack {
+                LinearGradient(colors: [Self.missedRed, Self.missedRed.opacity(0.55), Color(red: 0.12, green: 0.02, blue: 0.03)],
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [Color.white.opacity(0.12), .clear], center: .init(x: 0.5, y: 0.38), startRadius: 10, endRadius: 260)
+            }
+            .ignoresSafeArea()
+            .transition(.opacity)
+        } else if paired || expired {
+            RadialGradient(colors: [(expired ? Color.orange : Theme.brand).opacity(0.16), .clear], center: .top, startRadius: 10, endRadius: 420)
                 .ignoresSafeArea()
                 .transition(.opacity)
         }
     }
+
+    private static let missedRed = Color(red: 0.78, green: 0.1, blue: 0.13)
 
     /// Střed obrazovky podle fáze: hledání, nalezený zápas s úvodem, nebo propadlý zápas.
     @ViewBuilder
@@ -887,32 +898,48 @@ struct RankedSearchView: View {
     /// Zápas se nepotvrdil včas: jen vysvětlení, body se nemění.
     private var expiredView: some View {
         let mine = phase == .missed
-        return VStack(spacing: 18) {
+        let accent: Color = mine ? .white : .orange
+        return VStack(spacing: 20) {
             ZStack {
                 Circle()
-                    .fill((mine ? Color.red : Color.orange).opacity(0.14))
-                    .frame(width: 150, height: 150)
+                    .fill(accent.opacity(mine ? 0.12 : 0.14))
+                    .frame(width: 156, height: 156)
                 Circle()
-                    .strokeBorder((mine ? Color.red : Color.orange).opacity(0.4), lineWidth: 2)
-                    .frame(width: 150, height: 150)
-                Image(systemName: mine ? "timer" : "person.fill.questionmark")
-                    .font(.system(size: 56, weight: .semibold))
-                    .foregroundStyle(mine ? .red : .orange)
-                    .symbolEffect(.wiggle, options: .nonRepeating)
+                    .strokeBorder(accent.opacity(mine ? 0.35 : 0.4), style: StrokeStyle(lineWidth: 3, dash: mine ? [4, 7] : []))
+                    .frame(width: 156, height: 156)
+                VStack(spacing: 2) {
+                    Image(systemName: mine ? "hourglass.bottomhalf.filled" : "person.fill.questionmark")
+                        .font(.system(size: 50, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .symbolEffect(.wiggle, options: .nonRepeating)
+                    if mine {
+                        Text("0:00")
+                            .font(.system(size: 15, weight: .heavy).width(.expanded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                }
             }
-            Text(mine
-                 ? "Na potvrzení bylo \(Int(Self.acceptWindow)) sekund. Zápas propadl a soupeř hledá dál."
-                 : "Soupeř zápas včas nepotvrdil, takže se nespustil.")
-                .font(.system(size: 16))
-                .foregroundStyle(.white.opacity(0.6))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 8) {
+                if mine {
+                    Text("Čas na potvrzení vypršel")
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                Text(mine
+                     ? "Na Přijmout bylo \(Int(Self.acceptWindow)) sekund. Zápas propadl a soupeř už hledá dalšího hráče."
+                     : "Soupeř zápas včas nepotvrdil, takže se nespustil.")
+                    .font(.system(size: 16))
+                    .foregroundStyle(.white.opacity(mine ? 0.75 : 0.6))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Label("Body ani bilance se nezměnily", systemImage: "checkmark.shield.fill")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.positive)
+                .foregroundStyle(mine ? .white : Theme.positive)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(Theme.positive.opacity(0.12), in: Capsule())
+                .background((mine ? Color.white : Theme.positive).opacity(mine ? 0.16 : 0.12), in: Capsule())
         }
         .frame(maxWidth: .infinity)
     }
@@ -956,7 +983,7 @@ struct RankedSearchView: View {
         case .found: return "Soupeř nalezen!"
         case .accepted: return opponentReady ? "Spouštím zápas…" : "Čekám na soupeře…"
         case .starting: return "Zápas začíná"
-        case .missed: return "Nepotvrdil jsi včas"
+        case .missed: return "Zápas ti utekl"
         case .opponentMissed: return "Soupeř nepotvrdil"
         }
     }
@@ -964,7 +991,7 @@ struct RankedSearchView: View {
     private var headlineColor: Color {
         switch phase {
         case .found: return Theme.brand
-        case .missed: return .red
+        case .missed: return .white
         case .opponentMissed: return .orange
         default: return .white
         }
@@ -1025,7 +1052,7 @@ struct RankedSearchView: View {
                     .frame(width: barWidth - 32)
             }
             .buttonStyle(.glassProminent)
-            .tint(Theme.brand)
+            .tint(.white)
         }
     }
 
