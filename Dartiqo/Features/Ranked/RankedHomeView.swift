@@ -17,7 +17,6 @@ struct RankedHomeView: View {
     @State private var overview: RankedOverview?
     @State private var current: OnlineMatch?
     @State private var notice: String?
-    @State private var searching = false
     @State private var playedMatch: String?
     @State private var result: RankedResult?
     @State private var showRules = false
@@ -44,12 +43,22 @@ struct RankedHomeView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Zavřít", systemImage: "xmark") { dismiss() }
                 }
+                if account.user != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        standingChip
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Pravidla", systemImage: "info.circle") { showRules = true }
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if account.user != nil { playBar }
+                if account.user != nil {
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    ToolbarItem(placement: .topBarTrailing) {
+                        searchButton
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
             }
             .navigationDestination(for: RankedRoute.self) { route in
                 destination(route)
@@ -117,7 +126,7 @@ struct RankedHomeView: View {
     }
 
     private func findMatch() {
-        guard api != nil, !searching else { return }
+        guard api != nil else { return }
         if let current {
             open(current.id)
             return
@@ -393,41 +402,56 @@ struct RankedHomeView: View {
         }
     }
 
-    private var playBar: some View {
-        VStack(spacing: 0) {
-            Button(action: findMatch) {
-                HStack(spacing: 10) {
-                    if searching {
-                        ProgressView().tint(.black)
-                    } else {
-                        Image(systemName: current == nil ? "bolt.fill" : "play.fill")
-                    }
-                    Text(playTitle)
-                }
-                .font(.system(size: 18, weight: .bold).width(.expanded))
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity)
-                .frame(height: 58)
-                .background(Theme.brand, in: Capsule())
+    /// Liga a body v horní liště. Klepnutím se otevře žebříček vlastní ligy.
+    private var standingChip: some View {
+        Button {
+            path.append(.league(standing.league.rawValue))
+        } label: {
+            HStack(spacing: 6) {
+                RankedBadge(league: standing.league, division: standing.division, size: 22)
+                    .frame(width: 30, height: 32)
+                Text("\(standing.points)")
+                    .font(.system(size: 15, weight: .heavy).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText(value: Double(standing.points)))
             }
-            .buttonStyle(OnlinePressScale())
-            .disabled(searching || api == nil)
-            .padding(.horizontal, 20)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
+            .padding(.leading, 6)
+            .padding(.trailing, 12)
+            .frame(height: 44)
+            .contentShape(Capsule())
         }
-        .frame(maxWidth: 760)
-        .frame(maxWidth: .infinity)
-        .background(alignment: .top) {
-            LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .center)
-                .ignoresSafeArea()
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .opacity(overview == nil ? 0.5 : 1)
+        .animation(.smooth, value: standing.points)
+        .accessibilityLabel("Moje liga")
+        .accessibilityValue("\(standing.title), \(standing.points) bodů")
+    }
+
+    /// Hledání soupeře je rovnou v horní liště.
+    private var searchButton: some View {
+        Button(action: findMatch) {
+            HStack(spacing: 6) {
+                Image(systemName: current == nil ? "bolt.fill" : "play.fill")
+                    .font(.system(size: 14, weight: .bold))
+                Text(playTitle)
+                    .font(.system(size: 15, weight: .bold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.black)
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .background(Theme.brand, in: Capsule())
+            .contentShape(Capsule())
         }
+        .buttonStyle(OnlinePressScale())
+        .disabled(api == nil)
     }
 
     private var playTitle: String {
-        if searching { return "Hledám soupeře…" }
         guard let current else { return "Hledat soupeře" }
-        return current.isLive ? "Pokračovat v zápase" : "Zpátky do lobby"
+        return current.isLive ? "Pokračovat" : "Do lobby"
     }
 
     private func matchWord(_ count: Int) -> String {
