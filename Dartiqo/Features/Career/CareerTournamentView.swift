@@ -108,42 +108,114 @@ struct CareerTournamentView: View {
                 stat(shortFormat(d), "formát")
             }
             .padding(.top, 4)
-            ForEach(t.defenses) { defendingCard($0, done: t.status == "completed") }
+            if !t.defenses.isEmpty { defenceCard(t) }
         }
         .padding(.top, 4)
     }
 
-    /// Kolik prize money hráč u turnaje obhajuje: světový žebříček (ročník před dvěma lety), ProTour (před rokem).
-    private func defendingCard(_ defense: CareerDefense, done: Bool) -> some View {
-        let def = defense.value
+    // MARK: Obhajoba
+
+    /// Obhajoba u turnaje: v každém žebříčku kolik a za co hráč obhajuje. Před turnajem co potřebuje na udržení
+    /// a kam spadne bez výhry, po turnaji kolik získal a čistý pohyb.
+    private func defenceCard(_ t: CareerTournamentDetail.Tournament) -> some View {
+        let done = t.status == "completed"
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "shield.lefthalf.filled")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                Text(done ? "OBHAJOBA · VÝSLEDEK" : "OBHAJOBA")
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            ForEach(Array(t.defenses.enumerated()), id: \.element.id) { index, defense in
+                if index > 0 { Rectangle().fill(.white.opacity(0.08)).frame(height: 0.5) }
+                defenceRow(defense, prizes: t.prizeMoney?.values ?? [:], done: done)
+            }
+            Text(done
+                ? "Peníze z minulého ročníku po turnaji odpadly a nahradilo je, co jsi získal teď."
+                : "Do konce turnaje se počítají staré peníze (podle nich je i nasazení). Po skončení se odečtou a přičte se, co vyhraješ.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.45))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func defenceRow(_ defense: CareerDefense, prizes: [String: Double?], done: Bool) -> some View {
+        let d = defense.value
         let tint = RankingGoal.color(defense.ranking.code)
-        return HStack(spacing: 12) {
-            Image(systemName: "shield.lefthalf.filled")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: 40, height: 40)
-                .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(defense.ranking.rawValue.uppercased())
-                    .font(.caption2.weight(.heavy))
-                    .kerning(1)
-                    .foregroundStyle(tint)
-                Text(verbatim: (done ? "Obhajoval jsi " : "Obhajuješ ") + CareerText.money(def.amount))
-                    .font(.headline.weight(.bold))
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(defense.ranking.rawValue.uppercased())
+                        .font(.system(size: 11, weight: .heavy))
+                        .kerning(0.8)
+                        .foregroundStyle(tint)
+                    Text(verbatim: CareerText.defendingSource(d))
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                Spacer(minLength: 8)
+                Text(verbatim: CareerText.money(d.amount))
+                    .font(.title2.weight(.black))
                     .monospacedDigit()
                     .foregroundStyle(.white)
-                Text(verbatim: CareerText.defendingSource(def) + (done
-                    ? " · peníze z ročníku \(def.season) odpadly ze žebříčku"
-                    : " · se startem turnaje se odečtou z žebříčku"))
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.55))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
-            Spacer(minLength: 0)
+            if done, let earned = d.earned, let net = d.net {
+                DefenceBar(defended: d.amount, earned: earned, tint: tint)
+                HStack {
+                    Text(verbatim: "Získal jsi " + CareerText.money(earned))
+                        .foregroundStyle(.white.opacity(0.7))
+                    Spacer()
+                    Text(verbatim: net == 0 ? "±0" : (net > 0 ? "+" : "") + CareerText.money(net))
+                        .font(.subheadline.weight(.heavy))
+                        .monospacedDigit()
+                        .foregroundStyle(net > 0 ? Color.green : net < 0 ? Color.red : .white.opacity(0.7))
+                }
+                .font(.subheadline)
+            } else if !done {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let goal = CareerText.breakEven(d.amount, prizes: prizes) {
+                        defenceFact("target", "Na udržení potřebuješ aspoň", CareerText.result(goal.result))
+                    } else if !prizes.isEmpty {
+                        defenceFact("target", "Celou částku nepokryje ani výhra", nil)
+                    }
+                    if let p = d.projection, let now = p.positionNow {
+                        defenceFact("arrow.down.right", "Když nic nezískáš",
+                                    p.positionAfter == now ? "#\(now), beze změny" : "#\(now) → " + (p.positionAfter.map { "#\($0)" } ?? "mimo žebříček"),
+                                    alert: (p.positionAfter ?? .max) > now)
+                    }
+                }
+            }
         }
-        .padding(12)
-        .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+
+    private func defenceFact(_ symbol: String, _ text: String, _ value: String?, alert: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white.opacity(0.45))
+                .frame(width: 18)
+            Text(verbatim: text)
+                .foregroundStyle(.white.opacity(0.7))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 6)
+            if let value {
+                Text(verbatim: value)
+                    .fontWeight(.bold)
+                    .monospacedDigit()
+                    .foregroundStyle(alert ? Color.red : .white)
+            }
+        }
+        .font(.subheadline)
     }
 
     private func stat(_ value: String, _ title: String) -> some View {
@@ -797,4 +869,30 @@ extension String {
 
 fileprivate extension Array {
     subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+
+/// Obhajované proti získaným penězům jako dva pruhy (šedý = obhajoval, barevný = získal).
+private struct DefenceBar: View {
+    let defended: Double
+    let earned: Double
+    let tint: Color
+
+    var body: some View {
+        let top = max(defended, earned, 1)
+        VStack(spacing: 4) {
+            bar(defended / top, Color.white.opacity(0.22))
+            bar(earned / top, tint)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func bar(_ fraction: Double, _ color: Color) -> some View {
+        GeometryReader { g in
+            Capsule().fill(Color.white.opacity(0.06))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color).frame(width: max(fraction > 0 ? 6 : 0, g.size.width * fraction))
+                }
+        }
+        .frame(height: 6)
+    }
 }

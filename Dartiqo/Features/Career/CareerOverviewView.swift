@@ -39,6 +39,7 @@ struct CareerOverviewView: View {
                             .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     rankings(s)
+                    defence(s)
                     playerCard(s)
                     upcoming(s)
                 } else if let error = store.error {
@@ -253,6 +254,38 @@ struct CareerOverviewView: View {
                         RankingRow(code: item.key, rank: item.value, last: index == ranks.count - 1) { openTab(.rankings) }
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: Obhajoba
+
+    /// Kolik hráč do konce sezóny obhajuje v obou žebříčcích a nejbližší turnaje, kde mu peníze odpadnou.
+    @ViewBuilder
+    private func defence(_ s: CareerState) -> some View {
+        if let o = s.defenceOutlook, o.count > 0 || !o.next.isEmpty {
+            OverviewSection(title: "Obhajoba \(o.season)", symbol: "shield.lefthalf.filled", action: ("Kalendář", { openTab(.calendar) })) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        DefenceTotalTile(ranking: .oom, amount: o.total)
+                        DefenceTotalTile(ranking: .protour, amount: o.totalProtour)
+                    }
+                    Text(verbatim: CareerText.defenceCount(o.count) + " do konce sezóny. Peníze odpadnou po skončení turnaje, zároveň přibudou nové.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 12) {
+                        ForEach(o.next, id: \.id) { t in
+                            NavigationLink(value: CareerRoute.tournament(t.id)) {
+                                CareerTournamentRow(name: t.name, tier: t.tier, start: t.startDate, end: t.endDate,
+                                                    detail: [CareerText.range(t.startDate, t.endDate), t.inDays.map { CareerText.inDays($0) }].compactMap { $0 }.joined(separator: " · "),
+                                                    defenses: t.defenses)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(16)
             }
         }
     }
@@ -613,23 +646,34 @@ private struct OverviewCard<Content: View>: View {
     }
 }
 
-/// Malý řádek „Obhajuješ £20 tis. · Světový“ pod názvem turnaje. Za co peníze byly, je v detailu turnaje.
-struct CareerDefendingLabel: View {
-    let defense: CareerDefense
-    var done = false
+/// Obhajoba v seznamech: štít a za každý žebříček barevná kapsle („£10 tis. Světový“), vše na jednom řádku.
+/// Za co peníze byly a co se stane po turnaji, je v detailu turnaje.
+struct CareerDefenseChips: View {
+    let defenses: [CareerDefense]
 
     var body: some View {
-        let d = defense.value
-        Label {
-            Text(verbatim: CareerText.defending(d, done: done) + " · " + defense.ranking.short)
-        } icon: {
-            Image(systemName: "shield.lefthalf.filled")
+        if !defenses.isEmpty {
+            HStack(spacing: 5) {
+                Image(systemName: "shield.lefthalf.filled")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.secondary)
+                ForEach(defenses) { d in
+                    let tint = RankingGoal.color(d.ranking.code)
+                    HStack(spacing: 4) {
+                        Text(verbatim: CareerText.compactMoney(d.value.amount)).monospacedDigit()
+                        Text(verbatim: d.ranking.short).opacity(0.7)
+                    }
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(tint.opacity(0.14), in: Capsule())
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Obhajuješ " + defenses.map { CareerText.compactMoney($0.value.amount) + " ve " + ($0.ranking == .oom ? "světovém" : "ProTour") + " žebříčku" }.joined(separator: " a "))
         }
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(RankingGoal.color(defense.ranking.code))
-        .lineLimit(1)
-        .minimumScaleFactor(0.85)
-        .accessibilityLabel(CareerText.defending(d, done: done) + ", " + defense.ranking.rawValue + ", " + CareerText.defendingSource(d))
     }
 }
 
@@ -653,7 +697,7 @@ struct CareerDecisionCard: View {
                             Text(verbatim: "\(CareerText.tier(t.tier)) · \(CareerText.range(t.startDate, t.endDate))\(t.city.map { " · \($0)" } ?? "")")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            ForEach(t.defenses) { CareerDefendingLabel(defense: $0).padding(.top, 2) }
+                            CareerDefenseChips(defenses: t.defenses).padding(.top, 4)
                         }
                     }
                 } else {
@@ -834,7 +878,7 @@ struct CareerTournamentRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                ForEach(defenses) { CareerDefendingLabel(defense: $0) }
+                CareerDefenseChips(defenses: defenses).padding(.top, 2)
             }
             Spacer(minLength: 0)
             if locked {
@@ -959,6 +1003,39 @@ private struct RankingRow: View {
 }
 
 // MARK: - Program a sekce ve stylu aplikace
+
+/// Součet obhajoby v jednom žebříčku do konce sezóny.
+private struct DefenceTotalTile: View {
+    let ranking: CareerDefense.Ranking
+    let amount: Double
+
+    var body: some View {
+        let tint = RankingGoal.color(ranking.code)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(ranking.rawValue.uppercased())
+                .font(.system(size: 10, weight: .heavy))
+                .kerning(0.8)
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(verbatim: amount > 0 ? CareerText.money(amount) : "—")
+                .font(.title3.weight(.black))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: "shield.lefthalf.filled")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(tint.opacity(0.6))
+                .padding(10)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
 
 /// Nadpis sekce velkými písmeny se žlutou ikonou a pod ním tmavá karta, stejně jako v Tréninku a na Domů.
 struct OverviewSection<Content: View>: View {
