@@ -37,6 +37,13 @@ enum RankedLeague: Int, CaseIterable, Identifiable, Codable, Comparable {
         }
     }
 
+    /// Body na postup o úroveň: Bronz 100, každá další liga o 50 víc, Legenda bez stropu.
+    /// Stejné jako RankedLeagues::PROMOTE_STEPS na serveru.
+    var promoteAt: Int? { isTop ? nil : 100 + 50 * rawValue }
+
+    /// S kolika body se začíná po sestupu do této ligy: 70 % její hranice.
+    var relegatedPoints: Int { (promoteAt ?? 350) * 70 / 100 }
+
     var next: RankedLeague? { RankedLeague(rawValue: rawValue + 1) }
     var previous: RankedLeague? { RankedLeague(rawValue: rawValue - 1) }
     var isTop: Bool { self == .legend }

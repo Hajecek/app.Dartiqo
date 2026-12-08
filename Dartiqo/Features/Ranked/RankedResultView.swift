@@ -124,8 +124,8 @@ struct RankedResultView: View {
                         .monospacedDigit()
                         .foregroundStyle(shownDelta > 0 ? Theme.positive : shownDelta < 0 ? .red : .white.opacity(0.45))
                 }
-                RankedPointsBar(league: league, points: shown, promoteAt: league.isTop ? nil : 100, height: 10)
-                Text(league.isTop ? "\(change.pointsAfter) bodů" : "\(change.pointsAfter) / 100 bodů")
+                RankedPointsBar(league: league, points: shown, promoteAt: league.promoteAt, height: 10)
+                Text(league.promoteAt.map { "\(change.pointsAfter) / \($0) bodů" } ?? "\(change.pointsAfter) bodů")
                     .font(.system(size: 12, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.45))
@@ -229,14 +229,14 @@ struct RankedResultView: View {
         case .void: return "Soupeř odešel dřív, než skončil první leg. Za takovou výhru body nejsou."
         case nil:
             if change.after.isTop { return "Legenda nemá strop. Body rozhodují o pořadí nejlepších." }
-            let left = max(0, 100 - change.pointsAfter)
+            let left = max(0, (change.after.promoteAt ?? 0) - change.pointsAfter)
             return "Do postupu na \(nextTitle ?? "") ti chybí \(left) bodů."
         }
     }
 
     private var nextTitle: String? {
         let standing = RankedStanding(
-            tier: change.tierAfter, division: change.divisionAfter, points: change.pointsAfter, promoteAt: 100,
+            tier: change.tierAfter, division: change.divisionAfter, points: change.pointsAfter, promoteAt: change.after.promoteAt,
             peakTier: change.tierAfter, peakDivision: change.divisionAfter, played: 0, wins: 0, losses: 0, streak: 0, shield: 0
         )
         return standing.next.map { RankedRank.title($0.league, $0.division) }
@@ -255,7 +255,7 @@ struct RankedResultView: View {
                     .font(.system(size: 34, weight: .black).width(.expanded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
-                Text(change.after.isTop ? "bodů" : "/ 100 bodů")
+                Text(change.after.promoteAt.map { "/ \($0) bodů" } ?? "bodů")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.45))
                 Spacer()
@@ -264,7 +264,7 @@ struct RankedResultView: View {
                     .monospacedDigit()
                     .foregroundStyle(shownDelta > 0 ? Theme.positive : shownDelta < 0 ? .red : .white.opacity(0.45))
             }
-            RankedPointsBar(league: change.after, points: change.pointsAfter, promoteAt: change.after.isTop ? nil : 100, height: 14)
+            RankedPointsBar(league: change.after, points: change.pointsAfter, promoteAt: change.after.promoteAt, height: 14)
             breakdown
         }
         .padding(18)
