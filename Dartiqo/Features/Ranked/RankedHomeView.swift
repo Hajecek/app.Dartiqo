@@ -1189,7 +1189,7 @@ private struct RankedRulesSheet: View {
     private var rulesList: some View {
         VStack(alignment: .leading, spacing: 18) {
             rule("chart.bar.fill", "Ligy a úrovně", "Sedm lig od Bronzu po Legendu, každá kromě Legendy má úrovně III, II a I. Začínáš v Bronzu III.")
-            rule("arrow.up.circle.fill", "Postup", "Na hranici úrovně jdeš o úroveň výš: Bronz III chce 100 bodů, každá další úroveň o 20 víc, až Mistr I 440. Z úrovně I postoupíš do další ligy. Body navíc si neseš s sebou.")
+            rule("arrow.up.circle.fill", "Postup", "Na hranici úrovně jdeš o úroveň výš: Bronz III chce 100 bodů, každá další úroveň o 60 víc, až Mistr I 1 120. Z úrovně I postoupíš do další ligy. Body navíc si neseš s sebou.")
             rule("flame.fill", "Bonus za 180", "Každá 180 přidá \(bonusRules.per180) body, nejvýš \(bonusRules.max180) za zápas.")
             rule("scope", "Zavírání", "Kdo zavírá aspoň \(bonusRules.checkoutGood) %, dostane +\(bonusRules.checkoutGoodPoints). Pod \(bonusRules.checkoutPoor) % ztratí \(bonusRules.checkoutPoorPoints) body. Počítá se od \(bonusRules.checkoutMinAttempts) pokusů na double.")
             rule("minus.circle.fill", "Bonusy u prohry", "Bonusy prohru zmírní, ale vždycky vezme aspoň \(bonusRules.lossMin) body. Kdo zápas opustí, bonusy nedostane.")
