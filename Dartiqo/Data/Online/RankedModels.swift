@@ -130,6 +130,37 @@ struct RankedRules: Codable, Equatable {
     var relegatedPoints: Int
     var shieldMatches: Int
     var divisions: Int?
+    /// Bonusy za výkon. Starší server je neposílá.
+    var bonuses: RankedBonusRules?
+}
+
+/// Kolik bodů dávají a berou 180 a procento zavírání.
+struct RankedBonusRules: Codable, Equatable {
+    var per180 = 2
+    var max180 = 6
+    var checkoutMinAttempts = 4
+    var checkoutGood = 40
+    var checkoutGoodPoints = 4
+    var checkoutPoor = 20
+    var checkoutPoorPoints = 3
+    var lossMin = 2
+
+    static let standard = RankedBonusRules()
+}
+
+/// Bonus nebo postih za výkon v jednom zápase.
+struct RankedBonus: Codable, Equatable, Hashable {
+    enum Kind: String, Codable {
+        case oneEighty = "180"
+        case checkout
+    }
+
+    var kind: Kind
+    var points: Int
+    /// Počet 180.
+    var count: Int?
+    /// Procento zavírání.
+    var percent: Double?
 }
 
 /// Co se stalo s ligou po jednom zápase.
@@ -174,6 +205,10 @@ struct RankedChange: Codable, Equatable {
     var tierAfter: Int
     var divisionAfter: Int?
     var pointsAfter: Int
+    /// Body za samotný výsledek, bez bonusů. Starší server je neposílá.
+    var base: Int? = nil
+    /// Bonusy a postihy za 180 a zavírání.
+    var bonuses: [RankedBonus]? = nil
 
     var before: RankedLeague { RankedLeague(tier: tierBefore) }
     var after: RankedLeague { RankedLeague(tier: tierAfter) }

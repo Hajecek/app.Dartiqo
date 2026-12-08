@@ -1180,10 +1180,15 @@ private struct RankedRulesSheet: View {
 
     // MARK: Pravidla
 
+    private var bonusRules: RankedBonusRules { rules?.bonuses ?? .standard }
+
     private var rulesList: some View {
         VStack(alignment: .leading, spacing: 18) {
             rule("chart.bar.fill", "Ligy a úrovně", "Sedm lig od Bronzu po Legendu, každá kromě Legendy má úrovně III, II a I. Začínáš v Bronzu III.")
             rule("arrow.up.circle.fill", "Postup", "Na \(rules?.promoteAt ?? 100) bodech jdeš o úroveň výš. Z úrovně I postoupíš do další ligy. Body navíc si neseš s sebou.")
+            rule("flame.fill", "Bonus za 180", "Každá 180 přidá \(bonusRules.per180) body, nejvýš \(bonusRules.max180) za zápas.")
+            rule("scope", "Zavírání", "Kdo zavírá aspoň \(bonusRules.checkoutGood) %, dostane +\(bonusRules.checkoutGoodPoints). Pod \(bonusRules.checkoutPoor) % ztratí \(bonusRules.checkoutPoorPoints) body. Počítá se od \(bonusRules.checkoutMinAttempts) pokusů na double.")
+            rule("minus.circle.fill", "Bonusy u prohry", "Bonusy prohru zmírní, ale vždycky vezme aspoň \(bonusRules.lossMin) body. Kdo zápas opustí, bonusy nedostane.")
             rule("shield.lefthalf.filled", "Ochrana", "Po postupu do nové ligy máš \(rules?.shieldMatches ?? 3) zápasy, ve kterých nesestoupíš.")
             rule("arrow.down.circle.fill", "Sestup", "Když body klesnou pod nulu, spadneš o úroveň níž a začneš na \(rules?.relegatedPoints ?? 70) bodech. Z Bronzu III se nesestupuje.")
             rule("crown.fill", "Legenda", "Nejvyšší liga nemá strop. Body rozhodují o pořadí nejlepších.")

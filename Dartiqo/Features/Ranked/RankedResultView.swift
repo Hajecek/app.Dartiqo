@@ -129,6 +129,7 @@ struct RankedResultView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.45))
+                breakdown
             }
         }
         .padding(18)
@@ -264,10 +265,74 @@ struct RankedResultView: View {
                     .foregroundStyle(shownDelta > 0 ? Theme.positive : shownDelta < 0 ? .red : .white.opacity(0.45))
             }
             RankedPointsBar(league: change.after, points: change.pointsAfter, promoteAt: change.after.isTop ? nil : 100, height: 14)
+            breakdown
         }
         .padding(18)
         .modifier(LobbyPanel())
         .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Rozpis bodů
+
+    private var bonuses: [RankedBonus] { change.bonuses ?? [] }
+
+    /// Za výsledek, za 180 a za zavírání. Bez bonusů se rozpis neukazuje.
+    @ViewBuilder
+    private var breakdown: some View {
+        if let base = change.base, !bonuses.isEmpty, !voided {
+            VStack(spacing: 10) {
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(height: 1)
+                breakdownRow(symbol: change.won ? "trophy.fill" : "xmark.circle.fill",
+                             title: change.won ? "Výhra" : "Prohra",
+                             points: base)
+                ForEach(bonuses, id: \.self) { bonus in
+                    breakdownRow(symbol: symbol(for: bonus), title: title(for: bonus), points: bonus.points)
+                }
+                // Prohra vezme vždycky aspoň pár bodů, i když bonusy byly vyšší.
+                let capped = change.delta - (base + bonuses.reduce(0) { $0 + $1.points })
+                if capped != 0 {
+                    breakdownRow(symbol: "lock.fill", title: "Prohra bere vždy aspoň \(-change.delta) b.", points: capped)
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private func breakdownRow(symbol: String, title: String, points: Int) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.45))
+                .frame(width: 20)
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.white.opacity(0.7))
+            Spacer(minLength: 8)
+            Text(points > 0 ? "+\(points)" : "\(points)")
+                .font(.system(size: 15, weight: .heavy).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(points > 0 ? Theme.positive : points < 0 ? .red : .white.opacity(0.45))
+        }
+    }
+
+    private func symbol(for bonus: RankedBonus) -> String {
+        switch bonus.kind {
+        case .oneEighty: return "flame.fill"
+        case .checkout: return bonus.points > 0 ? "scope" : "exclamationmark.triangle.fill"
+        }
+    }
+
+    private func title(for bonus: RankedBonus) -> String {
+        switch bonus.kind {
+        case .oneEighty:
+            let count = bonus.count ?? 1
+            return count == 1 ? "180" : "\(count)× 180"
+        case .checkout:
+            let percent = (bonus.percent ?? 0).formatted(.number.precision(.fractionLength(0...1)))
+            return bonus.points > 0 ? "Zavírání \(percent) %" : "Slabé zavírání \(percent) %"
+        }
     }
 }
 
@@ -290,6 +355,28 @@ struct RankedResultView: View {
 #Preview("Postup") {
     RankedResultView(
         change: RankedChange(delta: 30, event: .promoted, won: true, tierBefore: 2, divisionBefore: 1, pointsBefore: 85, tierAfter: 3, divisionAfter: 3, pointsAfter: 15),
+        onClose: {}
+    )
+}
+
+#Preview("Výhra s bonusy") {
+    RankedResultView(
+        change: RankedChange(
+            delta: 31, event: nil, won: true, tierBefore: 0, divisionBefore: 3, pointsBefore: 25, tierAfter: 0, divisionAfter: 3, pointsAfter: 56,
+            base: 25,
+            bonuses: [RankedBonus(kind: .oneEighty, points: 4, count: 2), RankedBonus(kind: .checkout, points: -3, percent: 16.7)]
+        ),
+        onClose: {}
+    )
+}
+
+#Preview("Prohra s bonusy") {
+    RankedResultView(
+        change: RankedChange(
+            delta: -2, event: nil, won: false, tierBefore: 0, divisionBefore: 3, pointsBefore: 25, tierAfter: 0, divisionAfter: 3, pointsAfter: 23,
+            base: -10,
+            bonuses: [RankedBonus(kind: .oneEighty, points: 6, count: 3), RankedBonus(kind: .checkout, points: 4, percent: 50)]
+        ),
         onClose: {}
     )
 }
