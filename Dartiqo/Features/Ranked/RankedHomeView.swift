@@ -4,6 +4,7 @@ enum RankedRoute: Hashable {
     case search
     case room(String)
     case league(Int)
+    case overall
 }
 
 /// Ranked: samostatný online režim s ligami. Hráč hledá soupeře, sbírá body a postupuje.
@@ -60,7 +61,10 @@ struct RankedHomeView: View {
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if account.user != nil {
+                        Button("Celkový žebříček", systemImage: "trophy") { path.append(.overall) }
+                    }
                     Button("Pravidla", systemImage: "info.circle") { showRules = true }
                 }
                 if account.user != nil {
@@ -123,6 +127,8 @@ struct RankedHomeView: View {
             )
         case .league(let tier):
             RankedLeagueBoardView(league: RankedLeague(tier: tier), standing: standing, players: overview?.leagues.first { $0.tier == tier }?.players)
+        case .overall:
+            RankedOverallBoardView()
         }
     }
 
