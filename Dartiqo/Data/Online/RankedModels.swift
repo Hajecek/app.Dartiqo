@@ -37,13 +37,13 @@ enum RankedLeague: Int, CaseIterable, Identifiable, Codable, Comparable {
         }
     }
 
-    /// Body na postup z úrovně: 100 + 40·s + 10·s², s je pořadí úrovně od Bronzu III.
-    /// Bronz III 100, Bronz II 150, odstup roste o 20 s každou úrovní, Mistr I 3 670, Legenda bez stropu.
+    /// Body na postup z úrovně: 100 + 40·s + 5·s², s je pořadí úrovně od Bronzu III.
+    /// Bronz III 100, Bronz II 145, odstup roste o 10 s každou úrovní, Mistr I 2 225, Legenda bez stropu.
     /// Stejné jako RankedLeagues::promoteAt na serveru.
     func promoteAt(_ division: Int?) -> Int? {
         guard !isTop else { return nil }
         let step = RankedRank.step(self, division ?? RankedRank.divisions)
-        return 100 + 40 * step + 10 * step * step
+        return RankedRank.threshold(step)
     }
 
     /// Hranice úrovní III, II a I.
@@ -53,7 +53,7 @@ enum RankedLeague: Int, CaseIterable, Identifiable, Codable, Comparable {
 
     /// S kolika body se začíná po sestupu do úrovně: 70 % její hranice.
     func relegatedPoints(_ division: Int?) -> Int {
-        (promoteAt(division) ?? RankedLeague.master.promoteAt(1) ?? 3670) * 70 / 100
+        (promoteAt(division) ?? RankedLeague.master.promoteAt(1) ?? 2225) * 70 / 100
     }
 
     var next: RankedLeague? { RankedLeague(rawValue: rawValue + 1) }
@@ -77,6 +77,9 @@ enum RankedRank {
         guard let division, !league.isTop else { return league.name }
         return "\(league.name) \(roman(division))"
     }
+
+    /// Hranice úrovně podle jejího pořadí od Bronzu III. Stejné jako RankedLeagues::promoteAt na serveru.
+    static func threshold(_ step: Int) -> Int { 100 + 40 * step + 5 * step * step }
 
     /// Pořadové číslo stupně, ať jde porovnat Zlato I se Platinou III.
     static func step(_ league: RankedLeague, _ division: Int?) -> Int {

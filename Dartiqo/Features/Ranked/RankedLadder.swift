@@ -21,7 +21,7 @@ struct RankedLadder: View {
 
     // MARK: Výpočty
 
-    private static func threshold(_ step: Int) -> Int { 100 + 40 * step + 10 * step * step }
+    private static func threshold(_ step: Int) -> Int { RankedRank.threshold(step) }
 
     private static func position(_ step: Int) -> (league: RankedLeague, division: Int?) {
         guard step < steps else { return (.legend, nil) }
