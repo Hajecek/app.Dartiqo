@@ -184,12 +184,17 @@ struct RankedHistoryEntry: Codable, Equatable, Identifiable {
     var pointsAfter: Int
     var event: RankedEvent?
     var playedAt: String
+    /// Body za samotný výsledek. Starší záznamy je nemají.
+    var base: Int? = nil
+    /// Bonusy za 180 a zavírání. Starší záznamy je nemají.
+    var bonuses: [RankedBonus]? = nil
 
     var change: RankedChange {
         RankedChange(
             delta: delta, event: event, won: won,
             tierBefore: tierBefore, divisionBefore: divisionBefore, pointsBefore: pointsBefore,
-            tierAfter: tierAfter, divisionAfter: divisionAfter, pointsAfter: pointsAfter
+            tierAfter: tierAfter, divisionAfter: divisionAfter, pointsAfter: pointsAfter,
+            base: base, bonuses: bonuses
         )
     }
 }

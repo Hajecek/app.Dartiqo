@@ -288,7 +288,7 @@ struct RankedResultView: View {
                              title: change.won ? "Výhra" : "Prohra",
                              points: base)
                 ForEach(bonuses, id: \.self) { bonus in
-                    breakdownRow(symbol: symbol(for: bonus), title: title(for: bonus), points: bonus.points)
+                    breakdownRow(symbol: bonus.symbol, title: bonus.title, points: bonus.points)
                 }
                 // Prohra vezme vždycky aspoň pár bodů, i když bonusy byly vyšší.
                 let capped = change.delta - (base + bonuses.reduce(0) { $0 + $1.points })
@@ -316,23 +316,67 @@ struct RankedResultView: View {
                 .foregroundStyle(points > 0 ? Theme.positive : points < 0 ? .red : .white.opacity(0.45))
         }
     }
+}
 
-    private func symbol(for bonus: RankedBonus) -> String {
-        switch bonus.kind {
+extension RankedBonus {
+    var symbol: String {
+        switch kind {
         case .oneEighty: return "flame.fill"
-        case .checkout: return bonus.points > 0 ? "scope" : "exclamationmark.triangle.fill"
+        case .checkout: return points > 0 ? "scope" : "exclamationmark.triangle.fill"
         }
     }
 
-    private func title(for bonus: RankedBonus) -> String {
-        switch bonus.kind {
+    private var percentText: String {
+        (percent ?? 0).formatted(.number.precision(.fractionLength(0...1)))
+    }
+
+    /// Řádek rozpisu na obrazovce výsledku.
+    var title: String {
+        switch kind {
         case .oneEighty:
-            let count = bonus.count ?? 1
+            let count = count ?? 1
             return count == 1 ? "180" : "\(count)× 180"
         case .checkout:
-            let percent = (bonus.percent ?? 0).formatted(.number.precision(.fractionLength(0...1)))
-            return bonus.points > 0 ? "Zavírání \(percent) %" : "Slabé zavírání \(percent) %"
+            return points > 0 ? "Zavírání \(percentText) %" : "Slabé zavírání \(percentText) %"
         }
+    }
+
+    /// Krátký štítek do historie zápasů.
+    var shortTitle: String {
+        switch kind {
+        case .oneEighty:
+            let count = count ?? 1
+            return count == 1 ? "180" : "\(count)× 180"
+        case .checkout:
+            return "\(percentText) %"
+        }
+    }
+}
+
+/// Bonusy jednoho zápasu jako malé štítky s body.
+struct RankedBonusChips: View {
+    var bonuses: [RankedBonus]
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(bonuses, id: \.self) { bonus in
+                let tint: Color = bonus.points > 0 ? Theme.positive : .red
+                HStack(spacing: 4) {
+                    Image(systemName: bonus.symbol)
+                        .font(.system(size: 9, weight: .bold))
+                    Text("\(bonus.shortTitle) \(bonus.points > 0 ? "+" : "")\(bonus.points)")
+                        .font(.system(size: 11, weight: .bold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(tint)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(tint.opacity(0.14), in: Capsule())
+                .fixedSize()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(bonuses.map { "\($0.title) \($0.points > 0 ? "plus" : "minus") \(abs($0.points))" }.joined(separator: ", "))
     }
 }
 

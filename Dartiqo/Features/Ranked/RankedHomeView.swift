@@ -528,6 +528,10 @@ struct RankedHomeView: View {
                         Text(eventLine(entry))
                             .font(.system(size: 12))
                             .foregroundStyle(eventColor(entry))
+                        if let bonuses = entry.bonuses, !bonuses.isEmpty {
+                            RankedBonusChips(bonuses: bonuses)
+                                .padding(.top, 4)
+                        }
                     }
                     Spacer(minLength: 8)
                     Text(entry.delta > 0 ? "+\(entry.delta)" : entry.delta == 0 ? "±0" : "\(entry.delta)")
