@@ -99,23 +99,12 @@ struct RankedOverallBoardView: View {
                 Text("Celkové pořadí")
                     .font(.system(size: 30, weight: .black).width(.expanded))
                     .foregroundStyle(.white)
-                Text(subtitle)
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .multilineTextAlignment(.center)
             }
             if (meta?.total ?? 0) > 0 {
                 podium
             }
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private var subtitle: String {
-        guard let meta else { return "Všechny ligy od Legendy po Bronz" }
-        var line = "\(meta.total) \(playerWord(meta.total)) od Legendy po Bronz"
-        if let you = meta.you { line += " · ty jsi \(you)." }
-        return line
     }
 
     /// První tři celkově: vítěz uprostřed a nejvýš.

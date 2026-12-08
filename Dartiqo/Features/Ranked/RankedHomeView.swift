@@ -62,9 +62,8 @@ struct RankedHomeView: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if account.user != nil {
-                        Button("Celkový žebříček", systemImage: "trophy") { path.append(.overall) }
-                    }
+                    // Vždy v liště: podmíněná položka by se po přihlášení nemusela objevit.
+                    Button("Celkový žebříček", systemImage: "trophy") { path.append(.overall) }
                     Button("Pravidla", systemImage: "info.circle") { showRules = true }
                 }
                 if account.user != nil {
