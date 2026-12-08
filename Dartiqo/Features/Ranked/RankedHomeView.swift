@@ -836,6 +836,13 @@ private struct RankedRulesSheet: View {
     @State private var opponent: RankedLeague
     @State private var onStreak: Bool
     @State private var won = true
+    @State private var count180 = 0
+    @State private var checkout: CheckoutBand = .middle
+
+    /// Pásmo procenta zavírání. Pod hranicí pokusů se nepočítá, tak to kalkulačka bere jako střed.
+    enum CheckoutBand: CaseIterable {
+        case poor, middle, good
+    }
 
     private static let lossRed = Color(red: 1, green: 0.36, blue: 0.36)
 
@@ -850,6 +857,14 @@ private struct RankedRulesSheet: View {
     private var winPoints: Int { RankedPoints.win(mine: mine, opponent: opponent, streak: onStreak ? 2 : 0) }
     private var lossPoints: Int { RankedPoints.loss(mine: mine, opponent: opponent) }
 
+    private var bonus180: Int { min(bonusRules.max180, count180 * bonusRules.per180) }
+    private var bonusCheckout: Int { bandPoints(checkout) }
+    private var bonusTotal: Int { bonus180 + bonusCheckout }
+    /// Stejně jako RankedLeagues::apply: bonusy se přičtou, prohra ale vezme aspoň lossMin.
+    private var winDelta: Int { winPoints + bonusTotal }
+    private var lossDelta: Int { min(-bonusRules.lossMin, -lossPoints + bonusTotal) }
+    private var delta: Int { won ? winDelta : lossDelta }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -862,6 +877,10 @@ private struct RankedRulesSheet: View {
                             .foregroundStyle(.white.opacity(0.45))
                     }
                     calculator
+                    VStack(alignment: .leading, spacing: 12) {
+                        OnlineSectionHeader(title: "Cesta nahoru", value: standing.title)
+                        RankedLadder(standing: standing, winPoints: RankedPoints.win(mine: mine, opponent: mine, streak: 0))
+                    }
                     VStack(alignment: .leading, spacing: 16) {
                         OnlineSectionHeader(title: "Jak to funguje")
                         rulesList
@@ -883,6 +902,8 @@ private struct RankedRulesSheet: View {
         .presentationDetents([.large])
         .sensoryFeedback(.selection, trigger: opponent)
         .sensoryFeedback(.selection, trigger: won)
+        .sensoryFeedback(.selection, trigger: count180)
+        .sensoryFeedback(.selection, trigger: checkout)
     }
 
     /// Formát je pro všechny zápasy stejný, proto stojí v infu a ne při hledání.
@@ -916,7 +937,7 @@ private struct RankedRulesSheet: View {
                 Text("O kolik bodů hraješ")
                     .font(.system(size: 22, weight: .heavy).width(.expanded))
                     .foregroundStyle(.white)
-                Text("Vyber ligu soupeře a uvidíš, co ti dá výhra a co vezme prohra.")
+                Text("Vyber ligu soupeře, přidej 180 a zavírání a uvidíš, co ti dá výhra a co vezme prohra.")
                     .font(.system(size: 14))
                     .foregroundStyle(.white.opacity(0.5))
                     .fixedSize(horizontal: false, vertical: true)
@@ -927,6 +948,8 @@ private struct RankedRulesSheet: View {
                 outcomeCard(win: false)
             }
             streakToggle
+            bonusControls
+            breakdown
             preview
         }
         .padding(18)
@@ -991,7 +1014,7 @@ private struct RankedRulesSheet: View {
     private func outcomeCard(win: Bool) -> some View {
         let selected = won == win
         let color = win ? Theme.positive : Self.lossRed
-        let value = win ? winPoints : lossPoints
+        let value = win ? winDelta : -lossDelta
         return Button {
             withAnimation(.spring(duration: 0.4, bounce: 0.3)) { won = win }
         } label: {
@@ -999,7 +1022,7 @@ private struct RankedRulesSheet: View {
                 Label(win ? "Výhra" : "Prohra", systemImage: win ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(color)
-                Text(win ? "+\(value)" : "−\(value)")
+                Text(win ? signed(value) : "−\(value)")
                     .font(.system(size: 38, weight: .black).width(.expanded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
@@ -1016,17 +1039,20 @@ private struct RankedRulesSheet: View {
             .scaleEffect(selected ? 1 : 0.97)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(win ? "Výhra \(value) bodů" : "Prohra minus \(value) bodů")
+        .accessibilityLabel(win ? "Výhra \(signed(value)) bodů" : "Prohra minus \(value) bodů")
     }
 
     private var winNote: String {
         let gap = opponent.rawValue - mine.rawValue
         var parts: [String] = [gap > 0 ? "silnější soupeř dá víc" : gap < 0 ? "slabší soupeř dá míň" : "základ 25 bodů"]
         if onStreak { parts.append("+5 za sérii") }
+        if bonusTotal != 0 { parts.append("\(signed(bonusTotal)) bonusy") }
         return parts.joined(separator: ", ")
     }
 
     private var lossNote: String {
+        if bonusTotal > 0 && lossDelta == -bonusRules.lossMin { return "bonusy zmírní, aspoň −\(bonusRules.lossMin)" }
+        if bonusTotal != 0 { return "\(signed(bonusTotal)) bonusy" }
         if mine == .bronze { return "v Bronzu jen polovina" }
         let gap = opponent.rawValue - mine.rawValue
         return gap > 0 ? "se silnějším bolí míň" : gap < 0 ? "se slabším bolí víc" : "základ 20 bodů"
@@ -1052,6 +1078,150 @@ private struct RankedRulesSheet: View {
         .tint(Theme.brand)
     }
 
+    // MARK: Bonusy
+
+    private func signed(_ value: Int) -> String { value > 0 ? "+\(value)" : value < 0 ? "−\(-value)" : "0" }
+
+    /// 180 a zavírání jako dvě řady voleb. Body stojí přímo na volbách.
+    private var bonusControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            bonusRow(symbol: "flame.fill", title: "180 v zápase", note: "+\(bonusRules.per180) za každou, nejvýš +\(bonusRules.max180)") {
+                ForEach(0...3, id: \.self) { count in
+                    choice(selected: count180 == count, title: count == 3 ? "3+" : "\(count)", points: min(bonusRules.max180, count * bonusRules.per180)) {
+                        count180 = count
+                    }
+                }
+            }
+            bonusRow(symbol: "scope", title: "Zavírání", note: "počítá se od \(bonusRules.checkoutMinAttempts) pokusů na double") {
+                ForEach(CheckoutBand.allCases, id: \.self) { band in
+                    choice(selected: checkout == band, title: bandTitle(band), points: bandPoints(band)) {
+                        checkout = band
+                    }
+                }
+            }
+        }
+    }
+
+    private func bandTitle(_ band: CheckoutBand) -> String {
+        switch band {
+        case .poor: "pod \(bonusRules.checkoutPoor) %"
+        case .middle: "\(bonusRules.checkoutPoor)–\(bonusRules.checkoutGood - 1) %"
+        case .good: "\(bonusRules.checkoutGood) % a víc"
+        }
+    }
+
+    private func bandPoints(_ band: CheckoutBand) -> Int {
+        switch band {
+        case .poor: -bonusRules.checkoutPoorPoints
+        case .middle: 0
+        case .good: bonusRules.checkoutGoodPoints
+        }
+    }
+
+    private func bonusRow<Content: View>(symbol: String, title: String, note: String, @ViewBuilder choices: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 6)
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.4))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            HStack(spacing: 6) { choices() }
+        }
+    }
+
+    /// Jedna volba: hodnota nahoře, body pod ní zeleně nebo červeně.
+    private func choice(selected: Bool, title: String, points: Int, action: @escaping () -> Void) -> some View {
+        let color = points > 0 ? Theme.positive : points < 0 ? Self.lossRed : Color.white.opacity(0.4)
+        return Button {
+            withAnimation(.spring(duration: 0.35, bounce: 0.3)) { action() }
+        } label: {
+            VStack(spacing: 2) {
+                Text(title)
+                    .font(.system(size: 14, weight: .heavy))
+                    .foregroundStyle(selected ? .white : .white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(signed(points))
+                    .font(.system(size: 11, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(color)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 4)
+            .background(Color.white.opacity(selected ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(selected ? Theme.brand.opacity(0.8) : .clear, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(signed(points)) bodů")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Rozpis vybraného výsledku: základ, série, 180, zavírání a celkem.
+    private var breakdown: some View {
+        let base = won ? winPoints - (onStreak ? 5 : 0) : -lossPoints
+        var parts: [(String, Int)] = [(won ? "výhra" : "prohra", base)]
+        if won && onStreak { parts.append(("série", 5)) }
+        if bonus180 != 0 { parts.append(("180", bonus180)) }
+        if bonusCheckout != 0 { parts.append(("zavírání", bonusCheckout)) }
+        let floored = !won && lossDelta != -lossPoints + bonusTotal
+        return HStack(alignment: .top, spacing: 8) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                if index > 0 { operatorText("+") }
+                term(signed(part.1), part.0, part.1 >= 0 ? Theme.positive : Self.lossRed)
+            }
+            operatorText("=")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(signed(delta))
+                    .font(.system(size: 20, weight: .black).width(.expanded))
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText(value: Double(delta)))
+                Text(floored ? "aspoň −\(bonusRules.lossMin)" : "celkem")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(floored ? Self.lossRed : .white.opacity(0.4))
+            }
+            Spacer(minLength: 0)
+        }
+        .monospacedDigit()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Celkem \(signed(delta)) bodů")
+    }
+
+    private func term(_ value: String, _ label: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value)
+                .font(.system(size: 16, weight: .heavy))
+                .foregroundStyle(color)
+            Text(label)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.4))
+                .fixedSize()
+        }
+    }
+
+    private func operatorText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(.white.opacity(0.3))
+            .padding(.top, 2)
+    }
+
+
     // MARK: Náhled
 
     private struct Projection {
@@ -1069,7 +1239,7 @@ private struct RankedRulesSheet: View {
         var league = mine
         var division = standing.division
         if won {
-            var points = standing.points + winPoints
+            var points = standing.points + delta
             guard !league.isTop, points >= limit else {
                 return Projection(points: points, promoteAt: standing.promoteAt, league: league, division: division)
             }
@@ -1084,7 +1254,7 @@ private struct RankedRulesSheet: View {
             return Projection(points: points, promoteAt: league.promoteAt(division), league: league, division: division,
                               message: "Postup na \(RankedRank.title(league, division))\(shield)", event: .promoted)
         }
-        let points = standing.points - lossPoints
+        let points = standing.points + delta
         guard points < 0 else {
             return Projection(points: points, promoteAt: standing.promoteAt, league: league, division: division)
         }
@@ -1146,6 +1316,8 @@ private struct RankedRulesSheet: View {
         .animation(.spring(duration: 0.45, bounce: 0.2), value: won)
         .animation(.spring(duration: 0.45, bounce: 0.2), value: opponent)
         .animation(.spring(duration: 0.45, bounce: 0.2), value: onStreak)
+        .animation(.spring(duration: 0.45, bounce: 0.2), value: count180)
+        .animation(.spring(duration: 0.45, bounce: 0.2), value: checkout)
     }
 
     private func messageColor(_ event: RankedEvent?) -> Color {
@@ -1162,8 +1334,8 @@ private struct RankedRulesSheet: View {
         let limit = Double(standing.promoteAt ?? mine.promoteAt(standing.division) ?? 100)
         let current = min(max(Double(standing.points) / limit, 0), 1)
         let target: Double = {
-            if won { return next.event == .promoted ? 1 : min(Double(standing.points + winPoints) / limit, 1) }
-            return next.event == nil ? max(Double(standing.points - lossPoints) / limit, 0) : 0
+            if won { return next.event == .promoted ? 1 : min(max(Double(standing.points + delta) / limit, 0), 1) }
+            return next.event == nil ? max(Double(standing.points + delta) / limit, 0) : 0
         }()
         let style = mine.style
         return GeometryReader { proxy in
