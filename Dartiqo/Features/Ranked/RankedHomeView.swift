@@ -740,9 +740,9 @@ struct RankedLeagueBoardView: View {
 
     private var rangeLine: String {
         switch league {
-        case .bronze: return "Startovní liga. Začínáš v Bronzu III a stovka bodů tě posune o úroveň výš. Prohra tu bere jen polovinu bodů."
+        case .bronze: return "Startovní liga. Začínáš v Bronzu III, úrovně III, II a I chtějí \(league.thresholds.map(String.init).joined(separator: ", ")) bodů. Prohra tu bere jen polovinu bodů."
         case .legend: return "Nejvyšší liga bez úrovní. Body nemají strop a určují pořadí nejlepších hráčů."
-        default: return "Úrovně III, II a I, na každou potřebuješ \(league.promoteAt ?? 0) bodů. Z úrovně I postoupíš do ligy \(league.next?.name ?? ""). Pod nulou v úrovni III sestoupíš do ligy \(league.previous?.name ?? "")."
+        default: return "Úrovně III, II a I chtějí \(league.thresholds.map(String.init).joined(separator: ", ")) bodů. Z úrovně I postoupíš do ligy \(league.next?.name ?? ""). Pod nulou v úrovni III sestoupíš do ligy \(league.previous?.name ?? "")."
         }
     }
 
@@ -1060,7 +1060,7 @@ private struct RankedRulesSheet: View {
 
     /// Kde po zápase skončíš. Stejná logika jako RankedLeagues::apply na serveru.
     private var projection: Projection {
-        let limit = standing.promoteAt ?? mine.promoteAt ?? 100
+        let limit = standing.promoteAt ?? mine.promoteAt(standing.division) ?? 100
         var league = mine
         var division = standing.division
         if won {
@@ -1076,7 +1076,7 @@ private struct RankedRulesSheet: View {
                 division = up.isTop ? nil : RankedRank.divisions
             }
             let shield = league != mine ? " a ochranu na \(rules?.shieldMatches ?? 3) zápasy" : ""
-            return Projection(points: points, promoteAt: league.promoteAt, league: league, division: division,
+            return Projection(points: points, promoteAt: league.promoteAt(division), league: league, division: division,
                               message: "Postup na \(RankedRank.title(league, division))\(shield)", event: .promoted)
         }
         let points = standing.points - lossPoints
@@ -1096,7 +1096,7 @@ private struct RankedRulesSheet: View {
             league = down
             division = 1
         }
-        return Projection(points: league.relegatedPoints, promoteAt: league.promoteAt, league: league, division: division,
+        return Projection(points: league.relegatedPoints(division), promoteAt: league.promoteAt(division), league: league, division: division,
                           message: "Sestup na \(RankedRank.title(league, division))", event: .relegated)
     }
 
@@ -1154,7 +1154,7 @@ private struct RankedRulesSheet: View {
 
     /// Pruh bodů v aktuální úrovni: co přibude zeleně, co ubude červeně přes původní stav.
     private func deltaBar(_ next: Projection) -> some View {
-        let limit = Double(standing.promoteAt ?? mine.promoteAt ?? 100)
+        let limit = Double(standing.promoteAt ?? mine.promoteAt(standing.division) ?? 100)
         let current = min(max(Double(standing.points) / limit, 0), 1)
         let target: Double = {
             if won { return next.event == .promoted ? 1 : min(Double(standing.points + winPoints) / limit, 1) }
@@ -1189,7 +1189,7 @@ private struct RankedRulesSheet: View {
     private var rulesList: some View {
         VStack(alignment: .leading, spacing: 18) {
             rule("chart.bar.fill", "Ligy a úrovně", "Sedm lig od Bronzu po Legendu, každá kromě Legendy má úrovně III, II a I. Začínáš v Bronzu III.")
-            rule("arrow.up.circle.fill", "Postup", "Na hranici ligy jdeš o úroveň výš: Bronz 100 bodů, každá další liga o 50 víc, Mistr 350. Z úrovně I postoupíš do další ligy. Body navíc si neseš s sebou.")
+            rule("arrow.up.circle.fill", "Postup", "Na hranici úrovně jdeš o úroveň výš: Bronz III chce 100 bodů, každá další úroveň o 20 víc, až Mistr I 440. Z úrovně I postoupíš do další ligy. Body navíc si neseš s sebou.")
             rule("flame.fill", "Bonus za 180", "Každá 180 přidá \(bonusRules.per180) body, nejvýš \(bonusRules.max180) za zápas.")
             rule("scope", "Zavírání", "Kdo zavírá aspoň \(bonusRules.checkoutGood) %, dostane +\(bonusRules.checkoutGoodPoints). Pod \(bonusRules.checkoutPoor) % ztratí \(bonusRules.checkoutPoorPoints) body. Počítá se od \(bonusRules.checkoutMinAttempts) pokusů na double.")
             rule("minus.circle.fill", "Bonusy u prohry", "Bonusy prohru zmírní, ale vždycky vezme aspoň \(bonusRules.lossMin) body. Kdo zápas opustí, bonusy nedostane.")

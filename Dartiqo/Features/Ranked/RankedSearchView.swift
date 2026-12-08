@@ -607,12 +607,12 @@ struct RankedSearchView: View {
                         .font(.system(size: 24, weight: .black).width(.expanded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
-                    Text(league.promoteAt.map { "/ \($0)" } ?? "b.")
+                    Text(league.promoteAt(division).map { "/ \($0)" } ?? "b.")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(.white.opacity(0.4))
                 }
                 .padding(.top, 10)
-                RankedPointsBar(league: league, points: points, promoteAt: league.promoteAt, height: 4)
+                RankedPointsBar(league: league, points: points, promoteAt: league.promoteAt(division), height: 4)
                     .frame(width: 88)
                     .padding(.top, 6)
             }
