@@ -270,6 +270,49 @@ struct RankedLeaderboard: Decodable, Equatable {
     var players: [RankedBoardPlayer]
 }
 
+/// Hráč v celkovém žebříčku: kromě bodů nese i ligu.
+struct RankedOverallPlayer: Codable, Equatable, Identifiable {
+    var position: Int
+    var id: String
+    var name: String
+    var username: String
+    var photo: String?
+    var tier: Int
+    var division: Int?
+    var points: Int
+    var wins: Int
+    var losses: Int
+    var streak: Int
+    var you: Bool
+
+    var league: RankedLeague { RankedLeague(tier: tier) }
+    var title: String { RankedRank.title(league, division) }
+}
+
+/// Jedna stránka celkového žebříčku přes všechny ligy, od Legendy po Bronz.
+struct RankedOverallPage: Decodable, Equatable {
+    struct League: Decodable, Equatable, Identifiable {
+        var tier: Int
+        var name: String
+        var players: Int
+        /// Celková pozice prvního hráče ligy.
+        var start: Int
+
+        var id: Int { tier }
+        var league: RankedLeague { RankedLeague(tier: tier) }
+        /// Celkové pozice hráčů ligy.
+        var positions: Range<Int> { start..<(start + players) }
+    }
+
+    var season: RankedSeason
+    var total: Int
+    var offset: Int
+    var leagues: [League]
+    /// Celková pozice přihlášeného hráče, když už v sezóně hrál.
+    var you: Int?
+    var players: [RankedOverallPlayer]
+}
+
 struct RankedQueueResult {
     var match: OnlineMatch
     /// Hráč založil vlastní lobby a čeká, než ho někdo najde.
@@ -288,6 +331,14 @@ extension DartiqoAPI {
 
     func rankedLeaderboard(tier: Int) async throws -> RankedLeaderboard {
         try await rankedRequest("api/v1/ranked/leaderboard", method: "GET", query: [URLQueryItem(name: "tier", value: String(tier))])
+    }
+
+    /// Celkový žebříček po stránkách, pozice od 1.
+    func rankedOverall(offset: Int, limit: Int = 50) async throws -> RankedOverallPage {
+        try await rankedRequest("api/v1/ranked/leaderboard/overall", method: "GET", query: [
+            URLQueryItem(name: "offset", value: String(offset)),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
     }
 
     /// Úvod ranked zápasu: vzájemné zápasy a forma obou hráčů.
