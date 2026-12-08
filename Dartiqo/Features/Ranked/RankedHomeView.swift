@@ -845,6 +845,13 @@ private struct RankedRulesSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        OnlineSectionHeader(title: "Formát zápasu")
+                        matchFormat
+                        Text("Stejná pravidla pro všechny zápasy v rankedu.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
                     calculator
                     VStack(alignment: .leading, spacing: 16) {
                         OnlineSectionHeader(title: "Jak to funguje")
@@ -867,6 +874,29 @@ private struct RankedRulesSheet: View {
         .presentationDetents([.large])
         .sensoryFeedback(.selection, trigger: opponent)
         .sensoryFeedback(.selection, trigger: won)
+    }
+
+    /// Formát je pro všechny zápasy stejný, proto stojí v infu a ne při hledání.
+    private var matchFormat: some View {
+        HStack(spacing: 8) {
+            formatChip("scope", "501")
+            formatChip("2.circle", "Double out")
+            formatChip("trophy", "Na 3 legy")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Formát zápasu: 501, double out, na tři vítězné legy")
+    }
+
+    private func formatChip(_ symbol: String, _ text: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.6))
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .fixedSize()
+            .background(Color.white.opacity(0.06), in: Capsule())
     }
 
     // MARK: Kalkulačka
@@ -1152,7 +1182,6 @@ private struct RankedRulesSheet: View {
 
     private var rulesList: some View {
         VStack(alignment: .leading, spacing: 18) {
-            rule("bolt.fill", "Zápas", "501, double out, na tři vítězné legy. Stejná pravidla pro všechny.")
             rule("chart.bar.fill", "Ligy a úrovně", "Sedm lig od Bronzu po Legendu, každá kromě Legendy má úrovně III, II a I. Začínáš v Bronzu III.")
             rule("arrow.up.circle.fill", "Postup", "Na \(rules?.promoteAt ?? 100) bodech jdeš o úroveň výš. Z úrovně I postoupíš do další ligy. Body navíc si neseš s sebou.")
             rule("shield.lefthalf.filled", "Ochrana", "Po postupu do nové ligy máš \(rules?.shieldMatches ?? 3) zápasy, ve kterých nesestoupíš.")

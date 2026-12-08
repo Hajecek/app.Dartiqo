@@ -161,6 +161,12 @@ struct RankedSearchView: View {
             RadialGradient(colors: [(expired ? Color.orange : Theme.brand).opacity(0.16), .clear], center: .top, startRadius: 10, endRadius: 420)
                 .ignoresSafeArea()
                 .transition(.opacity)
+        } else if notice == nil {
+            // Hledání: za odznakem jemná záře v barvě vlastní ligy.
+            RadialGradient(colors: [standing.league.style.mid.opacity(0.22), .clear],
+                           center: .init(x: 0.5, y: 0.33), startRadius: 20, endRadius: 360)
+                .ignoresSafeArea()
+                .transition(.opacity)
         }
     }
 
@@ -361,6 +367,7 @@ struct RankedSearchView: View {
     private var radar: some View {
         ZStack {
             if notice == nil {
+                RankedSearchSweep(color: standing.league.style.light)
                 RankedSearchPulse(color: standing.league.style.light)
             }
             RankedBadge(league: standing.league, division: standing.division, size: 132)
@@ -369,33 +376,27 @@ struct RankedSearchView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// Pod odznakem velký čas hledání.
+    /// Pod odznakem čas hledání a okruh, ve kterém se zrovna hledá.
     private var status: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 22) {
             if let notice {
                 Text(notice)
                     .font(.system(size: 15))
                     .foregroundStyle(.red.opacity(0.9))
                     .multilineTextAlignment(.center)
             } else {
-                Text("ČAS HLEDÁNÍ")
-                    .font(.system(size: 13, weight: .semibold))
-                    .kerning(1.2)
-                    .foregroundStyle(.white.opacity(0.45))
                 TimelineView(.periodic(from: started, by: 1)) { context in
-                    VStack(spacing: 12) {
+                    VStack(spacing: 22) {
                         Text(elapsed(at: context.date))
-                            .font(.system(size: 64, weight: .black).width(.expanded))
+                            .font(.system(size: 56, weight: .black).width(.expanded))
                             .monospacedDigit()
                             .foregroundStyle(.white)
                             .contentTransition(.numericText(countsDown: false))
                             .animation(.smooth, value: elapsed(at: context.date))
-                        searchScope(stage: scopeStage(at: context.date))
+                            .accessibilityLabel("Čas hledání \(elapsed(at: context.date))")
+                        searchScope(at: context.date)
                     }
                 }
-                Text("501 · double out · na 3 vítězné legy")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.4))
             }
         }
         .frame(maxWidth: .infinity)
@@ -409,31 +410,56 @@ struct RankedSearchView: View {
         return Self.scopeSteps.filter { waited >= $0 }.count
     }
 
-    private func searchScope(stage: Int) -> some View {
+    /// Jak daleko je čekání v daném kroku: krok se plní, dokud se okruh nerozšíří.
+    private func scopeFill(_ step: Int, at date: Date) -> CGFloat {
+        let waited = date.timeIntervalSince(started)
+        let from = step == 0 ? 0 : Self.scopeSteps[step - 1]
+        guard step < Self.scopeSteps.count else { return waited >= from ? 1 : 0 }
+        let to = Self.scopeSteps[step]
+        return CGFloat(min(1, max(0, (waited - from) / (to - from))))
+    }
+
+    /// Tři kroky okruhu hledání: vlastní liga, liga výš a níž, všechny ligy.
+    private func searchScope(at date: Date) -> some View {
+        let stage = scopeStage(at: date)
+        let style = standing.league.style
+        let labels = [standing.league.name, "± 1 liga", "Všechny"]
         let text: String
         switch stage {
         case 0: text = "Hledám v lize \(standing.league.name)"
         case 1: text = "Hledám i o ligu výš a níž"
         default: text = "Hledám ve všech ligách"
         }
-        return HStack(spacing: 8) {
-            HStack(spacing: 3) {
-                ForEach(0..<3, id: \.self) { index in
-                    Capsule()
-                        .fill(index <= stage ? standing.league.style.light : Color.white.opacity(0.15))
-                        .frame(width: index <= stage ? 14 : 6, height: 6)
+        return VStack(spacing: 14) {
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { step in
+                    VStack(alignment: .leading, spacing: 8) {
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.1))
+                                Capsule()
+                                    .fill(style.gradient)
+                                    .frame(width: proxy.size.width * scopeFill(step, at: date))
+                                    .animation(.linear(duration: 1), value: scopeFill(step, at: date))
+                            }
+                        }
+                        .frame(height: 5)
+                        Text(labels[step])
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(step == stage ? 0.9 : step < stage ? 0.5 : 0.3))
+                            .lineLimit(1)
+                    }
                 }
             }
             Text(text)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.75))
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
                 .contentTransition(.opacity)
+                .animation(.smooth, value: stage)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Color.white.opacity(0.06), in: Capsule())
-        .animation(.spring(duration: 0.5, bounce: 0.3), value: stage)
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
     }
 
     // MARK: Nalezený soupeř
@@ -1255,6 +1281,28 @@ private struct RankedSearchPulse: View {
                         .frame(width: 140 + 160 * progress, height: 140 + 160 * progress)
                 }
             }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Paprsek radaru, který během hledání obíhá kolem odznaku.
+private struct RankedSearchSweep: View {
+    var color: Color
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let angle = (context.date.timeIntervalSinceReferenceDate / 3).truncatingRemainder(dividingBy: 1) * 360
+            ZStack {
+                Circle()
+                    .stroke(color.opacity(0.08), lineWidth: 1)
+                Circle()
+                    .fill(AngularGradient(colors: [color.opacity(0), color.opacity(0), color.opacity(0.22)],
+                                          center: .center, startAngle: .degrees(0), endAngle: .degrees(360)))
+                    .rotationEffect(.degrees(angle))
+                    .mask(RadialGradient(colors: [.clear, .black, .black.opacity(0.2)], center: .center, startRadius: 40, endRadius: 150))
+            }
+            .frame(width: 300, height: 300)
         }
         .accessibilityHidden(true)
     }
