@@ -221,7 +221,6 @@ struct RankedOverallBoardView: View {
     }
 
     private func playerRow(_ player: RankedOverallPlayer) -> some View {
-        let style = player.league.style
         return HStack(spacing: 12) {
             Text("\(player.position)")
                 .font(.system(size: player.position >= 1000 ? 12 : 15, weight: .heavy))
@@ -230,12 +229,7 @@ struct RankedOverallBoardView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: 30)
-            Text(initials(player.name))
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(style.mid.opacity(0.35), in: Circle())
-                .overlay(Circle().strokeBorder(style.light.opacity(0.35), lineWidth: 1))
+            RankedAvatar(name: player.name, photo: player.photo, you: player.you, league: player.league, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(player.name)
@@ -393,9 +387,5 @@ struct RankedOverallBoardView: View {
 
     private func playerWord(_ count: Int) -> String {
         count == 1 ? "hráč" : (2...4).contains(count) ? "hráči" : "hráčů"
-    }
-
-    private func initials(_ name: String) -> String {
-        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
 }

@@ -52,10 +52,6 @@ struct RankedHomeView: View {
                     Button("Zavřít", systemImage: "xmark") { dismiss() }
                 }
                 if account.user != nil {
-                    ToolbarItem(placement: .topBarLeading) {
-                        standingChip
-                    }
-                    .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .principal) {
                         seasonTitle
                     }
@@ -573,31 +569,6 @@ struct RankedHomeView: View {
     }
 
     /// Liga a body v horní liště. Klepnutím se otevře žebříček vlastní ligy.
-    private var standingChip: some View {
-        // Bez Buttonu: lišta by z tlačítka nechala jen odznak a body schovala.
-        HStack(spacing: 6) {
-            RankedBadge(league: standing.league, division: standing.division, size: 22)
-                .frame(width: 30, height: 32)
-            Text("\(standing.points)")
-                .font(.system(size: 15, weight: .heavy).width(.expanded))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .contentTransition(.numericText(value: Double(standing.points)))
-        }
-        .padding(.leading, 6)
-        .padding(.trailing, 12)
-        .frame(height: 44)
-        .fixedSize()
-        .contentShape(Capsule())
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .onTapGesture { path.append(.league(standing.league.rawValue)) }
-        .accessibilityAddTraits(.isButton)
-        .opacity(overview == nil ? 0.5 : 1)
-        .animation(.smooth, value: standing.points)
-        .accessibilityLabel("Moje liga")
-        .accessibilityValue("\(standing.title), \(standing.points) bodů")
-    }
-
     /// Hledání soupeře jako běžná položka spodní lišty, přes celou šířku.
     private var searchButton: some View {
         Button(action: findMatch) {
@@ -664,112 +635,6 @@ struct RankedResult: Identifiable {
 
 // MARK: Žebříček ligy
 
-struct RankedLeagueBoardView: View {
-    var league: RankedLeague
-    var standing: RankedStanding
-    var players: Int?
-    @ObservedObject private var account = DartiqoAccount.shared
-    @State private var board: RankedLeaderboard?
-    @State private var notice: String?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                VStack(spacing: 10) {
-                    RankedBadge(league: league, size: 120)
-                    Text(league.name)
-                        .font(.system(size: 34, weight: .black).width(.expanded))
-                        .foregroundStyle(league.style.gradient)
-                    Text(rangeLine)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .multilineTextAlignment(.center)
-                    if !league.isTop {
-                        divisions
-                            .padding(.top, 6)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-
-                if let notice {
-                    OnlineNotice(text: notice)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    OnlineSectionHeader(title: "Žebříček", value: players.map { "\($0) hráčů" })
-                    if let board {
-                        if board.players.isEmpty {
-                            Text("V téhle lize zatím nikdo nehraje.")
-                                .font(.system(size: 15))
-                                .foregroundStyle(.white.opacity(0.5))
-                                .frame(maxWidth: .infinity)
-                                .padding(24)
-                                .modifier(LobbyPanel())
-                        } else {
-                            rows(board.players)
-                        }
-                    } else {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding(30)
-                    }
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollIndicators(.hidden)
-        .background(Color.black.ignoresSafeArea())
-        .background {
-            RadialGradient(colors: [league.style.mid.opacity(0.22), .clear], center: .top, startRadius: 10, endRadius: 380)
-                .ignoresSafeArea()
-        }
-        .navigationTitle(league.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
-    }
-
-    /// Tři úrovně ligy vedle sebe, od III po I. Hráčova úroveň je zvýrazněná.
-    private var divisions: some View {
-        HStack(spacing: 18) {
-            ForEach([3, 2, 1], id: \.self) { division in
-                let mine = standing.league == league && standing.division == division && account.user != nil
-                RankedBadge(league: league, division: division, size: 48)
-                    .frame(width: 66, height: 66)
-                    .padding(6)
-                .background(mine ? league.style.mid.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-        }
-    }
-
-    private var rangeLine: String {
-        switch league {
-        case .bronze: return "Startovní liga. Začínáš v Bronzu III, úrovně III, II a I chtějí \(league.thresholds.map(String.init).joined(separator: ", ")) bodů. Prohra tu bere jen polovinu bodů."
-        case .legend: return "Nejvyšší liga bez úrovní. Body nemají strop a určují pořadí nejlepších hráčů."
-        default: return "Úrovně III, II a I chtějí \(league.thresholds.map(String.init).joined(separator: ", ")) bodů. Z úrovně I postoupíš do ligy \(league.next?.name ?? ""). Pod nulou v úrovni III sestoupíš do ligy \(league.previous?.name ?? "")."
-        }
-    }
-
-    private func load() async {
-        guard let api = account.api, account.user != nil else {
-            board = RankedLeaderboard(tier: league.rawValue, leagueName: league.name, players: [])
-            notice = "Žebříček uvidíš po přihlášení k účtu Dartiqo."
-            return
-        }
-        do {
-            board = try await api.rankedLeaderboard(tier: league.rawValue)
-            notice = nil
-        } catch {
-            notice = error.localizedDescription
-        }
-    }
-
-    private func rows(_ list: [RankedBoardPlayer]) -> some View {
-        RankedBoardRows(league: league, players: list)
-    }
-}
-
 /// Řádky žebříčku ligy: pořadí, hráč, úroveň a body.
 struct RankedBoardRows: View {
     var league: RankedLeague
@@ -785,11 +650,7 @@ struct RankedBoardRows: View {
                         .monospacedDigit()
                         .foregroundStyle(player.position <= 3 ? league.style.light : .white.opacity(0.5))
                         .frame(width: 28)
-                    Text(initials(player.name))
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
-                        .background(league.style.mid.opacity(0.35), in: Circle())
+                    RankedAvatar(name: player.name, photo: player.photo, you: player.you, league: league, size: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(player.name)
@@ -819,10 +680,6 @@ struct RankedBoardRows: View {
             }
         }
         .modifier(LobbyPanel())
-    }
-
-    private func initials(_ name: String) -> String {
-        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
 }
 
