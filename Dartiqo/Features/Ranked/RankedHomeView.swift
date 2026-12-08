@@ -789,146 +789,147 @@ private struct RankedRulesSheet: View {
     // MARK: Kalkulačka
 
     private var calculator: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("O kolik bodů hraješ")
                     .font(.system(size: 22, weight: .heavy).width(.expanded))
                     .foregroundStyle(.white)
-                Text("Vyber ligu soupeře, přidej 180 a zavírání a uvidíš, co ti dá výhra a co vezme prohra.")
+                Text("Nastav zápas a dole uvidíš, kolik bodů získáš nebo ztratíš.")
                     .font(.system(size: 14))
                     .foregroundStyle(.white.opacity(0.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            leaguePicker
-            HStack(spacing: 12) {
-                outcomeCard(win: true)
-                outcomeCard(win: false)
-            }
-            streakToggle
-            bonusControls
-            breakdown
-            preview
+            step(1, "Soupeř", trailing: gapText) { leaguePicker }
+            step(2, "Výsledek") { outcomePicker }
+            step(3, "Bonusy") { bonusControls }
+            resultCard
         }
         .padding(18)
         .modifier(LobbyPanel())
     }
 
-    /// Sedm lig jako odznaky. Vybraná je zvýrazněná barvou ligy.
-    private var leaguePicker: some View {
+    /// Očíslovaný krok kalkulačky: číslo, název a vpravo krátká poznámka.
+    private func step<Content: View>(_ number: Int, _ title: String, trailing: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 0) {
-                ForEach(RankedLeague.allCases) { league in
-                    let selected = league == opponent
-                    Button {
-                        withAnimation(.spring(duration: 0.35, bounce: 0.35)) { opponent = league }
-                    } label: {
-                        RankedBadge(league: league, size: 30)
-                            .frame(width: 42, height: 46)
-                            .scaleEffect(selected ? 1.12 : 1)
-                            .opacity(selected ? 1 : 0.45)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background {
-                                if selected {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(league.style.mid.opacity(0.22))
-                                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(league.style.light.opacity(0.5), lineWidth: 1))
-                                }
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(league.name)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+            HStack(spacing: 8) {
+                Text("\(number)")
+                    .font(.system(size: 12, weight: .black))
+                    .foregroundStyle(.black)
+                    .frame(width: 20, height: 20)
+                    .background(Theme.brand, in: Circle())
+                Text(title.uppercased())
+                    .font(.system(size: 13, weight: .heavy))
+                    .kerning(1)
+                    .foregroundStyle(.white.opacity(0.75))
+                Spacer(minLength: 6)
+                if let trailing {
+                    Text(trailing)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .contentTransition(.opacity)
                 }
             }
-            HStack(spacing: 6) {
-                Text("Soupeř: \(opponent.name)")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(opponent.style.light)
-                Text("· \(gapText)")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.5))
-                if opponent == mine { OnlinePill(text: "TVOJE LIGA") }
+            content()
+        }
+    }
+
+    /// Sedm lig jako odznaky. Vybraná je zvýrazněná barvou ligy, pod ní její název.
+    private var leaguePicker: some View {
+        HStack(spacing: 0) {
+            ForEach(RankedLeague.allCases) { league in
+                let selected = league == opponent
+                Button {
+                    withAnimation(.spring(duration: 0.35, bounce: 0.35)) { opponent = league }
+                } label: {
+                    VStack(spacing: 4) {
+                        RankedBadge(league: league, size: 26)
+                            .frame(width: 38, height: 40)
+                            .scaleEffect(selected ? 1.1 : 1)
+                        Text(league == mine ? "Ty" : " ")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(Theme.brand)
+                    }
+                    .opacity(selected ? 1 : 0.45)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(league.style.mid.opacity(0.22))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(league.style.light.opacity(0.5), lineWidth: 1))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(league == mine ? "\(league.name), tvoje liga" : league.name)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            .contentTransition(.opacity)
         }
     }
 
     private var gapText: String {
         let gap = opponent.rawValue - mine.rawValue
+        let name = opponent.name
         switch gap {
-        case 0: return "stejná liga"
-        case 1: return "o ligu výš"
-        case -1: return "o ligu níž"
-        case 2...4: return "o \(gap) ligy výš"
-        case -4 ... -2: return "o \(-gap) ligy níž"
-        default: return gap > 0 ? "o \(gap) lig výš" : "o \(-gap) lig níž"
+        case 0: return "\(name) · stejná liga"
+        case 1: return "\(name) · o ligu výš"
+        case -1: return "\(name) · o ligu níž"
+        case 2...4: return "\(name) · o \(gap) ligy výš"
+        case -4 ... -2: return "\(name) · o \(-gap) ligy níž"
+        default: return gap > 0 ? "\(name) · o \(gap) lig výš" : "\(name) · o \(-gap) lig níž"
         }
     }
 
-    /// Velké číslo bodů. Klepnutím se náhled dole přepne na výhru nebo prohru.
-    private func outcomeCard(win: Bool) -> some View {
+    /// Výhra, nebo prohra: dva segmenty vedle sebe.
+    private var outcomePicker: some View {
+        HStack(spacing: 6) {
+            outcomeSegment(win: true)
+            outcomeSegment(win: false)
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func outcomeSegment(win: Bool) -> some View {
         let selected = won == win
         let color = win ? Theme.positive : Self.lossRed
-        let value = win ? winDelta : -lossDelta
         return Button {
-            withAnimation(.spring(duration: 0.4, bounce: 0.3)) { won = win }
+            withAnimation(.spring(duration: 0.35, bounce: 0.25)) { won = win }
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Label(win ? "Výhra" : "Prohra", systemImage: win ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(color)
-                Text(win ? signed(value) : "−\(value)")
-                    .font(.system(size: 38, weight: .black).width(.expanded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .contentTransition(.numericText(value: Double(value)))
-                Text(win ? winNote : lossNote)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(2, reservesSpace: true)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(color.opacity(selected ? 0.16 : 0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(color.opacity(selected ? 0.7 : 0.12), lineWidth: selected ? 1.5 : 1))
-            .scaleEffect(selected ? 1 : 0.97)
+            Label(win ? "Vyhraju" : "Prohraju", systemImage: win ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(selected ? color : .white.opacity(0.5))
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(color.opacity(0.16))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(color.opacity(0.6), lineWidth: 1))
+                    }
+                }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(win ? "Výhra \(signed(value)) bodů" : "Prohra minus \(value) bodů")
-    }
-
-    private var winNote: String {
-        let gap = opponent.rawValue - mine.rawValue
-        var parts: [String] = [gap > 0 ? "silnější soupeř dá víc" : gap < 0 ? "slabší soupeř dá míň" : "základ 25 bodů"]
-        if onStreak { parts.append("+5 za sérii") }
-        if bonusTotal != 0 { parts.append("\(signed(bonusTotal)) bonusy") }
-        return parts.joined(separator: ", ")
-    }
-
-    private var lossNote: String {
-        if bonusTotal > 0 && lossDelta == -bonusRules.lossMin { return "bonusy zmírní, aspoň −\(bonusRules.lossMin)" }
-        if bonusTotal != 0 { return "\(signed(bonusTotal)) bonusy" }
-        if mine == .bronze { return "v Bronzu jen polovina" }
-        let gap = opponent.rawValue - mine.rawValue
-        return gap > 0 ? "se silnějším bolí míň" : gap < 0 ? "se slabším bolí víc" : "základ 20 bodů"
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var streakToggle: some View {
         Toggle(isOn: $onStreak.animation(.spring(duration: 0.35))) {
-            HStack(spacing: 10) {
-                Image(systemName: "flame.fill")
-                    .font(.system(size: 16, weight: .bold))
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(onStreak ? Theme.brand : .white.opacity(0.35))
+                    .frame(width: 18)
                     .symbolEffect(.bounce, value: onStreak)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Jsem v sérii")
+                    Text("Série výher")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("Třetí a každá další výhra v řadě +5 bodů")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.45))
+                    Text("3. a další výhra v řadě +5")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.4))
                 }
             }
         }
@@ -939,17 +940,21 @@ private struct RankedRulesSheet: View {
 
     private func signed(_ value: Int) -> String { value > 0 ? "+\(value)" : value < 0 ? "−\(-value)" : "0" }
 
-    /// 180 a zavírání jako dvě řady voleb. Body stojí přímo na volbách.
+    /// Série (jen u výhry), 180 a zavírání. Body stojí přímo na volbách.
     private var bonusControls: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            bonusRow(symbol: "flame.fill", title: "180 v zápase", note: "+\(bonusRules.per180) za každou, nejvýš +\(bonusRules.max180)") {
+        VStack(alignment: .leading, spacing: 16) {
+            if won {
+                streakToggle
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            bonusRow(symbol: "flame.fill", title: "180 v zápase", note: "+\(bonusRules.per180) za každou, max +\(bonusRules.max180)") {
                 ForEach(0...3, id: \.self) { count in
-                    choice(selected: count180 == count, title: count == 3 ? "3+" : "\(count)", points: min(bonusRules.max180, count * bonusRules.per180)) {
+                    choice(selected: count180 == count, title: count == 3 ? "3+" : "\(count)×", points: min(bonusRules.max180, count * bonusRules.per180)) {
                         count180 = count
                     }
                 }
             }
-            bonusRow(symbol: "scope", title: "Zavírání", note: "počítá se od \(bonusRules.checkoutMinAttempts) pokusů na double") {
+            bonusRow(symbol: "scope", title: "Zavírání", note: "od \(bonusRules.checkoutMinAttempts) pokusů na double") {
                 ForEach(CheckoutBand.allCases, id: \.self) { band in
                     choice(selected: checkout == band, title: bandTitle(band), points: bandPoints(band)) {
                         checkout = band
@@ -963,7 +968,7 @@ private struct RankedRulesSheet: View {
         switch band {
         case .poor: "pod \(bonusRules.checkoutPoor) %"
         case .middle: "\(bonusRules.checkoutPoor)–\(bonusRules.checkoutGood - 1) %"
-        case .good: "\(bonusRules.checkoutGood) % a víc"
+        case .good: "\(bonusRules.checkoutGood) %+"
         }
     }
 
@@ -996,9 +1001,9 @@ private struct RankedRulesSheet: View {
         }
     }
 
-    /// Jedna volba: hodnota nahoře, body pod ní zeleně nebo červeně.
+    /// Jedna volba: hodnota nahoře, body pod ní zeleně nebo červeně. Nula je pomlčka.
     private func choice(selected: Bool, title: String, points: Int, action: @escaping () -> Void) -> some View {
-        let color = points > 0 ? Theme.positive : points < 0 ? Self.lossRed : Color.white.opacity(0.4)
+        let color = points > 0 ? Theme.positive : points < 0 ? Self.lossRed : Color.white.opacity(0.3)
         return Button {
             withAnimation(.spring(duration: 0.35, bounce: 0.3)) { action() }
         } label: {
@@ -1008,7 +1013,7 @@ private struct RankedRulesSheet: View {
                     .foregroundStyle(selected ? .white : .white.opacity(0.6))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Text(signed(points))
+                Text(points == 0 ? "—" : signed(points))
                     .font(.system(size: 11, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(color)
@@ -1025,59 +1030,116 @@ private struct RankedRulesSheet: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// Rozpis vybraného výsledku: základ, série, 180, zavírání a celkem.
-    private var breakdown: some View {
-        let base = won ? winPoints - (onStreak ? 5 : 0) : -lossPoints
-        var parts: [(String, Int)] = [(won ? "výhra" : "prohra", base)]
-        if won && onStreak { parts.append(("série", 5)) }
-        if bonus180 != 0 { parts.append(("180", bonus180)) }
-        if bonusCheckout != 0 { parts.append(("zavírání", bonusCheckout)) }
-        let floored = !won && lossDelta != -lossPoints + bonusTotal
-        return HStack(alignment: .top, spacing: 8) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
-                if index > 0 { operatorText("+") }
-                term(signed(part.1), part.0, part.1 >= 0 ? Theme.positive : Self.lossRed)
-            }
-            operatorText("=")
-            VStack(alignment: .leading, spacing: 1) {
-                Text(signed(delta))
-                    .font(.system(size: 20, weight: .black).width(.expanded))
-                    .foregroundStyle(.white)
-                    .contentTransition(.numericText(value: Double(delta)))
-                Text(floored ? "aspoň −\(bonusRules.lossMin)" : "celkem")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(floored ? Self.lossRed : .white.opacity(0.4))
-            }
-            Spacer(minLength: 0)
-        }
-        .monospacedDigit()
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Celkem \(signed(delta)) bodů")
+    // MARK: Výsledek
+
+    /// Položky účtu za zápas: výsledek, série, 180 a zavírání.
+    private var receipt: [(label: String, points: Int)] {
+        var lines: [(String, Int)] = [
+            (won ? "Výhra proti lize \(opponent.name)" : "Prohra s ligou \(opponent.name)", won ? winPoints - (onStreak ? 5 : 0) : -lossPoints),
+        ]
+        if won && onStreak { lines.append(("Série výher", 5)) }
+        if bonus180 != 0 { lines.append(("\(count180 == 3 ? "3 a víc" : "\(count180)×") 180", bonus180)) }
+        if bonusCheckout != 0 { lines.append(("Zavírání \(bandTitle(checkout))", bonusCheckout)) }
+        return lines
     }
 
-    private func term(_ value: String, _ label: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(value)
-                .font(.system(size: 16, weight: .heavy))
-                .foregroundStyle(color)
-            Text(label)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.4))
-                .fixedSize()
-        }
-    }
+    /// Prohru bonusy nezmírní pod minimum.
+    private var floored: Bool { !won && lossDelta != -lossPoints + bonusTotal }
 
-    private func operatorText(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.white.opacity(0.3))
+    /// Jedna karta s výsledkem: velký součet, rozpis pod sebou a kde po zápase skončíš.
+    private var resultCard: some View {
+        let next = projection
+        let color = won ? Theme.positive : Self.lossRed
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(won ? "ZÍSKÁŠ" : "ZTRATÍŠ")
+                        .font(.system(size: 11, weight: .heavy))
+                        .kerning(1.2)
+                        .foregroundStyle(color)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(signed(delta))
+                            .font(.system(size: 44, weight: .black).width(.expanded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .contentTransition(.numericText(value: Double(delta)))
+                        Text("bodů")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
+                }
+                Spacer()
+            }
+
+            VStack(spacing: 8) {
+                ForEach(Array(receipt.enumerated()), id: \.offset) { _, line in
+                    HStack {
+                        Text(line.label)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.6))
+                        Spacer(minLength: 8)
+                        Text(signed(line.points))
+                            .font(.system(size: 14, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(line.points >= 0 ? Theme.positive : Self.lossRed)
+                    }
+                }
+                if floored {
+                    HStack {
+                        Text("Prohra bere vždy aspoň \(bonusRules.lossMin) body")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Self.lossRed.opacity(0.85))
+                        Spacer()
+                    }
+                }
+            }
             .padding(.top, 2)
-    }
 
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    RankedBadge(league: next.league, division: next.division, size: 22)
+                        .frame(width: 26, height: 28)
+                    Text(next.message ?? RankedRank.title(next.league, next.division))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(messageColor(next.event))
+                        .contentTransition(.opacity)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 6)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("\(standing.points)")
+                            .foregroundStyle(.white.opacity(0.4))
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.3))
+                        Text("\(next.points)")
+                            .foregroundStyle(.white)
+                            .contentTransition(.numericText(value: Double(next.points)))
+                        if let promoteAt = next.promoteAt {
+                            Text("/ \(promoteAt)")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.35))
+                        }
+                    }
+                    .font(.system(size: 15, weight: .heavy).width(.expanded))
+                    .monospacedDigit()
+                    .fixedSize()
+                }
+                deltaBar(next)
+            }
+        }
+        .padding(16)
+        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(color.opacity(0.35), lineWidth: 1))
+        .animation(.spring(duration: 0.45, bounce: 0.2), value: won)
+        .animation(.spring(duration: 0.45, bounce: 0.2), value: opponent)
+        .animation(.spring(duration: 0.45, bounce: 0.2), value: onStreak)
+        .animation(.spring(duration: 0.45, bounce: 0.2), value: count180)
+        .animation(.spring(duration: 0.45, bounce: 0.2), value: checkout)
+        .accessibilityElement(children: .combine)
+    }
 
     // MARK: Náhled
 
@@ -1130,51 +1192,6 @@ private struct RankedRulesSheet: View {
         }
         return Projection(points: league.relegatedPoints(division), promoteAt: league.promoteAt(division), league: league, division: division,
                           message: "Sestup na \(RankedRank.title(league, division))", event: .relegated)
-    }
-
-    private var preview: some View {
-        let next = projection
-        let color = won ? Theme.positive : Self.lossRed
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(won ? "PO VÝHŘE" : "PO PROHŘE")
-                    .font(.system(size: 11, weight: .heavy))
-                    .kerning(1)
-                    .foregroundStyle(color)
-                Spacer()
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(standing.points)")
-                        .foregroundStyle(.white.opacity(0.45))
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.35))
-                    Text("\(next.points)")
-                        .foregroundStyle(.white)
-                        .contentTransition(.numericText(value: Double(next.points)))
-                    Text(next.promoteAt.map { "/ \($0)" } ?? "bodů")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.4))
-                }
-                .font(.system(size: 17, weight: .heavy).width(.expanded))
-                .monospacedDigit()
-            }
-            deltaBar(next)
-            HStack(spacing: 8) {
-                RankedBadge(league: next.league, division: next.division, size: 22)
-                    .frame(width: 26, height: 28)
-                Text(next.message ?? RankedRank.title(next.league, next.division))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(messageColor(next.event))
-                    .contentTransition(.opacity)
-            }
-        }
-        .padding(14)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .animation(.spring(duration: 0.45, bounce: 0.2), value: won)
-        .animation(.spring(duration: 0.45, bounce: 0.2), value: opponent)
-        .animation(.spring(duration: 0.45, bounce: 0.2), value: onStreak)
-        .animation(.spring(duration: 0.45, bounce: 0.2), value: count180)
-        .animation(.spring(duration: 0.45, bounce: 0.2), value: checkout)
     }
 
     private func messageColor(_ event: RankedEvent?) -> Color {
