@@ -95,8 +95,21 @@ struct MainTabView: View {
     @EnvironmentObject private var store: AppStore
     @State private var resumeMatch = false
     @State private var profileZoom = ProfileZoom()
+    @State private var social = SocialSwitch()
 
     var body: some View {
+        // Potažením se z čárek u data rozvine ciferník a odhalí sociální síť Dartiqo.
+        SocialDialTransition {
+            tabs
+        } socialScreen: {
+            SocialRootView()
+                .environmentObject(store)
+        }
+        .environment(social)
+
+    }
+
+    private var tabs: some View {
         TabView(selection: $store.section) {
             NavigationStack { HomeView() }
                 .id(store.homeGeneration)

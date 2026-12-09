@@ -140,6 +140,11 @@ struct HomeView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             .sharedBackgroundVisibility(.hidden)
+            // Vedle loga tlačítko do sociální sítě Dartiqo.
+            ToolbarItem(placement: .topBarLeading) {
+                SocialSwitchButton()
+            }
+            .sharedBackgroundVisibility(.hidden)
             // Ikona vedle avataru: klepnutím se rozbalí animovaný detail výher a levelu.
             ToolbarItem(placement: .topBarTrailing) {
                 HomeStatsButton()
@@ -1476,7 +1481,7 @@ private struct FeaturePreview: View {
 
 #if DEBUG
 #Preview {
-    NavigationStack { HomeView() }.environment(ProfileZoom()).dartiqoPreview(PreviewSupport.store(activeMatch: true))
+    NavigationStack { HomeView() }.environment(ProfileZoom()).environment(SocialSwitch()).dartiqoPreview(PreviewSupport.store(activeMatch: true))
 }
 #endif
 
@@ -1504,7 +1509,7 @@ private struct HomeHero: View {
                             .font(.system(size: 12, weight: .semibold))
                             .kerning(1)
                             .foregroundStyle(.white.opacity(0.55))
-                        Text(dateText)
+                        Text(HomeDateText.today)
                             .font(.system(size: 18, weight: .bold).width(.expanded))
                             .kerning(-0.6)
                             .foregroundStyle(.white)
@@ -1587,9 +1592,12 @@ private struct HomeHero: View {
         .accessibilityValue(HomeAverageTrend.summary(trend))
     }
 
-    private var dateText: String {
-        let date = Date()
-        let parts = Calendar.current.dateComponents([.day, .month, .weekday], from: date)
+}
+
+/// Dnešní datum v hlavičce domovské obrazovky, třeba „9. pro, st“.
+enum HomeDateText {
+    static var today: String {
+        let parts = Calendar.current.dateComponents([.day, .month, .weekday], from: Date())
         let months = ["led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"]
         let days = ["ne", "po", "út", "st", "čt", "pá", "so"]
         let month = months[max(1, min(12, parts.month ?? 1)) - 1]
@@ -1600,15 +1608,27 @@ private struct HomeHero: View {
 
 /// Vějíř tenkých čárek po obou stranách data, jako stupnice na oblouku.
 struct HomeTicks: View {
+    /// Pootočení stupnice ve stupních (kladně po směru hodin). Čárky jedou po oblouku,
+    /// u data a na krajích plynule mizí, takže se vějíř točí jako kolečko.
+    var spin: Double = 0
+
     var body: some View {
         Canvas { context, size in
             // Plochý oblouk z velkého kruhu: čárky začínají těsně u data a rozbíhají se k okrajům.
             let radius: CGFloat = 560
             let center = CGPoint(x: size.width / 2, y: size.height * 0.42 + radius)
+            let gap = 0.72
+            let span = gap * 22
             for side in [-1.0, 1.0] {
-                for step in 0..<22 {
-                    let angle = (7.5 + Double(step) * 0.72) * .pi / 180 * side
-                    let fade = 1 - Double(step) / 24
+                // Posun čárek po oblouku od data ven, jen zbytek po rozestupu.
+                let shift = ((side * spin).truncatingRemainder(dividingBy: gap) + gap).truncatingRemainder(dividingBy: gap)
+                for step in -1..<23 {
+                    let distance = Double(step) * gap + shift
+                    // Okraje vějíře: čárka se rozsvítí/zhasne během jednoho rozestupu.
+                    let edge = min(max((distance + gap) / gap, 0), 1) * min(max((span - distance) / gap, 0), 1)
+                    guard edge > 0.01 else { continue }
+                    let angle = (7.5 + distance) * .pi / 180 * side
+                    let fade = (1 - distance / (gap * 24)) * edge
                     let inner = radius - 8
                     let outer = radius + 22
                     var path = Path()
