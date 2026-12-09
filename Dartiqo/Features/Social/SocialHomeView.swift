@@ -52,73 +52,38 @@ struct SocialRootView: View {
 }
 
 /// Domovská obrazovka záložky: hlavička se stupnicí jako na Dartiqo a text uprostřed.
+/// Potažením dolů se obnoví stejně jako na Dartiqo: kapka vyteče z Dynamic Islandu.
 struct SocialHomeView: View {
+    @EnvironmentObject private var store: AppStore
     var tab: SocialTab
 
     var body: some View {
-        ZStack {
-            SocialBackground()
-
-            VStack(spacing: 0) {
-                ZStack {
-                    HomeTicks()
-                        .frame(height: 60)
-                        // Čárky ke krajům plynule zmizí, ať je neusekne okraj displeje.
-                        .mask(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0),
-                                    .init(color: .black, location: 0.3),
-                                    .init(color: .black, location: 0.7),
-                                    .init(color: .clear, location: 1)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                    VStack(spacing: 3) {
-                        Text("DARTIQO")
-                            .font(.system(size: 12, weight: .semibold))
-                            .kerning(1)
-                            .foregroundStyle(.white.opacity(0.55))
-                        Text("Social")
-                            .font(.system(size: 18, weight: .bold).width(.expanded))
-                            .kerning(-0.6)
-                            .foregroundStyle(.white)
-                    }
+        GeometryReader { geo in
+            let top = geo.safeAreaInsets.top
+            ScrollView {
+                VStack(spacing: 0) {
+                    header
+                        // Hlavička sedí na stejném místě jako datum na Dartiqo.
+                        .padding(.top, Self.headerTop)
+                    Spacer(minLength: 40)
+                    placeholder
+                    Spacer(minLength: 40)
                 }
-                // Bez horní lišty: hlavička sedí na stejném místě jako datum na Dartiqo, přechod tak navazuje.
-                .padding(.top, Self.headerTop)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                Spacer()
+                // Obsah vyplní celou obrazovku, text tak zůstane uprostřed.
+                .frame(maxWidth: .infinity, minHeight: geo.size.height - Self.headerTop)
+                // Barva značky jede se scrollem a sahá až pod lištu a stavový řádek.
+                .background(alignment: .top) {
+                    SocialBackground()
+                        .frame(height: geo.size.height + top)
+                        .offset(y: -top)
+                }
             }
-
-            VStack(spacing: 14) {
-                Image(systemName: tab.icon)
-                    .font(.system(size: 44, weight: .semibold))
-                    .foregroundStyle(Theme.brand)
-                    .accessibilityHidden(true)
-                Text(tab.title)
-                    .font(.system(size: 34, weight: .black).width(.expanded))
-                    .kerning(-1.2)
-                    .foregroundStyle(ProfileChrome.gradient)
-                Text(tab.subtitle)
-                    .font(.system(size: 16, weight: .medium))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .padding(.horizontal, 40)
-                Text("Brzy")
-                    .font(.system(size: 12, weight: .bold))
-                    .kerning(1.2)
-                    .textCase(.uppercase)
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Theme.brand, in: Capsule())
-                    .padding(.top, 6)
+            .scrollIndicators(.hidden)
+            .scrollEdgeEffectHidden(true, for: .top)
+            .islandRefresh {
+                await DartiqoAccount.shared.refresh(into: store)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black.ignoresSafeArea())
         }
         // Lišta jen s logem a tlačítkem zpět na stejném místě jako na Dartiqo, bez pozadí a bez názvu.
         .navigationBarTitleDisplayMode(.inline)
@@ -150,6 +115,65 @@ struct SocialHomeView: View {
         .toolbarColorScheme(.dark, for: .navigationBar)
     }
 
+    private var header: some View {
+        ZStack {
+            HomeTicks()
+                .frame(height: 60)
+                // Čárky ke krajům plynule zmizí, ať je neusekne okraj displeje.
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.3),
+                            .init(color: .black, location: 0.7),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+            VStack(spacing: 3) {
+                Text("DARTIQO")
+                    .font(.system(size: 12, weight: .semibold))
+                    .kerning(1)
+                    .foregroundStyle(.white.opacity(0.55))
+                Text("Social")
+                    .font(.system(size: 18, weight: .bold).width(.expanded))
+                    .kerning(-0.6)
+                    .foregroundStyle(.white)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 14) {
+            Image(systemName: tab.icon)
+                .font(.system(size: 44, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+                .accessibilityHidden(true)
+            Text(tab.title)
+                .font(.system(size: 34, weight: .black).width(.expanded))
+                .kerning(-1.2)
+                .foregroundStyle(ProfileChrome.gradient)
+            Text(tab.subtitle)
+                .font(.system(size: 16, weight: .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.6))
+                .padding(.horizontal, 40)
+            Text("Brzy")
+                .font(.system(size: 12, weight: .bold))
+                .kerning(1.2)
+                .textCase(.uppercase)
+                .foregroundStyle(.black)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Theme.brand, in: Capsule())
+                .padding(.top, 6)
+        }
+    }
+
     /// Odsazení hlavičky pod lištou, stejné jako datum na Dartiqo.
     private static let headerTop: CGFloat = 2
 }
@@ -179,13 +203,14 @@ private struct SocialBackground: View {
                 .blur(radius: 70)
                 .offset(y: 30)
         }
-        .ignoresSafeArea()
         .accessibilityHidden(true)
     }
 }
 
 #if DEBUG
 #Preview {
-    SocialRootView().environment(SocialSwitch())
+    SocialRootView()
+        .environment(SocialSwitch())
+        .environmentObject(AppStore())
 }
 #endif
