@@ -18,15 +18,22 @@ struct OnlineRoomView: View {
     @State private var sawLive = false
     /// Soupeř otevřený klepnutím na jeho místo.
     @State private var profilePlayer: OnlinePlayer?
+    /// Hráč zápas sám vzdal. Server ho pak hned zapomene, proto si stav drží obrazovka.
+    @State private var gaveUp: OnlineMatch?
 
     private var match: OnlineMatch? { session.match?.id == matchID ? session.match : nil }
 
     var body: some View {
         Group {
-            if let match {
+            if let gaveUp {
+                OnlineForfeitResult(session: session, match: gaveUp, youGaveUp: true, onClose: onLeave)
+                    .toolbar(.hidden, for: .navigationBar)
+            } else if let match {
                 switch match.status {
                 case "live", "finished":
-                    OnlineLiveMatch(session: session, match: match, onLeave: onLeave, onCancel: onCancel)
+                    OnlineLiveMatch(session: session, match: match, onLeave: onLeave, onCancel: onCancel) {
+                        showGaveUp(match)
+                    }
                 case "abandoned" where match.dropped != nil:
                     // Zápas skončil výpadkem spojení: výhra pro toho, kdo zůstal, prohra pro toho, kdo vypadl.
                     OnlineDropResult(session: session, match: match, youDropped: match.dropped == match.yourSlot, onClose: onLeave)
@@ -790,6 +797,16 @@ struct OnlineRoomView: View {
         }
     }
 
+    /// Po vzdání ukáže prohru hned se známým stavem a pak ji doplní konečným stavem ze serveru (body v rankedu).
+    private func showGaveUp(_ match: OnlineMatch) {
+        gaveUp = match
+        Task {
+            if let final = await session.finalMatch(match.id) { gaveUp = final }
+            // Nové procento dokončených zápasů po opuštění.
+            await session.loadHall()
+        }
+    }
+
     private func closed(_ match: OnlineMatch, forfeited: Bool) -> some View {
         let opponent = match.players.first(where: { !$0.you })
         let name = opponent?.name ?? "Soupeř"
@@ -852,12 +869,14 @@ private struct OnlineLiveMatch: View {
     var match: OnlineMatch
     var onLeave: () -> Void
     var onCancel: () -> Void
+    /// Hráč zápas vzdal v dialogu „Opustit zápas?“.
+    var onGaveUp: () -> Void
     @State private var link: OnlineMatchLink?
 
     var body: some View {
         Group {
             if let link, link.game != nil {
-                MatchView(online: link, onOnlineExit: onLeave, onOnlineCancel: onCancel)
+                MatchView(online: link, onOnlineExit: onLeave, onOnlineCancel: onGaveUp)
             } else if link != nil {
                 ContentUnavailableView(
                     "Zápas nejde zobrazit",

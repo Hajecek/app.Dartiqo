@@ -226,6 +226,12 @@ final class OnlineSession: ObservableObject {
         }
     }
 
+    /// Konečný stav zápasu, třeba po vlastním vzdání, kdy už ho session nesleduje.
+    func finalMatch(_ id: String) async -> OnlineMatch? {
+        guard let api else { return nil }
+        return try? await api.onlineMatch(id).match
+    }
+
     private func fetch(_ id: String) async {
         guard let api, let snapshot = try? await api.onlineMatch(id), let next = snapshot.match else { return }
         apply(next)
