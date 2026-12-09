@@ -66,7 +66,7 @@ struct OnlineConnectionOverlay: View {
         let opponent = match.players.first { !$0.you }
         return ZStack {
             Color.black.ignoresSafeArea()
-            RadialGradient(colors: [tint.opacity(0.15), .clear], center: .init(x: 0.5, y: 0.22), startRadius: 8, endRadius: 380)
+            RadialGradient(colors: [tint.opacity(0.15), .clear], center: .init(x: 0.5, y: 0.4), startRadius: 8, endRadius: 380)
                 .ignoresSafeArea()
                 .animation(.smooth(duration: 0.6), value: urgent)
             VStack(spacing: 0) {
@@ -198,7 +198,7 @@ struct OnlineDropResult: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            RadialGradient(colors: [tint.opacity(0.26), .clear], center: .init(x: 0.5, y: 0.2), startRadius: 8, endRadius: 420)
+            RadialGradient(colors: [tint.opacity(0.26), .clear], center: .init(x: 0.5, y: 0.45), startRadius: 8, endRadius: 420)
                 .ignoresSafeArea()
             VStack(spacing: 0) {
                 ScrollView {
@@ -231,14 +231,10 @@ struct OnlineDropResult: View {
                             .padding(.horizontal, 28)
                             .padding(.top, 8)
 
-                        OnlineDropScore(match: match, caption: "Stav ve chvíli výpadku")
-                            .padding(.horizontal, 20)
-                            .padding(.top, 28)
-
                         if let change = match.leagueChange {
                             league(change)
                                 .padding(.horizontal, 20)
-                                .padding(.top, 12)
+                                .padding(.top, 28)
                         }
 
                         if youDropped {
@@ -249,13 +245,14 @@ struct OnlineDropResult: View {
                                 .padding(16)
                                 .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                                 .padding(.horizontal, 20)
-                                .padding(.top, 12)
+                                .padding(.top, 28)
                         }
                     }
                     .frame(maxWidth: 520)
                     .frame(maxWidth: .infinity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .defaultScrollAnchor(.center, for: .alignment)
 
                 Button(action: onClose) {
                     Text(closeTitle)
@@ -321,65 +318,6 @@ struct OnlineDropResult: View {
 }
 
 // MARK: Části
-
-/// Stav zápasu: oba hráči vedle sebe, zbývající body (X01) a legy uprostřed.
-struct OnlineDropScore: View {
-    var match: OnlineMatch
-    var caption: String
-
-    var body: some View {
-        let you = match.you
-        let opponent = match.players.first { !$0.you }
-        let x01 = match.playRules.gameMode == .x01
-        VStack(spacing: 14) {
-            Text(caption)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white.opacity(0.4))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(alignment: .center, spacing: 8) {
-                side(you, alignment: .leading, x01: x01)
-                VStack(spacing: 2) {
-                    Text("\(you?.legs ?? 0) : \(opponent?.legs ?? 0)")
-                        .font(.system(size: 22, weight: .heavy).width(.expanded).monospacedDigit())
-                        .foregroundStyle(.white)
-                    Text(match.rules.playsSets ? "legy v setu" : "legy")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.4))
-                }
-                .fixedSize()
-                side(opponent, alignment: .trailing, x01: x01)
-            }
-        }
-        .padding(18)
-        .modifier(LobbyPanel())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibility(you: you, opponent: opponent, x01: x01))
-    }
-
-    private func side(_ player: OnlinePlayer?, alignment: HorizontalAlignment, x01: Bool) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
-            if x01 {
-                Text("\(player?.remaining ?? match.rules.startingScore)")
-                    .font(.system(size: 34, weight: .black).width(.expanded).monospacedDigit())
-                    .kerning(-1)
-                    .foregroundStyle(.white)
-            }
-            Text(player?.name ?? "Soupeř")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.6))
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: alignment == .leading ? .leading : .trailing)
-    }
-
-    private func accessibility(you: OnlinePlayer?, opponent: OnlinePlayer?, x01: Bool) -> String {
-        var text = "\(caption). Legy \(you?.legs ?? 0) : \(opponent?.legs ?? 0)."
-        if x01 {
-            text += " Tobě zbývá \(you?.remaining ?? 0), soupeři \(opponent?.remaining ?? 0)."
-        }
-        return text
-    }
-}
 
 /// Dva hráči spojení tečkovanou linkou. Na straně, kde spojení vypadlo, je linka přerušená
 /// a hráč zešedne. Při čekání běží po živé části signál k místu přerušení.
