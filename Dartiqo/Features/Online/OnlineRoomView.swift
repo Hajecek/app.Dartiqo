@@ -36,13 +36,13 @@ struct OnlineRoomView: View {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .task { onRankedWin?() }
+                case "abandoned" where sawLive:
+                    // Soupeř zápas vzdal: stejná výsledková obrazovka jako po výpadku spojení.
+                    OnlineForfeitResult(session: session, match: match, onClose: onLeave)
+                        .toolbar(.hidden, for: .navigationBar)
+                        .task { await DartiqoAccount.shared.refreshMatchCompletion(into: store) }
                 case "abandoned":
-                    closed(match, forfeited: sawLive)
-                        .task {
-                            if sawLive {
-                                await DartiqoAccount.shared.refreshMatchCompletion(into: store)
-                            }
-                        }
+                    closed(match, forfeited: false)
                 default:
                     lobby(match)
                 }

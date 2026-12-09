@@ -232,7 +232,7 @@ struct OnlineDropResult: View {
                             .padding(.top, 8)
 
                         if let change = match.leagueChange {
-                            league(change)
+                            Self.league(change)
                                 .padding(.horizontal, 20)
                                 .padding(.top, 28)
                         }
@@ -283,7 +283,7 @@ struct OnlineDropResult: View {
     }
 
     /// Ranked: body, které zápas přinesl nebo vzal.
-    private func league(_ change: RankedChange) -> some View {
+    static func league(_ change: RankedChange) -> some View {
         HStack(spacing: 14) {
             RankedBadge(league: change.after, division: change.divisionAfter, size: 40)
                 .frame(width: 52, height: 52)
