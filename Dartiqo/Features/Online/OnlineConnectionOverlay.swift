@@ -99,18 +99,7 @@ struct OnlineConnectionOverlay: View {
                     .padding(.top, 10)
                     .padding(.horizontal, 28)
 
-                OnlineDropScore(match: match, caption: "Zápas je uložený, nic se neztratí")
-                    .padding(.horizontal, 20)
-                    .padding(.top, 28)
-
                 Spacer(minLength: 24)
-
-                Label(footnote(phase.kind), systemImage: phase.kind == .offline ? "clock.badge.exclamationmark" : "trophy")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 20)
             }
             .frame(maxWidth: 520)
         }
@@ -166,19 +155,11 @@ struct OnlineConnectionOverlay: View {
     private func detail(_ kind: Kind) -> String {
         switch kind {
         case .offline, .gone:
-            "Vypadl internet nebo spojení se serverem. Jakmile se připojíš, pokračuješ tam, kde jsi skončil."
+            "Jakmile se připojíš, hraješ dál. Když to do konce odpočtu nestihneš, zápas skončí jako prohra."
         case .opponent:
-            "\(opponentName) ztratil spojení. Zápas na něj počká."
+            "\(opponentName) ztratil spojení. Když se do konce odpočtu nevrátí, vyhráváš."
         case .closing:
             "Ukončuji zápas, výhra je tvoje."
-        }
-    }
-
-    private func footnote(_ kind: Kind) -> String {
-        let limit = Self.spoken(match.grace)
-        switch kind {
-        case .offline, .gone: return "Když se do \(limit) nepřipojíš, zápas skončí jako prohra."
-        case .opponent, .closing: return "Když se do konce odpočtu nevrátí, vyhráváš."
         }
     }
 
