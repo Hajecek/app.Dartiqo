@@ -291,6 +291,7 @@ struct OnlineHomeView: View {
     @State private var pendingJoin: OnlineLobby?
     /// Rozehraný zápas se otevře sám jen jednou, ať jde z něj odejít zpátky do seznamu.
     @State private var autoOpened: String?
+    @State private var showCompletion = false
 
     private var mine: OnlineMatch? {
         guard let current = session.current, current.isOpen else { return nil }
@@ -312,6 +313,19 @@ struct OnlineHomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                if account.user != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showCompletion = true } label: {
+                            OnlineCompletionBadge(completion: session.completion)
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showCompletion) {
+                OnlineCompletionSheet(completion: session.completion)
+                    .environmentObject(store)
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 hallMenu
             }
@@ -488,7 +502,6 @@ struct OnlineHomeView: View {
                     title: "Hrát online",
                     subtitle: "Připoj se do otevřeného lobby, vstup kódem, nebo založ vlastní zápas."
                 )
-                completionCard
                 if let notice = session.notice, !notice.isEmpty {
                     OnlineNotice(text: notice)
                 }
@@ -511,86 +524,6 @@ struct OnlineHomeView: View {
         }
         .scrollIndicators(.hidden)
         .refreshable { await session.loadHall() }
-    }
-
-    /// Kolik online zápasů hráč dohrál. Stejné číslo vidí soupeř v lobby, proto je hned nahoře.
-    private var completionCard: some View {
-        let stats = session.completion
-        let completed = stats?.completed ?? 0
-        let abandoned = stats?.abandoned ?? 0
-        let decided = completed + abandoned
-        let percent = stats?.percent
-        let tint = OnlineCompletion.color(percent)
-        return HStack(spacing: 20) {
-            ZStack {
-                Circle()
-                    .stroke(Color.white.opacity(0.08), lineWidth: 10)
-                Circle()
-                    .trim(from: 0, to: CGFloat((percent ?? 0) / 100))
-                    .stroke(tint, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                VStack(spacing: 0) {
-                    Text(percent.map { "\(Int($0.rounded()))" } ?? "—")
-                        .font(.system(size: 34, weight: .black).width(.expanded))
-                        .monospacedDigit()
-                        .foregroundStyle(tint)
-                        .contentTransition(.numericText())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    if percent != nil {
-                        Text("%")
-                            .font(.system(size: 13, weight: .heavy))
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                }
-                .padding(.horizontal, 12)
-            }
-            .frame(width: 104, height: 104)
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("DOKONČENÉ ONLINE ZÁPASY")
-                    .font(.system(size: 12, weight: .semibold))
-                    .kerning(1.0)
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if stats == nil || decided == 0 {
-                    Text(stats == nil ? (session.loaded ? "Zatím bez dat" : "Načítám…") : "Zatím žádný dohraný zápas")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                } else {
-                    HStack(alignment: .top, spacing: 18) {
-                        completionStat(completed, label: "dohráno", color: Theme.positive)
-                        completionStat(abandoned, label: "opuštěno", color: abandoned > 0 ? .red : .white.opacity(0.35))
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(18)
-        .modifier(LobbyPanel())
-        .animation(.smooth, value: completed)
-        .animation(.smooth, value: abandoned)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(percent.map {
-            "Dokončené online zápasy \(Int($0.rounded())) procent. Dohráno \(completed), opuštěno \(abandoned)."
-        } ?? "Dokončené online zápasy: zatím žádný rozhodnutý zápas.")
-    }
-
-    private func completionStat(_ value: Int, label: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(value)")
-                .font(.system(size: 28, weight: .heavy).width(.expanded))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-            HStack(spacing: 5) {
-                Circle().fill(color).frame(width: 7, height: 7)
-                Text(label)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-        }
     }
 
     /// Spodní lišta jako v průvodci zápasem: Domů, vstup kódem a založení zápasu.

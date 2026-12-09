@@ -816,9 +816,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Online/OnlineHomeView.swift": {
-    "mtime": 1796851446.9752805,
-    "seen": 1796851628.506068,
-    "ast_hash": "f8dc041208820a03a13237f6a63630b4",
+    "mtime": 1796852638.4151618,
+    "seen": 1796852706.09078,
+    "ast_hash": "dc32afc00ef2c5c41a95da9295fb3fa0",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Online/OnlineMatchLink.swift": {
@@ -1797,6 +1797,12 @@
     "mtime": 1796852479.8741002,
     "seen": 1796852547.987312,
     "ast_hash": "ef4a34a11c5b7e539fba54f6c9b96bc0",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Online/OnlineCompletionView.swift": {
+    "mtime": 1796852630.7234428,
+    "seen": 1796852706.090775,
+    "ast_hash": "3d6c947880f76403ab3a4bb53c9335ba",
     "semantic_hash": ""
   }
 }
