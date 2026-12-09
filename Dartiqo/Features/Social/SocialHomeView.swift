@@ -72,10 +72,16 @@ struct SocialHomeView: View {
                 // Obsah vyplní celou obrazovku, text tak zůstane uprostřed.
                 .frame(maxWidth: .infinity, minHeight: geo.size.height - Self.headerTop)
                 // Barva značky jede se scrollem a sahá až pod lištu a stavový řádek.
+                // Nad displej přesahuje žlutou stejně jako na Dartiqo, ať při potažení dolů
+                // navazuje na žlutou za obsahem a mezi nimi nevykoukne černá.
                 .background(alignment: .top) {
-                    SocialBackground()
-                        .frame(height: geo.size.height + top)
-                        .offset(y: -top)
+                    let overhang = max(HomeHeroBackground.overhang, top)
+                    VStack(spacing: 0) {
+                        Theme.brand.frame(height: overhang - top)
+                        SocialBackground()
+                            .frame(height: geo.size.height + top)
+                    }
+                    .offset(y: -overhang)
                 }
             }
             .scrollIndicators(.hidden)
