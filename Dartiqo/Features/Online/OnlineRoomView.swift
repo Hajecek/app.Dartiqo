@@ -788,18 +788,26 @@ struct OnlineRoomView: View {
     private func closed(_ match: OnlineMatch, forfeited: Bool) -> some View {
         let opponent = match.players.first(where: { !$0.you })
         let name = opponent?.name ?? "Soupeř"
+        let limit = OnlineConnectionOverlay.spoken(match.grace)
+        // Zápas skončil výpadkem spojení: buď vypadl hráč sám, nebo soupeř.
+        let youDropped = match.dropped != nil && match.dropped == match.yourSlot
+        let opponentDropped = match.dropped != nil && match.dropped != match.yourSlot
+        let eyebrow = match.dropped != nil ? "Výpadek spojení" : forfeited ? "Vzdání" : "Lobby"
+        let title = youDropped ? "Prohra" : opponentDropped ? "Výhra" : forfeited ? "Soupeř vzdal" : "Lobby už není"
+        let subtitle = youDropped
+            ? "Spojení se nevrátilo do \(limit). Zápas skončil a počítá se jako prohra."
+            : opponentDropped
+                ? "\(name) ztratil spojení a do \(limit) se nevrátil. Výhra je tvoje."
+                : forfeited
+                    ? "\(name) odešel z online zápasu. Zápas skončil vzdáním."
+                    : "Hostitel lobby zrušil, nebo už vypršelo."
+        let symbol = youDropped ? "wifi.slash" : opponentDropped ? "trophy.fill" : forfeited ? "flag.fill" : "person.2.slash"
         return ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                OnlineHeader(
-                    eyebrow: forfeited ? "Vzdání" : "Lobby",
-                    title: forfeited ? "Soupeř vzdal" : "Lobby už není",
-                    subtitle: forfeited
-                        ? "\(name) odešel z online zápasu. Zápas skončil vzdáním."
-                        : "Hostitel lobby zrušil, nebo už vypršelo."
-                )
+                OnlineHeader(eyebrow: eyebrow, title: title, subtitle: subtitle)
                 HStack(spacing: 14) {
-                    OnlineTileIcon(symbol: forfeited ? "flag.fill" : "person.2.slash", filled: forfeited)
-                    Text(forfeited ? "Vrať se do lobby a zahraj si další zápas." : "Najdi jiné lobby, nebo založ vlastní zápas.")
+                    OnlineTileIcon(symbol: symbol, filled: forfeited || match.dropped != nil)
+                    Text(forfeited || match.dropped != nil ? "Vrať se do lobby a zahraj si další zápas." : "Najdi jiné lobby, nebo založ vlastní zápas.")
                         .font(.system(size: 15))
                         .foregroundStyle(.white.opacity(0.7))
                         .fixedSize(horizontal: false, vertical: true)
@@ -865,6 +873,12 @@ private struct OnlineLiveMatch: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .overlay {
+            // Výpadek spojení: zápas čeká na návrat hráče, po limitu skončí prohrou toho, kdo vypadl.
+            if match.isLive, link?.game != nil {
+                OnlineConnectionOverlay(session: session, match: match, onGiveUp: onCancel)
+            }
+        }
         .onAppear {
             guard link == nil else { return }
             link = OnlineMatchLink(session: session, match: match, profileID: store.profile?.id)

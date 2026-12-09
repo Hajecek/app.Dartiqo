@@ -53,6 +53,10 @@ struct OnlineMatch: Codable, Equatable, Identifiable {
     var state: OnlineBoard
     /// Body a liga po dohraném ranked zápase. Jen pro přihlášeného hráče.
     var leagueChange: RankedChange?
+    /// Slot hráče, který ztratil spojení a nevrátil se včas. Zápas pak skončil jeho prohrou.
+    var dropped: Int?
+    /// Kolik sekund má hráč po výpadku spojení na návrat. Starší server klíč neposílá.
+    var graceSeconds: Int?
 
     var isRanked: Bool { kind == "ranked" }
 
@@ -64,6 +68,13 @@ struct OnlineMatch: Codable, Equatable, Identifiable {
     var isPublic: Bool { visibility == "public" }
     var isLive: Bool { status == "live" }
     var isOpen: Bool { status == "lobby" || status == "live" }
+    /// Limit na návrat po výpadku spojení.
+    var grace: Int { graceSeconds ?? 120 }
+    /// Soupeř, který právě nemá spojení. Jen v živém zápase.
+    var disconnectedOpponent: OnlinePlayer? {
+        guard isLive else { return nil }
+        return players.first { !$0.you && $0.connected == false }
+    }
 
     func name(for slot: Int?) -> String {
         guard let slot else { return "Hráč" }
@@ -172,6 +183,10 @@ struct OnlinePlayer: Codable, Equatable, Identifiable {
     var division: Int?
     /// Body v rankedu. Posílá je jen ranked zápas.
     var rankedPoints: Int?
+    /// Živý zápas: hráč se serveru ozval před chvílí. Jinak klíč chybí.
+    var connected: Bool?
+    /// Živý zápas: kolik sekund zbývá hráči bez spojení na návrat.
+    var graceLeft: Int?
 }
 
 struct OnlineBoard: Codable, Equatable {

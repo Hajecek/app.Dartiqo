@@ -26,6 +26,10 @@ final class OnlineSession: ObservableObject {
     @Published var loaded = false
     /// Stažené profilové fotky podle cesty na serveru. Cesta nese revizi, takže nová fotka má nový klíč.
     @Published private(set) var photos: [String: Data] = [:]
+    /// Kdy naposledy přišla odpověď ze serveru k otevřenému zápasu. Server podle dotazů ví, že je hráč u zápasu.
+    @Published private(set) var lastContact = Date()
+    /// Do kdy se musí vrátit soupeř, který ztratil spojení. Nil, když je soupeř připojený.
+    @Published private(set) var opponentDeadline: Date?
 
     private var api: DartiqoAPI? { DartiqoAccount.shared.api }
     private var loadingPhotos: Set<String> = []
@@ -262,8 +266,17 @@ final class OnlineSession: ObservableObject {
     }
 
     private func apply(_ next: OnlineMatch) {
+        lastContact = Date()
         if let match, match.id == next.id, next.seq < match.seq { return }
         match = next
+        if let away = next.disconnectedOpponent {
+            let left = TimeInterval(away.graceLeft ?? next.grace)
+            // Termín se drží od prvního výpadku, ať odpočet neskáče s každou odpovědí o pár desetin.
+            let deadline = Date().addingTimeInterval(left)
+            if let current = opponentDeadline, abs(current.timeIntervalSince(deadline)) < 3 {} else { opponentDeadline = deadline }
+        } else if opponentDeadline != nil {
+            opponentDeadline = nil
+        }
         loadPhotos(next.players.map(\.photo))
     }
 }
