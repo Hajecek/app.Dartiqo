@@ -185,6 +185,7 @@ struct SocialHomeView: View {
 }
 
 /// Teplé světlo značky shora: žlutá pod stavovým řádkem přejde přes jantar a spálenou oranžovou do černé.
+/// Oranžová končí kousek pod hlavičkou Social, níž už je čistá černá.
 /// Barvy jdou přes odstín, ne přes průhlednost, takže přechod nezešedne do olivové.
 private struct SocialBackground: View {
     var body: some View {
@@ -193,11 +194,11 @@ private struct SocialBackground: View {
             LinearGradient(
                 stops: [
                     .init(color: Theme.brand, location: 0),
-                    .init(color: Color(red: 1, green: 0.78, blue: 0.0), location: 0.06),
-                    .init(color: Color(red: 0.82, green: 0.45, blue: 0.0), location: 0.16),
-                    .init(color: Color(red: 0.38, green: 0.17, blue: 0.0), location: 0.27),
-                    .init(color: Color(red: 0.11, green: 0.045, blue: 0.0), location: 0.37),
-                    .init(color: .black, location: 0.47)
+                    .init(color: Color(red: 1, green: 0.78, blue: 0.0), location: 0.05),
+                    .init(color: Color(red: 0.82, green: 0.45, blue: 0.0), location: 0.12),
+                    .init(color: Color(red: 0.38, green: 0.17, blue: 0.0), location: 0.19),
+                    .init(color: Color(red: 0.11, green: 0.045, blue: 0.0), location: 0.25),
+                    .init(color: .black, location: 0.31)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -205,8 +206,8 @@ private struct SocialBackground: View {
             // Měkká záře za názvem, ať hlavička svítí jako ciferník.
             Circle()
                 .fill(Color(red: 1, green: 0.62, blue: 0.0).opacity(0.3))
-                .frame(width: 300, height: 300)
-                .blur(radius: 70)
+                .frame(width: 260, height: 220)
+                .blur(radius: 60)
                 .offset(y: 30)
         }
         .accessibilityHidden(true)
