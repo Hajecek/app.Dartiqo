@@ -430,7 +430,9 @@ struct CareerTournamentView: View {
                         .background(row.player?.isMe == true ? Theme.brand.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     if league || table.label == s.tables.last?.label {
-                        Text(league ? "Body za večer: vítěz 5, finalista 3, semifinalisté 2. Čtyři nejlepší hrají play-off."
+                        Text(league ? (table.rows.count > 8
+                                       ? "Body za večer: vítěz 5, finalista 3, semifinalisté 2. Po 15. večeru končí 9. a 10. místo, po 16. večeru jdou čtyři nejlepší na finálový večer."
+                                       : "Body za večer: vítěz 5, finalista 3, semifinalisté 2. Čtyři nejlepší hrají play-off.")
                                     : "2 body za výhru, pak rozdíl legů. Dva nejlepší postupují do osmifinále.")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.45))
@@ -452,8 +454,15 @@ struct CareerTournamentView: View {
             CareerAvatar(name: row.player?.name ?? "", photo: row.player?.photo, isUser: row.player?.isMe ?? false, size: 26)
             Text(row.player.map { $0.isMe ? "\($0.name) (ty)" : $0.name } ?? "–")
                 .font(.subheadline)
-                .foregroundStyle(.white)
+                .strikethrough(row.eliminated == true)
+                .foregroundStyle(row.eliminated == true ? .white.opacity(0.45) : .white)
                 .lineLimit(1)
+            if row.eliminated == true {
+                Text("vyřazen")
+                    .font(.system(size: 10, weight: .bold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(.red.opacity(0.85))
+            }
             Spacer(minLength: 4)
             Text(verbatim: league ? "\(row.nightsWon ?? 0)" : "\(row.won)")
                 .font(.caption).monospacedDigit().foregroundStyle(.white.opacity(0.5))
@@ -818,7 +827,7 @@ extension CareerTournamentDetail {
             for table in standings.tables {
                 if let row = table.rows.first(where: { $0.player?.isMe == true }), !row.advances {
                     if standings.type == "groups" { return row.position == 3 ? "group_second" : (row.position == 4 ? "group_third" : nil) }
-                    return ["fifth", "sixth", "seventh", "eighth"][safe: row.position - 5]
+                    return ["fifth", "sixth", "seventh", "eighth", "ninth", "tenth"][safe: row.position - 5]
                 }
             }
         }

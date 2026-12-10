@@ -204,7 +204,7 @@ final class CareerStore: ObservableObject {
 extension CareerText {
     /// Pořadí výsledků od nejlepšího (pro prize money).
     static let resultOrder = [
-        "winner", "runner_up", "semi_final", "fifth", "sixth", "seventh", "eighth", "quarter_final",
+        "winner", "runner_up", "semi_final", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "quarter_final",
         "last_16", "group_second", "group_third", "last_24", "last_32", "last_48", "last_64", "last_96", "last_128",
         "last_256", "last_512", "last_1024", "preliminary_last_16", "preliminary_last_32", "preliminary_last_64",
         "preliminary_last_128", "night_winner_bonus",
@@ -223,6 +223,8 @@ extension CareerText {
         case "sixth": "6. místo"
         case "seventh": "7. místo"
         case "eighth": "8. místo"
+        case "ninth": "9. místo"
+        case "tenth": "10. místo"
         case "night_winner_bonus": "Bonus za vyhraný večer"
         default:
             if key.hasPrefix("preliminary_last_") { "Předkolo (\(key.dropFirst(17)))" }

@@ -223,6 +223,8 @@ struct CareerTournamentDetail: Decodable {
         var player: CareerPlayerRef?
         var nightsWon: Int?
         var advances: Bool
+        /// Premier League od 2027: vyřazen po 15. večeru (9. a 10. místo).
+        var eliminated: Bool?
         var id: Int { playerId }
     }
     struct Table: Decodable, Hashable {
