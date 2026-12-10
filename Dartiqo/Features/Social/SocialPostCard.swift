@@ -22,8 +22,8 @@ struct SocialPostCard: View {
     @State private var reporting = false
     @State private var camera = false
     @State private var likeBounce = 0
+    /// Každý dvojklik spustí animaci srdce a pruhu kolem karty.
     @State private var burst = 0
-    @State private var showBurst = false
     @State private var holding = false
     @State private var picking = false
 
@@ -44,12 +44,17 @@ struct SocialPostCard: View {
                     .textSelection(.enabled)
             }
             content
-                .overlay { heartBurst }
-                .onTapGesture(count: 2) { doubleTapLike() }
             actions
         }
         .padding(16)
         .background(cardBackground)
+        // Dvojklik kamkoli na kartu dá klasický lajk.
+        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .onTapGesture(count: 2) { doubleTapLike() }
+        // S omezeným pohybem jen srdce, bez pruhu kolem karty.
+        .overlay { if !reduceMotion { likeRing } }
+        .overlay { heartBurst }
+        .sensoryFeedback(.impact(weight: .medium), trigger: burst)
         .overlay(alignment: .bottomLeading) {
             if picking {
                 ZStack(alignment: .bottomLeading) {
@@ -154,10 +159,10 @@ struct SocialPostCard: View {
         case .text:
             EmptyView()
         case .photo:
-            SocialPhotoView(postID: post.id, size: post.photo)
+            SocialPhotoView(postID: post.id, size: post.photo) { doubleTapLike() }
         case .moment:
             if let moment = post.moment {
-                SocialMomentView(postID: post.id, moment: moment)
+                SocialMomentView(postID: post.id, moment: moment) { doubleTapLike() }
             }
         case .match:
             if let match = post.match {
@@ -166,27 +171,95 @@ struct SocialPostCard: View {
         }
     }
 
+    /// Srdce uprostřed karty: vyskočí, chvíli drží a rozplyne se (zvětší, rozmaže, zmizí).
     private var heartBurst: some View {
         Image(systemName: "heart.fill")
-            .font(.system(size: 96, weight: .bold))
-            .foregroundStyle(Theme.brand)
-            .shadow(color: .black.opacity(0.4), radius: 16)
-            .scaleEffect(showBurst ? 1 : 0.3)
-            .opacity(showBurst ? 1 : 0)
+            .font(.system(size: 110, weight: .bold))
+            .foregroundStyle(
+                LinearGradient(colors: [Color(red: 1, green: 0.93, blue: 0.45), Theme.brand, Color(red: 1, green: 0.62, blue: 0.1)], startPoint: .top, endPoint: .bottom)
+            )
+            .shadow(color: Theme.brand.opacity(0.6), radius: 24)
+            .keyframeAnimator(initialValue: HeartBurst(), trigger: burst) { view, value in
+                view
+                    .scaleEffect(value.scale)
+                    .rotationEffect(.degrees(value.tilt))
+                    .blur(radius: value.blur)
+                    .opacity(value.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    CubicKeyframe(0.3, duration: 0.01)
+                    SpringKeyframe(1.15, duration: 0.28, spring: .bouncy)
+                    SpringKeyframe(1.0, duration: 0.18)
+                    LinearKeyframe(1.0, duration: 0.22)
+                    CubicKeyframe(1.7, duration: 0.45)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(1, duration: 0.1)
+                    LinearKeyframe(1, duration: 0.6)
+                    CubicKeyframe(0, duration: 0.45)
+                }
+                KeyframeTrack(\.blur) {
+                    LinearKeyframe(0, duration: 0.7)
+                    CubicKeyframe(16, duration: 0.45)
+                }
+                KeyframeTrack(\.tilt) {
+                    CubicKeyframe(-14, duration: 0.01)
+                    SpringKeyframe(0, duration: 0.4, spring: .bouncy)
+                }
+            }
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// Světelný pruh, který jednou oběhne okraj karty.
+    private var likeRing: some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        // Blok animace běží mimo hlavní vlákno, barvu si vezme předem.
+        let brand = Theme.brand
+        return Color.clear
+            .keyframeAnimator(initialValue: RingSweep(), trigger: burst) { _, value in
+                ZStack {
+                    shape
+                        .trim(from: max(0, value.head - 0.28), to: min(1, value.head))
+                        .stroke(brand, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .blur(radius: 6)
+                    shape
+                        .trim(from: max(0, value.head - 0.22), to: min(1, value.head))
+                        .stroke(
+                            LinearGradient(colors: [.white, brand], startPoint: .top, endPoint: .bottom),
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                        )
+                    // Na konci karta krátce zasvítí celým okrajem.
+                    shape
+                        .strokeBorder(brand.opacity(value.glow), lineWidth: 1.5)
+                        .shadow(color: brand.opacity(value.glow * 0.8), radius: 14)
+                }
+                .opacity(value.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.head) {
+                    LinearKeyframe(0, duration: 0.01)
+                    CubicKeyframe(1.28, duration: 0.85)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(1, duration: 0.01)
+                    LinearKeyframe(1, duration: 0.95)
+                    CubicKeyframe(0, duration: 0.3)
+                }
+                KeyframeTrack(\.glow) {
+                    LinearKeyframe(0, duration: 0.6)
+                    CubicKeyframe(0.9, duration: 0.25)
+                    CubicKeyframe(0, duration: 0.4)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private func doubleTapLike() {
-        guard post.kind != .text else { return }
         picking = false
         if !post.liked { onLike(nil) }
         likeBounce += 1
-        guard !reduceMotion else { return }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) { showBurst = true }
-        Task {
-            try? await Task.sleep(for: .milliseconds(650))
-            withAnimation(.easeIn(duration: 0.2)) { showBurst = false }
-        }
+        burst += 1
     }
 
     // MARK: Reakce
@@ -379,6 +452,21 @@ struct SocialPostCard: View {
     }
 }
 
+/// Hodnoty animace srdce po dvojkliku. V klidu je neviditelné.
+struct HeartBurst {
+    var scale: CGFloat = 0.3
+    var opacity: Double = 0
+    var blur: CGFloat = 0
+    var tilt: Double = 0
+}
+
+/// Hodnoty pruhu kolem karty. `head` je čelo pruhu po obvodu (0…1+).
+struct RingSweep {
+    var head: CGFloat = 0
+    var opacity: Double = 0
+    var glow: Double = 0
+}
+
 /// Emoji v nabídce se při stisku zvětší.
 struct SocialEmojiStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -471,6 +559,8 @@ struct SocialAvatar: View {
 struct SocialPhotoView: View {
     var postID: String
     var size: SocialPhotoSize?
+    /// Dvojklik předá kartě (lajk). Jedno klepnutí otevře fotku na celou obrazovku.
+    var onDoubleTap: (() -> Void)? = nil
     @State private var data: Data?
     @State private var zoomed = false
 
@@ -490,6 +580,7 @@ struct SocialPhotoView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
+            .onTapGesture(count: 2) { onDoubleTap?() }
             .onTapGesture { if data != nil { zoomed = true } }
             .task(id: postID) {
                 data = SocialMediaCache.shared.cachedImage(postID, "photo")
@@ -533,14 +624,14 @@ private struct SocialPhotoViewer: View {
 struct SocialMomentView: View {
     var postID: String
     var moment: SocialMoment
+    /// Dvojklik předá kartě (lajk). Jedno klepnutí přehraje video.
+    var onDoubleTap: (() -> Void)? = nil
     @State private var thumbnail: Data?
     @State private var playing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button {
-                if moment.hasVideo { playing = true }
-            } label: {
+            Group {
                 Color.white.opacity(0.05)
                     .aspectRatio(16 / 10, contentMode: .fit)
                     .overlay {
@@ -576,8 +667,13 @@ struct SocialMomentView: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { onDoubleTap?() }
+            .onTapGesture { if moment.hasVideo { playing = true } }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Přehrát Moment \(moment.kind.title)")
+            .accessibilityAction { if moment.hasVideo { playing = true } }
 
             HStack(spacing: 8) {
                 SocialStatPill(value: "\(moment.credited)", label: "bodů")
