@@ -833,6 +833,8 @@ struct SocialFollowListView: View {
     @State private var loaded = false
     @State private var isPrivate = false
     @State private var busy: Set<String> = []
+    /// Táhne se nebo obnovuje: nadpis se mezitím schová.
+    @State private var refreshing = false
     @Namespace private var slider
 
     var body: some View {
@@ -860,12 +862,24 @@ struct SocialFollowListView: View {
             .animation(.snappy, value: users.map(\.id))
         }
         .scrollIndicators(.hidden)
+        .scrollEdgeEffectHidden(true, for: .top)
+        // Obnova s kapkou z ostrůvku jako na feedu; nadpis mezitím zmizí a vrátí se.
+        .islandRefresh(active: $refreshing, fill: false) { await load() }
         .background { SocialBackground().ignoresSafeArea() }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(name)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .fixedSize()
+                    .modifier(SocialRefreshFade(active: refreshing))
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task(id: followers) { await load() }
-        .refreshable { await load() }
     }
 
     private var picker: some View {

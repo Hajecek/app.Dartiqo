@@ -8,7 +8,7 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .feed: "Novinky"
+        case .feed: "Social"
         case .discover: "Hráči"
         case .compose: "Přidat"
         case .messages: "Zprávy"
@@ -50,7 +50,8 @@ struct SocialRootView: View {
                 if item == .compose { compose() } else { tab = item }
             }
         )) {
-            Tab(SocialTab.feed.title, systemImage: SocialTab.feed.icon, value: SocialTab.feed) { stack(.feed) }
+            // Ikona Social: široké protáhlé O jako v nápisu nahoře.
+            Tab(SocialTab.feed.title, image: "SocialWideO", value: SocialTab.feed) { stack(.feed) }
             Tab(SocialTab.discover.title, systemImage: SocialTab.discover.icon, value: SocialTab.discover) { stack(.discover) }
             Tab(SocialTab.compose.title, systemImage: SocialTab.compose.icon, value: SocialTab.compose) { Color.black }
             Tab(SocialTab.messages.title, systemImage: SocialTab.messages.icon, value: SocialTab.messages) { stack(.messages) }
@@ -65,7 +66,7 @@ struct SocialRootView: View {
         NavigationStack { SocialHomeView(tab: item, request: $request) }
     }
 
-    /// Přepne na Novinky a řekne feedu, ať otevře composer.
+    /// Přepne na Social a řekne feedu, ať otevře composer.
     private func compose() {
         tab = .feed
         request = SocialComposeRequest(start: nil)
@@ -277,6 +278,8 @@ struct SocialHomeView: View {
                     }
                 }
                 .fixedSize()
+                // Při obnově zmizí a vrátí se, stejně jako nápis na feedu.
+                .modifier(SocialRefreshFade(active: refreshingTitle))
             }
             .sharedBackgroundVisibility(.hidden)
             if !isPushed && account.user != nil {
@@ -797,9 +800,7 @@ struct SocialHomeView: View {
             .foregroundStyle(.white)
         }
         .fixedSize()
-        .opacity(refreshingTitle ? 0 : 1)
-        .scaleEffect(refreshingTitle ? 0.85 : 1)
-        .blur(radius: refreshingTitle ? 6 : 0)
+        .modifier(SocialRefreshFade(active: refreshingTitle))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Dartiqo Social")
         .accessibilityAddTraits(.isHeader)
@@ -909,5 +910,17 @@ private struct SocialTileAppear: ViewModifier {
                     shown = true
                 }
             }
+    }
+}
+
+/// Nadpis v horní liště se při obnově potažením schová (zmenší a rozostří) a pak vrátí.
+struct SocialRefreshFade: ViewModifier {
+    var active: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(active ? 0 : 1)
+            .scaleEffect(active ? 0.85 : 1)
+            .blur(radius: active ? 6 : 0)
     }
 }
