@@ -61,6 +61,7 @@ struct SocialHomeView: View {
     @State private var composing = false
     @State private var commentsFor: SocialPost?
     @State private var reportThanks = false
+    @Namespace private var scopeSlider
 
     init(tab: SocialTab) {
         self.tab = tab
@@ -185,8 +186,9 @@ struct SocialHomeView: View {
             if account.user == nil {
                 notice(icon: "person.crop.circle.badge.exclamationmark", title: "Přihlas se", text: "Příspěvky Dartiqo Social jsou svázané s účtem Dartiqo. Přihlásit se můžeš v profilu.")
             } else {
-                composePrompt
+                // Filtr sedí hned pod hlavičkou, příspěvek se přidává až pod ním.
                 if tab == .feed { scopePicker }
+                composePrompt
                 if feed.isPrivate {
                     notice(icon: "lock.fill", title: "Soukromý profil", text: "Příspěvky uvidíš, až budete kamarádi.")
                 } else if !feed.loaded {
@@ -265,32 +267,48 @@ struct SocialHomeView: View {
         .accessibilityLabel("Nový příspěvek")
     }
 
-    /// Všichni hráči, nebo jen kamarádi.
+    /// Všichni hráči, nebo jen kamarádi: ovladač přes celou šířku, žlutý jezdec přejede na vybranou stranu.
     private var scopePicker: some View {
-        HStack(spacing: 4) {
-            scopeButton("Všichni", .everyone)
-            scopeButton("Přátelé", .friends)
+        HStack(spacing: 0) {
+            scopeButton("Všichni", icon: "globe.europe.africa.fill", .everyone)
+            scopeButton("Přátelé", icon: "person.2.fill", .friends)
         }
         .padding(4)
-        .background(.white.opacity(0.07), in: Capsule())
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: .capsule)
+        .overlay(Capsule().strokeBorder(.white.opacity(0.08)))
+        .sensoryFeedback(.selection, trigger: feed.source)
     }
 
-    private func scopeButton(_ title: String, _ source: SocialFeedModel.Source) -> some View {
+    private func scopeButton(_ title: String, icon: String, _ source: SocialFeedModel.Source) -> some View {
         let selected = feed.source == source
         return Button {
-            Task { await feed.switchSource(source) }
+            guard !selected else { return }
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                feed.source = source
+            }
+            Task { await feed.switchSource(source, force: true) }
         } label: {
-            Text(title)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(selected ? .black : .white.opacity(0.7))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(selected ? Theme.brand : .clear, in: Capsule())
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .bold))
+                Text(title)
+                    .font(.system(size: 15, weight: .bold))
+            }
+            .foregroundStyle(selected ? .black : .white.opacity(0.65))
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(Theme.brand)
+                        .shadow(color: Theme.brand.opacity(0.35), radius: 10, y: 2)
+                        .matchedGeometryEffect(id: "scope", in: scopeSlider)
+                }
+            }
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .animation(.snappy, value: selected)
     }
 
     private func notice(icon: String, title: String, text: String) -> some View {

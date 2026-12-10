@@ -28,8 +28,9 @@ final class SocialFeedModel {
 
     var canLoadMore: Bool { nextCursor != nil && !loadingMore }
 
-    func switchSource(_ source: Source) async {
-        guard source != self.source else { return }
+    /// `force` načte znovu i když už je zdroj nastavený (přepínač ho mění hned kvůli animaci).
+    func switchSource(_ source: Source, force: Bool = false) async {
+        guard force || source != self.source else { return }
         self.source = source
         posts = []
         loaded = false
