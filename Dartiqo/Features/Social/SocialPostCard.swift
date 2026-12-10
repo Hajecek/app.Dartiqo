@@ -20,6 +20,8 @@ struct SocialPostCard: View {
     var onReport: (SocialReportReason) -> Void
     /// Změna publika a komentářů u vlastního příspěvku.
     var onPrivacy: (SocialAudience, SocialCommentPolicy) -> Void = { _, _ in }
+    /// Klepnutí na fotku nebo jméno autora otevře jeho profil.
+    var onAuthor: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmDelete = false
@@ -142,14 +144,21 @@ struct SocialPostCard: View {
 
     private var header: some View {
         HStack(spacing: 11) {
-            SocialAvatar(author: post.author, size: 44)
-                .overlay(Circle().strokeBorder(post.mine ? Theme.brand.opacity(0.7) : .clear, lineWidth: 2).padding(-3))
+            Button(action: onAuthor) {
+                SocialAvatar(author: post.author, size: 44)
+                    .overlay(Circle().strokeBorder(post.mine ? Theme.brand.opacity(0.7) : .clear, lineWidth: 2).padding(-3))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profil \(post.author.displayName)")
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(post.author.displayName)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                    Button(action: onAuthor) {
+                        Text(post.author.displayName)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
                 }
                 // Čas běží sám: „teď“ se po minutě změní na „před 1 min“.
                 HStack(spacing: 5) {

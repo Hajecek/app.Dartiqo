@@ -9,6 +9,8 @@ final class SocialFeedModel {
         case everyone
         case friends
         case author(String)
+        /// Co hráč sdílel (záložka Reposty na profilu).
+        case reposts(String)
         /// Moje uložené příspěvky.
         case bookmarks
     }
@@ -326,6 +328,7 @@ final class SocialFeedModel {
         case .everyone: try await api.feed(friendsOnly: false, before: before)
         case .friends: try await api.feed(friendsOnly: true, before: before)
         case .author(let publicId): try await api.posts(of: publicId, before: before)
+        case .reposts(let publicId): try await api.posts(of: publicId, before: before, reposts: true)
         case .bookmarks: try await api.bookmarks(before: before)
         }
     }

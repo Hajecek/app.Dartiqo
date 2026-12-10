@@ -319,6 +319,39 @@ struct SocialReactionEntry: Codable, Equatable, Identifiable {
     var id: String { author.publicId }
 }
 
+/// Hlavička profilu: počty, bio a vztah diváka k hráči.
+struct SocialProfile: Decodable, Equatable {
+    var author: SocialAuthor
+    var bio: String
+    var mine: Bool
+    /// Divák profil nevidí (soukromý a nejsou kamarádi).
+    var `private`: Bool
+    var privateProfile: Bool
+    var friend: Bool
+    var isFollowing: Bool
+    var followsMe: Bool
+    var posts: Int
+    var likes: Int
+    var followers: Int
+    var following: Int
+}
+
+/// Řádek v seznamu sledujících / sledovaných.
+struct SocialFollowUser: Decodable, Identifiable, Equatable {
+    var author: SocialAuthor
+    var mine: Bool
+    var following: Bool
+    var id: String { author.publicId }
+}
+
+/// Komentář hráče i s příspěvkem, ke kterému patří (záložka Odpovědi).
+struct SocialReply: Decodable, Identifiable, Equatable {
+    var cursor: Int
+    var comment: SocialComment
+    var post: SocialPost
+    var id: String { comment.id }
+}
+
 struct SocialComment: Codable, Identifiable, Equatable {
     var id: String
     var body: String
@@ -412,9 +445,44 @@ struct SocialAPI {
         return try await request(FeedPage.self, "api/v1/social/feed", method: "GET", query: query)
     }
 
-    func posts(of publicId: String, before: Int?) async throws -> FeedPage {
-        let query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+    /// Příspěvky hráče, nebo s `reposts` to, co sdílel.
+    func posts(of publicId: String, before: Int?, reposts: Bool = false) async throws -> FeedPage {
+        var query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+        if reposts { query.append(URLQueryItem(name: "tab", value: "reposts")) }
         return try await request(FeedPage.self, "api/v1/social/users/\(publicId)/posts", method: "GET", query: query)
+    }
+
+    // MARK: Profil a sledování
+
+    private struct ProfileResponse: Decodable { var profile: SocialProfile }
+
+    func profile(of publicId: String) async throws -> SocialProfile {
+        try await request(ProfileResponse.self, "api/v1/social/users/\(publicId)/profile", method: "GET").profile
+    }
+
+    struct FollowResult: Decodable { var isFollowing: Bool; var followers: Int }
+
+    func setFollow(_ publicId: String, on: Bool) async throws -> FollowResult {
+        try await request(FollowResult.self, "api/v1/social/users/\(publicId)/\(on ? "follow" : "unfollow")", body: [:])
+    }
+
+    struct FollowPage: Decodable { var users: [SocialFollowUser]; var `private`: Bool }
+
+    func followList(of publicId: String, followers: Bool) async throws -> FollowPage {
+        try await request(FollowPage.self, "api/v1/social/users/\(publicId)/\(followers ? "followers" : "following")", method: "GET")
+    }
+
+    struct RepliesPage: Decodable { var replies: [SocialReply]; var nextCursor: Int?; var `private`: Bool }
+
+    func replies(of publicId: String, before: Int?) async throws -> RepliesPage {
+        let query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+        return try await request(RepliesPage.self, "api/v1/social/users/\(publicId)/replies", method: "GET", query: query)
+    }
+
+    private struct BioResult: Decodable { var bio: String }
+
+    func saveBio(_ bio: String) async throws -> String {
+        try await request(BioResult.self, "api/v1/social/profile", body: ["bio": bio]).bio
     }
 
     /// Vytvoří příspěvek. Fotka jde jako multipart, ostatní jako JSON.
@@ -515,6 +583,9 @@ struct SocialAPI {
         case .bookmarks: query.append(URLQueryItem(name: "scope", value: "bookmarks"))
         case .author(let publicId):
             query.append(URLQueryItem(name: "scope", value: "author"))
+            query.append(URLQueryItem(name: "author", value: publicId))
+        case .reposts(let publicId):
+            query.append(URLQueryItem(name: "scope", value: "reposts"))
             query.append(URLQueryItem(name: "author", value: publicId))
         }
         if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
