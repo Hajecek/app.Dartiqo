@@ -201,6 +201,16 @@ struct SocialHomeView: View {
                 header
             }
             .sharedBackgroundVisibility(.hidden)
+            if tab == .profile && account.user != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        SocialPrivacySettingsView()
+                    } label: {
+                        Label("Soukromí", systemImage: "lock.shield")
+                    }
+                    .tint(.white)
+                }
+            }
             if showsPosts && account.user != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Nový příspěvek", systemImage: "plus") { composing = Composing(start: nil) }
@@ -292,7 +302,8 @@ struct SocialHomeView: View {
                             onComments: { commentsFor = post },
                             onReactions: { reactionsFor = post },
                             onDelete: { Task { await feed.delete(post) } },
-                            onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } }
+                            onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } },
+                            onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } }
                         )
                         .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                         .onAppear {
@@ -491,7 +502,7 @@ struct SocialHomeView: View {
 /// Teplé světlo značky shora: žlutá pod stavovým řádkem přejde přes jantar a spálenou oranžovou do černé.
 /// Oranžová končí kousek pod hlavičkou Social, níž už je čistá černá.
 /// Barvy jdou přes odstín, ne přes průhlednost, takže přechod nezešedne do olivové.
-private struct SocialBackground: View {
+struct SocialBackground: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black

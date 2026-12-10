@@ -39,7 +39,20 @@ struct SocialCommentsView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) { composer }
+            .safeAreaInset(edge: .bottom) {
+                if post.canComment == false {
+                    Label((post.commentPolicy ?? .off).blockedHint, systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .glassEffect(.regular, in: Capsule())
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                } else {
+                    composer
+                }
+            }
             .background(Color.black.ignoresSafeArea())
             .navigationTitle("Komentáře")
             .navigationBarTitleDisplayMode(.inline)

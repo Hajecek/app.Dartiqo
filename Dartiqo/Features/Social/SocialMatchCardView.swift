@@ -36,7 +36,9 @@ struct SocialMatchCardView: View {
         guard !reduceMotion else { shown = true; return }
         withAnimation(.spring(response: 0.9, dampingFraction: 0.9).delay(0.15)) { shown = true }
         withAnimation(.easeInOut(duration: 1.1).delay(0.3)) { sweep = true }
-        withAnimation(.easeInOut(duration: 5).repeatForever(autoreverses: true)) { drift = true }
+        // Bez withAnimation: nekonečná animace v onAppear by rozhýbala i rozložení řádků.
+        // Přelévání záře má vlastní .animation přímo u kruhů.
+        drift = true
     }
 
     // MARK: Pozadí
@@ -50,11 +52,13 @@ struct SocialMatchCardView: View {
                 .frame(width: 220, height: 160)
                 .blur(radius: 60)
                 .offset(x: drift ? 90 : -90, y: -50)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 5).repeatForever(autoreverses: true), value: drift)
             Circle()
                 .fill(Color(red: 1, green: 0.62, blue: 0).opacity(0.12))
                 .frame(width: 160, height: 120)
                 .blur(radius: 50)
                 .offset(x: drift ? -70 : 80, y: 60)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 5).repeatForever(autoreverses: true), value: drift)
             // Jednou přejede světelný pruh.
             GeometryReader { geo in
                 LinearGradient(colors: [.clear, .white.opacity(0.10), .clear], startPoint: .leading, endPoint: .trailing)

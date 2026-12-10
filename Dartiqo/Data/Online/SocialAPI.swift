@@ -217,8 +217,88 @@ struct SocialPost: Codable, Identifiable, Equatable {
     var match: SocialMatchCard?
     var photo: SocialPhotoSize?
     var poll: SocialPoll?
+    /// Pro koho příspěvek je. Starší server klíč neposílá (= všichni).
+    var audience: SocialAudience?
+    var commentPolicy: SocialCommentPolicy?
+    var canComment: Bool?
+    var canRepost: Bool?
 
     var date: Date { SocialDate.parse(createdAt) }
+}
+
+/// Pro koho je příspěvek.
+enum SocialAudience: String, Codable, CaseIterable, Identifiable, Hashable {
+    case everyone, friends, me
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .everyone: "Všichni hráči"
+        case .friends: "Kamarádi"
+        case .me: "Jen já"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .everyone: "Uvidí ho každý v Dartiqo. Jde sdílet dál."
+        case .friends: "Jen tví kamarádi. Dál sdílet nejde."
+        case .me: "Soukromá poznámka, uvidíš ho jen ty."
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .everyone: "globe.europe.africa.fill"
+        case .friends: "person.2.fill"
+        case .me: "lock.fill"
+        }
+    }
+}
+
+/// Kdo smí komentovat. Autor může vždy.
+enum SocialCommentPolicy: String, Codable, CaseIterable, Identifiable, Hashable {
+    case everyone, friends, off
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .everyone: "Všichni"
+        case .friends: "Kamarádi"
+        case .off: "Nikdo"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .everyone: "bubble.left.and.bubble.right.fill"
+        case .friends: "person.2.fill"
+        case .off: "bubble.left.and.exclamationmark.bubble.right.fill"
+        }
+    }
+
+    /// Co uvidí ten, kdo komentovat nesmí.
+    var blockedHint: String {
+        switch self {
+        case .everyone: ""
+        case .friends: "Komentovat můžou jen kamarádi autora."
+        case .off: "Autor komentáře vypnul."
+        }
+    }
+}
+
+/// Moje nastavení soukromí na Social.
+struct SocialPrivacySettings: Codable, Equatable {
+    var audience: SocialAudience
+    var comments: SocialCommentPolicy
+    /// Smí ostatní moje příspěvky sdílet dál.
+    var reposts: Bool
+    /// Soukromý profil (z hlavního účtu, mění se přes /me).
+    var privateProfile: Bool?
+
+    static let standard = SocialPrivacySettings(audience: .everyone, comments: .everyone, reposts: true, privateProfile: false)
 }
 
 /// Selfie reakce v náhledu příspěvku. `photoKey` se mění s každou novou fotkou.
@@ -273,6 +353,8 @@ struct SocialDraft {
     var momentID: UUID?
     var match: SocialMatchCard?
     var poll: SocialPollDraft?
+    var audience: SocialAudience = .everyone
+    var comments: SocialCommentPolicy = .everyone
     /// JPEG fotky (u druhu photo).
     var photo: Data?
 }
@@ -337,7 +419,10 @@ struct SocialAPI {
 
     /// Vytvoří příspěvek. Fotka jde jako multipart, ostatní jako JSON.
     func create(id: UUID, draft: SocialDraft) async throws -> SocialPost {
-        var fields: [String: Any] = ["kind": draft.kind.rawValue, "body": draft.body]
+        var fields: [String: Any] = [
+            "kind": draft.kind.rawValue, "body": draft.body,
+            "audience": draft.audience.rawValue, "comments": draft.comments.rawValue
+        ]
         if let momentID = draft.momentID { fields["momentId"] = momentID.uuidString.lowercased() }
         if let match = draft.match, let data = try? JSONEncoder().encode(match), let object = try? JSONSerialization.jsonObject(with: data) {
             fields["match"] = object
@@ -357,6 +442,23 @@ struct SocialAPI {
             return try await multipart(PostResponse.self, path, fields: fields.compactMapValues { $0 as? String }, file: ("photo", "photo.jpg", "image/jpeg", photo)).post
         }
         return try await request(PostResponse.self, path, body: fields).post
+    }
+
+    /// Změní publikum a komentáře u vlastního příspěvku.
+    func setPrivacy(_ postID: String, audience: SocialAudience, comments: SocialCommentPolicy) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)/privacy", body: ["audience": audience.rawValue, "comments": comments.rawValue]).post
+    }
+
+    private struct SettingsResponse: Decodable { var settings: SocialPrivacySettings }
+
+    func privacySettings() async throws -> SocialPrivacySettings {
+        try await request(SettingsResponse.self, "api/v1/social/settings", method: "GET").settings
+    }
+
+    func savePrivacySettings(_ settings: SocialPrivacySettings) async throws -> SocialPrivacySettings {
+        try await request(SettingsResponse.self, "api/v1/social/settings", body: [
+            "audience": settings.audience.rawValue, "comments": settings.comments.rawValue, "reposts": settings.reposts
+        ]).settings
     }
 
     func delete(_ postID: String) async throws {

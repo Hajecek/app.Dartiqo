@@ -65,6 +65,12 @@ struct SocialComposerView: View {
     /// Výběr fotky otevřený bez klepnutí do doku (když composer začíná fotkou).
     @State private var photoPicking = false
     @State private var started = false
+    /// Pro koho příspěvek je a kdo smí komentovat. Výchozí hodnoty přijdou z nastavení soukromí.
+    @State private var audience: SocialAudience = .everyone
+    @State private var comments: SocialCommentPolicy = .everyone
+    @State private var choosingAudience = false
+    /// Hráč publikum změnil ručně, načtené výchozí ho už nepřepíše.
+    @State private var audienceTouched = false
 
     private static let limit = 2000
 
@@ -126,6 +132,15 @@ struct SocialComposerView: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { dock }
         .background { backdrop }
+        .sheet(isPresented: $choosingAudience) {
+            SocialAudienceSheet(audience: audience, comments: comments, offersDefault: true) { newAudience, newComments, remember in
+                audienceTouched = true
+                audience = newAudience
+                comments = newComments
+                if remember { Task { await rememberAudience() } }
+            }
+        }
+        .task { await loadDefaultAudience() }
         .navigationTitle("Nový příspěvek")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -228,13 +243,10 @@ struct SocialComposerView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
             }
-            Label("Všichni hráči", systemImage: "globe.europe.africa.fill")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.brand)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Theme.brand.opacity(0.14), in: Capsule())
-                .fixedSize()
+            SocialAudiencePill(audience: audience, comments: comments) {
+                focus = nil
+                choosingAudience = true
+            }
             Spacer(minLength: 0)
         }
         .frame(minHeight: 22)
@@ -636,7 +648,7 @@ struct SocialComposerView: View {
         sending = true
         failure = nil
         defer { sending = false }
-        var draft = SocialDraft(kind: attachment?.kind ?? .text, body: trimmed)
+        var draft = SocialDraft(kind: attachment?.kind ?? .text, body: trimmed, audience: audience, comments: comments)
         do {
             switch attachment {
             case nil:
@@ -660,6 +672,22 @@ struct SocialComposerView: View {
         } catch {
             failure = error.localizedDescription
         }
+    }
+
+    /// Výchozí publikum a komentáře z nastavení soukromí.
+    private func loadDefaultAudience() async {
+        guard let api = SocialAPI(), let settings = try? await api.privacySettings(), !audienceTouched else { return }
+        audience = settings.audience
+        comments = settings.audience == .me ? .off : settings.comments
+    }
+
+    /// „Použít i pro další příspěvky“: uloží výběr jako výchozí.
+    private func rememberAudience() async {
+        guard let api = SocialAPI() else { return }
+        var settings = (try? await api.privacySettings()) ?? .standard
+        settings.audience = audience
+        settings.comments = comments
+        _ = try? await api.savePrivacySettings(settings)
     }
 
     /// Server sdílí jen Moment, který má u sebe. Když tam ještě není, pošle se teď.

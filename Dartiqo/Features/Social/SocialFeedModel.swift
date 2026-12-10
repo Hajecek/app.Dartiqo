@@ -156,6 +156,19 @@ final class SocialFeedModel {
         }
     }
 
+    /// Publikum a komentáře vlastního příspěvku: změna je vidět hned, server vrátí přesný stav.
+    func setPrivacy(_ post: SocialPost, audience: SocialAudience, comments: SocialCommentPolicy) async {
+        guard let api = SocialAPI(), let backup = posts.first(where: { $0.id == post.id }) else { return }
+        update(post.id) { $0.audience = audience; $0.commentPolicy = comments }
+        do {
+            let fresh = try await api.setPrivacy(post.id, audience: audience, comments: comments)
+            update(post.id) { $0 = fresh }
+        } catch {
+            update(post.id) { $0 = backup }
+            self.error = error.localizedDescription
+        }
+    }
+
     /// Hlas v anketě: ukáže se hned, server pak vrátí přesné počty.
     func vote(_ post: SocialPost, options: [Int]) async {
         begin(post.id)

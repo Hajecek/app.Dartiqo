@@ -18,6 +18,8 @@ struct SocialPostCard: View {
     var onReactions: () -> Void
     var onDelete: () -> Void
     var onReport: (SocialReportReason) -> Void
+    /// Změna publika a komentářů u vlastního příspěvku.
+    var onPrivacy: (SocialAudience, SocialCommentPolicy) -> Void = { _, _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmDelete = false
@@ -25,6 +27,7 @@ struct SocialPostCard: View {
     @State private var pollChanging = false
     @State private var pollVoters = false
     @State private var reporting = false
+    @State private var editingPrivacy = false
     @State private var camera = false
     @State private var likeBounce = 0
     /// Každý dvojklik spustí animaci srdce a pruhu kolem karty.
@@ -97,6 +100,11 @@ struct SocialPostCard: View {
                 Button(reason.title) { onReport(reason) }
             }
         }
+        .sheet(isPresented: $editingPrivacy) {
+            SocialAudienceSheet(audience: post.audience ?? .everyone, comments: post.commentPolicy ?? .everyone, title: "Soukromí příspěvku", confirm: "Uložit") { audience, comments, _ in
+                onPrivacy(audience, comments)
+            }
+        }
         .fullScreenCover(isPresented: $camera) {
             SocialReactionCamera { data in onReact(data) }
                 .presentationBackground(.clear)
@@ -144,12 +152,22 @@ struct SocialPostCard: View {
                         .lineLimit(1)
                 }
                 // Čas běží sám: „teď“ se po minutě změní na „před 1 min“.
-                TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
-                    Text("@\(post.author.username) · \(SocialDate.relative(post.date, now: context.date))")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.45))
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
+                HStack(spacing: 5) {
+                    TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
+                        Text("@\(post.author.username) · \(SocialDate.relative(post.date, now: context.date))")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.45))
+                            .lineLimit(1)
+                            .contentTransition(.numericText())
+                    }
+                    // Příspěvek jen pro kamarády nebo jen pro mě má u času ikonku.
+                    if let audience = post.audience, audience != .everyone {
+                        Image(systemName: audience.icon)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .contentTransition(.symbolEffect(.replace))
+                            .accessibilityLabel(audience == .friends ? "Jen pro kamarády" : "Jen pro mě")
+                    }
                 }
             }
             Spacer(minLength: 8)
@@ -161,6 +179,7 @@ struct SocialPostCard: View {
                     Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
                 }
                 if post.mine {
+                    Button("Kdo uvidí a komentuje", systemImage: "lock.shield") { editingPrivacy = true }
                     Button("Smazat příspěvek", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 } else {
                     Button("Nahlásit", systemImage: "flag") { reporting = true }
@@ -324,11 +343,11 @@ struct SocialPostCard: View {
         HStack(spacing: 4) {
             likeButton
             iconButton("bubble.right", count: post.comments, active: false, label: "Komentáře", action: onComments)
-            if post.mine {
-                // Vlastní příspěvek sdílet nejde, ukáže se jen počet.
+            if post.mine || (post.canRepost == false && post.reposted != true) {
+                // Vlastní příspěvek ani příspěvek pro kamarády sdílet nejde, ukáže se jen počet.
                 iconLabel("arrow.2.squarepath", count: post.reposts ?? 0, active: false)
-                    .opacity(0.45)
-                    .accessibilityLabel("Sdílení, \(post.reposts ?? 0)")
+                    .opacity(post.mine ? 0.45 : 0.25)
+                    .accessibilityLabel(post.mine ? "Sdílení, \(post.reposts ?? 0)" : "Sdílet nejde")
             } else {
                 iconButton("arrow.2.squarepath", count: post.reposts ?? 0, active: post.reposted == true, label: post.reposted == true ? "Zrušit sdílení" : "Sdílet", action: onRepost)
             }

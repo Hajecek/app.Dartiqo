@@ -326,9 +326,11 @@ struct DartiqoAPI {
         last: String? = nil,
         username: String? = nil,
         email: String? = nil,
-        photo: ProfilePhotoUpdate = .unchanged
+        photo: ProfilePhotoUpdate = .unchanged,
+        privateProfile: Bool? = nil
     ) async throws -> AccountUser {
         var body: [String: Any] = [:]
+        if let privateProfile { body["visibility"] = privateProfile ? "private" : "public" }
         if let first { body["first"] = first }
         if let last { body["last"] = last }
         if let username { body["username"] = username }

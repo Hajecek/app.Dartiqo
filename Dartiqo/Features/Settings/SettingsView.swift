@@ -93,6 +93,12 @@ struct SettingsView: View {
                     }
                 }
                 SettingsFootnote(store.authError ?? "Po zvolené době na pozadí se objeví zámek. Odemkne ho Face ID, Touch ID nebo kód zařízení.")
+                if account.user != nil {
+                    SettingsGroup {
+                        SettingsLink(symbol: "lock.shield.fill", title: "Soukromí na Social", value: nil, isLast: true) { SocialPrivacySettingsView() }
+                    }
+                    SettingsFootnote("Kdo uvidí tvé příspěvky, kdo je smí komentovat a sdílet, soukromý profil.")
+                }
 
                 SettingsHeader("Data a nápověda")
                 SettingsGroup {
