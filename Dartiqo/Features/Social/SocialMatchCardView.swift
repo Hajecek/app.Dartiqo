@@ -1,31 +1,24 @@
 import SwiftUI
 
 /// Sdílený zápas jako malý animovaný banner ve stylu appky: tmavá karta se žlutou
-/// září, která se pomalu přelévá, skóre se po zobrazení napočítá, pod ním tečky
-/// legů a jeden řádek základních statistik.
+/// září, která se pomalu přelévá, a pod hlavičkou tabulka skóre jako v přenosu:
+/// řádek na hráče (vítěz nahoře), průměr, nejvyšší nához, nejvyšší zavření a skóre.
 struct SocialMatchCardView: View {
     var match: SocialMatchCard
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Skóre se napočítá od nuly a tečky legů naskočí postupně.
+    /// Řádky naskočí postupně a skóre se napočítá od nuly.
     @State private var shown = false
     /// Záře v pozadí pomalu putuje ze strany na stranu.
     @State private var drift = false
     /// Světelný pruh, který jednou přejede přes banner.
     @State private var sweep = false
 
-    private var duel: Bool { match.players.count == 2 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if duel { duelScore } else { tableScore }
-            if let legs = match.legs, legs.count > 1, duel {
-                legDots(legs)
-            }
-            if !basics.isEmpty {
-                basicsRow
-            }
+            scoreboard
         }
         .padding(14)
         .background { banner }
@@ -35,7 +28,8 @@ struct SocialMatchCardView: View {
                 .strokeBorder(LinearGradient(colors: [Theme.brand.opacity(0.35), .white.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
         }
         .onAppear(perform: animateIn)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilitySummary)
     }
 
     private func animateIn() {
@@ -96,157 +90,105 @@ struct SocialMatchCardView: View {
         .lineLimit(1)
     }
 
-    // MARK: Skóre
+    // MARK: Tabulka skóre
 
-    private var duelScore: some View {
-        let left = match.players[0], right = match.players[1]
-        return HStack(spacing: 8) {
-            side(left, leading: true)
-            HStack(spacing: 8) {
-                Text("\(shown ? left.score : 0)")
-                    .foregroundStyle(left.winner ? Theme.brand : .white)
-                Text(":")
-                    .foregroundStyle(.white.opacity(0.3))
-                Text("\(shown ? right.score : 0)")
-                    .foregroundStyle(right.winner ? Theme.brand : .white)
+    /// Sloupec tabulky: popisek nahoře, hodnota v řádku každého hráče.
+    private struct Column {
+        var title: String
+        var value: (SocialMatchCard.Player) -> String?
+    }
+
+    /// Jen sloupce, které má aspoň jeden hráč (starší karty mají jen průměr).
+    private var columns: [Column] {
+        [
+            Column(title: "Ø") { $0.average.map(Self.decimal) },
+            Column(title: "Max") { $0.best.map(String.init) },
+            Column(title: "Zavř.") { $0.highestCheckout.map(String.init) },
+        ].filter { column in match.players.contains { column.value($0) != nil } }
+    }
+
+    /// „Legy“ nebo „Sety“ podle zápasu.
+    private var scoreTitle: String {
+        match.scoreLabel.split(separator: " ").first.map(String.init) ?? "Skóre"
+    }
+
+    /// Jako tabulka v přenosu: řádek na hráče, vítěz nahoře žlutě.
+    private var scoreboard: some View {
+        let cols = columns
+        let order = match.players.indices.sorted { a, b in
+            let pa = match.players[a], pb = match.players[b]
+            if pa.winner != pb.winner { return pa.winner }
+            return pa.score > pb.score
+        }
+        return VStack(spacing: 6) {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                ForEach(cols.indices, id: \.self) { index in
+                    Text(cols[index].title)
+                        .frame(width: Self.statWidth, alignment: .trailing)
+                }
+                Text(scoreTitle)
+                    .frame(width: Self.scoreWidth, alignment: .trailing)
             }
-            .font(.system(size: 34, weight: .black).monospacedDigit())
-            .contentTransition(.numericText())
-            .fixedSize()
-            side(right, leading: false)
+            .font(.system(size: 10, weight: .bold))
+            .textCase(.uppercase)
+            .foregroundStyle(.white.opacity(0.4))
+            ForEach(Array(order.enumerated()), id: \.element) { position, index in
+                row(match.players[index], columns: cols, position: position)
+            }
         }
     }
 
-    private func side(_ player: SocialMatchCard.Player, leading: Bool) -> some View {
-        VStack(alignment: leading ? .leading : .trailing, spacing: 2) {
-            HStack(spacing: 4) {
-                if player.winner && !leading { trophy }
+    private func row(_ player: SocialMatchCard.Player, columns: [Column], position: Int) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: player.winner ? "trophy.fill" : "circle.fill")
+                    .font(.system(size: player.winner ? 12 : 5))
+                    .foregroundStyle(player.winner ? Theme.brand : .white.opacity(0.25))
+                    .symbolEffect(.bounce, value: shown && player.winner)
+                    .frame(width: 16)
                 Text(player.name)
                     .font(.system(size: 15, weight: player.winner ? .bold : .medium))
                     .foregroundStyle(.white.opacity(player.winner ? 1 : 0.75))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                if player.winner && leading { trophy }
+                    .minimumScaleFactor(0.7)
+                    .layoutPriority(1)
             }
-            if player.winner {
-                Text("Vítěz")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.brand)
+            Spacer(minLength: 6)
+            ForEach(columns.indices, id: \.self) { index in
+                Text(columns[index].value(player) ?? "–")
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(player.winner ? 0.95 : 0.6))
+                    .frame(width: Self.statWidth, alignment: .trailing)
             }
+            Text("\(shown ? player.score : 0)")
+                .font(.system(size: 22, weight: .black).monospacedDigit())
+                .foregroundStyle(player.winner ? Theme.brand : .white)
+                .contentTransition(.numericText())
+                .frame(width: Self.scoreWidth, alignment: .trailing)
         }
-        .frame(maxWidth: .infinity, alignment: leading ? .leading : .trailing)
+        .padding(.horizontal, 10)
+        .frame(height: 42)
+        .background(player.winner ? Theme.brand.opacity(0.10) : .black.opacity(0.22), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .opacity(shown ? 1 : 0)
+        .offset(y: shown ? 0 : 8)
+        .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.85).delay(0.1 + Double(position) * 0.08), value: shown)
     }
 
-    private var trophy: some View {
-        Image(systemName: "trophy.fill")
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.brand)
-            .symbolEffect(.bounce, value: shown)
-    }
+    private static let statWidth: CGFloat = 40
+    private static let scoreWidth: CGFloat = 32
 
-    /// Víc hráčů nebo sólo: krátké řádky.
-    private var tableScore: some View {
-        VStack(spacing: 6) {
-            ForEach(Array(match.players.enumerated()), id: \.offset) { _, player in
-                HStack(spacing: 10) {
-                    Image(systemName: player.winner ? "trophy.fill" : "circle.fill")
-                        .font(.system(size: player.winner ? 12 : 6))
-                        .foregroundStyle(player.winner ? Theme.brand : .white.opacity(0.25))
-                        .frame(width: 16)
-                    Text(player.name)
-                        .font(.system(size: 15, weight: player.winner ? .bold : .medium))
-                        .foregroundStyle(.white.opacity(player.winner ? 1 : 0.75))
-                        .lineLimit(1)
-                    Spacer()
-                    if let average = player.average {
-                        Text("Ø " + Self.decimal(average))
-                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    Text("\(shown ? player.score : 0)")
-                        .font(.system(size: 20, weight: .black).monospacedDigit())
-                        .foregroundStyle(player.winner ? Theme.brand : .white)
-                        .contentTransition(.numericText())
-                        .frame(minWidth: 24, alignment: .trailing)
-                }
-            }
+    private var accessibilitySummary: String {
+        let players = match.players.map { player in
+            "\(player.name) \(player.score)" + (player.average.map { ", průměr " + Self.decimal($0) } ?? "")
         }
-    }
-
-    // MARK: Legy
-
-    /// Malé tečky: kdo vyhrál který leg (žlutá = hráč vlevo). Naskakují postupně.
-    private func legDots(_ legs: [SocialMatchCard.Leg]) -> some View {
-        HStack(spacing: 4) {
-            ForEach(Array(legs.prefix(30).enumerated()), id: \.offset) { index, leg in
-                Capsule()
-                    .fill(leg.winner == 0 ? Theme.brand : (leg.winner == nil ? Color.white.opacity(0.1) : Color.white.opacity(0.45)))
-                    .frame(height: 5)
-                    .frame(maxWidth: 22)
-                    .scaleEffect(x: shown ? 1 : 0.01, anchor: .leading)
-                    .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8).delay(0.25 + Double(index) * 0.05), value: shown)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    // MARK: Základní statistiky
-
-    private struct Basic: Identifiable {
-        var id: String { label }
-        var label: String
-        var value: String
-    }
-
-    /// Průměr, nejvyšší nához a nejvyšší zavření; u dvou hráčů „vlevo · vpravo“.
-    private var basics: [Basic] {
-        func pair(_ label: String, _ value: (SocialMatchCard.Player) -> String?) -> Basic? {
-            let values = match.players.prefix(2).map(value)
-            guard values.contains(where: { $0 != nil }) else { return nil }
-            return Basic(label: label, value: values.map { $0 ?? "–" }.joined(separator: " · "))
-        }
-        if duel {
-            return [
-                pair("Průměr", { $0.average.map(Self.decimal) }),
-                pair("Nejvyšší nához", { $0.best.map(String.init) }),
-                pair("Zavření", { $0.highestCheckout.map(String.init) }),
-            ].compactMap { $0 }
-        }
-        return [
-            match.highestCheckout.map { Basic(label: "Nejvyšší zavření", value: "\($0)") },
-            match.oneEighties > 0 ? Basic(label: "180", value: "\(match.oneEighties)×") : nil,
-        ].compactMap { $0 }
-    }
-
-    private var basicsRow: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(basics.enumerated()), id: \.offset) { index, basic in
-                if index > 0 {
-                    Rectangle()
-                        .fill(.white.opacity(0.1))
-                        .frame(width: 1, height: 26)
-                }
-                VStack(spacing: 2) {
-                    Text(basic.value)
-                        .font(.system(size: 14, weight: .heavy).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text(basic.label)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(.vertical, 8)
-        .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        let winner = match.players.first(where: \.winner).map { ". Vyhrál \($0.name)" } ?? ""
+        return "Zápas \(match.mode). " + players.joined(separator: "; ") + winner
     }
 
     // MARK: Formátování
 
-    static func decimal(_ value: Double) -> String {
+    nonisolated static func decimal(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(1)))
     }
 
