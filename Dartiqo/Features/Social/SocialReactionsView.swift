@@ -1,152 +1,155 @@
 import SwiftUI
 
-/// Kdo na příspěvek reagoval: nahoře velké selfie reakce na listování, pod nimi klasické lajky.
+/// Reakce na příspěvek přes celou obrazovku. Začíná nejnovější reakcí,
+/// doleva a doprava se listuje na další. Selfie je velká fotka, klasický lajk velký avatar.
 struct SocialReactionsView: View {
     var post: SocialPost
     @Environment(\.dismiss) private var dismiss
-    @State private var page: String?
     @State private var entries: [SocialReactionEntry] = []
     @State private var loading = true
     @State private var failure: String?
+    @State private var page: String?
 
-    private var selfies: [SocialReactionEntry] { entries.filter(\.hasPhoto) }
-    private var plain: [SocialReactionEntry] { entries.filter { !$0.hasPhoto } }
+    private var index: Int {
+        entries.firstIndex { $0.id == page } ?? 0
+    }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    if loading && entries.isEmpty {
-                        ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.top, 40)
-                    } else if entries.isEmpty {
-                        ContentUnavailableView("Zatím bez reakcí", systemImage: "heart", description: Text(failure ?? "Podrž srdíčko a reaguj selfie."))
-                            .padding(.top, 20)
-                    }
-                    if !selfies.isEmpty {
-                        selfiePager
-                    }
-                    if !plain.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Líbí se")
-                                .font(.system(size: 13, weight: .bold))
-                                .kerning(0.8)
-                                .textCase(.uppercase)
-                                .foregroundStyle(.white.opacity(0.5))
-                            ForEach(plain) { entry in
-                                HStack(spacing: 12) {
-                                    SocialAvatar(author: entry.author, size: 40)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(entry.mine ? "Ty" : entry.author.displayName)
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundStyle(.white)
-                                        Text("@\(entry.author.username)")
-                                            .font(.system(size: 12, weight: .medium))
-                                            .foregroundStyle(.white.opacity(0.45))
-                                    }
-                                    Spacer()
-                                    Image(systemName: "heart.fill").foregroundStyle(Theme.brand)
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(20)
-            }
-            .background(Color.black.ignoresSafeArea())
-            .navigationTitle("Reakce")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        Text("Reakce").font(.system(size: 16, weight: .bold))
-                        Text("\(entries.count) \(entries.count == 1 ? "lajk" : (2...4).contains(entries.count) ? "lajky" : "lajků")")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Zavřít", systemImage: "xmark") { dismiss() }
-                }
-            }
-            .task { await load() }
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    /// Selfie ve velkém, listuje se do stran. Moje je první.
-    private var selfiePager: some View {
-        let ordered = selfies.filter(\.mine) + selfies.filter { !$0.mine }
-        return VStack(spacing: 12) {
-            if ordered.count == 1, let only = ordered.first {
-                selfieCard(only)
-                    .padding(.horizontal, 10)
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if loading && entries.isEmpty {
+                ProgressView().tint(.white)
+            } else if entries.isEmpty {
+                ContentUnavailableView("Zatím bez reakcí", systemImage: "heart", description: Text(failure ?? "Podrž srdíčko a reaguj selfie."))
             } else {
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 14) {
-                    ForEach(ordered) { entry in
-                        selfieCard(entry)
-                            .containerRelativeFrame(.horizontal) { width, _ in width - 70 }
-                            .id(entry.id)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.viewAligned)
-            .scrollPosition(id: $page)
-            .scrollIndicators(.hidden)
-            .contentMargins(.horizontal, 30, for: .scrollContent)
-            .padding(.horizontal, -20)
-            }
-            if ordered.count > 1 {
-                HStack(spacing: 6) {
-                    ForEach(ordered) { entry in
-                        Capsule()
-                            .fill((page ?? ordered.first?.id) == entry.id ? Theme.brand : .white.opacity(0.25))
-                            .frame(width: (page ?? ordered.first?.id) == entry.id ? 18 : 6, height: 6)
-                    }
-                }
-                .animation(.snappy, value: page)
+                pager
             }
         }
+        .safeAreaInset(edge: .top) { topBar }
+        .safeAreaInset(edge: .bottom) { dots }
+        .preferredColorScheme(.dark)
+        .task { await load() }
+        .sensoryFeedback(.selection, trigger: page)
     }
 
-    private func selfieCard(_ entry: SocialReactionEntry) -> some View {
-        let reaction = SocialReaction(author: entry.author, photoKey: entry.photoKey ?? entry.at)
-        return VStack(alignment: .leading, spacing: 12) {
-            SocialReactionPhoto(postID: post.id, reaction: reaction)
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .strokeBorder(Theme.brand.opacity(entry.mine ? 1 : 0.35), lineWidth: entry.mine ? 3 : 1)
+    private var topBar: some View {
+        HStack {
+            Button("Zavřít", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular.interactive(), in: .circle)
+            Spacer()
+            VStack(spacing: 1) {
+                Text("Reakce")
+                    .font(.system(size: 16, weight: .bold))
+                if !entries.isEmpty {
+                    Text("\(index + 1) z \(entries.count)")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.5))
+                        .contentTransition(.numericText())
                 }
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 16, weight: .black))
-                        .foregroundStyle(.black)
-                        .frame(width: 38, height: 38)
-                        .background(Theme.brand, in: Circle())
-                        .padding(12)
+            }
+            .foregroundStyle(.white)
+            Spacer()
+            Color.clear.frame(width: 44, height: 44)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .animation(.snappy, value: index)
+    }
+
+    private var pager: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(entries) { entry in
+                    page(entry)
+                        .containerRelativeFrame(.horizontal)
+                        .id(entry.id)
                 }
-            HStack(spacing: 10) {
-                SocialAvatar(author: entry.author, size: 34)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.mine ? "Tvoje selfie" : entry.author.displayName)
-                        .font(.system(size: 15, weight: .bold))
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $page)
+        .scrollIndicators(.hidden)
+    }
+
+    private func page(_ entry: SocialReactionEntry) -> some View {
+        VStack(spacing: 20) {
+            Spacer(minLength: 0)
+            Group {
+                if entry.hasPhoto {
+                    SocialReactionPhoto(postID: post.id, reaction: SocialReaction(author: entry.author, photoKey: entry.photoKey ?? entry.at))
+                } else {
+                    // Klasický lajk: velký avatar na tmavém poli.
+                    ZStack {
+                        LinearGradient(colors: [Color(white: 0.14), Color(white: 0.07)], startPoint: .top, endPoint: .bottom)
+                        Circle()
+                            .fill(Theme.brand.opacity(0.18))
+                            .frame(width: 220, height: 220)
+                            .blur(radius: 60)
+                        SocialAvatar(author: entry.author, size: 150)
+                    }
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 32, style: .continuous)
+                    .strokeBorder(Theme.brand.opacity(entry.mine ? 1 : 0.3), lineWidth: entry.mine ? 3 : 1)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: entry.hasPhoto ? "camera.fill" : "heart.fill")
+                    .font(.system(size: 18, weight: .black))
+                    .foregroundStyle(.black)
+                    .frame(width: 46, height: 46)
+                    .background(Theme.brand, in: Circle())
+                    .padding(14)
+            }
+            .padding(.horizontal, 20)
+
+            HStack(spacing: 12) {
+                SocialAvatar(author: entry.author, size: 42)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.mine ? "Ty" : entry.author.displayName)
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text(SocialDate.relative(SocialDate.parse(entry.at)))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.45))
+                    Text("\(entry.hasPhoto ? "Selfie reakce" : "Líbí se") · \(SocialDate.relative(SocialDate.parse(entry.at)))")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private var dots: some View {
+        if entries.count > 1 {
+            HStack(spacing: 6) {
+                ForEach(entries.prefix(12)) { entry in
+                    Capsule()
+                        .fill(entry.id == (page ?? entries.first?.id) ? Theme.brand : .white.opacity(0.25))
+                        .frame(width: entry.id == (page ?? entries.first?.id) ? 18 : 6, height: 6)
                 }
             }
+            .animation(.snappy, value: page)
+            .padding(.bottom, 10)
         }
     }
 
     private func load() async {
         guard let api = SocialAPI() else { loading = false; return }
         do {
-            entries = try await api.reactions(post.id)
+            // Nejnovější první, ať se ukáže hned po otevření.
+            entries = try await api.reactions(post.id).sorted { SocialDate.parse($0.at) > SocialDate.parse($1.at) }
+            page = entries.first?.id
         } catch {
             failure = error.localizedDescription
         }

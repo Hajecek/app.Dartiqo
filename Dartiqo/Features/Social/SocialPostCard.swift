@@ -41,9 +41,6 @@ struct SocialPostCard: View {
             content
                 .overlay { heartBurst }
                 .onTapGesture(count: 2) { doubleTapLike() }
-            if let reactions = post.reactions, !reactions.isEmpty {
-                reactionStrip(reactions)
-            }
             actions
         }
         .padding(16)
@@ -183,46 +180,6 @@ struct SocialPostCard: View {
         }
     }
 
-    /// Řada selfie reakcí; moje je první. Klepnutí otevře reakce ve velkém.
-    private func reactionStrip(_ reactions: [SocialReaction]) -> some View {
-        let mine = myReaction
-        let ordered = (mine.map { [$0] } ?? []) + reactions.filter { $0 != mine }
-        return Button(action: onReactions) {
-            HStack(spacing: 12) {
-                HStack(spacing: -14) {
-                    ForEach(Array(ordered.prefix(5).enumerated()), id: \.element) { index, reaction in
-                        SocialReactionBubble(postID: post.id, reaction: reaction, size: 46, highlighted: reaction == mine)
-                            .zIndex(Double(10 - index))
-                    }
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(reactionText(ordered, mine: mine != nil))
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text("Zobrazit selfie reakce")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.brand)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.35))
-            }
-            .padding(10)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-        .buttonStyle(SocialTileStyle())
-        .accessibilityLabel("Selfie reakce: \(reactionText(ordered, mine: mine != nil))")
-    }
-
-    private func reactionText(_ reactions: [SocialReaction], mine: Bool) -> String {
-        let others = max(post.likes, reactions.count) - 1
-        if mine { return others > 0 ? "Ty a \(others) \(others == 1 ? "další" : "dalších")" : "Reagoval jsi selfie" }
-        let first = reactions[0].author.first.isEmpty ? reactions[0].author.username : reactions[0].author.first
-        return others > 0 ? "\(first) a \(others) \(others == 1 ? "další" : "dalších")" : "\(first) reaguje selfie"
-    }
-
     // MARK: Lišta
 
     private var actions: some View {
@@ -231,10 +188,12 @@ struct SocialPostCard: View {
             Button(action: onComments) {
                 HStack(spacing: 7) {
                     Image(systemName: "bubble.right.fill")
-                    Text(post.comments > 0 ? "\(post.comments)" : "Komentovat")
-                        .lineLimit(1)
-                        .fixedSize()
-                        .contentTransition(.numericText())
+                    if post.comments > 0 {
+                        Text("\(post.comments)")
+                            .lineLimit(1)
+                            .fixedSize()
+                            .contentTransition(.numericText())
+                    }
                 }
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(.white.opacity(0.85))
@@ -245,17 +204,31 @@ struct SocialPostCard: View {
             .buttonStyle(SocialTileStyle())
             .accessibilityLabel("Komentáře")
             .accessibilityValue("\(post.comments)")
-            Spacer()
+            Spacer(minLength: 0)
             if post.likes > 0 {
+                // Reakce se v kartě neukazují. Klepnutí na počet je otevře na celou obrazovku.
                 Button(action: onReactions) {
-                    Text("\(post.likes) \(post.likes == 1 ? "lajk" : (2...4).contains(post.likes) ? "lajky" : "lajků")")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.45))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .contentTransition(.numericText())
+                    HStack(spacing: 5) {
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 11, weight: .black))
+                            .foregroundStyle(Theme.brand)
+                        Text("\(post.likes)")
+                            .font(.system(size: 14, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .contentTransition(.numericText())
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.4))
+                    }
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
+                    .background(.white.opacity(0.07), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SocialTileStyle())
+                .accessibilityLabel("Reakce, \(post.likes)")
+                .accessibilityHint("Otevře reakce na celou obrazovku")
             }
         }
         .animation(.snappy, value: post.likes)

@@ -171,10 +171,8 @@ struct SocialHomeView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(item: $reactionsFor) { post in
+        .fullScreenCover(item: $reactionsFor) { post in
             SocialReactionsView(post: post)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
         }
         .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reportThanks) {}
         .alert("Social", isPresented: Binding(get: { feed.error != nil && feed.loaded && !feed.posts.isEmpty }, set: { if !$0 { feed.error = nil } })) {
