@@ -780,10 +780,17 @@ struct SocialHomeView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .kerning(1)
                 .foregroundStyle(.white.opacity(0.6))
-            Text("Social")
-                .font(.system(size: 18, weight: .bold).width(.expanded))
-                .kerning(-0.6)
-                .foregroundStyle(.white)
+            // „o“ je roztažené do šířky a splácnuté, sedí dál na účaří.
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text("S")
+                Text("o")
+                    .scaleEffect(x: 1.55, y: 0.78, anchor: UnitPoint(x: 0.5, y: 0.78))
+                    .padding(.horizontal, 3.4)
+                Text("cial")
+            }
+            .font(.system(size: 18, weight: .bold).width(.expanded))
+            .kerning(-0.6)
+            .foregroundStyle(.white)
         }
         .fixedSize()
         .opacity(refreshingTitle ? 0 : 1)
