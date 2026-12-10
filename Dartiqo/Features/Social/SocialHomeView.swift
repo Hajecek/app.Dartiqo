@@ -55,7 +55,21 @@ struct SocialRootView: View {
 /// Potažením dolů se obnoví stejně jako na Dartiqo: kapka vyteče z Dynamic Islandu.
 struct SocialHomeView: View {
     @EnvironmentObject private var store: AppStore
+    @ObservedObject private var account = DartiqoAccount.shared
     var tab: SocialTab
+    @State private var feed: SocialFeedModel
+    @State private var composing = false
+    @State private var commentsFor: SocialPost?
+    @State private var reportThanks = false
+
+    init(tab: SocialTab) {
+        self.tab = tab
+        let publicId = DartiqoAccount.shared.user?.publicId ?? ""
+        _feed = State(initialValue: SocialFeedModel(source: tab == .profile ? .author(publicId) : .everyone))
+    }
+
+    /// Záložky, které ukazují příspěvky. Ostatní mají zatím jen úvodní text.
+    private var showsPosts: Bool { tab == .feed || tab == .profile }
 
     var body: some View {
         GeometryReader { geo in
@@ -65,9 +79,16 @@ struct SocialHomeView: View {
                     header
                         // Hlavička sedí na stejném místě jako datum na Dartiqo.
                         .padding(.top, Self.headerTop)
-                    Spacer(minLength: 40)
-                    placeholder
-                    Spacer(minLength: 40)
+                    if showsPosts {
+                        posts
+                            .padding(.top, 22)
+                            .padding(.bottom, 40)
+                        Spacer(minLength: 0)
+                    } else {
+                        Spacer(minLength: 40)
+                        placeholder
+                        Spacer(minLength: 40)
+                    }
                 }
                 // Obsah vyplní celou obrazovku, text tak zůstane uprostřed.
                 .frame(maxWidth: .infinity, minHeight: geo.size.height - Self.headerTop)
@@ -87,7 +108,9 @@ struct SocialHomeView: View {
             .scrollIndicators(.hidden)
             .scrollEdgeEffectHidden(true, for: .top)
             .islandRefresh {
-                await DartiqoAccount.shared.refresh(into: store)
+                async let account: Void = DartiqoAccount.shared.refresh(into: store)
+                async let posts: Void = showsPosts ? feed.reload() : ()
+                _ = await (account, posts)
             }
             .background(Color.black.ignoresSafeArea())
         }
@@ -117,8 +140,176 @@ struct SocialHomeView: View {
                 SocialSwitchButton(side: .social)
             }
             .sharedBackgroundVisibility(.hidden)
+            if showsPosts && account.user != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Nový příspěvek", systemImage: "plus") { composing = true }
+                        .tint(Theme.brand)
+                }
+            }
         }
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .task {
+            guard showsPosts, !feed.loaded else { return }
+            await feed.reload()
+        }
+        .onChange(of: account.user?.publicId) { _, publicId in
+            guard showsPosts else { return }
+            Task {
+                if tab == .profile { await feed.switchSource(.author(publicId ?? "")) }
+                await feed.reload()
+            }
+        }
+        .sheet(isPresented: $composing) {
+            SocialComposerView { post in
+                withAnimation(.snappy) { feed.insert(post) }
+            }
+        }
+        .sheet(item: $commentsFor) { post in
+            SocialCommentsView(post: post) { count in feed.setCommentCount(post.id, count) }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reportThanks) {}
+        .alert("Social", isPresented: Binding(get: { feed.error != nil && feed.loaded && !feed.posts.isEmpty }, set: { if !$0 { feed.error = nil } })) {
+            Button("OK") { feed.error = nil }
+        } message: {
+            Text(feed.error ?? "")
+        }
+    }
+
+    // MARK: Příspěvky
+
+    @ViewBuilder
+    private var posts: some View {
+        VStack(spacing: 14) {
+            if account.user == nil {
+                notice(icon: "person.crop.circle.badge.exclamationmark", title: "Přihlas se", text: "Příspěvky Dartiqo Social jsou svázané s účtem Dartiqo. Přihlásit se můžeš v profilu.")
+            } else {
+                composePrompt
+                if tab == .feed { scopePicker }
+                if feed.isPrivate {
+                    notice(icon: "lock.fill", title: "Soukromý profil", text: "Příspěvky uvidíš, až budete kamarádi.")
+                } else if !feed.loaded {
+                    ProgressView().tint(.white).padding(.top, 40)
+                } else if feed.posts.isEmpty {
+                    if let error = feed.error {
+                        notice(icon: "wifi.exclamationmark", title: "Nepodařilo se načíst", text: error)
+                    } else {
+                        notice(icon: tab == .profile ? "square.and.pencil" : "sparkles", title: emptyTitle, text: emptyText)
+                    }
+                }
+                LazyVStack(spacing: 14) {
+                    ForEach(feed.posts) { post in
+                        SocialPostCard(
+                            post: post,
+                            onLike: { Task { await feed.toggleLike(post) } },
+                            onComments: { commentsFor = post },
+                            onDelete: { Task { await feed.delete(post) } },
+                            onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } }
+                        )
+                        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
+                        .onAppear {
+                            if post.id == feed.posts.last?.id { Task { await feed.loadMore() } }
+                        }
+                    }
+                    if feed.loadingMore {
+                        ProgressView().tint(.white).padding()
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .animation(.snappy, value: feed.posts.map(\.id))
+    }
+
+    private var emptyTitle: String {
+        switch (tab, feed.source) {
+        case (.profile, _): "Zatím nic"
+        case (_, .friends): "Kamarádi mlčí"
+        default: "Buď první"
+        }
+    }
+
+    private var emptyText: String {
+        switch (tab, feed.source) {
+        case (.profile, _): "Tvoje příspěvky se objeví tady. Sdílej Moment, výsledek zápasu nebo fotku."
+        case (_, .friends): "Tvoji kamarádi zatím nic nepřidali."
+        default: "Zatím tu nic není. Přidej první příspěvek."
+        }
+    }
+
+    /// Řádek „Co je nového?“ s tvou fotkou, otevře nový příspěvek.
+    private var composePrompt: some View {
+        Button { composing = true } label: {
+            HStack(spacing: 12) {
+                if let user = account.user {
+                    SocialAvatar(author: SocialAuthor(publicId: user.publicId ?? "", username: user.username, first: user.first, last: user.last, photo: user.photo), size: 38)
+                }
+                Text("Co je nového u terče?")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+                Spacer()
+                HStack(spacing: 14) {
+                    Image(systemName: "photo")
+                    Image(systemName: "video")
+                    Image(systemName: "target")
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(SocialCardBackground())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Nový příspěvek")
+    }
+
+    /// Všichni hráči, nebo jen kamarádi.
+    private var scopePicker: some View {
+        HStack(spacing: 4) {
+            scopeButton("Všichni", .everyone)
+            scopeButton("Přátelé", .friends)
+        }
+        .padding(4)
+        .background(.white.opacity(0.07), in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func scopeButton(_ title: String, _ source: SocialFeedModel.Source) -> some View {
+        let selected = feed.source == source
+        return Button {
+            Task { await feed.switchSource(source) }
+        } label: {
+            Text(title)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(selected ? .black : .white.opacity(0.7))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(selected ? Theme.brand : .clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .animation(.snappy, value: selected)
+    }
+
+    private func notice(icon: String, title: String, text: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+            Text(title)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.white)
+            Text(text)
+                .font(.system(size: 14, weight: .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.6))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32)
+        .padding(.horizontal, 20)
+        .background(SocialCardBackground())
     }
 
     private var header: some View {

@@ -1,0 +1,351 @@
+import Foundation
+
+// MARK: - Modely Dartiqo Social (stejné tvary jako SocialService na serveru)
+
+struct SocialAuthor: Codable, Equatable, Hashable {
+    var publicId: String
+    var username: String
+    var first: String
+    var last: String
+    var photo: String?
+
+    var displayName: String {
+        let full = "\(first) \(last)".trimmingCharacters(in: .whitespaces)
+        return full.isEmpty ? username : full
+    }
+}
+
+enum SocialPostKind: String, Codable, CaseIterable, Identifiable {
+    case text, photo, moment, match
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .text: "Text"
+        case .photo: "Fotka"
+        case .moment: "Moment"
+        case .match: "Zápas"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .text: "text.alignleft"
+        case .photo: "photo.fill"
+        case .moment: "video.fill"
+        case .match: "target"
+        }
+    }
+}
+
+/// Sdílený Moment: údaje z doby sdílení, video a náhled se stahují zvlášť.
+struct SocialMoment: Codable, Equatable {
+    var id: String
+    var kind: MomentKind
+    var matchTitle: String
+    var playerName: String
+    var leg: Int
+    var set: Int?
+    var visitInLeg: Int
+    var credited: Int
+    var remaining: Int
+    var darts: [String]
+    var score: String
+    var duration: Double
+    var hasVideo: Bool
+    var hasThumbnail: Bool
+}
+
+/// Karta dohraného zápasu. Ukládá jen to, co karta ukazuje.
+struct SocialMatchCard: Codable, Equatable {
+    struct Player: Codable, Equatable {
+        var name: String
+        var score: Int
+        var average: Double?
+        var winner: Bool
+    }
+
+    var id: String?
+    var title: String
+    var mode: String
+    var playedAt: String?
+    var scoreLabel: String
+    var players: [Player]
+    var highestCheckout: Int?
+    var oneEighties: Int
+}
+
+struct SocialPhotoSize: Codable, Equatable {
+    var width: Int
+    var height: Int
+
+    var aspect: CGFloat { height > 0 ? CGFloat(width) / CGFloat(height) : 1 }
+}
+
+struct SocialPost: Codable, Identifiable, Equatable {
+    var id: String
+    var cursor: Int
+    var kind: SocialPostKind
+    var body: String
+    var createdAt: String
+    var author: SocialAuthor
+    var mine: Bool
+    var hidden: Bool
+    var likes: Int
+    var comments: Int
+    var liked: Bool
+    var moment: SocialMoment?
+    var match: SocialMatchCard?
+    var photo: SocialPhotoSize?
+
+    var date: Date { SocialDate.parse(createdAt) }
+}
+
+struct SocialComment: Codable, Identifiable, Equatable {
+    var id: String
+    var body: String
+    var createdAt: String
+    var author: SocialAuthor
+    var mine: Bool
+    var canDelete: Bool
+    var hidden: Bool
+
+    var date: Date { SocialDate.parse(createdAt) }
+}
+
+enum SocialReportReason: String, CaseIterable, Identifiable {
+    case spam, abuse, inappropriate, other
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .spam: "Spam nebo reklama"
+        case .abuse: "Urážky nebo obtěžování"
+        case .inappropriate: "Nevhodný obsah"
+        case .other: "Něco jiného"
+        }
+    }
+}
+
+/// Co se posílá při vytvoření příspěvku.
+struct SocialDraft {
+    var kind: SocialPostKind
+    var body: String
+    var momentID: UUID?
+    var match: SocialMatchCard?
+    /// JPEG fotky (u druhu photo).
+    var photo: Data?
+}
+
+enum SocialDate {
+    private static let iso = ISO8601DateFormatter()
+
+    static func parse(_ value: String) -> Date { iso.date(from: value) ?? .now }
+
+    /// „teď“, „před 5 min“, „před 3 h“, „včera“, pak datum.
+    static func relative(_ date: Date, now: Date = .now) -> String {
+        let seconds = max(0, now.timeIntervalSince(date))
+        if seconds < 60 { return "teď" }
+        if seconds < 3600 { return "před \(Int(seconds / 60)) min" }
+        if seconds < 86_400 { return "před \(Int(seconds / 3600)) h" }
+        let calendar = Calendar.current
+        if calendar.isDateInYesterday(date) { return "včera" }
+        if seconds < 7 * 86_400 { return "před \(Int(seconds / 86_400)) dny" }
+        return date.formatted(.dateTime.day().month(.abbreviated).year(calendar.isDate(date, equalTo: now, toGranularity: .year) ? .omitted : .defaultDigits))
+    }
+}
+
+// MARK: - Klient
+
+/// Klient Dartiqo Social (`/api/v1/social`). Stejný Bearer token jako zbytek Dartiqo.
+struct SocialAPI {
+    var baseURL: URL
+    var token: String
+
+    @MainActor init?(account: DartiqoAccount? = nil) {
+        guard let api = (account ?? .shared).api, let token = api.token else { return nil }
+        baseURL = api.baseURL
+        self.token = token
+        #if DEBUG
+        // Vývoj: Social může běžet na jiném lokálním serveru než zbytek webu (stejná DB, stejný token).
+        if let override = ProcessInfo.processInfo.environment["DARTIQO_SOCIAL_SERVER"], let url = URL(string: override) {
+            baseURL = url
+        }
+        #endif
+    }
+
+    struct FeedPage: Decodable {
+        var posts: [SocialPost]
+        var nextCursor: Int?
+        var author: SocialAuthor?
+        var `private`: Bool?
+    }
+
+    func feed(friendsOnly: Bool, before: Int?) async throws -> FeedPage {
+        var query = [URLQueryItem(name: "scope", value: friendsOnly ? "friends" : "all")]
+        if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
+        return try await request(FeedPage.self, "api/v1/social/feed", method: "GET", query: query)
+    }
+
+    func posts(of publicId: String, before: Int?) async throws -> FeedPage {
+        let query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+        return try await request(FeedPage.self, "api/v1/social/users/\(publicId)/posts", method: "GET", query: query)
+    }
+
+    /// Vytvoří příspěvek. Fotka jde jako multipart, ostatní jako JSON.
+    func create(id: UUID, draft: SocialDraft) async throws -> SocialPost {
+        var fields: [String: Any] = ["kind": draft.kind.rawValue, "body": draft.body]
+        if let momentID = draft.momentID { fields["momentId"] = momentID.uuidString.lowercased() }
+        if let match = draft.match, let data = try? JSONEncoder().encode(match), let object = try? JSONSerialization.jsonObject(with: data) {
+            fields["match"] = object
+        }
+        let path = "api/v1/social/posts/\(id.uuidString.lowercased())"
+        if let photo = draft.photo {
+            fields["match"] = nil
+            return try await multipart(PostResponse.self, path, fields: fields.compactMapValues { $0 as? String }, file: ("photo", "photo.jpg", "image/jpeg", photo)).post
+        }
+        return try await request(PostResponse.self, path, body: fields).post
+    }
+
+    func delete(_ postID: String) async throws {
+        _ = try await request(OK.self, "api/v1/social/posts/\(postID)/delete", body: [:])
+    }
+
+    func setLike(_ postID: String, liked: Bool) async throws -> (likes: Int, liked: Bool) {
+        let response = try await request(LikeResponse.self, "api/v1/social/posts/\(postID)/\(liked ? "like" : "unlike")", body: [:])
+        return (response.likes, response.liked)
+    }
+
+    func comments(_ postID: String) async throws -> [SocialComment] {
+        try await request(CommentsResponse.self, "api/v1/social/posts/\(postID)/comments", method: "GET").comments
+    }
+
+    func comment(_ postID: String, id: UUID, body: String) async throws -> SocialComment {
+        try await request(CommentResponse.self, "api/v1/social/posts/\(postID)/comments", body: ["id": id.uuidString.lowercased(), "body": body]).comment
+    }
+
+    func deleteComment(_ commentID: String) async throws {
+        _ = try await request(OK.self, "api/v1/social/comments/\(commentID)/delete", body: [:])
+    }
+
+    func report(_ postID: String, commentID: String? = nil, reason: SocialReportReason) async throws {
+        var body: [String: Any] = ["reason": reason.rawValue]
+        if let commentID { body["commentId"] = commentID }
+        _ = try await request(OK.self, "api/v1/social/posts/\(postID)/report", body: body)
+    }
+
+    /// Fotka, video nebo náhled příspěvku (`photo`, `video`, `thumbnail`).
+    func media(_ postID: String, _ file: String) async throws -> Data {
+        var request = URLRequest(url: baseURL.appending(path: "api/v1/social/posts/\(postID)/\(file)"))
+        request.timeoutInterval = file == "video" ? 120 : 30
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return try await perform(request)
+    }
+
+    // MARK: Odpovědi
+
+    private struct OK: Decodable {}
+    private struct PostResponse: Decodable { var post: SocialPost }
+    private struct LikeResponse: Decodable { var likes: Int; var liked: Bool }
+    private struct CommentsResponse: Decodable { var comments: [SocialComment] }
+    private struct CommentResponse: Decodable { var comment: SocialComment }
+    private struct Failure: Decodable { var message: String? }
+
+    // MARK: Přenos
+
+    private func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", body: [String: Any]? = nil, query: [URLQueryItem] = []) async throws -> T {
+        guard var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false) else { throw APIError.badServer }
+        if !query.isEmpty { components.queryItems = query }
+        guard let url = components.url else { throw APIError.badServer }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return try decode(type, from: try await perform(request))
+    }
+
+    private func multipart<T: Decodable>(_ type: T.Type, _ path: String, fields: [String: String], file: (name: String, filename: String, mime: String, data: Data)) async throws -> T {
+        let boundary = "dartiqo-\(UUID().uuidString)"
+        var body = Data()
+        for (name, value) in fields {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
+        }
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(file.name)\"; filename=\"\(file.filename)\"\r\nContent-Type: \(file.mime)\r\n\r\n".utf8))
+        body.append(file.data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        var request = URLRequest(url: baseURL.appending(path: path))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 90
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        return try decode(type, from: try await perform(request))
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            throw APIError.server("Server vrátil neúplnou odpověď.")
+        }
+    }
+
+    private func perform(_ request: URLRequest) async throws -> Data {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await APIConnection.shared.data(for: request)
+        } catch {
+            throw APIError.network(error.localizedDescription)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let message = (try? JSONDecoder().decode(Failure.self, from: data))?.message
+        if status == 401 {
+            await MainActor.run { DartiqoAccount.shared.handleUnauthorized() }
+            throw APIError.unauthorized(message ?? "Přihlášení vypršelo.")
+        }
+        guard (200..<300).contains(status) else { throw APIError.server(message ?? "Server odpověděl chybou \(status).") }
+        return data
+    }
+}
+
+// MARK: - Zápas a Moment do příspěvku
+
+extension SocialMatchCard {
+    /// Karta z dohraného zápasu v telefonu.
+    init(match: Match) {
+        let config = match.config
+        let playsSets = config.setsToWin > 1
+        let scores = match.states.map { playsSets ? $0.sets : $0.legs }
+        let mode = config.mode == .x01 ? "\(config.startingScore)" : config.mode.shortTitle
+        let x01 = config.mode == .x01
+        let iso = ISO8601DateFormatter()
+        self.init(
+            id: match.id.uuidString.lowercased(),
+            title: match.players.map(\.name).joined(separator: " vs "),
+            mode: mode,
+            playedAt: iso.string(from: match.completedAt ?? match.createdAt),
+            scoreLabel: (playsSets ? "Sety " : "Legy ") + scores.map(String.init).joined(separator: " : "),
+            players: match.players.indices.map { index in
+                let average = x01 ? match.average(for: index) : 0
+                return Player(
+                    name: match.players[index].name,
+                    score: scores[index],
+                    average: x01 && average > 0 ? (average * 100).rounded() / 100 : nil,
+                    winner: match.finished && match.winner == index
+                )
+            },
+            highestCheckout: x01 ? match.visits.filter(\.checkout).map(\.credited).max() : nil,
+            oneEighties: x01 ? match.visits.filter { !$0.bust && $0.credited == 180 }.count : 0
+        )
+    }
+}

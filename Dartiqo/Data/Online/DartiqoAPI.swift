@@ -58,6 +58,8 @@ enum ServerConfig {
 
 struct AccountUser: Codable, Equatable {
     var id: Int
+    /// Veřejné id účtu (Dartiqo Social, online zápasy). Starší uložený účet ho nemá.
+    var publicId: String?
     var username: String
     var email: String
     var first: String
