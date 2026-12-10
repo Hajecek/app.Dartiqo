@@ -780,12 +780,12 @@ struct SocialHomeView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .kerning(1)
                 .foregroundStyle(.white.opacity(0.6))
-            // „o“ je roztažené do šířky a splácnuté, sedí dál na účaří.
+            // „o“ má stejnou výšku jako ostatní písmena, jen je roztažené do šířky.
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text("S")
                 Text("o")
-                    .scaleEffect(x: 1.55, y: 0.78, anchor: UnitPoint(x: 0.5, y: 0.78))
-                    .padding(.horizontal, 3.4)
+                    .scaleEffect(x: 1.9)
+                    .padding(.horizontal, 5.6)
                 Text("cial")
             }
             .font(.system(size: 18, weight: .bold).width(.expanded))
