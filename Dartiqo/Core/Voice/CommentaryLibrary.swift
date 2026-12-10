@@ -70,7 +70,10 @@ final class CommentaryLibrary: NSObject, AVAudioPlayerDelegate {
         player?.stop()
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            // Mikrofon (hlasový zápis, zvuk do Moments) už běží: přepnutí na čisté přehrávání by ho utlo.
+            if session.category != .playAndRecord {
+                try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            }
             try session.setActive(true)
             let next = try AVAudioPlayer(contentsOf: url)
             next.delegate = self

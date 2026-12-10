@@ -390,7 +390,7 @@ private struct CalibrationPage: View {
                 SettingsGroup {
                     SettingsToggleRow(symbol: "film.stack", title: "Nahrávat Moments", isOn: $momentsOn, isLast: true)
                 }
-                SettingsFootnote("V zápase přes kameru se samy uloží krátká videa z kamery: 180, kolo 140+, zavření 100+, vyhraný leg nebo zápas a občas i náhodné kolo. Najdeš je v Profilu pod Moments.")
+                SettingsFootnote("V zápase přes kameru se samy uloží krátká videa z kamery se zvukem z mikrofonu: 180, kolo 140+, zavření 100+, vyhraný leg nebo zápas a občas i náhodné kolo. Najdeš je v Profilu pod Moments.")
 
                 if calibration != nil {
                     SettingsHeader("Údržba")

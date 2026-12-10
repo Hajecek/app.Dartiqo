@@ -21,6 +21,9 @@ final class CameraSession: NSObject, ObservableObject {
 
     private let relay = FrameRelay()
     private let videoOutput = AVCaptureVideoDataOutput()
+    private let audioOutput = AVCaptureAudioDataOutput()
+    private let audioRelay = AudioRelay()
+    private var audioAdded = false
     private let sessionQueue = DispatchQueue(label: "dartiqo.camera.session")
     private var configured = false
     private var captureAngle: CGFloat = 90
@@ -174,7 +177,44 @@ final class CameraSession: NSObject, ObservableObject {
     #endif
     func noteMode(_ mode: VisionMode) { relay.setMode(mode) }
     /// Snímky z kamery se navíc posílají sem, ať se z nich dají vystřihnout Moments.
-    func setMomentTap(_ buffer: MomentClipBuffer?) { relay.setTap(buffer) }
+    func setMomentTap(_ buffer: MomentClipBuffer?) {
+        relay.setTap(buffer)
+        audioRelay.setTap(buffer)
+    }
+
+    /// Zvuk do Moments: mikrofon se přidá ke kameře. Sdílí zvukovou relaci aplikace, ať se nepere
+    /// s hlasovým zápisem ani s komentářem. Bez povolení mikrofonu zůstanou klipy němé.
+    func enableMomentAudio() async {
+        guard configured, !audioAdded else { return }
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: break
+        case .notDetermined:
+            guard await AVCaptureDevice.requestAccess(for: .audio) else { return }
+        default: return
+        }
+        guard configured, !audioAdded,
+              let mic = AVCaptureDevice.default(for: .audio),
+              let input = try? AVCaptureDeviceInput(device: mic) else { return }
+        audioAdded = true
+        let audio = AVAudioSession.sharedInstance()
+        if audio.category != .playAndRecord {
+            try? audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers, .allowBluetoothHFP])
+        }
+        try? audio.setActive(true)
+        let capture = session
+        let output = audioOutput
+        let relay = audioRelay
+        sessionQueue.async {
+            capture.beginConfiguration()
+            defer { capture.commitConfiguration() }
+            capture.usesApplicationAudioSession = true
+            capture.automaticallyConfiguresApplicationAudioSession = false
+            guard capture.canAddInput(input) else { return }
+            capture.addInput(input)
+            output.setSampleBufferDelegate(relay, queue: relay.queue)
+            if capture.canAddOutput(output) { capture.addOutput(output) } else { capture.removeInput(input) }
+        }
+    }
     func resetVision() { relay.reset() }
 
     func setCaptureRotation(_ angle: CGFloat) {
@@ -236,6 +276,24 @@ final class CameraSession: NSObject, ObservableObject {
 
 nonisolated struct SnapshotBox: @unchecked Sendable {
     var image: CGImage?
+}
+
+/// Zvuk z mikrofonu jde jen do Moments, rozpoznávání šipek ho nepotřebuje.
+nonisolated private final class AudioRelay: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
+    let queue = DispatchQueue(label: "dartiqo.camera.audio", qos: .userInitiated)
+    private let lock = NSLock()
+    private var tap: MomentClipBuffer?
+
+    func setTap(_ buffer: MomentClipBuffer?) {
+        lock.lock(); tap = buffer; lock.unlock()
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        lock.lock()
+        let tap = tap
+        lock.unlock()
+        tap?.append(sampleBuffer)
+    }
 }
 
 nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {

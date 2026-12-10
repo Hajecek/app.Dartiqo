@@ -29,10 +29,15 @@ nonisolated final class MomentClipBuffer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "dartiqo.moments.writer", qos: .utility)
     let folder: URL
     private var writer: AVAssetWriter?
-    private var input: AVAssetWriterInput?
+    private var videoInput: AVAssetWriterInput?
+    private var audioInput: AVAssetWriterInput?
     private var currentURL: URL?
     private var currentStart = CMTime.invalid
     private var lastPTS = CMTime.invalid
+    /// Formát zvuku z mikrofonu. Zvuková stopa se přidá od dalšího úseku, jakmile je znám.
+    private var audioFormat: CMFormatDescription?
+    /// Úseky s hotovým obrazem, které ještě čekají na zvuk do konce svého času (zvuk chodí s malým zpožděním).
+    private var closing: [(writer: AVAssetWriter, audio: AVAssetWriterInput?, segment: MomentSegment)] = []
     private var finished: [MomentSegment] = []
     private var finishing = 0
     private var requests: [Request] = []
@@ -44,7 +49,7 @@ nonisolated final class MomentClipBuffer: @unchecked Sendable {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
-    /// Volá se z fronty kamery pro každý snímek.
+    /// Volá se z fronty kamery pro každý snímek a z fronty mikrofonu pro každý kus zvuku.
     func append(_ sample: CMSampleBuffer) {
         queue.async { self.write(sample) }
     }
@@ -84,26 +89,56 @@ nonisolated final class MomentClipBuffer: @unchecked Sendable {
             self.stopped = true
             self.ready.append(contentsOf: self.requests)
             self.requests = []
-            if self.writer != nil { self.finishSegment() }
+            if self.writer != nil { self.finishSegment(at: self.frameAfterLast) }
+            for _ in self.closing.indices { self.seal(0) }
             self.flushReady()
         }
     }
 
     // MARK: - Zápis
 
+    private var frameAfterLast: CMTime { lastPTS + CMTime(value: 1, timescale: 30) }
+
     private func write(_ sample: CMSampleBuffer) {
-        guard !stopped else { return }
+        guard !stopped, let format = CMSampleBufferGetFormatDescription(sample) else { return }
+        if CMFormatDescriptionGetMediaType(format) == kCMMediaType_Audio {
+            writeAudio(sample, format: format)
+        } else {
+            writeVideo(sample)
+        }
+    }
+
+    private func writeVideo(_ sample: CMSampleBuffer) {
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         guard pts.isValid, !lastPTS.isValid || pts > lastPTS else { return }
         if writer != nil, (pts - currentStart).seconds >= Self.segmentLength {
-            finishSegment()
+            finishSegment(at: pts)
         }
         if writer == nil { startSegment(sample, at: pts) }
-        if let input, input.isReadyForMoreMediaData {
-            input.append(sample)
+        if let videoInput, videoInput.isReadyForMoreMediaData {
+            videoInput.append(sample)
         }
         lastPTS = pts
+        // Zvuk nepřichází (mikrofon vypadl): úseky se uzavřou bez něj.
+        let stale = pts - CMTime(seconds: 0.6, preferredTimescale: 600)
+        while let index = closing.firstIndex(where: { $0.segment.end < stale }) { seal(index) }
         checkRequests()
+    }
+
+    private func writeAudio(_ sample: CMSampleBuffer, format: CMFormatDescription) {
+        if audioFormat == nil { audioFormat = format }
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+        guard pts.isValid else { return }
+        let duration = CMSampleBufferGetDuration(sample)
+        let end = duration.isValid ? pts + duration : pts
+        // Kus zvuku na hranici úseků dostanou oba. Každý si ořízne, co mu nepatří.
+        for item in closing where pts < item.segment.end {
+            if let audio = item.audio, audio.isReadyForMoreMediaData { audio.append(sample) }
+        }
+        if let audioInput, currentStart.isValid, end > currentStart, audioInput.isReadyForMoreMediaData {
+            audioInput.append(sample)
+        }
+        while let index = closing.firstIndex(where: { end >= $0.segment.end }) { seal(index) }
     }
 
     private func startSegment(_ sample: CMSampleBuffer, at pts: CMTime) {
@@ -114,7 +149,7 @@ nonisolated final class MomentClipBuffer: @unchecked Sendable {
         func even(_ value: Double) -> Int { max(2, Int((value * scale / 2).rounded()) * 2) }
         let url = folder.appendingPathComponent("\(UUID().uuidString).mp4")
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return }
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: even(width),
             AVVideoHeightKey: even(height),
@@ -124,38 +159,73 @@ nonisolated final class MomentClipBuffer: @unchecked Sendable {
                 AVVideoMaxKeyFrameIntervalKey: 30,
             ],
         ])
-        input.expectsMediaDataInRealTime = true
-        guard writer.canAdd(input) else { return }
-        writer.add(input)
+        video.expectsMediaDataInRealTime = true
+        guard writer.canAdd(video) else { return }
+        writer.add(video)
+        var audio: AVAssetWriterInput?
+        if let audioFormat, let stream = CMAudioFormatDescriptionGetStreamBasicDescription(audioFormat)?.pointee {
+            let channels = max(1, min(2, Int(stream.mChannelsPerFrame)))
+            let rate = stream.mSampleRate >= 8_000 ? min(48_000, stream.mSampleRate) : 44_100
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVNumberOfChannelsKey: channels,
+                AVSampleRateKey: rate,
+                AVEncoderBitRateKey: channels == 1 ? 64_000 : 128_000,
+            ], sourceFormatHint: audioFormat)
+            input.expectsMediaDataInRealTime = true
+            if writer.canAdd(input) {
+                writer.add(input)
+                audio = input
+            }
+        }
         guard writer.startWriting() else { return }
         writer.startSession(atSourceTime: pts)
         self.writer = writer
-        self.input = input
+        videoInput = video
+        audioInput = audio
         currentURL = url
         currentStart = pts
     }
 
-    private func finishSegment() {
-        guard let writer, let input, let url = currentURL else { return }
-        let segment = MomentSegment(url: url, start: currentStart, end: lastPTS.isValid ? lastPTS : currentStart)
+    /// Obraz úseku končí v `boundary`. Zvuk se do něj dopíše, až dorazí, a pak se úsek uzavře.
+    private func finishSegment(at boundary: CMTime) {
+        guard let writer, let videoInput, let url = currentURL else { return }
+        let segment = MomentSegment(url: url, start: currentStart, end: boundary)
+        let audio = audioInput
         self.writer = nil
-        self.input = nil
+        self.videoInput = nil
+        audioInput = nil
         currentURL = nil
         currentStart = .invalid
-        guard writer.status == .writing else {
+        guard writer.status == .writing, boundary > segment.start else {
             writer.cancelWriting()
             try? FileManager.default.removeItem(at: url)
             return
         }
-        input.markAsFinished()
+        videoInput.markAsFinished()
         finishing += 1
+        closing.append((writer, audio, segment))
+        if audio == nil || stopped { seal(closing.count - 1) }
+    }
+
+    private func seal(_ index: Int) {
+        let (writer, audio, segment) = closing.remove(at: index)
+        audio?.markAsFinished()
+        guard writer.status == .writing else {
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: segment.url)
+            finishing -= 1
+            flushReady()
+            return
+        }
+        writer.endSession(atSourceTime: segment.end)
         writer.finishWriting { [self] in
             queue.async {
                 self.finishing -= 1
-                if writer.status == .completed, segment.end > segment.start {
+                if writer.status == .completed {
                     self.finished.append(segment)
                 } else {
-                    try? FileManager.default.removeItem(at: url)
+                    try? FileManager.default.removeItem(at: segment.url)
                 }
                 self.prune()
                 self.flushReady()
@@ -170,7 +240,7 @@ nonisolated final class MomentClipBuffer: @unchecked Sendable {
         requests.removeAll { lastPTS >= $0.end }
         ready.append(contentsOf: due)
         // Rozepsaný úsek se uzavře, ať je v klipu i poslední vteřina.
-        if writer != nil { finishSegment() }
+        if writer != nil { finishSegment(at: frameAfterLast) }
         flushReady()
     }
 
@@ -210,19 +280,31 @@ nonisolated enum MomentExporter {
         guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
             throw CocoaError(.fileWriteUnknown)
         }
+        var sound: AVMutableCompositionTrack?
         var cursor = CMTime.zero
         var focusAt = CMTime.zero
         for segment in segments.sorted(by: { $0.start < $1.start }) {
             let asset = AVURLAsset(url: segment.url)
             guard let source = try await asset.loadTracks(withMediaType: .video).first else { continue }
+            // Čas v souboru úseku běží od jeho začátku (`startSession`), i kdyby první snímek chyběl.
             let range = try await source.load(.timeRange)
-            let lower = max(start, segment.start) - segment.start
-            let upper = CMTimeMinimum(min(end, segment.end) - segment.start, range.duration)
+            let lower = max(max(start, segment.start) - segment.start, range.start)
+            let upper = CMTimeMinimum(min(end, segment.end) - segment.start, range.end)
             guard upper > lower else { continue }
             if cursor == .zero { track.preferredTransform = try await source.load(.preferredTransform) }
-            try track.insertTimeRange(
-                CMTimeRange(start: range.start + lower, end: range.start + upper), of: source, at: cursor
-            )
+            try track.insertTimeRange(CMTimeRange(start: lower, end: upper), of: source, at: cursor)
+            // Zvuk se stříhá stejně jako obraz. Úsek bez zvuku nechá v klipu ticho.
+            if let audio = try await asset.loadTracks(withMediaType: .audio).first {
+                let audioRange = try await audio.load(.timeRange)
+                let from = max(audioRange.start, lower)
+                let to = CMTimeMinimum(audioRange.end, upper)
+                if to > from {
+                    if sound == nil {
+                        sound = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+                    }
+                    try? sound?.insertTimeRange(CMTimeRange(start: from, end: to), of: audio, at: cursor + (from - lower))
+                }
+            }
             if focus >= segment.start + lower, focus <= segment.start + upper {
                 focusAt = cursor + (focus - segment.start - lower)
             }

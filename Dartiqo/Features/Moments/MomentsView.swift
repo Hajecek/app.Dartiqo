@@ -190,7 +190,7 @@ struct MomentDetailView: View {
             guard let moment, player == nil else { return }
             comment = moment.comment
             let queue = AVQueuePlayer()
-            queue.isMuted = true
+            queue.isMuted = false
             looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: store.videoURL(moment)))
             player = queue
             queue.play()

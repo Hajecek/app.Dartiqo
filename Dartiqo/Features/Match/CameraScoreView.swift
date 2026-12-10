@@ -290,7 +290,10 @@ struct CameraScoreView: View {
             camera.setBoardAnchor(current(calibration).camera, zoom: current(calibration).zoom ?? 1)
             camera.onPacket = { packet in consume(packet, calibration: feed.calibration ?? calibration) }
             await camera.prepare()
-            camera.setMomentTap(MomentRecorder.shared.begin())
+            if let moments = MomentRecorder.shared.begin() {
+                camera.setMomentTap(moments)
+                await camera.enableMomentAudio()
+            }
             camera.setZoom(current(calibration).zoom ?? 1)
             zoomState?.wrappedValue = zoomShown(calibration)
         }

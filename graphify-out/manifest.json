@@ -552,9 +552,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Core/Voice/CommentaryLibrary.swift": {
-    "mtime": 1792343143.0,
-    "seen": 1796851628.506041,
-    "ast_hash": "016ac4148828aee24b75a6d0769cda9b",
+    "mtime": 1796904360.699361,
+    "seen": 1796904781.09471,
+    "ast_hash": "07e77642468f1f1a40c1d747814fc8a7",
     "semantic_hash": ""
   },
   "Dartiqo/Core/Voice/VoiceScoreListener.swift": {
@@ -684,9 +684,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Calibration/CameraPreview.swift": {
-    "mtime": 1796903854.9576468,
-    "seen": 1796904223.0842519,
-    "ast_hash": "184f62968c073d9a3ad42355e8b09151",
+    "mtime": 1796904360.6986365,
+    "seen": 1796904781.094723,
+    "ast_hash": "9aa94ceccb6816da34685766bb39dc35",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Career/CareerAvatar.swift": {
@@ -774,9 +774,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/CameraScoreView.swift": {
-    "mtime": 1796903854.9581518,
-    "seen": 1796904223.084264,
-    "ast_hash": "4a5122e7d5103255638cfd9619afa51a",
+    "mtime": 1796904360.6988766,
+    "seen": 1796904781.0947342,
+    "ast_hash": "bf845ae1a756a368c8b481be0e51e9b3",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/DecidingLegStarterView.swift": {
@@ -918,9 +918,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Settings/SettingsView.swift": {
-    "mtime": 1796903922.958392,
-    "seen": 1796904223.0842838,
-    "ast_hash": "2e77a8a3f6c6d0bdecb565f360cf6a41",
+    "mtime": 1796904414.9187512,
+    "seen": 1796904781.094754,
+    "ast_hash": "f3c529b181c2462c49ca6d745ab1dc20",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Stats/CheckoutStatsView.swift": {
@@ -1830,9 +1830,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Core/Moments/MomentRecorder.swift": {
-    "mtime": 1796903854.9569328,
-    "seen": 1796904223.084234,
-    "ast_hash": "a1802daf842546ca4b2070880b79007b",
+    "mtime": 1796904690.695272,
+    "seen": 1796904781.0947049,
+    "ast_hash": "41972fd6dbbaa7e4d83af3bd37c62b0e",
     "semantic_hash": ""
   },
   "Dartiqo/Core/Moments/MomentTrigger.swift": {
@@ -1848,15 +1848,21 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Moments/MomentsView.swift": {
-    "mtime": 1796903910.8252692,
-    "seen": 1796904223.084268,
-    "ast_hash": "942db7fa40299908599b81585c6c2634",
+    "mtime": 1796904414.9152038,
+    "seen": 1796904781.094738,
+    "ast_hash": "c1404d833f9ad6eef389e0f6fb35b206",
     "semantic_hash": ""
   },
   "DartiqoTests/MomentTriggerTests.swift": {
     "mtime": 1796903932.3244255,
     "seen": 1796904223.0843048,
     "ast_hash": "27f151db21a5fa8a15e3c1f7527a4343",
+    "semantic_hash": ""
+  },
+  "DartiqoTests/MomentClipBufferTests.swift": {
+    "mtime": 1796904690.6954908,
+    "seen": 1796904781.094777,
+    "ast_hash": "97a8d09603d61bff60fe842c105d5fea",
     "semantic_hash": ""
   }
 }
