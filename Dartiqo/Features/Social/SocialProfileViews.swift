@@ -196,7 +196,7 @@ struct SocialProfileHeader: View {
     }
 
     private var avatar: some View {
-        ZStack(alignment: .bottomTrailing) {
+        ZStack {
             ZStack {
                 Circle()
                     .strokeBorder(
@@ -210,20 +210,29 @@ struct SocialProfileHeader: View {
                     Circle().fill(.white.opacity(0.08)).frame(width: 82, height: 82)
                 }
             }
-            if profile?.mine == true {
-                Button(action: onCompose) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .black))
-                        .foregroundStyle(.black)
-                        .frame(width: 26, height: 26)
-                        .background(Theme.brand, in: Circle())
-                        .overlay(Circle().strokeBorder(Color(red: 0.055, green: 0.06, blue: 0.07), lineWidth: 3))
+        }
+        // Lajky jako žlutá kapsle přes spodní okraj fotky.
+        .overlay(alignment: .bottom) {
+            if let profile {
+                HStack(spacing: 4) {
+                    Image(systemName: "heart.fill")
+                        .font(.system(size: 11, weight: .black))
+                    Text(Self.count(profile.likes))
+                        .font(.system(size: 13, weight: .heavy).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(profile.likes)))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Nový příspěvek")
-                .offset(x: 2, y: 2)
+                .foregroundStyle(.black)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(Theme.brand, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color(red: 0.055, green: 0.06, blue: 0.07), lineWidth: 3))
+                .offset(y: 10)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(profile.likes) \(Self.plural(profile.likes, "lajk", "lajky", "lajků")) za příspěvky")
+                .transition(.scale.combined(with: .opacity))
             }
         }
+        .padding(.bottom, 12)
     }
 
     /// Příspěvky, sledující a sledovaní. Sledující a sledovaní otevřou seznam.
@@ -232,7 +241,6 @@ struct SocialProfileHeader: View {
             stat(profile.posts, Self.plural(profile.posts, "příspěvek", "příspěvky", "příspěvků"))
             followLink(profile, followers: true) { stat(profile.followers, "sledující") }
             followLink(profile, followers: false) { stat(profile.following, "sledovaní") }
-            stat(profile.likes, Self.plural(profile.likes, "lajk", "lajky", "lajků"), accent: true)
         }
     }
 
@@ -313,41 +321,20 @@ struct SocialProfileHeader: View {
             .background(Theme.brand.opacity(0.12), in: Capsule())
     }
 
-    /// Hlavní akce jako široká kapsle, sdílení a sledující jako kulatá tlačítka vedle.
+    /// U cizího profilu žluté Sledovat. Úprava a sdílení jsou v nabídce ⋯ nahoře.
     @ViewBuilder
     private func actions(_ profile: SocialProfile) -> some View {
-        HStack(spacing: 10) {
-            if profile.mine {
-                Button(action: onEditBio) {
-                    Label("Upravit profil", systemImage: "pencil.line")
-                }
-                .buttonStyle(SocialProfileButtonStyle(filled: false))
-            } else {
-                Button {
-                    followPulse += 1
-                    Task { await model.toggleFollow() }
-                } label: {
-                    Label(profile.isFollowing ? "Sleduješ" : (profile.followsMe ? "Sledovat zpět" : "Sledovat"),
-                          systemImage: profile.isFollowing ? "checkmark" : "person.badge.plus")
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .buttonStyle(SocialProfileButtonStyle(filled: !profile.isFollowing))
-                .sensoryFeedback(.impact(weight: .medium), trigger: followPulse)
-            }
-            ShareLink(item: "Sleduj @\(profile.author.username) na Dartiqo Social 🎯") {
-                Image(systemName: "square.and.arrow.up")
-                    .offset(y: -1)
-            }
-            .buttonStyle(SocialProfileButtonStyle(filled: false, square: true))
-            .accessibilityLabel("Sdílet profil")
-            NavigationLink {
-                SocialFollowListView(publicId: model.publicId, name: profile.author.username, mine: profile.mine, followers: true)
+        if !profile.mine {
+            Button {
+                followPulse += 1
+                Task { await model.toggleFollow() }
             } label: {
-                Image(systemName: "person.2")
+                Label(profile.isFollowing ? "Sleduješ" : (profile.followsMe ? "Sledovat zpět" : "Sledovat"),
+                      systemImage: profile.isFollowing ? "checkmark" : "person.badge.plus")
+                    .contentTransition(.symbolEffect(.replace))
             }
-            .buttonStyle(SocialProfileButtonStyle(filled: false, square: true))
-            .accessibilityLabel("Sledující")
-            .disabled(profile.private)
+            .buttonStyle(SocialProfileButtonStyle(filled: !profile.isFollowing))
+            .sensoryFeedback(.impact(weight: .medium), trigger: followPulse)
         }
     }
 
@@ -464,26 +451,34 @@ struct SocialProfileTabBar: View {
 
 // MARK: Mřížka
 
-/// Dlaždice příspěvku v mřížce profilu (na výšku 3:4).
+/// Dlaždice příspěvku v mřížce profilu (na výšku 3:4). Nahoře štítek typu,
+/// uprostřed obsah podle typu, dole lajky a komentáře.
 struct SocialPostTile: View {
     var post: SocialPost
     /// U repostů a uložených je vidět, čí příspěvek to je.
     var showsAuthor = false
     @State private var image: UIImage?
 
+    private static let radius: CGFloat = 16
+
     var body: some View {
         Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .overlay { content }
-            .overlay(alignment: .topTrailing) { badge }
-            .overlay(alignment: .bottomLeading) { footer }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.06)))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(alignment: .bottom) { footer }
+            .overlay(alignment: .topLeading) { chip }
+            .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
             .task(id: post.id) { await loadImage() }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibility)
     }
+
+    // MARK: Obsah podle typu
 
     @ViewBuilder
     private var content: some View {
@@ -493,111 +488,218 @@ struct SocialPostTile: View {
                 .scaledToFill()
         } else if let match = post.match, post.kind == .match {
             matchTile(match)
-        } else if post.kind == .poll {
-            textTile(icon: "chart.bar.fill", text: post.body.isEmpty ? "Anketa" : post.body, accent: true)
+        } else if let poll = post.poll, post.kind == .poll {
+            pollTile(poll)
         } else if let moment = post.moment {
-            textTile(icon: "sparkles", text: moment.score, accent: true)
+            momentTile(moment)
         } else {
-            textTile(icon: nil, text: post.body, accent: false)
+            textTile
         }
     }
 
-    /// Zápas: skóre velkým písmem, vítěz žlutě.
+    /// Zápas: terčové kroužky, skóre a kdo proti komu.
     private func matchTile(_ match: SocialMatchCard) -> some View {
         let players = match.players.sorted { $0.winner && !$1.winner }
         return ZStack {
-            LinearGradient(colors: [Color(red: 0.16, green: 0.14, blue: 0.04), Color(red: 0.07, green: 0.07, blue: 0.08)], startPoint: .top, endPoint: .bottom)
-            Circle()
-                .fill(Theme.brand.opacity(0.22))
-                .frame(width: 110, height: 110)
-                .blur(radius: 40)
-            VStack(spacing: 6) {
-                Text(match.title)
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(Theme.brand)
-                    .lineLimit(1)
-                HStack(spacing: 6) {
+            LinearGradient(colors: [Color(red: 0.2, green: 0.17, blue: 0.03), Color(red: 0.06, green: 0.06, blue: 0.07)], startPoint: .top, endPoint: .bottom)
+            // Terč v pozadí.
+            ZStack {
+                ForEach(0..<4) { ring in
+                    Circle()
+                        .strokeBorder(Theme.brand.opacity(0.10 - Double(ring) * 0.02), lineWidth: 1.5)
+                        .frame(width: 40 + CGFloat(ring) * 34, height: 40 + CGFloat(ring) * 34)
+                }
+                Circle().fill(Theme.brand.opacity(0.18)).frame(width: 14, height: 14)
+            }
+            .offset(x: 34, y: -6)
+            VStack(spacing: 4) {
+                HStack(spacing: 5) {
                     ForEach(Array(players.prefix(2).enumerated()), id: \.offset) { index, player in
                         if index > 0 {
-                            Text(":")
-                                .foregroundStyle(.white.opacity(0.4))
+                            Text(":").foregroundStyle(.white.opacity(0.35))
                         }
                         Text("\(player.score)")
                             .foregroundStyle(player.winner ? Theme.brand : .white)
                     }
                 }
-                .font(.system(size: 32, weight: .black).width(.expanded).monospacedDigit())
-                .minimumScaleFactor(0.6)
+                .font(.system(size: 34, weight: .black).width(.expanded).monospacedDigit())
+                .minimumScaleFactor(0.5)
                 .lineLimit(1)
-                if let winner = players.first(where: \.winner) {
-                    Label(winner.name, systemImage: "trophy.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(1)
-                }
-            }
-            .padding(8)
-        }
-    }
-
-    private func textTile(icon: String?, text: String, accent: Bool) -> some View {
-        ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [Color(white: 0.16), Color(white: 0.09)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            VStack(alignment: .leading, spacing: 6) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.brand)
-                }
-                Text(text)
-                    .font(.system(size: text.count < 24 ? 17 : 13, weight: .bold))
-                    .foregroundStyle(.white.opacity(accent ? 1 : 0.9))
-                    .lineLimit(6)
-                    .multilineTextAlignment(.leading)
-            }
-            .padding(10)
-        }
-    }
-
-    /// Typ příspěvku vpravo nahoře, jako u videí a galerií.
-    @ViewBuilder
-    private var badge: some View {
-        let icon: String? = switch post.kind {
-        case .moment: post.moment?.hasVideo == true ? "play.rectangle.fill" : "sparkles"
-        case .match: "target"
-        case .poll: nil
-        case .photo, .text: nil
-        }
-        if let icon, image != nil || post.kind == .match {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.5), radius: 3)
-                .padding(7)
-        }
-    }
-
-    @ViewBuilder
-    private var footer: some View {
-        HStack(spacing: 6) {
-            if showsAuthor {
-                SocialAvatar(author: post.author, size: 18)
-            }
-            if post.likes > 0 {
-                Label("\(post.likes)", systemImage: "heart.fill")
+                .shadow(color: Theme.brand.opacity(0.3), radius: 10)
+                Text(players.prefix(2).map { Self.firstName($0.name) }.joined(separator: " vs "))
                     .font(.system(size: 11, weight: .bold))
-                    .labelStyle(SocialTightLabelStyle(tint: .white))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(match.title.uppercased().contains("VS") ? (match.detail ?? "") : match.title)
+                    .font(.system(size: 10, weight: .heavy))
+                    .kerning(0.6)
+                    .foregroundStyle(Theme.brand.opacity(0.85))
+                    .lineLimit(1)
             }
+            .padding(.horizontal, 8)
         }
-        .foregroundStyle(.white)
-        .shadow(color: .black.opacity(0.6), radius: 3)
+    }
+
+    /// Anketa: otázka a dvě nejsilnější možnosti jako sloupečky.
+    private func pollTile(_ poll: SocialPoll) -> some View {
+        let total = max(poll.options.map(\.votes).reduce(0, +), 1)
+        let top = poll.options.sorted { $0.votes > $1.votes }.prefix(2)
+        return ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(red: 0.13, green: 0.13, blue: 0.09), Color(red: 0.07, green: 0.07, blue: 0.08)], startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(post.body.isEmpty ? "Anketa" : post.body)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                ForEach(Array(top), id: \.id) { option in
+                    let share = Double(option.votes) / Double(total)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(option.label)
+                                .lineLimit(1)
+                            Spacer(minLength: 2)
+                            Text("\(Int((share * 100).rounded())) %")
+                                .monospacedDigit()
+                        }
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        GeometryReader { geo in
+                            Capsule().fill(.white.opacity(0.1))
+                                .overlay(alignment: .leading) {
+                                    Capsule().fill(Theme.brand)
+                                        .frame(width: max(4, geo.size.width * share))
+                                }
+                        }
+                        .frame(height: 4)
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 34)
+            .padding(.bottom, 32)
+        }
+    }
+
+    /// Moment bez náhledu: skóre náhozu velkým písmem.
+    private func momentTile(_ moment: SocialMoment) -> some View {
+        ZStack {
+            RadialGradient(colors: [Theme.brand.opacity(0.35), Color(red: 0.07, green: 0.06, blue: 0.04)], center: .center, startRadius: 4, endRadius: 120)
+            VStack(spacing: 2) {
+                Text(moment.score)
+                    .font(.system(size: 30, weight: .black).width(.expanded))
+                    .foregroundStyle(.white)
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                Text(moment.playerName)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+
+    /// Text: velké uvozovky a každý příspěvek jiný tón.
+    private var textTile: some View {
+        let tint = Self.tints[Int(post.id.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value } % UInt32(Self.tints.count))]
+        let short = post.body.count < 24
+        return ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [tint.opacity(0.32), Color(red: 0.07, green: 0.07, blue: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Text("“")
+                .font(.system(size: 90, weight: .black, design: .serif))
+                .foregroundStyle(tint.opacity(0.35))
+                .offset(x: 54, y: -6)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            Text(post.body)
+                .font(.system(size: short ? 18 : 13, weight: short ? .heavy : .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(short ? 3 : 6)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 10)
+                .padding(.top, 36)
+        }
+    }
+
+    private static let tints: [Color] = [
+        Theme.brand,
+        Color(red: 0.3, green: 0.75, blue: 1),
+        Color(red: 1, green: 0.45, blue: 0.4),
+        Color(red: 0.6, green: 0.5, blue: 1),
+        Color(red: 0.35, green: 0.9, blue: 0.6)
+    ]
+
+    // MARK: Štítek a patička
+
+    private var kind: (title: String, icon: String) {
+        switch post.kind {
+        case .match: ("Zápas", "target")
+        case .poll: ("Anketa", "chart.bar.fill")
+        case .moment: post.moment?.hasVideo == true ? ("Video", "play.fill") : ("Moment", "sparkles")
+        case .photo: ("Fotka", "photo.fill")
+        case .text: ("Text", "text.quote")
+        }
+    }
+
+    /// Typ příspěvku vlevo nahoře; u cizího příspěvku fotka autora.
+    private var chip: some View {
+        HStack(spacing: 4) {
+            if showsAuthor {
+                SocialAvatar(author: post.author, size: 16)
+            } else {
+                Image(systemName: kind.icon)
+                    .font(.system(size: 9, weight: .black))
+                    .foregroundStyle(Theme.brand)
+            }
+            Text(showsAuthor ? post.author.username : kind.title)
+                .font(.system(size: 10, weight: .heavy))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
+        .padding(.leading, showsAuthor ? 3 : 7)
+        .padding(.trailing, 8)
+        .frame(height: 22)
+        .background(.black.opacity(0.45), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
         .padding(7)
     }
 
+    /// Lajky a komentáře na tmavém přechodu.
+    private var footer: some View {
+        HStack(spacing: 10) {
+            stat("heart.fill", post.likes)
+            stat("bubble.left.fill", post.comments)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 9)
+        .padding(.bottom, 7)
+        .padding(.top, 20)
+        .background {
+            LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    private func stat(_ icon: String, _ value: Int) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .bold))
+            Text("\(value)")
+                .font(.system(size: 11, weight: .bold).monospacedDigit())
+        }
+        .foregroundStyle(.white.opacity(value > 0 ? 0.95 : 0.45))
+    }
+
+    private static func firstName(_ name: String) -> String {
+        String(name.split(separator: " ").first ?? Substring(name))
+    }
+
     private var accessibility: String {
-        var parts = [post.kind.title]
+        var parts = [kind.title]
         if !post.body.isEmpty { parts.append(post.body) }
         if showsAuthor { parts.append(post.author.displayName) }
+        parts.append("\(post.likes) lajků, \(post.comments) komentářů")
         return parts.joined(separator: ", ")
     }
 

@@ -258,14 +258,10 @@ struct SocialHomeView: View {
                     Button("Nový příspěvek", systemImage: "plus") { composing = Composing(start: nil) }
                         .tint(.white)
                 }
+            }
+            if account.user != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Upravit bio", systemImage: "pencil") { editingBio = true }
-                        Button("Soukromí", systemImage: "lock.shield") { showPrivacy = true }
-                    } label: {
-                        Label("Nabídka", systemImage: "line.3.horizontal")
-                    }
-                    .tint(.white)
+                    profileMenu
                 }
             }
           } else {
@@ -420,6 +416,27 @@ struct SocialHomeView: View {
         }
         .padding(.horizontal, 16)
         .animation(.snappy, value: feed.posts.map(\.id))
+    }
+
+    /// Tři tečky na profilu: úprava, sdílení a soukromí.
+    private var profileMenu: some View {
+        let username = profile.profile?.author.username ?? profileAuthor?.username ?? account.user?.username ?? ""
+        let mine = profile.profile?.mine ?? !isPushed
+        return Menu {
+            if mine {
+                Button("Upravit profil", systemImage: "pencil.line") { editingBio = true }
+            }
+            ShareLink(item: "Sleduj @\(username) na Dartiqo Social 🎯") {
+                Label("Sdílet profil", systemImage: "square.and.arrow.up")
+            }
+            if mine {
+                Divider()
+                Button("Soukromí", systemImage: "lock.shield") { showPrivacy = true }
+            }
+        } label: {
+            Label("Další možnosti", systemImage: "ellipsis")
+        }
+        .tint(.white)
     }
 
     /// Profil má vlastní tmavé pozadí, feed žlutý přechod Social.
