@@ -111,6 +111,16 @@ enum SocialProfileSection: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Ikona v liště záložek profilu.
+    var tabIcon: String {
+        switch self {
+        case .posts: "square.grid.3x3"
+        case .reposts: "arrow.2.squarepath"
+        case .replies: "bubble.left.and.bubble.right"
+        case .saved: "bookmark"
+        }
+    }
+
     var icon: String {
         switch self {
         case .posts: "square.grid.2x2.fill"
@@ -121,14 +131,33 @@ enum SocialProfileSection: String, CaseIterable, Identifiable {
     }
 }
 
+// MARK: Pozadí
+
+/// Vlastní pozadí profilu: tmavé, bez žlutého přechodu Social. Jen slabá žlutá záře za fotkou.
+struct SocialProfileBackground: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color(red: 0.055, green: 0.06, blue: 0.07)
+            Circle()
+                .fill(Theme.brand.opacity(0.09))
+                .frame(width: 320, height: 320)
+                .blur(radius: 90)
+                .offset(x: -110, y: -60)
+            LinearGradient(colors: [.white.opacity(0.03), .clear], startPoint: .top, endPoint: .center)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: Hlavička
 
-/// Hlavička profilu: fotka, jméno, bio, počty a sledování (nebo úprava vlastního profilu).
+/// Hlavička profilu: fotka vlevo, jméno a počty vpravo, pod tím bio a tlačítka.
 struct SocialProfileHeader: View {
     var model: SocialProfileModel
     /// Záloha, než se načte profil ze serveru (jméno a fotka z feedu nebo z účtu).
     var fallback: SocialAuthor?
     var onEditBio: () -> Void
+    var onCompose: () -> Void
 
     @State private var followPulse = 0
 
@@ -136,117 +165,73 @@ struct SocialProfileHeader: View {
     private var author: SocialAuthor? { profile?.author ?? fallback }
 
     var body: some View {
-        VStack(spacing: 16) {
-            identity
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 22) {
+                avatar
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(author?.displayName ?? " ")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if let profile {
+                        stats(profile)
+                    } else {
+                        ProgressView().tint(.white).frame(height: 44)
+                    }
+                }
+            }
             if let profile {
-                bio(profile)
-                stats(profile)
+                details(profile)
                 actions(profile)
             } else if let error = model.error {
                 Text(error)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
-            } else {
-                ProgressView().tint(.white).frame(height: 120)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 22)
-        .padding(.bottom, 18)
-        .frame(maxWidth: .infinity)
-        .background(SocialCardBackground())
-        .overlay(alignment: .top) {
-            // Žlutá záře za fotkou, v duchu karet zápasu.
-            Circle()
-                .fill(Theme.brand.opacity(0.16))
-                .frame(width: 220, height: 220)
-                .blur(radius: 70)
-                .offset(y: -90)
-                .allowsHitTesting(false)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var identity: some View {
-        VStack(spacing: 10) {
+    private var avatar: some View {
+        ZStack(alignment: .bottomTrailing) {
             ZStack {
                 Circle()
                     .strokeBorder(
-                        AngularGradient(colors: [Theme.brand, Theme.brand.opacity(0.35), Theme.brand], center: .center),
-                        lineWidth: 3
+                        AngularGradient(colors: [Theme.brand, Color(red: 1, green: 0.6, blue: 0), Theme.brand], center: .center),
+                        lineWidth: 2.5
                     )
-                    .frame(width: 104, height: 104)
+                    .frame(width: 92, height: 92)
                 if let author {
-                    SocialAvatar(author: author, size: 92)
+                    SocialAvatar(author: author, size: 82)
                 } else {
-                    Circle().fill(.white.opacity(0.08)).frame(width: 92, height: 92)
+                    Circle().fill(.white.opacity(0.08)).frame(width: 82, height: 82)
                 }
             }
-            .shadow(color: Theme.brand.opacity(0.25), radius: 18)
-
-            VStack(spacing: 4) {
-                Text(author?.displayName ?? " ")
-                    .font(.system(size: 24, weight: .black).width(.expanded))
-                    .kerning(-0.8)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                HStack(spacing: 6) {
-                    Text("@\(author?.username ?? "")")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.5))
-                    if profile?.privateProfile == true {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.5))
-                            .accessibilityLabel("Soukromý profil")
-                    }
+            if profile?.mine == true {
+                Button(action: onCompose) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .black))
+                        .foregroundStyle(.black)
+                        .frame(width: 26, height: 26)
+                        .background(Theme.brand, in: Circle())
+                        .overlay(Circle().strokeBorder(Color(red: 0.055, green: 0.06, blue: 0.07), lineWidth: 3))
                 }
-                if let profile, profile.followsMe || profile.friend {
-                    HStack(spacing: 6) {
-                        if profile.friend { tag("Kamarád", icon: "person.2.fill") }
-                        if profile.followsMe { tag("Sleduje tě", icon: "arrow.uturn.left") }
-                    }
-                    .padding(.top, 4)
-                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Nový příspěvek")
+                .offset(x: 2, y: 2)
             }
         }
     }
 
-    private func tag(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(Theme.brand)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(Theme.brand.opacity(0.12), in: Capsule())
-    }
-
-    @ViewBuilder
-    private func bio(_ profile: SocialProfile) -> some View {
-        if !profile.bio.isEmpty {
-            Text(profile.bio)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white.opacity(0.85))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if profile.mine {
-            Button(action: onEditBio) {
-                Label("Přidej pár slov o sobě", systemImage: "plus")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    /// Čtyři počty. Sledující a sledované otevřou seznam.
+    /// Příspěvky, sledující a sledovaní. Sledující a sledovaní otevřou seznam.
     private func stats(_ profile: SocialProfile) -> some View {
-        HStack(spacing: 8) {
-            stat(profile.posts, "Příspěvky")
-            followLink(profile, followers: true) { stat(profile.followers, "Sledující", tappable: true) }
-            followLink(profile, followers: false) { stat(profile.following, profile.mine ? "Sleduji" : "Sleduje", tappable: true) }
-            stat(profile.likes, "Lajky")
+        HStack(alignment: .top, spacing: 0) {
+            stat(profile.posts, Self.plural(profile.posts, "příspěvek", "příspěvky", "příspěvků"))
+            followLink(profile, followers: true) { stat(profile.followers, "sledující") }
+            followLink(profile, followers: false) { stat(profile.following, "sledovaní") }
         }
     }
 
@@ -256,66 +241,105 @@ struct SocialProfileHeader: View {
             label()
         } else {
             NavigationLink {
-                SocialFollowListView(publicId: model.publicId, name: profile.author.displayName, mine: profile.mine, followers: followers)
+                SocialFollowListView(publicId: model.publicId, name: profile.author.username, mine: profile.mine, followers: followers)
             } label: {
                 label()
             }
-            .buttonStyle(SocialTileStyle())
+            .buttonStyle(.plain)
         }
     }
 
-    private func stat(_ value: Int, _ title: String, tappable: Bool = false) -> some View {
-        VStack(spacing: 3) {
+    private func stat(_ value: Int, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
             Text(Self.count(value))
-                .font(.system(size: 20, weight: .black).monospacedDigit())
+                .font(.system(size: 18, weight: .bold).monospacedDigit())
                 .foregroundStyle(.white)
                 .contentTransition(.numericText(value: Double(value)))
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(.white.opacity(0.85))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 62)
-        .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(tappable ? 0.10 : 0.05))
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    /// Bio, štítky a lajky.
+    @ViewBuilder
+    private func details(_ profile: SocialProfile) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !profile.bio.isEmpty {
+                Text(profile.bio)
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Label("\(Self.count(profile.likes)) \(Self.plural(profile.likes, "lajk", "lajky", "lajků"))", systemImage: "heart.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .labelStyle(SocialTightLabelStyle(tint: Theme.brand))
+                if profile.friend { tag("Kamarád", icon: "person.2.fill") }
+                if profile.followsMe { tag("Sleduje tě", icon: "arrow.uturn.left") }
+            }
+            if profile.bio.isEmpty && profile.mine {
+                Button(action: onEditBio) {
+                    Label("Přidat bio", systemImage: "plus")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.25)))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func tag(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(Theme.brand)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Theme.brand.opacity(0.12), in: Capsule())
     }
 
     @ViewBuilder
     private func actions(_ profile: SocialProfile) -> some View {
-        if profile.mine {
-            HStack(spacing: 10) {
-                Button(action: onEditBio) {
-                    Label("Upravit profil", systemImage: "pencil")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(SocialProfileButtonStyle(filled: false))
-                NavigationLink {
-                    SocialPrivacySettingsView()
+        HStack(spacing: 6) {
+            if profile.mine {
+                Button("Upravit", action: onEditBio)
+                    .buttonStyle(SocialProfileButtonStyle(filled: false))
+            } else {
+                Button {
+                    followPulse += 1
+                    Task { await model.toggleFollow() }
                 } label: {
-                    Label("Soukromí", systemImage: "lock.shield")
-                        .frame(maxWidth: .infinity)
+                    Text(profile.isFollowing ? "Sleduješ" : (profile.followsMe ? "Sledovat zpět" : "Sledovat"))
                 }
-                .buttonStyle(SocialProfileButtonStyle(filled: false))
+                .buttonStyle(SocialProfileButtonStyle(filled: !profile.isFollowing))
+                .sensoryFeedback(.impact(weight: .medium), trigger: followPulse)
             }
-        } else {
-            Button {
-                followPulse += 1
-                Task { await model.toggleFollow() }
+            ShareLink(item: "Sleduj @\(profile.author.username) na Dartiqo Social 🎯") {
+                Text("Sdílet profil")
+            }
+            .buttonStyle(SocialProfileButtonStyle(filled: false))
+            NavigationLink {
+                SocialFollowListView(publicId: model.publicId, name: profile.author.username, mine: profile.mine, followers: true)
             } label: {
-                Label(profile.isFollowing ? "Sleduješ" : (profile.followsMe ? "Sledovat zpět" : "Sledovat"),
-                      systemImage: profile.isFollowing ? "checkmark" : "plus")
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(maxWidth: .infinity)
+                Image(systemName: "person.2")
             }
-            .buttonStyle(SocialProfileButtonStyle(filled: !profile.isFollowing))
-            .sensoryFeedback(.impact(weight: .medium), trigger: followPulse)
+            .buttonStyle(SocialProfileButtonStyle(filled: false, square: true))
+            .accessibilityLabel("Sledující")
+            .disabled(profile.private)
         }
+    }
+
+    static func plural(_ value: Int, _ one: String, _ few: String, _ many: String) -> String {
+        value == 1 ? one : (2...4).contains(value) ? few : many
     }
 
     /// 1 234 → „1 234“, 12 300 → „12,3 tis.“
@@ -326,37 +350,46 @@ struct SocialProfileHeader: View {
     }
 }
 
-/// Hlavní tlačítko profilu: žluté (Sledovat), nebo tmavé s obrysem.
+/// Ikona štítku v barvě, text vedle bez mezery navíc.
+struct SocialTightLabelStyle: LabelStyle {
+    var tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.foregroundStyle(tint)
+            configuration.title
+        }
+    }
+}
+
+/// Tlačítko profilu: tmavé zaoblené, nebo žluté (Sledovat).
 struct SocialProfileButtonStyle: ButtonStyle {
     var filled: Bool
+    var square = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(filled ? .black : .white)
-            .frame(height: 44)
-            .background {
-                if filled {
-                    Capsule().fill(Theme.brand)
-                        .shadow(color: Theme.brand.opacity(0.35), radius: 10, y: 2)
-                } else {
-                    Capsule().fill(.white.opacity(0.08))
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
-                }
-            }
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: configuration.isPressed)
+            .frame(maxWidth: square ? nil : .infinity)
+            .frame(width: square ? 40 : nil, height: 34)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(filled ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.11)))
+            )
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: filled)
     }
 }
 
 // MARK: Záložky
 
-/// Příspěvky / Reposty / Odpovědi / Uložené: žlutý jezdec přejede na vybranou záložku.
-struct SocialProfileSectionPicker: View {
+/// Záložky profilu jen s ikonami, pod vybranou žlutá čárka.
+struct SocialProfileTabBar: View {
     var sections: [SocialProfileSection]
     @Binding var selection: SocialProfileSection
-    @Namespace private var slider
+    @Namespace private var underline
 
     var body: some View {
         HStack(spacing: 0) {
@@ -364,37 +397,184 @@ struct SocialProfileSectionPicker: View {
                 let selected = section == selection
                 Button {
                     guard !selected else { return }
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { selection = section }
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selection = section }
                 } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: section.icon)
-                            .font(.system(size: 13, weight: .bold))
-                        Text(section.title)
-                            .font(.system(size: 12, weight: .bold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                    }
-                    .foregroundStyle(selected ? .black : .white.opacity(0.6))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background {
-                        if selected {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .fill(Theme.brand)
-                                .shadow(color: Theme.brand.opacity(0.35), radius: 10, y: 2)
-                                .matchedGeometryEffect(id: "section", in: slider)
+                    Image(systemName: section.tabIcon)
+                        .font(.system(size: 21, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? .white : .white.opacity(0.45))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .overlay(alignment: .bottom) {
+                            if selected {
+                                Capsule()
+                                    .fill(Theme.brand)
+                                    .frame(width: 64, height: 2.5)
+                                    .matchedGeometryEffect(id: "underline", in: underline)
+                            }
                         }
-                    }
-                    .contentShape(Rectangle())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(section.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(4)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(.white.opacity(0.08)).frame(height: 0.5)
+        }
         .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+// MARK: Mřížka
+
+/// Dlaždice příspěvku v mřížce profilu (na výšku 3:4).
+struct SocialPostTile: View {
+    var post: SocialPost
+    /// U repostů a uložených je vidět, čí příspěvek to je.
+    var showsAuthor = false
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(3 / 4, contentMode: .fit)
+            .overlay { content }
+            .overlay(alignment: .topTrailing) { badge }
+            .overlay(alignment: .bottomLeading) { footer }
+            .clipped()
+            .contentShape(Rectangle())
+            .task(id: post.id) { await loadImage() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibility)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let image {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else if let match = post.match, post.kind == .match {
+            matchTile(match)
+        } else if post.kind == .poll {
+            textTile(icon: "chart.bar.fill", text: post.body.isEmpty ? "Anketa" : post.body, accent: true)
+        } else if let moment = post.moment {
+            textTile(icon: "sparkles", text: moment.score, accent: true)
+        } else {
+            textTile(icon: nil, text: post.body, accent: false)
+        }
+    }
+
+    /// Zápas: skóre velkým písmem, vítěz žlutě.
+    private func matchTile(_ match: SocialMatchCard) -> some View {
+        let players = match.players.sorted { $0.winner && !$1.winner }
+        return ZStack {
+            LinearGradient(colors: [Color(red: 0.16, green: 0.14, blue: 0.04), Color(red: 0.07, green: 0.07, blue: 0.08)], startPoint: .top, endPoint: .bottom)
+            Circle()
+                .fill(Theme.brand.opacity(0.22))
+                .frame(width: 110, height: 110)
+                .blur(radius: 40)
+            VStack(spacing: 6) {
+                Text(match.title)
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(Theme.brand)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    ForEach(Array(players.prefix(2).enumerated()), id: \.offset) { index, player in
+                        if index > 0 {
+                            Text(":")
+                                .foregroundStyle(.white.opacity(0.4))
+                        }
+                        Text("\(player.score)")
+                            .foregroundStyle(player.winner ? Theme.brand : .white)
+                    }
+                }
+                .font(.system(size: 32, weight: .black).width(.expanded).monospacedDigit())
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+                if let winner = players.first(where: \.winner) {
+                    Label(winner.name, systemImage: "trophy.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1)
+                }
+            }
+            .padding(8)
+        }
+    }
+
+    private func textTile(icon: String?, text: String, accent: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(white: 0.16), Color(white: 0.09)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(alignment: .leading, spacing: 6) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                }
+                Text(text)
+                    .font(.system(size: text.count < 24 ? 17 : 13, weight: .bold))
+                    .foregroundStyle(.white.opacity(accent ? 1 : 0.9))
+                    .lineLimit(6)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(10)
+        }
+    }
+
+    /// Typ příspěvku vpravo nahoře, jako u videí a galerií.
+    @ViewBuilder
+    private var badge: some View {
+        let icon: String? = switch post.kind {
+        case .moment: post.moment?.hasVideo == true ? "play.rectangle.fill" : "sparkles"
+        case .match: "target"
+        case .poll: nil
+        case .photo, .text: nil
+        }
+        if let icon, image != nil || post.kind == .match {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.5), radius: 3)
+                .padding(7)
+        }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        HStack(spacing: 6) {
+            if showsAuthor {
+                SocialAvatar(author: post.author, size: 18)
+            }
+            if post.likes > 0 {
+                Label("\(post.likes)", systemImage: "heart.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .labelStyle(SocialTightLabelStyle(tint: .white))
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.6), radius: 3)
+        .padding(7)
+    }
+
+    private var accessibility: String {
+        var parts = [post.kind.title]
+        if !post.body.isEmpty { parts.append(post.body) }
+        if showsAuthor { parts.append(post.author.displayName) }
+        return parts.joined(separator: ", ")
+    }
+
+    private func loadImage() async {
+        let file: String? = switch post.kind {
+        case .photo: "photo"
+        case .moment: post.moment?.hasThumbnail == true ? "thumbnail" : nil
+        default: nil
+        }
+        guard let file else { return }
+        let cache = SocialMediaCache.shared
+        var data = cache.cachedImage(post.id, file)
+        if data == nil { data = await cache.image(post.id, file) }
+        if let data, let loaded = UIImage(data: data) { image = loaded }
     }
 }
 

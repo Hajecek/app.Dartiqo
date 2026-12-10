@@ -89,6 +89,9 @@ struct SocialHomeView: View {
     @State private var section: SocialProfileSection = .posts
     @State private var editingBio = false
     @State private var profileFor: SocialAuthor?
+    /// Příspěvek otevřený z mřížky profilu.
+    @State private var openedPost: String?
+    @State private var showPrivacy = false
     /// Otevřený composer i s tím, s čím začíná (jedna hodnota, ať se start neztratí).
     @State private var composing: Composing?
     @State private var commentsFor: SocialPost?
@@ -209,20 +212,61 @@ struct SocialHomeView: View {
             .scrollEdgeEffectHidden(true, for: .top)
             .islandRefresh(active: $refreshingTitle, fill: false) {
                 async let account: Void = DartiqoAccount.shared.refresh(into: store)
-                async let posts: Void = showsPosts && !(isProfile && section == .replies) ? feed.reload() : ()
-                async let header: Void = isProfile ? profile.load() : ()
-                async let answers: Void = isProfile && section == .replies ? profile.reloadReplies() : ()
+                // Hodnoty dopředu: async let je nesmí číst mimo hlavní vlákno.
+                let onReplies = isProfile && section == .replies
+                let reloadsPosts = showsPosts && !onReplies
+                let reloadsHeader = isProfile
+                let feed = feed, profile = profile
+                async let posts: Void = reloadsPosts ? feed.reload() : ()
+                async let header: Void = reloadsHeader ? profile.load() : ()
+                async let answers: Void = onReplies ? profile.reloadReplies() : ()
                 _ = await (account, posts, header, answers)
             }
             // Pozadí stojí pevně za obsahem: při obnově i při scrollu je pořád stejné.
-            .background { SocialBackground().ignoresSafeArea() }
+            .background(alignment: .top) { backdrop }
           }
         }
         // Lišta jen s logem a tlačítkem zpět na stejném místě jako na Dartiqo, bez pozadí a bez názvu.
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-          if !isPushed {
+          if isProfile {
+            if !isPushed {
+                ToolbarItem(placement: .topBarLeading) {
+                    SocialSwitchButton(side: .social)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 5) {
+                    Text(profile.profile?.author.username ?? profileAuthor?.username ?? account.user?.username ?? "")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                    if profile.profile?.privateProfile == true {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                }
+                .fixedSize()
+            }
+            .sharedBackgroundVisibility(.hidden)
+            if !isPushed && account.user != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Nový příspěvek", systemImage: "plus") { composing = Composing(start: nil) }
+                        .tint(.white)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Upravit bio", systemImage: "pencil") { editingBio = true }
+                        Button("Soukromí", systemImage: "lock.shield") { showPrivacy = true }
+                    } label: {
+                        Label("Nabídka", systemImage: "line.3.horizontal")
+                    }
+                    .tint(.white)
+                }
+            }
+          } else {
             ToolbarItem(placement: .topBarLeading) {
                 // Logo Dartiqo jako na domovské obrazovce: D se zapíchnutou šipkou.
                 Image("LogoD")
@@ -255,13 +299,6 @@ struct SocialHomeView: View {
                         .tint(Theme.brand)
                 }
             }
-          } else {
-            ToolbarItem(placement: .principal) {
-                Text("@\(profile.profile?.author.username ?? profileAuthor?.username ?? "")")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-            .sharedBackgroundVisibility(.hidden)
           }
         }
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -305,6 +342,8 @@ struct SocialHomeView: View {
                 withAnimation(.snappy) { feed.insert(post) }
             }
         }
+        .navigationDestination(item: $openedPost) { id in postDetail(id) }
+        .navigationDestination(isPresented: $showPrivacy) { SocialPrivacySettingsView() }
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
@@ -334,22 +373,21 @@ struct SocialHomeView: View {
 
     @ViewBuilder
     private var posts: some View {
+        if isProfile {
+            profileContent
+        } else {
+            feedContent
+        }
+    }
+
+    private var feedContent: some View {
         VStack(spacing: 14) {
             if account.user == nil {
                 notice(icon: "person.crop.circle.badge.exclamationmark", title: "Přihlas se", text: "Příspěvky Dartiqo Social jsou svázané s účtem Dartiqo. Přihlásit se můžeš v profilu.")
             } else {
                 // Filtr sedí hned pod hlavičkou. Nový příspěvek se přidává tlačítkem + nahoře.
-                if isProfile {
-                    SocialProfileHeader(model: profile, fallback: profileAuthor ?? (isPushed ? nil : me)) { editingBio = true }
-                    if profile.profile?.private != true {
-                        SocialProfileSectionPicker(sections: sections, selection: $section)
-                    }
-                } else {
-                    scopePicker
-                }
-                if isProfile && section == .replies {
-                    replies
-                } else if feed.isPrivate || (isProfile && profile.profile?.private == true) {
+                scopePicker
+                if feed.isPrivate {
                     notice(icon: "lock.fill", title: "Soukromý profil", text: "Příspěvky uvidíš, až budete kamarádi.")
                 } else if !feed.loaded {
                     ProgressView().tint(.white).padding(.top, 40)
@@ -357,44 +395,172 @@ struct SocialHomeView: View {
                     if let error = feed.error {
                         notice(icon: "wifi.exclamationmark", title: "Nepodařilo se načíst", text: error)
                     } else {
-                        notice(icon: tab == .profile ? "square.and.pencil" : "sparkles", title: emptyTitle, text: emptyText)
+                        notice(icon: "sparkles", title: emptyTitle, text: emptyText)
                     }
                 }
-                if !(isProfile && section == .replies) {
                 LazyVStack(spacing: 14) {
                     ForEach(feed.posts) { post in
-                        SocialPostCard(
-                            post: post,
-                            onLike: { emoji in Task { await feed.like(post, emoji: emoji) } },
-                            onUnlike: { Task { await feed.unlike(post) } },
-                            onReact: { photo in
-                                guard let me else { return }
-                                Task { await feed.react(post, photo: photo, me: me) }
-                            },
-                            onRepost: { Task { await feed.toggleRepost(post) } },
-                            onBookmark: { Task { await feed.toggleBookmark(post) } },
-                            onVote: { options in Task { await feed.vote(post, options: options) } },
-                            onComments: { commentsFor = post },
-                            onReactions: { reactionsFor = post },
-                            onDelete: { Task { await feed.delete(post) } },
-                            onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } },
-                            onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
-                            onAuthor: { openProfile(post.author) }
-                        )
-                        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
-                        .onAppear {
-                            if post.id == feed.posts.last?.id { Task { await feed.loadMore() } }
-                        }
+                        card(post)
+                            .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
+                            .onAppear {
+                                if post.id == feed.posts.last?.id { Task { await feed.loadMore() } }
+                            }
                     }
                     if feed.loadingMore {
                         ProgressView().tint(.white).padding()
                     }
                 }
-                }
             }
         }
         .padding(.horizontal, 16)
         .animation(.snappy, value: feed.posts.map(\.id))
+    }
+
+    /// Profil má vlastní tmavé pozadí, feed žlutý přechod Social.
+    @ViewBuilder
+    private var backdrop: some View {
+        if isProfile {
+            SocialProfileBackground().ignoresSafeArea()
+        } else {
+            SocialBackground().ignoresSafeArea()
+        }
+    }
+
+    /// Karta příspěvku se všemi akcemi (feed i detail z mřížky profilu).
+    private func card(_ post: SocialPost) -> some View {
+        SocialPostCard(
+            post: post,
+            onLike: { emoji in Task { await feed.like(post, emoji: emoji) } },
+            onUnlike: { Task { await feed.unlike(post) } },
+            onReact: { photo in
+                guard let me else { return }
+                Task { await feed.react(post, photo: photo, me: me) }
+            },
+            onRepost: { Task { await feed.toggleRepost(post) } },
+            onBookmark: { Task { await feed.toggleBookmark(post) } },
+            onVote: { options in Task { await feed.vote(post, options: options) } },
+            onComments: { commentsFor = post },
+            onReactions: { reactionsFor = post },
+            onDelete: { Task { await feed.delete(post) } },
+            onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } },
+            onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
+            onAuthor: { openProfile(post.author) }
+        )
+    }
+
+    // MARK: Profil
+
+    /// Profil: hlavička, záložky s ikonami a příspěvky v mřížce přes celou šířku.
+    @ViewBuilder
+    private var profileContent: some View {
+        if account.user == nil {
+            notice(icon: "person.crop.circle.badge.exclamationmark", title: "Přihlas se", text: "Profil na Dartiqo Social je svázaný s účtem Dartiqo. Přihlásit se můžeš v profilu.")
+                .padding(.horizontal, 16)
+        } else {
+            VStack(spacing: 0) {
+                SocialProfileHeader(
+                    model: profile,
+                    fallback: profileAuthor ?? (isPushed ? nil : me),
+                    onEditBio: { editingBio = true },
+                    onCompose: { composing = Composing(start: nil) }
+                )
+                .padding(.bottom, 18)
+                if profile.profile?.private == true {
+                    notice(icon: "lock.fill", title: "Soukromý profil", text: "Příspěvky uvidíš, až budete kamarádi.")
+                        .padding(.horizontal, 16)
+                } else {
+                    SocialProfileTabBar(sections: sections, selection: $section)
+                    profileSection
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var profileSection: some View {
+        if section == .replies {
+            replies
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+        } else if !feed.loaded {
+            ProgressView().tint(.white).padding(.top, 40)
+        } else if feed.posts.isEmpty {
+            Group {
+                if let error = feed.error {
+                    notice(icon: "wifi.exclamationmark", title: "Nepodařilo se načíst", text: error)
+                } else {
+                    profileEmpty
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+        } else {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
+                ForEach(feed.posts) { post in
+                    Button { openedPost = post.id } label: {
+                        SocialPostTile(post: post, showsAuthor: section != .posts)
+                    }
+                    .buttonStyle(SocialTileStyle())
+                    .onAppear {
+                        if post.id == feed.posts.last?.id { Task { await feed.loadMore() } }
+                    }
+                }
+            }
+            .padding(.top, 2)
+            .animation(.snappy, value: feed.posts.map(\.id))
+            if feed.loadingMore {
+                ProgressView().tint(.white).padding()
+            }
+        }
+    }
+
+    /// Prázdná záložka profilu: velká ikona v kruhu jako na fotkách.
+    private var profileEmpty: some View {
+        VStack(spacing: 12) {
+            Image(systemName: section.icon)
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 72, height: 72)
+                .overlay(Circle().strokeBorder(.white.opacity(0.8), lineWidth: 2))
+            Text(emptyTitle)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.white)
+            Text(emptyText)
+                .font(.system(size: 14, weight: .medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.55))
+            if section == .posts, profile.profile?.mine == true {
+                Button("Přidat první příspěvek") { composing = Composing(start: nil) }
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                    .padding(.top, 2)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+    }
+
+    /// Příspěvky z mřížky jako karty, posunuté na ten, na který hráč klepl.
+    private func postDetail(_ id: String) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    ForEach(feed.posts) { post in
+                        card(post).id(post.id)
+                    }
+                }
+                .padding(16)
+            }
+            .scrollIndicators(.hidden)
+            .task {
+                try? await Task.sleep(for: .milliseconds(60))
+                proxy.scrollTo(id, anchor: .top)
+            }
+        }
+        .background { SocialProfileBackground().ignoresSafeArea() }
+        .navigationTitle(section.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
     }
 
     /// Záložka Odpovědi: komentáře hráče i s příspěvky.
