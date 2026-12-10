@@ -95,11 +95,32 @@ struct SocialPost: Codable, Identifiable, Equatable {
     var likes: Int
     var comments: Int
     var liked: Bool
+    /// Můj lajk nese selfie. Starší odpověď klíč nemá.
+    var myReaction: Bool?
+    /// Posledních pár selfie reakcí.
+    var reactions: [SocialReaction]?
     var moment: SocialMoment?
     var match: SocialMatchCard?
     var photo: SocialPhotoSize?
 
     var date: Date { SocialDate.parse(createdAt) }
+}
+
+/// Selfie reakce v náhledu příspěvku. `photoKey` se mění s každou novou fotkou.
+struct SocialReaction: Codable, Equatable, Hashable {
+    var author: SocialAuthor
+    var photoKey: String
+}
+
+/// Jeden lajk v seznamu „Kdo reagoval“.
+struct SocialReactionEntry: Codable, Equatable, Identifiable {
+    var author: SocialAuthor
+    var hasPhoto: Bool
+    var photoKey: String?
+    var mine: Bool
+    var at: String
+
+    var id: String { author.publicId }
 }
 
 struct SocialComment: Codable, Identifiable, Equatable {
@@ -213,9 +234,19 @@ struct SocialAPI {
         _ = try await request(OK.self, "api/v1/social/posts/\(postID)/delete", body: [:])
     }
 
-    func setLike(_ postID: String, liked: Bool) async throws -> (likes: Int, liked: Bool) {
-        let response = try await request(LikeResponse.self, "api/v1/social/posts/\(postID)/\(liked ? "like" : "unlike")", body: [:])
-        return (response.likes, response.liked)
+    struct LikeResult: Decodable { var likes: Int; var liked: Bool; var reacted: Bool? }
+
+    func setLike(_ postID: String, liked: Bool) async throws -> LikeResult {
+        try await request(LikeResult.self, "api/v1/social/posts/\(postID)/\(liked ? "like" : "unlike")", body: [:])
+    }
+
+    /// Lajk se selfie. Nová fotka nahradí předchozí.
+    func react(_ postID: String, photo: Data) async throws -> LikeResult {
+        try await multipart(LikeResult.self, "api/v1/social/posts/\(postID)/like", fields: [:], file: ("photo", "reaction.jpg", "image/jpeg", photo))
+    }
+
+    func reactions(_ postID: String) async throws -> [SocialReactionEntry] {
+        try await request(ReactionsResponse.self, "api/v1/social/posts/\(postID)/reactions", method: "GET").reactions
     }
 
     func comments(_ postID: String) async throws -> [SocialComment] {
@@ -248,7 +279,7 @@ struct SocialAPI {
 
     private struct OK: Decodable {}
     private struct PostResponse: Decodable { var post: SocialPost }
-    private struct LikeResponse: Decodable { var likes: Int; var liked: Bool }
+    private struct ReactionsResponse: Decodable { var reactions: [SocialReactionEntry] }
     private struct CommentsResponse: Decodable { var comments: [SocialComment] }
     private struct CommentResponse: Decodable { var comment: SocialComment }
     private struct Failure: Decodable { var message: String? }

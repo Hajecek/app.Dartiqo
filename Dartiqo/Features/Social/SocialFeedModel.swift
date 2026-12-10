@@ -90,12 +90,42 @@ final class SocialFeedModel {
         // Okamžitě v UI, server pak pošle přesný počet.
         posts[index].liked = liked
         posts[index].likes = max(0, posts[index].likes + (liked ? 1 : -1))
+        if !liked { removeMyReaction(index) }
         do {
             let result = try await api.setLike(post.id, liked: liked)
-            update(post.id) { $0.likes = result.likes; $0.liked = result.liked }
+            update(post.id) { $0.likes = result.likes; $0.liked = result.liked; $0.myReaction = result.reacted }
         } catch {
             update(post.id) { $0.liked = !liked; $0.likes = max(0, $0.likes + (liked ? -1 : 1)) }
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Lajk se selfie. Fotka se hned ukáže v řadě reakcí, server pak vrátí přesný stav.
+    func react(_ post: SocialPost, photo: Data, me: SocialAuthor) async {
+        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        let backup = posts[index]
+        if !posts[index].liked { posts[index].likes += 1 }
+        posts[index].liked = true
+        posts[index].myReaction = true
+        let key = "local-\(UUID().uuidString)"
+        SocialMediaCache.shared.store(photo, postID: post.id, reactionKey: key)
+        removeMyReaction(index)
+        posts[index].reactions = [SocialReaction(author: me, photoKey: key)] + (posts[index].reactions ?? [])
+        do {
+            let result = try await api.react(post.id, photo: photo)
+            update(post.id) { $0.likes = result.likes; $0.liked = result.liked; $0.myReaction = result.reacted }
+        } catch {
+            update(post.id) { $0 = backup }
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Uložený účet nemusí mít publicId, proto se porovnává i uživatelské jméno.
+    private func removeMyReaction(_ index: Int) {
+        guard let user = DartiqoAccount.shared.user else { return }
+        posts[index].reactions?.removeAll { reaction in
+            if let id = user.publicId, !id.isEmpty, reaction.author.publicId == id { return true }
+            return reaction.author.username == user.username
         }
     }
 
@@ -150,6 +180,30 @@ final class SocialMediaCache {
     private var running: [String: Task<Data?, Never>] = [:]
 
     func cachedImage(_ postID: String, _ file: String) -> Data? { images["\(postID)/\(file)"] }
+
+    /// Selfie reakce. Klíč nese photoKey, takže nová fotka se stáhne znovu.
+    func reaction(_ postID: String, _ reaction: SocialReaction) async -> Data? {
+        let key = "\(postID)/reaction/\(reaction.photoKey)"
+        if let data = images[key] { return data }
+        if reaction.photoKey.hasPrefix("local-") { return nil }
+        if let task = running[key] { return await task.value }
+        let publicId = reaction.author.publicId
+        let task = Task { try? await SocialAPI()?.media(postID, "reactions/\(publicId)/photo") }
+        running[key] = task
+        let data = await task.value
+        running[key] = nil
+        if let data { images[key] = data }
+        return data
+    }
+
+    func cachedReaction(_ postID: String, _ reaction: SocialReaction) -> Data? {
+        images["\(postID)/reaction/\(reaction.photoKey)"]
+    }
+
+    /// Právě vyfocená reakce, ať se ukáže hned bez stahování.
+    func store(_ data: Data, postID: String, reactionKey: String) {
+        images["\(postID)/reaction/\(reactionKey)"] = data
+    }
 
     func image(_ postID: String, _ file: String) async -> Data? {
         let key = "\(postID)/\(file)"

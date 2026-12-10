@@ -60,6 +60,7 @@ struct SocialHomeView: View {
     @State private var feed: SocialFeedModel
     @State private var composing = false
     @State private var commentsFor: SocialPost?
+    @State private var reactionsFor: SocialPost?
     @State private var reportThanks = false
     @Namespace private var scopeSlider
 
@@ -170,6 +171,11 @@ struct SocialHomeView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(item: $reactionsFor) { post in
+            SocialReactionsView(post: post)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reportThanks) {}
         .alert("Social", isPresented: Binding(get: { feed.error != nil && feed.loaded && !feed.posts.isEmpty }, set: { if !$0 { feed.error = nil } })) {
             Button("OK") { feed.error = nil }
@@ -205,7 +211,12 @@ struct SocialHomeView: View {
                         SocialPostCard(
                             post: post,
                             onLike: { Task { await feed.toggleLike(post) } },
+                            onReact: { photo in
+                                guard let me else { return }
+                                Task { await feed.react(post, photo: photo, me: me) }
+                            },
                             onComments: { commentsFor = post },
+                            onReactions: { reactionsFor = post },
                             onDelete: { Task { await feed.delete(post) } },
                             onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } }
                         )
@@ -222,6 +233,11 @@ struct SocialHomeView: View {
         }
         .padding(.horizontal, 16)
         .animation(.snappy, value: feed.posts.map(\.id))
+    }
+
+    /// Já jako autor, pro okamžité zobrazení vlastní selfie reakce.
+    private var me: SocialAuthor? {
+        account.user.map { SocialAuthor(publicId: $0.publicId ?? "", username: $0.username, first: $0.first, last: $0.last, photo: $0.photo) }
     }
 
     private var emptyTitle: String {

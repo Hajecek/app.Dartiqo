@@ -1,20 +1,29 @@
 import SwiftUI
 import AVKit
 
-/// Jeden příspěvek ve feedu: autor, text, obsah podle druhu a lišta s lajky a komentáři.
+/// Jeden příspěvek ve feedu. Hlavička s autorem a druhem příspěvku, text, obsah,
+/// řada selfie reakcí a lišta: klepnutí na srdíčko = lajk, podržení = selfie reakce.
+/// Dvojité klepnutí na obsah dá lajk s velkým srdcem.
 struct SocialPostCard: View {
     var post: SocialPost
     var onLike: () -> Void
+    var onReact: (Data) -> Void
     var onComments: () -> Void
+    var onReactions: () -> Void
     var onDelete: () -> Void
     var onReport: (SocialReportReason) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmDelete = false
     @State private var reporting = false
+    @State private var camera = false
     @State private var likeBounce = 0
+    @State private var burst = 0
+    @State private var showBurst = false
+    @State private var holding = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             header
             if post.hidden {
                 Label("Skryto po nahlášeních. Vidíš ho jen ty.", systemImage: "eye.slash")
@@ -23,44 +32,83 @@ struct SocialPostCard: View {
             }
             if !post.body.isEmpty {
                 Text(post.body)
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .font(.system(size: post.kind == .text && post.body.count < 120 ? 21 : 16, weight: post.kind == .text && post.body.count < 120 ? .semibold : .regular))
+                    .lineSpacing(3)
+                    .foregroundStyle(.white.opacity(0.94))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             content
+                .overlay { heartBurst }
+                .onTapGesture(count: 2) { doubleTapLike() }
+            if let reactions = post.reactions, !reactions.isEmpty {
+                reactionStrip(reactions)
+            }
             actions
         }
         .padding(16)
-        .background(SocialCardBackground())
+        .background(cardBackground)
         .confirmationDialog("Smazat příspěvek?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Smazat", role: .destructive, action: onDelete)
         } message: {
-            Text("Zmizí i lajky a komentáře. Nejde to vrátit.")
+            Text("Zmizí i lajky, reakce a komentáře. Nejde to vrátit.")
         }
         .confirmationDialog("Proč příspěvek nahlašuješ?", isPresented: $reporting, titleVisibility: .visible) {
             ForEach(SocialReportReason.allCases) { reason in
                 Button(reason.title) { onReport(reason) }
             }
         }
+        .fullScreenCover(isPresented: $camera) {
+            SocialReactionCamera { data in onReact(data) }
+                .presentationBackground(.clear)
+        }
     }
 
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .fill(LinearGradient(colors: [Color(white: 0.11), Color(white: 0.06)], startPoint: .top, endPoint: .bottom))
+            .overlay(alignment: .topLeading) {
+                // Jemný nádech barvy podle druhu příspěvku.
+                Circle()
+                    .fill(accent.opacity(0.10))
+                    .frame(width: 180, height: 180)
+                    .blur(radius: 60)
+                    .offset(x: -50, y: -70)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom))
+            }
+    }
+
+    private var accent: Color {
+        switch post.kind {
+        case .text: .white
+        case .photo: Color(red: 0.35, green: 0.78, blue: 1)
+        case .moment, .match: Theme.brand
+        }
+    }
+
+    // MARK: Hlavička
+
     private var header: some View {
-        HStack(spacing: 10) {
-            SocialAvatar(author: post.author, size: 40)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(post.author.displayName)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                HStack(spacing: 4) {
-                    Text("@\(post.author.username)")
-                    Text("·")
-                    Text(SocialDate.relative(post.date))
+        HStack(spacing: 11) {
+            SocialAvatar(author: post.author, size: 44)
+                .overlay(Circle().strokeBorder(post.mine ? Theme.brand.opacity(0.7) : .clear, lineWidth: 2).padding(-3))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(post.author.displayName)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    kindChip
                 }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.5))
-                .lineLimit(1)
+                Text("@\(post.author.username) · \(SocialDate.relative(post.date))")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .lineLimit(1)
             }
             Spacer(minLength: 8)
             Menu {
@@ -71,14 +119,37 @@ struct SocialPostCard: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.6))
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 34, height: 34)
+                    .background(.white.opacity(0.06), in: Circle())
             }
             .accessibilityLabel("Možnosti příspěvku")
         }
     }
+
+    @ViewBuilder
+    private var kindChip: some View {
+        let label: (String, String)? = switch post.kind {
+        case .text: nil
+        case .photo: ("Fotka", "photo.fill")
+        case .moment: (post.moment?.kind.title ?? "Moment", post.moment?.kind.symbol ?? "video.fill")
+        case .match: (post.match?.mode ?? "Zápas", "target")
+        }
+        if let label {
+            Label(label.0, systemImage: label.1)
+                .font(.system(size: 10, weight: .heavy))
+                .textCase(.uppercase)
+                .lineLimit(1)
+                .foregroundStyle(post.kind == .photo ? .black : .black)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(accent, in: Capsule())
+                .fixedSize()
+        }
+    }
+
+    // MARK: Obsah
 
     @ViewBuilder
     private var content: some View {
@@ -98,39 +169,163 @@ struct SocialPostCard: View {
         }
     }
 
+    private var heartBurst: some View {
+        Image(systemName: "heart.fill")
+            .font(.system(size: 96, weight: .bold))
+            .foregroundStyle(Theme.brand)
+            .shadow(color: .black.opacity(0.4), radius: 16)
+            .scaleEffect(showBurst ? 1 : 0.3)
+            .opacity(showBurst ? 1 : 0)
+            .allowsHitTesting(false)
+    }
+
+    private func doubleTapLike() {
+        guard post.kind != .text else { return }
+        if !post.liked { onLike() }
+        likeBounce += 1
+        guard !reduceMotion else { return }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) { showBurst = true }
+        Task {
+            try? await Task.sleep(for: .milliseconds(650))
+            withAnimation(.easeIn(duration: 0.2)) { showBurst = false }
+        }
+    }
+
+    // MARK: Reakce
+
+    private func reactionStrip(_ reactions: [SocialReaction]) -> some View {
+        Button(action: onReactions) {
+            HStack(spacing: 10) {
+                HStack(spacing: -12) {
+                    ForEach(Array(reactions.prefix(5).enumerated()), id: \.element) { index, reaction in
+                        SocialReactionBubble(postID: post.id, reaction: reaction, size: 40)
+                            .zIndex(Double(10 - index))
+                    }
+                }
+                Text(reactionText(reactions))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.35))
+            }
+        }
+        .buttonStyle(SocialTileStyle())
+        .accessibilityLabel("Reakce: \(reactionText(reactions))")
+    }
+
+    private func reactionText(_ reactions: [SocialReaction]) -> String {
+        let first = reactions[0].author.first.isEmpty ? reactions[0].author.username : reactions[0].author.first
+        let others = max(post.likes - 1, reactions.count - 1)
+        return others > 0 ? "\(first) a \(others) další" : "\(first) reaguje"
+    }
+
+    // MARK: Lišta
+
     private var actions: some View {
-        HStack(spacing: 22) {
-            Button {
-                likeBounce += 1
-                onLike()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: post.liked ? "heart.fill" : "heart")
-                        .foregroundStyle(post.liked ? Theme.brand : .white.opacity(0.75))
-                        .symbolEffect(.bounce, value: likeBounce)
-                    Text(post.likes > 0 ? "\(post.likes)" : "To se mi líbí")
+        HStack(spacing: 10) {
+            likeButton
+            Button(action: onComments) {
+                HStack(spacing: 7) {
+                    Image(systemName: "bubble.right.fill")
+                    Text(post.comments > 0 ? "\(post.comments)" : "Komentovat")
                         .contentTransition(.numericText())
                 }
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 14)
+                .frame(height: 40)
+                .background(.white.opacity(0.07), in: Capsule())
             }
-            .accessibilityLabel(post.liked ? "Zrušit lajk" : "Dát lajk")
-            .accessibilityValue("\(post.likes) lajků")
-            .sensoryFeedback(.impact(weight: .light), trigger: likeBounce)
-
-            Button(action: onComments) {
-                HStack(spacing: 6) {
-                    Image(systemName: "bubble.right")
-                    Text(post.comments > 0 ? "\(post.comments)" : "Komentovat")
-                }
-                .foregroundStyle(.white.opacity(0.75))
-            }
+            .buttonStyle(SocialTileStyle())
             .accessibilityLabel("Komentáře")
             .accessibilityValue("\(post.comments)")
             Spacer()
+            if post.likes > 0 {
+                Button(action: onReactions) {
+                    Text("\(post.likes) \(post.likes == 1 ? "lajk" : (2...4).contains(post.likes) ? "lajky" : "lajků")")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .contentTransition(.numericText())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .font(.system(size: 14, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.75))
-        .buttonStyle(.plain)
         .animation(.snappy, value: post.likes)
+    }
+
+    /// Klepnutí = lajk, podržení = selfie reakce. Malý foťák v rohu napovídá, že jde podržet.
+    private var likeButton: some View {
+        HStack(spacing: 7) {
+            Image(systemName: post.liked ? "heart.fill" : "heart")
+                .foregroundStyle(post.liked ? .black : .white.opacity(0.85))
+                .symbolEffect(.bounce, value: likeBounce)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 7, weight: .black))
+                        .foregroundStyle(post.liked ? Theme.brand : .black)
+                        .padding(2.5)
+                        .background(post.liked ? .black : Theme.brand, in: Circle())
+                        .offset(x: 6, y: 5)
+                }
+            Text(post.liked ? (post.myReaction == true ? "Selfie" : "Líbí se") : "Líbí se mi")
+        }
+        .font(.system(size: 14, weight: .bold))
+        .foregroundStyle(post.liked ? .black : .white.opacity(0.85))
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .background(post.liked ? Theme.brand : .white.opacity(0.07), in: Capsule())
+        .scaleEffect(holding ? 1.12 : 1)
+        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: holding)
+        .animation(.snappy, value: post.liked)
+        .contentShape(Capsule())
+        .onTapGesture {
+            likeBounce += 1
+            onLike()
+        }
+        .onLongPressGesture(minimumDuration: 0.35) {
+            holding = false
+            camera = true
+        } onPressingChanged: { pressing in
+            holding = pressing
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: likeBounce)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: camera) { _, open in open }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(post.liked ? "Zrušit lajk" : "Dát lajk")
+        .accessibilityValue("\(post.likes) lajků")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onLike() }
+        .accessibilityAction(named: "Reagovat selfie") { camera = true }
+    }
+}
+
+/// Kulatá selfie reakce se žlutým okrajem.
+struct SocialReactionBubble: View {
+    var postID: String
+    var reaction: SocialReaction
+    var size: CGFloat = 40
+    @State private var data: Data?
+
+    var body: some View {
+        ZStack {
+            if let data, let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                SocialAvatar(author: reaction.author, size: size)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Color(white: 0.08), lineWidth: 2.5))
+        .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 1.5).padding(2))
+        .task(id: reaction.photoKey) {
+            data = SocialMediaCache.shared.cachedReaction(postID, reaction)
+            if data == nil { data = await SocialMediaCache.shared.reaction(postID, reaction) }
+        }
+        .accessibilityHidden(true)
     }
 }
 
