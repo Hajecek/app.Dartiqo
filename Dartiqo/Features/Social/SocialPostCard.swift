@@ -32,9 +32,9 @@ struct SocialPostCard: View {
     @State private var holding = false
     @State private var picking = false
 
-    /// Anketa a zápas mají vlastní tlačítka: dvojklepnutí na like je jen na hlavičce a textu,
-    /// aby rychlé klepání na odpovědi nebo legy omylem nelajkovalo.
-    private var hasControls: Bool { post.kind == .poll || post.kind == .match }
+    /// Anketa má vlastní tlačítka: dvojklepnutí na like je jen na hlavičce a textu,
+    /// aby rychlé klepání na odpovědi omylem nelajkovalo.
+    private var hasControls: Bool { post.kind == .poll }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

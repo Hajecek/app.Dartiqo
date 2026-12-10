@@ -65,7 +65,6 @@ struct SocialComposerView: View {
     /// Výběr fotky otevřený bez klepnutí do doku (když composer začíná fotkou).
     @State private var photoPicking = false
     @State private var started = false
-    @ObservedObject private var chrome = SocialChrome.shared
 
     private static let limit = 2000
 
@@ -159,7 +158,6 @@ struct SocialComposerView: View {
         .animation(spring, value: poll.options.count)
         .animation(.easeOut(duration: 0.2), value: failure)
         .onAppear {
-            chrome.composerOpen = true
             guard !started else { return }
             started = true
             guard let start else { focus = .text; return }
@@ -174,7 +172,6 @@ struct SocialComposerView: View {
                 }
             }
         }
-        .onDisappear { chrome.composerOpen = false }
         .photosPicker(isPresented: $photoPicking, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             Task { await loadPhoto(item) }

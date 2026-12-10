@@ -20,7 +20,7 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .feed: "house.fill"
         case .discover: "person.2.fill"
-        case .compose: "plus"
+        case .compose: "plus.circle.fill"
         case .messages: "bubble.left.and.bubble.right.fill"
         case .profile: "person.crop.circle.fill"
         }
@@ -38,55 +38,37 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// Kořen sociální sítě Dartiqo: vlastní spodní menu, každá záložka má svůj navigační zásobník.
-/// Uprostřed menu je místo pro velké žluté + (nový příspěvek), které leží nad ním.
+/// Prostřední položka + není záložka: rovnou otevře nový příspěvek.
 struct SocialRootView: View {
     @State private var tab: SocialTab = .feed
     @State private var request: SocialComposeRequest?
-    @ObservedObject private var chrome = SocialChrome.shared
 
     var body: some View {
         TabView(selection: Binding(
             get: { tab },
             set: { item in
-                // Prostřední položka není záložka, jen otevře nový příspěvek.
-                if item == .compose { compose(nil) } else { tab = item }
+                if item == .compose { compose() } else { tab = item }
             }
         )) {
             Tab(SocialTab.feed.title, systemImage: SocialTab.feed.icon, value: SocialTab.feed) { stack(.feed) }
             Tab(SocialTab.discover.title, systemImage: SocialTab.discover.icon, value: SocialTab.discover) { stack(.discover) }
-            Tab(value: SocialTab.compose) {
-                Color.black
-            } label: {
-                // Pod žlutým tlačítkem; když by nebylo vidět, funguje i tahle položka.
-                Label(SocialTab.compose.title, systemImage: SocialTab.compose.icon)
-            }
+            Tab(SocialTab.compose.title, systemImage: SocialTab.compose.icon, value: SocialTab.compose) { Color.black }
             Tab(SocialTab.messages.title, systemImage: SocialTab.messages.icon, value: SocialTab.messages) { stack(.messages) }
             Tab(SocialTab.profile.title, systemImage: SocialTab.profile.icon, value: SocialTab.profile) { stack(.profile) }
         }
         .tint(Theme.brand)
         .preferredColorScheme(.dark)
-        .overlay(alignment: .bottom) {
-            if !chrome.composerOpen {
-                SocialComposeButton { start in compose(start) }
-                    .offset(y: Self.buttonDrop)
-                    .transition(.scale(scale: 0.5).combined(with: .opacity))
-            }
-        }
-        .ignoresSafeArea(.keyboard)
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chrome.composerOpen)
+        .sensoryFeedback(.impact(weight: .light), trigger: request)
     }
-
-    /// Posun + svisle, aby sedělo na středu spodního menu.
-    private static let buttonDrop: CGFloat = -11
 
     private func stack(_ item: SocialTab) -> some View {
         NavigationStack { SocialHomeView(tab: item, request: $request) }
     }
 
     /// Přepne na Novinky a řekne feedu, ať otevře composer.
-    private func compose(_ start: SocialComposerView.Start?) {
+    private func compose() {
         tab = .feed
-        request = SocialComposeRequest(start: start)
+        request = SocialComposeRequest(start: nil)
     }
 }
 
