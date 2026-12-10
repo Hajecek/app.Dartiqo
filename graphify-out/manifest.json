@@ -1812,9 +1812,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/SocialHomeView.swift": {
-    "mtime": 1796911447.356246,
-    "seen": 1796911496.636734,
-    "ast_hash": "97e0a499359809b2c4b776c8bb3f0dbe",
+    "mtime": 1796912010.463126,
+    "seen": 1796912460.400536,
+    "ast_hash": "8378da73526671f464b9d0337e864e47",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/SocialSwitch.swift": {
@@ -1872,9 +1872,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Data/Online/SocialAPI.swift": {
-    "mtime": 1796910474.425361,
-    "seen": 1796910802.106296,
-    "ast_hash": "b0f447aa7cac0ddae1c26aff86614700",
+    "mtime": 1796912010.4610915,
+    "seen": 1796912460.4004962,
+    "ast_hash": "344655817488361c5118471a7e9f98e2",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/SocialCommentsView.swift": {
@@ -1884,21 +1884,21 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/SocialComposerView.swift": {
-    "mtime": 1796909659.8822308,
-    "seen": 1796909783.573666,
-    "ast_hash": "55672b5ed184d76f7e43cbc25da8caf6",
+    "mtime": 1796912139.374681,
+    "seen": 1796912460.400534,
+    "ast_hash": "acbb1b0d1e61785fb1a63da62d32b669",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/SocialFeedModel.swift": {
-    "mtime": 1796910474.425623,
-    "seen": 1796910802.106333,
-    "ast_hash": "d2c78aedce0fcc99ee4ab7ae48a96134",
+    "mtime": 1796912010.4621806,
+    "seen": 1796912460.400535,
+    "ast_hash": "f5adda9bbab9063f4d4e2b5a47cb20a6",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/SocialPostCard.swift": {
-    "mtime": 1796911338.8709702,
-    "seen": 1796911399.129132,
-    "ast_hash": "f1cb51879a948c453c4126be88d40974",
+    "mtime": 1796912416.16443,
+    "seen": 1796912460.400537,
+    "ast_hash": "d5436f0039a1c7fa1cdf727e41417345",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/SocialReactionCamera.swift": {
@@ -1917,6 +1917,12 @@
     "mtime": 1796909649.339047,
     "seen": 1796909783.573667,
     "ast_hash": "c349faeb0fc5d7a9c565015ef4836573",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Social/SocialPollView.swift": {
+    "mtime": 1796912313.209194,
+    "seen": 1796912460.400536,
+    "ast_hash": "9212308bd32cb2719e3c96b8faeff714",
     "semantic_hash": ""
   }
 }

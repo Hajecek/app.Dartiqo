@@ -206,6 +206,7 @@ struct SocialHomeView: View {
                             },
                             onRepost: { Task { await feed.toggleRepost(post) } },
                             onBookmark: { Task { await feed.toggleBookmark(post) } },
+                            onVote: { options in Task { await feed.vote(post, options: options) } },
                             onComments: { commentsFor = post },
                             onReactions: { reactionsFor = post },
                             onDelete: { Task { await feed.delete(post) } },

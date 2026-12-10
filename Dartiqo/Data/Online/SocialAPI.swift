@@ -16,7 +16,7 @@ struct SocialAuthor: Codable, Equatable, Hashable {
 }
 
 enum SocialPostKind: String, Codable, CaseIterable, Identifiable {
-    case text, photo, moment, match
+    case text, photo, moment, match, poll
 
     var id: Self { self }
 
@@ -26,6 +26,7 @@ enum SocialPostKind: String, Codable, CaseIterable, Identifiable {
         case .photo: "Fotka"
         case .moment: "Moment"
         case .match: "Zápas"
+        case .poll: "Anketa"
         }
     }
 
@@ -35,6 +36,7 @@ enum SocialPostKind: String, Codable, CaseIterable, Identifiable {
         case .photo: "photo.fill"
         case .moment: "video.fill"
         case .match: "target"
+        case .poll: "chart.bar.xaxis"
         }
     }
 }
@@ -76,6 +78,78 @@ struct SocialMatchCard: Codable, Equatable {
     var oneEighties: Int
 }
 
+/// Anketa v příspěvku. Otázka je text příspěvku.
+struct SocialPoll: Codable, Equatable {
+    struct Option: Codable, Equatable, Identifiable {
+        var id: Int
+        var label: String
+        var votes: Int
+    }
+
+    var options: [Option]
+    /// Kolik hráčů hlasovalo (u více odpovědí se liší od součtu hlasů).
+    var voters: Int
+    var myVotes: [Int]
+    var multiple: Bool
+    var anonymous: Bool
+    var changeable: Bool
+    var closesAt: String
+    var closed: Bool
+
+    var voted: Bool { !myVotes.isEmpty }
+    var closeDate: Date { SocialDate.parse(closesAt) }
+    var isOver: Bool { closed || closeDate <= .now }
+
+    /// Podíl hlasujících, kteří odpověď vybrali (0…1).
+    func share(_ option: Option) -> Double {
+        voters > 0 ? Double(option.votes) / Double(voters) : 0
+    }
+
+    /// Lokální hlas, než odpoví server.
+    mutating func apply(_ chosen: [Int]) {
+        let before = Set(myVotes)
+        let after = Set(chosen)
+        for index in options.indices {
+            let id = options[index].id
+            if before.contains(id) && !after.contains(id) { options[index].votes = max(0, options[index].votes - 1) }
+            if !before.contains(id) && after.contains(id) { options[index].votes += 1 }
+        }
+        voters = max(0, voters + (after.isEmpty ? 0 : 1) - (before.isEmpty ? 0 : 1))
+        myVotes = chosen
+    }
+}
+
+/// Nová anketa z editoru.
+struct SocialPollDraft: Equatable {
+    /// Nabídka délky hlasování (hodiny) a jak se jmenuje.
+    static let durations: [(hours: Int, title: String)] = [(1, "1 h"), (6, "6 h"), (24, "1 den"), (72, "3 dny"), (168, "7 dní")]
+    static let maxOptions = 6
+    static let optionLimit = 80
+
+    var options = ["", ""]
+    var hours = 24
+    var multiple = false
+    var anonymous = false
+    var changeable = true
+
+    var filled: [String] {
+        options.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    /// Aspoň dvě různé, ne moc dlouhé odpovědi.
+    var isValid: Bool {
+        let list = filled
+        return list.count >= 2 && Set(list.map { $0.lowercased() }).count == list.count && list.allSatisfy { $0.count <= Self.optionLimit }
+    }
+}
+
+/// Kdo hlasoval pro jednu odpověď.
+struct SocialPollVoters: Decodable, Identifiable {
+    var optionId: Int
+    var voters: [SocialAuthor]
+    var id: Int { optionId }
+}
+
 struct SocialPhotoSize: Codable, Equatable {
     var width: Int
     var height: Int
@@ -109,6 +183,7 @@ struct SocialPost: Codable, Identifiable, Equatable {
     var moment: SocialMoment?
     var match: SocialMatchCard?
     var photo: SocialPhotoSize?
+    var poll: SocialPoll?
 
     var date: Date { SocialDate.parse(createdAt) }
 }
@@ -164,6 +239,7 @@ struct SocialDraft {
     var body: String
     var momentID: UUID?
     var match: SocialMatchCard?
+    var poll: SocialPollDraft?
     /// JPEG fotky (u druhu photo).
     var photo: Data?
 }
@@ -230,6 +306,15 @@ struct SocialAPI {
         if let match = draft.match, let data = try? JSONEncoder().encode(match), let object = try? JSONSerialization.jsonObject(with: data) {
             fields["match"] = object
         }
+        if let poll = draft.poll {
+            fields["poll"] = [
+                "options": poll.filled,
+                "hours": poll.hours,
+                "multiple": poll.multiple,
+                "anonymous": poll.anonymous,
+                "changeable": poll.changeable
+            ] as [String: Any]
+        }
         let path = "api/v1/social/posts/\(id.uuidString.lowercased())"
         if let photo = draft.photo {
             fields["match"] = nil
@@ -261,6 +346,18 @@ struct SocialAPI {
 
     func setBookmark(_ postID: String, on: Bool) async throws -> BookmarkResult {
         try await request(BookmarkResult.self, "api/v1/social/posts/\(postID)/\(on ? "bookmark" : "unbookmark")", body: [:])
+    }
+
+    private struct VoteResponse: Decodable { var poll: SocialPoll }
+    private struct VotersResponse: Decodable { var options: [SocialPollVoters] }
+
+    /// Hlas v anketě. Prázdný seznam hlas stáhne.
+    func vote(_ postID: String, options: [Int]) async throws -> SocialPoll {
+        try await request(VoteResponse.self, "api/v1/social/posts/\(postID)/vote", body: ["options": options]).poll
+    }
+
+    func pollVoters(_ postID: String) async throws -> [SocialPollVoters] {
+        try await request(VotersResponse.self, "api/v1/social/posts/\(postID)/poll/voters", method: "GET").options
     }
 
     func bookmarks(before: Int?) async throws -> FeedPage {

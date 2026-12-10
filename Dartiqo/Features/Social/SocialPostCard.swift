@@ -12,6 +12,8 @@ struct SocialPostCard: View {
     var onReact: (Data) -> Void
     var onRepost: () -> Void
     var onBookmark: () -> Void
+    /// Hlas v anketě (id odpovědí, prázdné = stáhnout hlas).
+    var onVote: ([Int]) -> Void = { _ in }
     var onComments: () -> Void
     var onReactions: () -> Void
     var onDelete: () -> Void
@@ -29,20 +31,26 @@ struct SocialPostCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            header
-            if post.hidden {
-                Label("Skryto po nahlášeních. Vidíš ho jen ty.", systemImage: "eye.slash")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                if post.hidden {
+                    Label("Skryto po nahlášeních. Vidíš ho jen ty.", systemImage: "eye.slash")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.orange)
+                }
+                if !post.body.isEmpty {
+                    Text(post.body)
+                        .font(.system(size: (post.kind == .text || post.kind == .poll) && post.body.count < 120 ? 21 : 16, weight: (post.kind == .text || post.kind == .poll) && post.body.count < 120 ? .semibold : .regular))
+                        .lineSpacing(3)
+                        .foregroundStyle(.white.opacity(0.94))
+                        .fixedSize(horizontal: false, vertical: true)
+                        // Bez výběru textu: dvojklik na text má dát lajk, ne označit slovo.
+                        // Kopírování je v nabídce ⋯.
+                }
             }
-            if !post.body.isEmpty {
-                Text(post.body)
-                    .font(.system(size: post.kind == .text && post.body.count < 120 ? 21 : 16, weight: post.kind == .text && post.body.count < 120 ? .semibold : .regular))
-                    .lineSpacing(3)
-                    .foregroundStyle(.white.opacity(0.94))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
+            // U ankety jen hlavička a otázka: rychlá klepnutí na odpovědi nesmí dát lajk.
+            .contentShape(Rectangle())
+            .gesture(TapGesture(count: 2).onEnded { doubleTapLike() }, isEnabled: post.kind == .poll)
             content
             actions
         }
@@ -50,7 +58,7 @@ struct SocialPostCard: View {
         .background(cardBackground)
         // Dvojklik kamkoli na kartu dá klasický lajk.
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .onTapGesture(count: 2) { doubleTapLike() }
+        .gesture(TapGesture(count: 2).onEnded { doubleTapLike() }, isEnabled: post.kind != .poll)
         // S omezeným pohybem jen srdce, bez pruhu kolem karty.
         .overlay { if !reduceMotion { likeRing } }
         .overlay { heartBurst }
@@ -111,7 +119,7 @@ struct SocialPostCard: View {
         switch post.kind {
         case .text: .white
         case .photo: Color(red: 0.35, green: 0.78, blue: 1)
-        case .moment, .match: Theme.brand
+        case .moment, .match, .poll: Theme.brand
         }
     }
 
@@ -135,6 +143,9 @@ struct SocialPostCard: View {
             }
             Spacer(minLength: 8)
             Menu {
+                if !post.body.isEmpty {
+                    Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
+                }
                 if post.mine {
                     Button("Smazat příspěvek", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 } else {
@@ -167,6 +178,10 @@ struct SocialPostCard: View {
         case .match:
             if let match = post.match {
                 SocialMatchCardView(match: match)
+            }
+        case .poll:
+            if let poll = post.poll {
+                SocialPollView(postID: post.id, poll: poll, onVote: onVote)
             }
         }
     }

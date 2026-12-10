@@ -142,6 +142,20 @@ final class SocialFeedModel {
         }
     }
 
+    /// Hlas v anketě: ukáže se hned, server pak vrátí přesné počty.
+    func vote(_ post: SocialPost, options: [Int]) async {
+        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }), posts[index].poll != nil else { return }
+        let backup = posts[index]
+        posts[index].poll?.apply(options)
+        do {
+            let poll = try await api.vote(post.id, options: options)
+            update(post.id) { $0.poll = poll }
+        } catch {
+            update(post.id) { $0 = backup }
+            self.error = error.localizedDescription
+        }
+    }
+
     func toggleBookmark(_ post: SocialPost) async {
         guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
         let on = !(posts[index].bookmarked ?? false)
