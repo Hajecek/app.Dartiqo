@@ -87,6 +87,8 @@ struct SocialHomeView: View {
     var profileAuthor: SocialAuthor?
     @State private var profile: SocialProfileModel
     @State private var section: SocialProfileSection = .posts
+    /// Přepnulo se na záložku vpravo (obsah přijede zprava).
+    @State private var sectionForward = true
     @State private var editingBio = false
     @State private var profileFor: SocialAuthor?
     /// Příspěvek otevřený z mřížky profilu.
@@ -239,7 +241,7 @@ struct SocialHomeView: View {
             }
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 5) {
-                    Text(profile.profile?.author.username ?? profileAuthor?.username ?? account.user?.username ?? "")
+                    Text("@\(profile.profile?.author.username ?? profileAuthor?.username ?? account.user?.username ?? "")")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.white)
                     if profile.profile?.privateProfile == true {
@@ -307,7 +309,11 @@ struct SocialHomeView: View {
             guard showsPosts, !feed.loaded else { return }
             await feed.reload()
         }
-        .onChange(of: section) { _, section in switchSection(section) }
+        .onChange(of: section) { old, new in
+            let all = SocialProfileSection.allCases
+            sectionForward = (all.firstIndex(of: new) ?? 0) > (all.firstIndex(of: old) ?? 0)
+            switchSection(new)
+        }
         // Živá aktualizace jen když je feed vidět a aplikace je v popředí.
         .task(id: showsPosts && scenePhase == .active) {
             guard showsPosts, scenePhase == .active else { return }
@@ -470,7 +476,14 @@ struct SocialHomeView: View {
                         .padding(.horizontal, 16)
                 } else {
                     SocialProfileTabBar(sections: sections, selection: $section)
+                        .padding(.bottom, 14)
+                    // Obsah vyjede ze strany, kam se přepnulo.
                     profileSection
+                        .id(section)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: sectionForward ? .trailing : .leading).combined(with: .opacity),
+                            removal: .move(edge: sectionForward ? .leading : .trailing).combined(with: .opacity)
+                        ))
                 }
             }
         }
@@ -481,7 +494,6 @@ struct SocialHomeView: View {
         if section == .replies {
             replies
                 .padding(.horizontal, 16)
-                .padding(.top, 14)
         } else if !feed.loaded {
             ProgressView().tint(.white).padding(.top, 40)
         } else if feed.posts.isEmpty {
@@ -493,9 +505,8 @@ struct SocialHomeView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 14)
         } else {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(feed.posts) { post in
                     Button { openedPost = post.id } label: {
                         SocialPostTile(post: post, showsAuthor: section != .posts)
@@ -506,7 +517,7 @@ struct SocialHomeView: View {
                     }
                 }
             }
-            .padding(.top, 2)
+            .padding(.horizontal, 12)
             .animation(.snappy, value: feed.posts.map(\.id))
             if feed.loadingMore {
                 ProgressView().tint(.white).padding()

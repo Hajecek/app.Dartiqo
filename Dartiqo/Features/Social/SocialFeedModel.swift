@@ -5,7 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class SocialFeedModel {
-    enum Source: Equatable {
+    enum Source: Hashable {
         case everyone
         case friends
         case author(String)
@@ -25,6 +25,8 @@ final class SocialFeedModel {
     var error: String?
     private var nextCursor: Int?
     private var generation = 0
+    /// Naposledy načtené příspěvky každého zdroje: při přepnutí zpátky se ukážou hned.
+    private var cache: [Source: (posts: [SocialPost], cursor: Int?)] = [:]
     /// Nové příspěvky z živé aktualizace, které se ukážou až po klepnutí na „Nové příspěvky“.
     private(set) var incoming: [SocialPost] = []
     /// Příspěvky, se kterými právě něco dělám (lajk, hlas…): živá aktualizace na ně nesahá.
@@ -42,9 +44,15 @@ final class SocialFeedModel {
     func switchSource(_ source: Source, force: Bool = false) async {
         guard force || source != self.source else { return }
         self.source = source
-        posts = []
         incoming = []
-        loaded = false
+        if let hit = cache[source] {
+            posts = hit.posts
+            nextCursor = hit.cursor
+            loaded = true
+        } else {
+            posts = []
+            loaded = false
+        }
         await reload()
     }
 
@@ -56,6 +64,7 @@ final class SocialFeedModel {
         }
         generation += 1
         let mine = generation
+        let loadingSource = source
         loading = true
         defer { if mine == generation { loading = false } }
         do {
@@ -64,6 +73,7 @@ final class SocialFeedModel {
             posts = page.posts
             incoming = []
             nextCursor = page.nextCursor
+            cache[loadingSource] = (page.posts, page.nextCursor)
             isPrivate = page.private ?? false
             error = nil
         } catch {
