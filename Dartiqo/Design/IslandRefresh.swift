@@ -147,6 +147,8 @@ private struct IslandSpinner: View {
 /// za přetaženým obsahem svítí barva značky. Patří přímo na ScrollView místo `.refreshable`.
 private struct IslandRefreshModifier: ViewModifier {
     let action: () async -> Void
+    /// Volitelně: true, dokud se táhne dolů nebo obnovuje (ať může obrazovka schovat, co by kapka překryla).
+    var active: Binding<Bool>?
 
     /// Kolik je obsah přetažený dolů pod horní hranou; z toho žlutá za scrollem a kapka.
     @State private var pull = IslandPull()
@@ -186,6 +188,10 @@ private struct IslandRefreshModifier: ViewModifier {
             .overlay {
                 IslandPullRefresh(progress: refreshing ? 0 : pullProgress, armed: armed, refreshing: refreshing)
             }
+            .onChange(of: refreshing || pull.overscroll > 6) { _, busy in
+                guard let active, active.wrappedValue != busy else { return }
+                withAnimation(.easeOut(duration: 0.22)) { active.wrappedValue = busy }
+            }
     }
 
     /// Práh s hysterezí: nahodí se na plném tahu, shodí až když prst povolí pod tři čtvrtiny.
@@ -219,5 +225,10 @@ extension View {
     /// Obnova potažením s kapkou z Dynamic Islandu (jako na domovské obrazovce).
     func islandRefresh(_ action: @escaping () async -> Void) -> some View {
         modifier(IslandRefreshModifier(action: action))
+    }
+
+    /// Totéž, a `active` hlásí, kdy se táhne nebo obnovuje.
+    func islandRefresh(active: Binding<Bool>, _ action: @escaping () async -> Void) -> some View {
+        modifier(IslandRefreshModifier(action: action, active: active))
     }
 }

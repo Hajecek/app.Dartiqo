@@ -61,6 +61,8 @@ struct SocialHomeView: View {
     @State private var composing = false
     @State private var commentsFor: SocialPost?
     @State private var reactionsFor: SocialPost?
+    /// Při tahu dolů a obnově nápis nahoře zmizí, ať se netluče s kapkou z Dynamic Islandu.
+    @State private var refreshingTitle = false
     @State private var reportThanks = false
     @Namespace private var scopeSlider
 
@@ -106,7 +108,7 @@ struct SocialHomeView: View {
             }
             .scrollIndicators(.hidden)
             .scrollEdgeEffectHidden(true, for: .top)
-            .islandRefresh {
+            .islandRefresh(active: $refreshingTitle) {
                 async let account: Void = DartiqoAccount.shared.refresh(into: store)
                 async let posts: Void = showsPosts ? feed.reload() : ()
                 _ = await (account, posts)
@@ -347,6 +349,9 @@ struct SocialHomeView: View {
                 .foregroundStyle(.white)
         }
         .fixedSize()
+        .opacity(refreshingTitle ? 0 : 1)
+        .scaleEffect(refreshingTitle ? 0.85 : 1)
+        .blur(radius: refreshingTitle ? 6 : 0)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
