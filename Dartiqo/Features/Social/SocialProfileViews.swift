@@ -170,10 +170,10 @@ struct SocialProfileHeader: View {
                 avatar
                 VStack(alignment: .leading, spacing: 10) {
                     Text(author?.displayName ?? " ")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 21, weight: .black).width(.expanded))
+                        .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.75)], startPoint: .top, endPoint: .bottom))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.6)
                     if let profile {
                         stats(profile)
                     } else {
@@ -235,13 +235,32 @@ struct SocialProfileHeader: View {
         .padding(.bottom, 12)
     }
 
-    /// Příspěvky, sledující a sledovaní. Sledující a sledovaní otevřou seznam.
+    /// Příspěvky, sledující a sledovaní v jedné skleněné kapsli s předěly.
+    /// Sledující a sledovaní otevřou seznam.
     private func stats(_ profile: SocialProfile) -> some View {
-        HStack(alignment: .top, spacing: 0) {
+        HStack(spacing: 0) {
             stat(profile.posts, Self.plural(profile.posts, "příspěvek", "příspěvky", "příspěvků"))
+            divider
             followLink(profile, followers: true) { stat(profile.followers, "sledující") }
+            divider
             followLink(profile, followers: false) { stat(profile.following, "sledovaní") }
         }
+        .padding(.vertical, 9)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(.white.opacity(0.05))
+                .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom))
+                )
+        }
+    }
+
+    private var divider: some View {
+        Capsule()
+            .fill(.white.opacity(0.12))
+            .frame(width: 1, height: 26)
     }
 
     @ViewBuilder
@@ -258,26 +277,20 @@ struct SocialProfileHeader: View {
         }
     }
 
-    private func stat(_ value: Int, _ title: String, accent: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 3) {
-                if accent {
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.brand)
-                }
-                Text(Self.count(value))
-                    .font(.system(size: 18, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .contentTransition(.numericText(value: Double(value)))
-            }
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.6))
+    private func stat(_ value: Int, _ title: String) -> some View {
+        VStack(spacing: 2) {
+            Text(Self.count(value))
+                .font(.system(size: 19, weight: .heavy).width(.expanded).monospacedDigit())
+                .foregroundStyle(.white)
+                .contentTransition(.numericText(value: Double(value)))
+            Text(title.uppercased())
+                .font(.system(size: 8.5, weight: .bold))
+                .kerning(0.6)
+                .foregroundStyle(.white.opacity(0.5))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
