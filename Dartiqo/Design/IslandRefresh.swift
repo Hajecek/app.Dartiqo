@@ -149,6 +149,8 @@ private struct IslandRefreshModifier: ViewModifier {
     let action: () async -> Void
     /// Volitelně: true, dokud se táhne dolů nebo obnovuje (ať může obrazovka schovat, co by kapka překryla).
     var active: Binding<Bool>?
+    /// Žlutá výplň za přetaženým obsahem; obrazovka s pevným pozadím ji vypne.
+    var fill = true
 
     /// Kolik je obsah přetažený dolů pod horní hranou; z toho žlutá za scrollem a kapka.
     @State private var pull = IslandPull()
@@ -181,7 +183,7 @@ private struct IslandRefreshModifier: ViewModifier {
             .background(alignment: .top) {
                 // Žlutá za obsahem až po začátek přechodu v hlavičce, ať černá nevykoukne.
                 Theme.brand
-                    .frame(height: max(0, pull.top + pull.overscroll - HomeHeroBackground.overhang + 2))
+                    .frame(height: fill ? max(0, pull.top + pull.overscroll - HomeHeroBackground.overhang + 2) : 0)
                     .frame(maxWidth: .infinity)
                     .ignoresSafeArea()
             }
@@ -228,7 +230,7 @@ extension View {
     }
 
     /// Totéž, a `active` hlásí, kdy se táhne nebo obnovuje.
-    func islandRefresh(active: Binding<Bool>, _ action: @escaping () async -> Void) -> some View {
-        modifier(IslandRefreshModifier(action: action, active: active))
+    func islandRefresh(active: Binding<Bool>, fill: Bool = true, _ action: @escaping () async -> Void) -> some View {
+        modifier(IslandRefreshModifier(action: action, active: active, fill: fill))
     }
 }

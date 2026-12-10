@@ -76,7 +76,6 @@ struct SocialHomeView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let top = geo.safeAreaInsets.top
             ScrollView {
                 VStack(spacing: 0) {
                     // Nápis Dartiqo Social je nahoře v liště, tady jsou rovnou filtry a příspěvky.
@@ -93,27 +92,16 @@ struct SocialHomeView: View {
                 }
                 // Obsah vyplní celou obrazovku, text tak zůstane uprostřed.
                 .frame(maxWidth: .infinity, minHeight: geo.size.height - Self.headerTop)
-                // Barva značky jede se scrollem a sahá až pod lištu a stavový řádek.
-                // Nad displej přesahuje žlutou stejně jako na Dartiqo, ať při potažení dolů
-                // navazuje na žlutou za obsahem a mezi nimi nevykoukne černá.
-                .background(alignment: .top) {
-                    let overhang = max(HomeHeroBackground.overhang, top)
-                    VStack(spacing: 0) {
-                        Theme.brand.frame(height: overhang - top)
-                        SocialBackground()
-                            .frame(height: geo.size.height + top)
-                    }
-                    .offset(y: -overhang)
-                }
             }
             .scrollIndicators(.hidden)
             .scrollEdgeEffectHidden(true, for: .top)
-            .islandRefresh(active: $refreshingTitle) {
+            .islandRefresh(active: $refreshingTitle, fill: false) {
                 async let account: Void = DartiqoAccount.shared.refresh(into: store)
                 async let posts: Void = showsPosts ? feed.reload() : ()
                 _ = await (account, posts)
             }
-            .background(Color.black.ignoresSafeArea())
+            // Pozadí stojí pevně za obsahem: při obnově i při scrollu je pořád stejné.
+            .background { SocialBackground().ignoresSafeArea() }
         }
         // Lišta jen s logem a tlačítkem zpět na stejném místě jako na Dartiqo, bez pozadí a bez názvu.
         .navigationBarTitleDisplayMode(.inline)
