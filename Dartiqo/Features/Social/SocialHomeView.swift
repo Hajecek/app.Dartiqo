@@ -160,7 +160,7 @@ struct SocialHomeView: View {
                 await feed.reload()
             }
         }
-        .sheet(isPresented: $composing) {
+        .navigationDestination(isPresented: $composing) {
             SocialComposerView { post in
                 withAnimation(.snappy) { feed.insert(post) }
             }

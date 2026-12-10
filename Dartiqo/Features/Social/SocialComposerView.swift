@@ -1,8 +1,9 @@
 import SwiftUI
 import PhotosUI
 
-/// Nový příspěvek. Píše se rovnou pod svou fotkou, přílohy (fotka, Moment, zápas)
-/// se přidávají z lišty nad klávesnicí a ukážou se hned jako náhled, který jde odebrat nebo vyměnit.
+/// Stránka pro nový příspěvek. Otevře se jako další obrazovka v Social:
+/// nahoře text pod tvým jménem, pod ním dlaždice příloh a výběr Momentu nebo zápasu
+/// přímo na stránce, dole velké tlačítko Přidat.
 struct SocialComposerView: View {
     var onPosted: (SocialPost) -> Void
 
@@ -27,19 +28,21 @@ struct SocialComposerView: View {
         }
     }
 
-    private enum Picker: String, Identifiable {
-        case moment, match
-        var id: String { rawValue }
+    /// Který výběr je na stránce rozbalený.
+    private enum Browser: Equatable {
+        case moments, matches
     }
 
     @State private var text = ""
     @State private var attachment: Attachment?
+    @State private var browser: Browser?
     @State private var photoItem: PhotosPickerItem?
-    @State private var picker: Picker?
     @State private var loadingPhoto = false
     @State private var sending = false
     @State private var failure: String?
     @State private var posted = 0
+    @State private var confirmDiscard = false
+    @State private var showAllMatches = false
     /// Stejné id i při opakovaném pokusu, server pak příspěvek nezdvojí.
     @State private var postID = UUID()
     @FocusState private var focused: Bool
@@ -52,29 +55,35 @@ struct SocialComposerView: View {
     }
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var dirty: Bool { !trimmed.isEmpty || attachment != nil }
 
     private var canSend: Bool {
         !sending && trimmed.count <= Self.limit && (attachment != nil || !trimmed.isEmpty)
     }
 
+    private var spring: Animation? {
+        reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
+        ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 22) {
                     authorRow
-                    TextField(placeholder, text: $text, axis: .vertical)
-                        .font(.system(size: 20, weight: .regular))
-                        .lineLimit(2...)
-                        .focused($focused)
-                        .tint(Theme.brand)
-                        .foregroundStyle(.white)
+                    editor
                     if loadingPhoto {
-                        placeholderCard
+                        loadingCard
                     }
                     if let attachment {
                         preview(attachment)
-                            .transition(reduceMotion ? .opacity : .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
+                            .id("preview")
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .top).combined(with: .opacity))
+                    }
+                    attachmentSection
+                    if let browser {
+                        browserView(browser)
+                            .id("browser")
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                     if let failure {
                         Label(failure, systemImage: "exclamationmark.triangle.fill")
@@ -84,80 +93,54 @@ struct SocialComposerView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 30)
             }
             .scrollDismissesKeyboard(.interactively)
-            .contentShape(Rectangle())
-            .onTapGesture { focused = true }
+            .onChange(of: browser) { _, open in
+                guard open != nil else { return }
+                withAnimation(spring) { proxy.scrollTo("browser", anchor: .top) }
+            }
         }
-        .safeAreaInset(edge: .bottom) { toolbar }
+        .safeAreaInset(edge: .bottom) { publishBar }
         .background(alignment: .top) { backdrop }
+        .navigationTitle("Nový příspěvek")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Zpět", systemImage: "chevron.left") {
+                    if dirty { confirmDiscard = true } else { dismiss() }
+                }
+            }
+        }
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .preferredColorScheme(.dark)
-        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86), value: attachment)
+        .animation(spring, value: attachment)
+        .animation(spring, value: browser)
         .animation(.easeOut(duration: 0.2), value: failure)
         .onChange(of: photoItem) { _, item in
             Task { await loadPhoto(item) }
         }
-        .onAppear { focused = true }
-        .sheet(item: $picker) { kind in
-            pickerSheet(kind)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(.ultraThinMaterial)
+        .confirmationDialog("Zahodit rozepsaný příspěvek?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Zahodit", role: .destructive) { dismiss() }
+            Button("Psát dál", role: .cancel) {}
         }
         .sensoryFeedback(.selection, trigger: attachment?.kind)
+        .sensoryFeedback(.selection, trigger: browser)
         .sensoryFeedback(.success, trigger: posted)
-        .interactiveDismissDisabled(sending || !trimmed.isEmpty || attachment != nil)
     }
 
-    // MARK: Horní lišta
-
-    private var topBar: some View {
-        HStack {
-            Button("Zrušit", systemImage: "xmark") { dismiss() }
-                .labelStyle(.iconOnly)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .glassEffect(.regular.interactive(), in: .circle)
-            Spacer()
-            Text("Nový příspěvek")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(.white)
-            Spacer()
-            Button {
-                Task { await send() }
-            } label: {
-                HStack(spacing: 6) {
-                    if sending {
-                        ProgressView().tint(.black).controlSize(.small)
-                    } else {
-                        Image(systemName: "paperplane.fill")
-                    }
-                    Text("Přidat")
-                }
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(canSend || sending ? .black : .white.opacity(0.4))
-                .padding(.horizontal, 16)
-                .frame(height: 40)
-                .background(canSend || sending ? Theme.brand : .white.opacity(0.1), in: Capsule())
-            }
-            .disabled(!canSend)
-            .animation(.snappy, value: canSend)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 6)
-    }
+    // MARK: Autor a text
 
     private var authorRow: some View {
         HStack(spacing: 12) {
             if let user = account.user {
-                SocialAvatar(author: SocialAuthor(publicId: user.publicId ?? "", username: user.username, first: user.first, last: user.last, photo: user.photo), size: 44)
-                VStack(alignment: .leading, spacing: 4) {
+                SocialAvatar(author: SocialAuthor(publicId: user.publicId ?? "", username: user.username, first: user.first, last: user.last, photo: user.photo), size: 48)
+                VStack(alignment: .leading, spacing: 5) {
                     Text(user.fullName.isEmpty ? user.username : user.fullName)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.white)
                     Label("Uvidí všichni hráči", systemImage: "globe.europe.africa.fill")
                         .font(.system(size: 11, weight: .bold))
@@ -171,6 +154,28 @@ struct SocialComposerView: View {
         }
     }
 
+    private var editor: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .font(.system(size: 19))
+                .lineLimit(4...)
+                .focused($focused)
+                .tint(Theme.brand)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            counter
+        }
+        .padding(16)
+        .background(SocialCardBackground())
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Theme.brand.opacity(focused ? 0.6 : 0), lineWidth: 1.5)
+        }
+        .animation(.easeOut(duration: 0.2), value: focused)
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+    }
+
     private var placeholder: String {
         switch attachment?.kind {
         case .photo: "Napiš něco k fotce…"
@@ -180,7 +185,90 @@ struct SocialComposerView: View {
         }
     }
 
-    // MARK: Náhledy příloh
+    /// Počet znaků s kroužkem. Číslo se ukáže až těsně před limitem.
+    private var counter: some View {
+        let count = trimmed.count
+        let progress = min(1, Double(count) / Double(Self.limit))
+        let left = Self.limit - count
+        return HStack(spacing: 6) {
+            if left < 200 {
+                Text("\(left)")
+                    .font(.system(size: 12, weight: .bold).monospacedDigit())
+                    .foregroundStyle(left < 0 ? .red : .orange)
+            }
+            ZStack {
+                Circle().stroke(.white.opacity(0.12), lineWidth: 2.5)
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(left < 0 ? .red : (left < 200 ? .orange : Theme.brand), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 20, height: 20)
+        }
+        .opacity(count == 0 ? 0 : 1)
+        .animation(.snappy, value: progress)
+        .accessibilityLabel("Zbývá \(left) znaků")
+    }
+
+    // MARK: Přílohy
+
+    private var attachmentSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Přidat k příspěvku")
+                .font(.system(size: 13, weight: .bold))
+                .kerning(0.8)
+                .textCase(.uppercase)
+                .foregroundStyle(.white.opacity(0.5))
+            HStack(spacing: 10) {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    tile("Fotka", icon: "photo.on.rectangle.angled", detail: "Z galerie", active: attachment?.kind == .photo)
+                }
+                .simultaneousGesture(TapGesture().onEnded { browser = nil })
+                Button {
+                    browser = browser == .moments ? nil : .moments
+                } label: {
+                    tile("Moment", icon: "video.fill", detail: count(moments.moments.count, "klip", "klipy", "klipů"), active: attachment?.kind == .moment || browser == .moments)
+                }
+                Button {
+                    browser = browser == .matches ? nil : .matches
+                } label: {
+                    tile("Zápas", icon: "target", detail: count(finishedMatches.count, "zápas", "zápasy", "zápasů"), active: attachment?.kind == .match || browser == .matches)
+                }
+            }
+            .buttonStyle(SocialTileStyle())
+        }
+    }
+
+    private func tile(_ title: String, icon: String, detail: String, active: Bool) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(active ? .black : Theme.brand)
+                .frame(width: 48, height: 48)
+                .background(active ? Theme.brand : Theme.brand.opacity(0.14), in: Circle())
+            VStack(spacing: 2) {
+                Text(title)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                Text(detail)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .background(SocialCardBackground())
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Theme.brand.opacity(active ? 0.8 : 0), lineWidth: 1.5)
+        }
+        .animation(.snappy, value: active)
+    }
+
+    private func count(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
+        "\(n) " + (n == 1 ? one : (2...4).contains(n) ? few : many)
+    }
 
     @ViewBuilder
     private func preview(_ attachment: Attachment) -> some View {
@@ -191,33 +279,22 @@ struct SocialComposerView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .overlay(alignment: .topTrailing) { removeButton }
-                    .overlay(alignment: .bottomLeading) {
-                        PhotosPicker(selection: $photoItem, matching: .images) {
-                            chip("Vyměnit", icon: "arrow.triangle.2.circlepath")
-                        }
-                        .padding(10)
-                    }
             }
         case .moment(let id):
             if let moment = moments.moments.first(where: { $0.id == id }) {
                 momentCard(moment)
                     .overlay(alignment: .topTrailing) { removeButton }
-                    .overlay(alignment: .bottomTrailing) {
-                        Button { picker = .moment } label: { chip("Vyměnit", icon: "arrow.triangle.2.circlepath") }
-                            .padding(10)
-                    }
             }
         case .match(let id):
             if let match = finishedMatches.first(where: { $0.id == id }) {
                 SocialMatchCardView(match: SocialMatchCard(match: match))
+                    .padding(.top, 6)
                     .overlay(alignment: .topTrailing) {
                         // Křížek sedí na rohu karty, ať nepřekryje skóre.
-                        removeButton.offset(x: 22, y: -22)
+                        removeButton.offset(x: 22, y: -16)
                     }
-                    .padding(.top, 6)
-                    .onTapGesture { picker = .match }
             }
         }
     }
@@ -231,25 +308,15 @@ struct SocialComposerView: View {
                 .font(.system(size: 13, weight: .heavy))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(.black.opacity(0.65), in: Circle())
+                .background(.black.opacity(0.7), in: Circle())
                 .overlay(Circle().strokeBorder(.white.opacity(0.2)))
         }
         .padding(10)
         .accessibilityLabel("Odebrat přílohu")
     }
 
-    private func chip(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(.black.opacity(0.6), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.15)))
-    }
-
-    private var placeholderCard: some View {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
+    private var loadingCard: some View {
+        RoundedRectangle(cornerRadius: 22, style: .continuous)
             .fill(.white.opacity(0.06))
             .frame(height: 220)
             .overlay { ProgressView().tint(.white) }
@@ -279,176 +346,200 @@ struct SocialComposerView: View {
                 .foregroundStyle(.white)
                 .padding(12)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    // MARK: Lišta s přílohami
+    // MARK: Výběr Momentu a zápasu přímo na stránce
 
-    private var toolbar: some View {
-        HStack(spacing: 10) {
-            PhotosPicker(selection: $photoItem, matching: .images) {
-                toolLabel("Fotka", icon: "photo.on.rectangle.angled", active: attachment?.kind == .photo)
+    @ViewBuilder
+    private func browserView(_ browser: Browser) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(browser == .moments ? "Tvoje Moments" : "Dohrané zápasy")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Button("Zavřít", systemImage: "chevron.up") { self.browser = nil }
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 32, height: 32)
+                    .background(.white.opacity(0.08), in: Circle())
             }
-            Button { picker = .moment } label: {
-                toolLabel("Moment", icon: "video.fill", active: attachment?.kind == .moment)
+            switch browser {
+            case .moments:
+                if moments.moments.isEmpty {
+                    emptyHint("Zatím nemáš žádný Moment. Vznikají samy při zápase přes kameru.")
+                } else {
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: 12) {
+                            ForEach(moments.moments) { moment in
+                                Button {
+                                    attachment = .moment(moment.id)
+                                    self.browser = nil
+                                } label: {
+                                    momentTile(moment, selected: attachment == .moment(moment.id))
+                                }
+                                .buttonStyle(SocialTileStyle())
+                            }
+                        }
+                        .scrollTargetLayout()
+                    }
+                    .scrollTargetBehavior(.viewAligned)
+                    .scrollIndicators(.hidden)
+                    .contentMargins(.horizontal, 20, for: .scrollContent)
+                    .padding(.horizontal, -20)
+                }
+            case .matches:
+                if finishedMatches.isEmpty {
+                    emptyHint("Zatím nemáš dohraný zápas. Po zápase ho tu najdeš.")
+                } else {
+                    LazyVStack(spacing: 10) {
+                        ForEach(showAllMatches ? finishedMatches : Array(finishedMatches.prefix(5))) { match in
+                            Button {
+                                attachment = .match(match.id)
+                                self.browser = nil
+                            } label: {
+                                matchRow(match, selected: attachment == .match(match.id))
+                            }
+                            .buttonStyle(SocialTileStyle())
+                        }
+                        if !showAllMatches && finishedMatches.count > 5 {
+                            Button("Zobrazit další (\(finishedMatches.count - 5))") {
+                                withAnimation(spring) { showAllMatches = true }
+                            }
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.brand)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                        }
+                    }
+                }
             }
-            Button { picker = .match } label: {
-                toolLabel("Zápas", icon: "target", active: attachment?.kind == .match)
-            }
-            Spacer(minLength: 0)
-            counter
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(alignment: .top) {
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-        }
-        .background(.black.opacity(0.85))
     }
 
-    private func toolLabel(_ title: String, icon: String, active: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon)
-            Text(title)
+    private func momentTile(_ moment: Moment, selected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Color.white.opacity(0.06)
+                .frame(width: 170, height: 120)
+                .overlay {
+                    if let image = moments.thumbnail(moment) {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    }
+                }
+                .overlay(alignment: .topLeading) { MomentBadge(kind: moment.kind).padding(8) }
+                .overlay(alignment: .bottomLeading) {
+                    Text("\(moment.credited)")
+                        .font(.system(size: 20, weight: .black))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 4)
+                        .padding(8)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Theme.brand, lineWidth: selected ? 3 : 0)
+                }
+            Text(moment.matchTitle)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .lineLimit(1)
+            Text(moment.createdAt.formatted(date: .abbreviated, time: .shortened))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.45))
         }
-        .font(.system(size: 13, weight: .bold))
-        .foregroundStyle(active ? .black : .white)
-        .padding(.horizontal, 12)
-        .frame(height: 38)
+        .frame(width: 170)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func matchRow(_ match: Match, selected: Bool) -> some View {
+        let card = SocialMatchCard(match: match)
+        let winner = card.players.first(where: \.winner)?.name
+        return HStack(spacing: 12) {
+            Image(systemName: "target")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(selected ? .black : Theme.brand)
+                .frame(width: 40, height: 40)
+                .background(selected ? Theme.brand : Theme.brand.opacity(0.14), in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(card.title)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text([card.mode, card.scoreLabel, winner.map { "vyhrál \($0)" }].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Text((match.completedAt ?? match.createdAt).formatted(.dateTime.day().month(.abbreviated)))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.45))
+        }
+        .padding(12)
+        .background(SocialCardBackground())
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Theme.brand, lineWidth: selected ? 1.5 : 0)
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func emptyHint(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(.white.opacity(0.55))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(SocialCardBackground())
+    }
+
+    // MARK: Odeslání
+
+    private var publishBar: some View {
+        Button {
+            Task { await send() }
+        } label: {
+            HStack(spacing: 8) {
+                if sending {
+                    ProgressView().tint(.black)
+                    Text(attachment?.kind == .moment ? "Nahrávám Moment…" : "Přidávám…")
+                } else {
+                    Image(systemName: "paperplane.fill")
+                    Text("Přidat příspěvek")
+                }
+            }
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(canSend || sending ? .black : .white.opacity(0.4))
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
+            .background(canSend || sending ? Theme.brand : .white.opacity(0.08), in: Capsule())
+            .shadow(color: Theme.brand.opacity(canSend ? 0.3 : 0), radius: 16, y: 4)
+        }
+        .buttonStyle(SocialTileStyle())
+        .disabled(!canSend)
+        .animation(.snappy, value: canSend)
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
         .background {
-            if active {
-                Capsule().fill(Theme.brand)
-            }
+            LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
         }
-        .glassEffect(active ? .identity : .regular.interactive(), in: .capsule)
-        .contentShape(Capsule())
-        .animation(.snappy, value: active)
-    }
-
-    /// Kroužek se zbývajícími znaky. Ukáže číslo až těsně před limitem.
-    private var counter: some View {
-        let count = trimmed.count
-        let progress = min(1, Double(count) / Double(Self.limit))
-        let left = Self.limit - count
-        return ZStack {
-            Circle().stroke(.white.opacity(0.12), lineWidth: 3)
-            Circle()
-                .trim(from: 0, to: progress)
-                .stroke(left < 0 ? .red : (left < 100 ? .orange : Theme.brand), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            if left < 100 {
-                Text("\(left)")
-                    .font(.system(size: 10, weight: .bold).monospacedDigit())
-                    .foregroundStyle(left < 0 ? .red : .orange)
-            }
-        }
-        .frame(width: 30, height: 30)
-        .opacity(count == 0 ? 0 : 1)
-        .animation(.snappy, value: progress)
-        .accessibilityLabel("Zbývá \(left) znaků")
     }
 
     private var backdrop: some View {
         ZStack(alignment: .top) {
             Color.black
             Circle()
-                .fill(Theme.brand.opacity(0.12))
-                .frame(width: 340, height: 260)
-                .blur(radius: 90)
-                .offset(y: -150)
+                .fill(Theme.brand.opacity(0.14))
+                .frame(width: 360, height: 280)
+                .blur(radius: 100)
+                .offset(y: -170)
         }
         .ignoresSafeArea()
     }
-
-    // MARK: Výběr Momentu a zápasu
-
-    @ViewBuilder
-    private func pickerSheet(_ kind: Picker) -> some View {
-        NavigationStack {
-            ScrollView {
-                switch kind {
-                case .moment:
-                    if moments.moments.isEmpty {
-                        ContentUnavailableView("Zatím žádný Moment", systemImage: "video.slash", description: Text("Moments vznikají samy při zápase přes kameru."))
-                            .padding(.top, 30)
-                    } else {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                            ForEach(moments.moments) { moment in
-                                Button {
-                                    attachment = .moment(moment.id)
-                                    picker = nil
-                                } label: {
-                                    momentTile(moment, selected: attachment == .moment(moment.id))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(16)
-                    }
-                case .match:
-                    if finishedMatches.isEmpty {
-                        ContentUnavailableView("Zatím žádný dohraný zápas", systemImage: "target", description: Text("Po zápase ho tu najdeš a můžeš ho sdílet."))
-                            .padding(.top, 30)
-                    } else {
-                        LazyVStack(spacing: 12) {
-                            ForEach(finishedMatches) { match in
-                                Button {
-                                    attachment = .match(match.id)
-                                    picker = nil
-                                } label: {
-                                    SocialMatchCardView(match: SocialMatchCard(match: match))
-                                        .overlay {
-                                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                .strokeBorder(Theme.brand, lineWidth: attachment == .match(match.id) ? 2 : 0)
-                                        }
-                                        .overlay(alignment: .bottomTrailing) {
-                                            Text((match.completedAt ?? match.createdAt).formatted(date: .abbreviated, time: .shortened))
-                                                .font(.system(size: 11, weight: .medium))
-                                                .foregroundStyle(.white.opacity(0.4))
-                                                .padding(10)
-                                        }
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(16)
-                    }
-                }
-            }
-            .navigationTitle(kind == .moment ? "Vyber Moment" : "Vyber zápas")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    private func momentTile(_ moment: Moment, selected: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Color.white.opacity(0.06)
-                .aspectRatio(4 / 3, contentMode: .fit)
-                .overlay {
-                    if let image = moments.thumbnail(moment) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    }
-                }
-                .overlay(alignment: .topLeading) { MomentBadge(kind: moment.kind).padding(6) }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Theme.brand, lineWidth: selected ? 3 : 0)
-                }
-            Text(moment.matchTitle)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.8))
-                .lineLimit(1)
-            Text(moment.createdAt.formatted(date: .abbreviated, time: .shortened))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white.opacity(0.45))
-        }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    // MARK: Odeslání
 
     /// Fotka zmenšená na nejvýše 2048 px a jako JPEG, ať nahrání netrvá.
     private func loadPhoto(_ item: PhotosPickerItem?) async {
@@ -521,5 +612,15 @@ struct SocialComposerView: View {
         if remote?.hasVideo != true {
             try await api.uploadMomentMedia(id: moment.id, video: moments.videoURL(moment), thumbnail: moments.thumbnailURL(moment))
         }
+    }
+}
+
+/// Lehké zmáčknutí dlaždice: zmenší se a ztmavne, ať je klepnutí cítit.
+struct SocialTileStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
