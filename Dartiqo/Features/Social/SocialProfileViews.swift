@@ -166,22 +166,35 @@ struct SocialProfileHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 22) {
+            HStack(alignment: .center, spacing: 18) {
                 avatar
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(author?.displayName ?? " ")
-                        .font(.system(size: 21, weight: .black).width(.expanded))
-                        .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                VStack(alignment: .leading, spacing: 6) {
+                    // Křestní jméno velké, příjmení pod ním ztlumené.
+                    let parts = (author?.displayName ?? " ").split(separator: " ", maxSplits: 1).map(String.init)
+                    Text(parts.first ?? " ")
+                        .font(.system(size: 30, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    if let profile {
-                        stats(profile)
-                    } else {
-                        ProgressView().tint(.white).frame(height: 44)
+                    if parts.count > 1 {
+                        Text(parts[1])
+                            .font(.system(size: 30, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.4))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .padding(.top, -10)
+                    }
+                    HStack(spacing: 5) {
+                        Capsule().fill(Theme.brand).frame(width: 16, height: 3)
+                        Text("Hráč Dartiqo")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.brand)
                     }
                 }
+                Spacer(minLength: 0)
             }
             if let profile {
+                stats(profile)
                 details(profile)
                 actions(profile)
             } else if let error = model.error {
@@ -235,32 +248,14 @@ struct SocialProfileHeader: View {
         .padding(.bottom, 12)
     }
 
-    /// Příspěvky, sledující a sledovaní v jedné skleněné kapsli s předěly.
+    /// Příspěvky, sledující a sledovaní jako tři dlaždice se žlutou ikonou.
     /// Sledující a sledovaní otevřou seznam.
     private func stats(_ profile: SocialProfile) -> some View {
-        HStack(spacing: 0) {
-            stat(profile.posts, Self.plural(profile.posts, "příspěvek", "příspěvky", "příspěvků"))
-            divider
-            followLink(profile, followers: true) { stat(profile.followers, "sledující") }
-            divider
-            followLink(profile, followers: false) { stat(profile.following, "sledovaní") }
+        HStack(spacing: 8) {
+            stat(profile.posts, Self.plural(profile.posts, "příspěvek", "příspěvky", "příspěvků"), icon: "square.grid.2x2.fill")
+            followLink(profile, followers: true) { stat(profile.followers, "sledující", icon: "person.2.fill", opens: !profile.private) }
+            followLink(profile, followers: false) { stat(profile.following, "sledovaní", icon: "person.crop.circle.badge.checkmark", opens: !profile.private) }
         }
-        .padding(.vertical, 9)
-        .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.white.opacity(0.05))
-                .glassEffect(.regular, in: .rect(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom))
-                )
-        }
-    }
-
-    private var divider: some View {
-        Capsule()
-            .fill(.white.opacity(0.12))
-            .frame(width: 1, height: 26)
     }
 
     @ViewBuilder
@@ -277,21 +272,41 @@ struct SocialProfileHeader: View {
         }
     }
 
-    private func stat(_ value: Int, _ title: String) -> some View {
-        VStack(spacing: 2) {
-            Text(Self.count(value))
-                .font(.system(size: 19, weight: .heavy).width(.expanded).monospacedDigit())
-                .foregroundStyle(.white)
-                .contentTransition(.numericText(value: Double(value)))
-            Text(title.uppercased())
-                .font(.system(size: 8.5, weight: .bold))
-                .kerning(0.6)
-                .foregroundStyle(.white.opacity(0.5))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+    private func stat(_ value: Int, _ title: String, icon: String, opens: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 24, height: 24)
+                    .background(Theme.brand, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Spacer(minLength: 0)
+                if opens {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.35))
+                }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(Self.count(value))
+                    .font(.system(size: 22, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText(value: Double(value)))
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(LinearGradient(colors: [.white.opacity(0.08), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
