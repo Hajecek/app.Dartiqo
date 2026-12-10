@@ -17,7 +17,7 @@ struct SocialReactionCamera: View {
 
     var body: some View {
         GeometryReader { proxy in
-            // Čtverec skoro přes celou šířku, rohy hledáčku mají kolem sebe jen malou mezeru.
+            // Čtverec skoro přes celou šířku.
             let side = min(proxy.size.width - 44, 440)
             ZStack {
                 VStack(spacing: 0) {
@@ -130,31 +130,8 @@ struct SocialReactionCamera: View {
             RoundedRectangle(cornerRadius: 36, style: .continuous)
                 .strokeBorder(.white.opacity(0.18), lineWidth: 1)
         }
-        .overlay { corners(side: side) }
         .shadow(color: Theme.brand.opacity(glow ? 0.45 : 0.25), radius: 40)
         .animation(.snappy, value: shot != nil)
-    }
-
-    /// Žluté rohy hledáčku kolem výřezu.
-    private func corners(side: CGFloat) -> some View {
-        let length: CGFloat = 34
-        let inset: CGFloat = -7
-        return ZStack {
-            ForEach(0..<4, id: \.self) { index in
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: length))
-                    path.addLine(to: CGPoint(x: 0, y: 10))
-                    path.addQuadCurve(to: CGPoint(x: 10, y: 0), control: .zero)
-                    path.addLine(to: CGPoint(x: length, y: 0))
-                }
-                .stroke(Theme.brand, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                .frame(width: length, height: length)
-                .rotationEffect(.degrees(Double(index) * 90))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: [.topLeading, .topTrailing, .bottomTrailing, .bottomLeading][index])
-            }
-        }
-        .padding(inset)
-        .allowsHitTesting(false)
     }
 
     @ViewBuilder
