@@ -9,6 +9,8 @@ final class SocialFeedModel {
         case everyone
         case friends
         case author(String)
+        /// Moje uložené příspěvky.
+        case bookmarks
     }
 
     var source: Source
@@ -84,18 +86,72 @@ final class SocialFeedModel {
         posts.insert(post, at: 0)
     }
 
+    /// Klepnutí na srdíčko u lajknutého příspěvku lajk zruší.
     func toggleLike(_ post: SocialPost) async {
+        if post.liked { await unlike(post) } else { await like(post, emoji: nil) }
+    }
+
+    /// Lajk s emoji z nabídky, nebo bez emoji (dvojklik na obsah: klasický lajk, dřívější emoji zůstane).
+    func like(_ post: SocialPost, emoji: String?) async {
         guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
-        let liked = !posts[index].liked
-        // Okamžitě v UI, server pak pošle přesný počet.
-        posts[index].liked = liked
-        posts[index].likes = max(0, posts[index].likes + (liked ? 1 : -1))
-        if !liked { removeMyReaction(index) }
+        let backup = posts[index]
+        if !posts[index].liked { posts[index].likes += 1 }
+        posts[index].liked = true
+        posts[index].myEmoji = emoji ?? posts[index].myEmoji ?? "❤️"
         do {
-            let result = try await api.setLike(post.id, liked: liked)
-            update(post.id) { $0.likes = result.likes; $0.liked = result.liked; $0.myReaction = result.reacted }
+            let result = try await api.setLike(post.id, liked: true, emoji: emoji)
+            update(post.id) {
+                $0.likes = result.likes; $0.liked = result.liked; $0.myReaction = result.reacted
+                $0.myEmoji = result.emoji; $0.emojis = result.emojis ?? $0.emojis
+            }
         } catch {
-            update(post.id) { $0.liked = !liked; $0.likes = max(0, $0.likes + (liked ? -1 : 1)) }
+            update(post.id) { $0 = backup }
+            self.error = error.localizedDescription
+        }
+    }
+
+    func unlike(_ post: SocialPost) async {
+        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        let backup = posts[index]
+        posts[index].liked = false
+        posts[index].likes = max(0, posts[index].likes - 1)
+        posts[index].myEmoji = nil
+        posts[index].myReaction = false
+        removeMyReaction(index)
+        do {
+            let result = try await api.setLike(post.id, liked: false)
+            update(post.id) { $0.likes = result.likes; $0.liked = result.liked; $0.myReaction = result.reacted; $0.emojis = result.emojis ?? $0.emojis }
+        } catch {
+            update(post.id) { $0 = backup }
+            self.error = error.localizedDescription
+        }
+    }
+
+    func toggleRepost(_ post: SocialPost) async {
+        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        let on = !(posts[index].reposted ?? false)
+        let backup = posts[index]
+        posts[index].reposted = on
+        posts[index].reposts = max(0, (posts[index].reposts ?? 0) + (on ? 1 : -1))
+        do {
+            let result = try await api.setRepost(post.id, on: on)
+            update(post.id) { $0.reposts = result.reposts; $0.reposted = result.reposted }
+        } catch {
+            update(post.id) { $0 = backup }
+            self.error = error.localizedDescription
+        }
+    }
+
+    func toggleBookmark(_ post: SocialPost) async {
+        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        let on = !(posts[index].bookmarked ?? false)
+        posts[index].bookmarked = on
+        do {
+            _ = try await api.setBookmark(post.id, on: on)
+            // V Uložených zrušená záložka příspěvek schová.
+            if !on, source == .bookmarks { posts.removeAll { $0.id == post.id } }
+        } catch {
+            update(post.id) { $0.bookmarked = !on }
             self.error = error.localizedDescription
         }
     }
@@ -113,7 +169,7 @@ final class SocialFeedModel {
         posts[index].reactions = [SocialReaction(author: me, photoKey: key)] + (posts[index].reactions ?? [])
         do {
             let result = try await api.react(post.id, photo: photo)
-            update(post.id) { $0.likes = result.likes; $0.liked = result.liked; $0.myReaction = result.reacted }
+            update(post.id) { $0.likes = result.likes; $0.liked = result.liked; $0.myReaction = result.reacted; $0.myEmoji = result.emoji; $0.emojis = result.emojis ?? $0.emojis }
         } catch {
             update(post.id) { $0 = backup }
             self.error = error.localizedDescription
@@ -167,6 +223,7 @@ final class SocialFeedModel {
         case .everyone: try await api.feed(friendsOnly: false, before: before)
         case .friends: try await api.feed(friendsOnly: true, before: before)
         case .author(let publicId): try await api.posts(of: publicId, before: before)
+        case .bookmarks: try await api.bookmarks(before: before)
         }
     }
 }

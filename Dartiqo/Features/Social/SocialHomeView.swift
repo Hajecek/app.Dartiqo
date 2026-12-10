@@ -66,8 +66,7 @@ struct SocialHomeView: View {
 
     init(tab: SocialTab) {
         self.tab = tab
-        let publicId = DartiqoAccount.shared.user?.publicId ?? ""
-        _feed = State(initialValue: SocialFeedModel(source: tab == .profile ? .author(publicId) : .everyone))
+        _feed = State(initialValue: SocialFeedModel(source: tab == .profile ? .author(Self.myProfileID(DartiqoAccount.shared.user?.publicId)) : .everyone))
     }
 
     /// Záložky, které ukazují příspěvky. Ostatní mají zatím jen úvodní text.
@@ -157,7 +156,7 @@ struct SocialHomeView: View {
         .onChange(of: account.user?.publicId) { _, publicId in
             guard showsPosts else { return }
             Task {
-                if tab == .profile { await feed.switchSource(.author(publicId ?? "")) }
+                if tab == .profile, feed.source != .bookmarks { await feed.switchSource(.author(Self.myProfileID(publicId))) }
                 await feed.reload()
             }
         }
@@ -191,7 +190,7 @@ struct SocialHomeView: View {
                 notice(icon: "person.crop.circle.badge.exclamationmark", title: "Přihlas se", text: "Příspěvky Dartiqo Social jsou svázané s účtem Dartiqo. Přihlásit se můžeš v profilu.")
             } else {
                 // Filtr sedí hned pod hlavičkou. Nový příspěvek se přidává tlačítkem + nahoře.
-                if tab == .feed { scopePicker }
+                if tab == .feed || tab == .profile { scopePicker }
                 if feed.isPrivate {
                     notice(icon: "lock.fill", title: "Soukromý profil", text: "Příspěvky uvidíš, až budete kamarádi.")
                 } else if !feed.loaded {
@@ -207,11 +206,14 @@ struct SocialHomeView: View {
                     ForEach(feed.posts) { post in
                         SocialPostCard(
                             post: post,
-                            onLike: { Task { await feed.toggleLike(post) } },
+                            onLike: { emoji in Task { await feed.like(post, emoji: emoji) } },
+                            onUnlike: { Task { await feed.unlike(post) } },
                             onReact: { photo in
                                 guard let me else { return }
                                 Task { await feed.react(post, photo: photo, me: me) }
                             },
+                            onRepost: { Task { await feed.toggleRepost(post) } },
+                            onBookmark: { Task { await feed.toggleBookmark(post) } },
                             onComments: { commentsFor = post },
                             onReactions: { reactionsFor = post },
                             onDelete: { Task { await feed.delete(post) } },
@@ -237,8 +239,15 @@ struct SocialHomeView: View {
         account.user.map { SocialAuthor(publicId: $0.publicId ?? "", username: $0.username, first: $0.first, last: $0.last, photo: $0.photo) }
     }
 
+    /// Můj profil na serveru. Uložený účet nemusí publicId znát, pak se pošle „me“.
+    static func myProfileID(_ publicId: String?) -> String {
+        guard let publicId, !publicId.isEmpty else { return "me" }
+        return publicId
+    }
+
     private var emptyTitle: String {
         switch (tab, feed.source) {
+        case (.profile, .bookmarks): "Nic uloženého"
         case (.profile, _): "Zatím nic"
         case (_, .friends): "Kamarádi mlčí"
         default: "Buď první"
@@ -247,18 +256,24 @@ struct SocialHomeView: View {
 
     private var emptyText: String {
         switch (tab, feed.source) {
+        case (.profile, .bookmarks): "Klepni na záložku u příspěvku a najdeš ho tady."
         case (.profile, _): "Tvoje příspěvky se objeví tady. Sdílej Moment, výsledek zápasu nebo fotku."
         case (_, .friends): "Tvoji kamarádi zatím nic nepřidali."
         default: "Zatím tu nic není. Přidej první příspěvek."
         }
     }
 
-    /// Řádek „Co je nového?“ s tvou fotkou, otevře nový příspěvek.
     /// Všichni hráči, nebo jen kamarádi: ovladač přes celou šířku, žlutý jezdec přejede na vybranou stranu.
     private var scopePicker: some View {
         HStack(spacing: 0) {
-            scopeButton("Všichni", icon: "globe.europe.africa.fill", .everyone)
-            scopeButton("Přátelé", icon: "person.2.fill", .friends)
+            if tab == .profile {
+                // Na profilu: moje příspěvky (i sdílené), nebo uložené do záložek.
+                scopeButton("Příspěvky", icon: "square.grid.2x2.fill", .author(Self.myProfileID(account.user?.publicId)))
+                scopeButton("Uložené", icon: "bookmark.fill", .bookmarks)
+            } else {
+                scopeButton("Všichni", icon: "globe.europe.africa.fill", .everyone)
+                scopeButton("Přátelé", icon: "person.2.fill", .friends)
+            }
         }
         .padding(4)
         .glassEffect(.regular, in: .capsule)

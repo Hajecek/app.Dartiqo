@@ -99,6 +99,13 @@ struct SocialPost: Codable, Identifiable, Equatable {
     var myReaction: Bool?
     /// Posledních pár selfie reakcí.
     var reactions: [SocialReaction]?
+    /// Moje emoji u lajku (❤️ je klasický lajk), nil bez lajku.
+    var myEmoji: String?
+    /// Nejčastější emoji u příspěvku.
+    var emojis: [String]?
+    var reposts: Int?
+    var reposted: Bool?
+    var bookmarked: Bool?
     var moment: SocialMoment?
     var match: SocialMatchCard?
     var photo: SocialPhotoSize?
@@ -117,6 +124,7 @@ struct SocialReactionEntry: Codable, Equatable, Identifiable {
     var author: SocialAuthor
     var hasPhoto: Bool
     var photoKey: String?
+    var emoji: String?
     var mine: Bool
     var at: String
 
@@ -234,10 +242,30 @@ struct SocialAPI {
         _ = try await request(OK.self, "api/v1/social/posts/\(postID)/delete", body: [:])
     }
 
-    struct LikeResult: Decodable { var likes: Int; var liked: Bool; var reacted: Bool? }
+    struct LikeResult: Decodable { var likes: Int; var liked: Bool; var reacted: Bool?; var emoji: String?; var emojis: [String]? }
 
-    func setLike(_ postID: String, liked: Bool) async throws -> LikeResult {
-        try await request(LikeResult.self, "api/v1/social/posts/\(postID)/\(liked ? "like" : "unlike")", body: [:])
+    /// Emoji, která jde dát místo lajku. ❤️ je klasický lajk.
+    static let emojis = ["❤️", "🎯", "🔥", "💪", "🏆", "😮"]
+
+    /// Lajk, případně s emoji z nabídky. Bez emoji zůstane to dřívější (nový lajk je ❤️).
+    func setLike(_ postID: String, liked: Bool, emoji: String? = nil) async throws -> LikeResult {
+        try await request(LikeResult.self, "api/v1/social/posts/\(postID)/\(liked ? "like" : "unlike")", body: emoji.map { ["emoji": $0] } ?? [:])
+    }
+
+    struct RepostResult: Decodable { var reposts: Int; var reposted: Bool }
+    struct BookmarkResult: Decodable { var bookmarked: Bool }
+
+    func setRepost(_ postID: String, on: Bool) async throws -> RepostResult {
+        try await request(RepostResult.self, "api/v1/social/posts/\(postID)/\(on ? "repost" : "unrepost")", body: [:])
+    }
+
+    func setBookmark(_ postID: String, on: Bool) async throws -> BookmarkResult {
+        try await request(BookmarkResult.self, "api/v1/social/posts/\(postID)/\(on ? "bookmark" : "unbookmark")", body: [:])
+    }
+
+    func bookmarks(before: Int?) async throws -> FeedPage {
+        let query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+        return try await request(FeedPage.self, "api/v1/social/bookmarks", method: "GET", query: query)
     }
 
     /// Lajk se selfie. Nová fotka nahradí předchozí.

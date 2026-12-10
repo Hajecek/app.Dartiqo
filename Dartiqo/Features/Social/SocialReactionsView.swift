@@ -92,6 +92,12 @@ struct SocialReactionsView: View {
                             .blur(radius: 60)
                         SocialAvatar(author: entry.author, size: 150)
                     }
+                    .overlay(alignment: .topLeading) {
+                        Text(entry.emoji ?? "❤️")
+                            .font(.system(size: 64))
+                            .rotationEffect(.degrees(-12))
+                            .padding(22)
+                    }
                 }
             }
             .aspectRatio(1, contentMode: .fit)
@@ -101,12 +107,15 @@ struct SocialReactionsView: View {
                     .strokeBorder(Theme.brand.opacity(entry.mine ? 1 : 0.3), lineWidth: entry.mine ? 3 : 1)
             }
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: entry.hasPhoto ? "camera.fill" : "heart.fill")
-                    .font(.system(size: 18, weight: .black))
-                    .foregroundStyle(.black)
-                    .frame(width: 46, height: 46)
-                    .background(Theme.brand, in: Circle())
+                // U selfie je vybrané emoji v rohu; u lajku bez fotky je velké nahoře.
+                if entry.hasPhoto {
+                Text(entry.emoji ?? "❤️")
+                    .font(.system(size: 26))
+                    .frame(width: 54, height: 54)
+                    .background(Color(white: 0.12), in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 2))
                     .padding(14)
+                }
             }
             .padding(.horizontal, 20)
 
@@ -117,7 +126,7 @@ struct SocialReactionsView: View {
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text("\(entry.hasPhoto ? "Selfie reakce" : "Líbí se") · \(SocialDate.relative(SocialDate.parse(entry.at)))")
+                    Text("\(entry.hasPhoto ? "Selfie reakce" : "Reagoval \(entry.emoji ?? "❤️")") · \(SocialDate.relative(SocialDate.parse(entry.at)))")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.white.opacity(0.5))
                         .lineLimit(1)

@@ -1,13 +1,17 @@
 import SwiftUI
 import AVKit
 
-/// Jeden příspěvek ve feedu. Hlavička s autorem a druhem příspěvku, text, obsah,
-/// řada selfie reakcí a lišta: klepnutí na srdíčko = lajk, podržení = selfie reakce.
-/// Dvojité klepnutí na obsah dá lajk s velkým srdcem.
+/// Jeden příspěvek ve feedu: autor, text, obsah a nenápadná řada ikon.
+/// Klepnutí na srdíčko nabídne emoji, podržení otevře fotoaparát pro selfie reakci,
+/// dvojklik na obsah dá klasický lajk s animací srdce.
 struct SocialPostCard: View {
     var post: SocialPost
-    var onLike: () -> Void
+    /// Lajk s emoji z nabídky; nil = klasický lajk (dvojklik).
+    var onLike: (String?) -> Void
+    var onUnlike: () -> Void
     var onReact: (Data) -> Void
+    var onRepost: () -> Void
+    var onBookmark: () -> Void
     var onComments: () -> Void
     var onReactions: () -> Void
     var onDelete: () -> Void
@@ -21,6 +25,7 @@ struct SocialPostCard: View {
     @State private var burst = 0
     @State private var showBurst = false
     @State private var holding = false
+    @State private var picking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -45,6 +50,20 @@ struct SocialPostCard: View {
         }
         .padding(16)
         .background(cardBackground)
+        .overlay(alignment: .bottomLeading) {
+            if picking {
+                ZStack(alignment: .bottomLeading) {
+                    // Klepnutí jinam v kartě nabídku zavře.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { withAnimation(.snappy) { picking = false } }
+                    emojiPicker
+                        .padding(.leading, 8)
+                        .padding(.bottom, 58)
+                }
+            }
+        }
+        .zIndex(picking ? 1 : 0)
         .socialConfirm(
             isPresented: $confirmDelete,
             icon: "trash.fill",
@@ -159,7 +178,8 @@ struct SocialPostCard: View {
 
     private func doubleTapLike() {
         guard post.kind != .text else { return }
-        if !post.liked { onLike() }
+        picking = false
+        if !post.liked { onLike(nil) }
         likeBounce += 1
         guard !reduceMotion else { return }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) { showBurst = true }
@@ -182,119 +202,189 @@ struct SocialPostCard: View {
 
     // MARK: Lišta
 
+    /// Kompaktní řada ikon: lajk, komentáře, repost; vpravo emoji s počtem a záložka.
     private var actions: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 4) {
             likeButton
-            Button(action: onComments) {
-                HStack(spacing: 7) {
-                    Image(systemName: "bubble.right.fill")
-                    if post.comments > 0 {
-                        Text("\(post.comments)")
-                            .lineLimit(1)
-                            .fixedSize()
-                            .contentTransition(.numericText())
-                    }
-                }
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal, 14)
-                .frame(height: 40)
-                .background(.white.opacity(0.07), in: Capsule())
+            iconButton("bubble.right", count: post.comments, active: false, label: "Komentáře", action: onComments)
+            if post.mine {
+                // Vlastní příspěvek sdílet nejde, ukáže se jen počet.
+                iconLabel("arrow.2.squarepath", count: post.reposts ?? 0, active: false)
+                    .opacity(0.45)
+                    .accessibilityLabel("Sdílení, \(post.reposts ?? 0)")
+            } else {
+                iconButton("arrow.2.squarepath", count: post.reposts ?? 0, active: post.reposted == true, label: post.reposted == true ? "Zrušit sdílení" : "Sdílet", action: onRepost)
             }
-            .buttonStyle(SocialTileStyle())
-            .accessibilityLabel("Komentáře")
-            .accessibilityValue("\(post.comments)")
             Spacer(minLength: 0)
             if post.likes > 0 {
-                // Reakce se v kartě neukazují. Klepnutí na počet je otevře na celou obrazovku.
-                Button(action: onReactions) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 11, weight: .black))
-                            .foregroundStyle(Theme.brand)
-                        Text("\(post.likes)")
-                            .font(.system(size: 14, weight: .bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .contentTransition(.numericText())
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.4))
-                    }
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 12)
-                    .frame(height: 40)
-                    .background(.white.opacity(0.07), in: Capsule())
-                }
-                .buttonStyle(SocialTileStyle())
-                .accessibilityLabel("Reakce, \(post.likes)")
-                .accessibilityHint("Otevře reakce na celou obrazovku")
+                reactionSummary
             }
+            iconButton(post.bookmarked == true ? "bookmark.fill" : "bookmark", count: 0, active: post.bookmarked == true, label: post.bookmarked == true ? "Odebrat ze záložek" : "Uložit do záložek", action: onBookmark)
         }
+        .padding(.horizontal, -6)
         .animation(.snappy, value: post.likes)
+        .animation(.snappy, value: post.reposted)
+        .animation(.snappy, value: post.bookmarked)
     }
 
-    /// Klepnutí = lajk, podržení = selfie reakce. Malý foťák v rohu napovídá, že jde podržet.
-    /// Když jsem reagoval, je tlačítko žluté a místo srdíčka ukazuje moje selfie.
-    private var likeButton: some View {
-        HStack(spacing: 8) {
-            if let mine = myReaction {
-                SocialReactionBubble(postID: post.id, reaction: mine, size: 28, highlighted: false)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 8, weight: .black))
-                            .foregroundStyle(Theme.brand)
-                            .padding(3)
-                            .background(.black, in: Circle())
-                            .offset(x: 4, y: 3)
+    private func iconLabel(_ icon: String, count: Int, active: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 19, weight: .semibold))
+                .symbolEffect(.bounce, value: active)
+            if count > 0 {
+                Text("\(count)")
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    .contentTransition(.numericText())
+            }
+        }
+        .foregroundStyle(active ? Theme.brand : .white.opacity(0.8))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 8)
+        .frame(height: 40)
+        .contentShape(Rectangle())
+    }
+
+    private func iconButton(_ icon: String, count: Int, active: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { iconLabel(icon, count: count, active: active) }
+            .buttonStyle(SocialTileStyle())
+            .accessibilityLabel(label)
+            .accessibilityValue(count > 0 ? "\(count)" : "")
+    }
+
+    /// Nejčastější emoji a počet lajků. Klepnutí otevře reakce na celou obrazovku.
+    private var reactionSummary: some View {
+        Button(action: onReactions) {
+            HStack(spacing: 4) {
+                HStack(spacing: -5) {
+                    ForEach(Array((post.emojis?.isEmpty == false ? post.emojis! : ["❤️"]).prefix(3).enumerated()), id: \.offset) { index, emoji in
+                        Text(emoji)
+                            .font(.system(size: 13))
+                            .frame(width: 22, height: 22)
+                            .background(Color(white: 0.16), in: Circle())
+                            .overlay(Circle().strokeBorder(Color(white: 0.08), lineWidth: 1.5))
+                            .zIndex(Double(3 - index))
                     }
-                    .symbolEffect(.bounce, value: likeBounce)
+                }
+                Text("\(post.likes)")
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.8))
+                    .contentTransition(.numericText())
+            }
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .frame(height: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SocialTileStyle())
+        .accessibilityLabel("Reakce, \(post.likes)")
+        .accessibilityHint("Otevře reakce na celou obrazovku")
+    }
+
+    /// Klepnutí otevře nabídku emoji, podržení fotoaparát pro selfie reakci.
+    /// Po lajku je místo srdíčka vybrané emoji, případně moje selfie.
+    private var likeButton: some View {
+        ZStack {
+            if let mine = myReaction {
+                SocialReactionBubble(postID: post.id, reaction: mine, size: 28, highlighted: true)
+            } else if post.liked, let emoji = post.myEmoji, emoji != "❤️" {
+                Text(emoji)
+                    .font(.system(size: 22))
+                    .transition(.scale.combined(with: .opacity))
             } else {
                 Image(systemName: post.liked ? "heart.fill" : "heart")
-                    .foregroundStyle(post.liked ? .black : .white.opacity(0.85))
-                    .symbolEffect(.bounce, value: likeBounce)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "camera.fill")
-                            .font(.system(size: 7, weight: .black))
-                            .foregroundStyle(post.liked ? Theme.brand : .black)
-                            .padding(2.5)
-                            .background(post.liked ? .black : Theme.brand, in: Circle())
-                            .offset(x: 6, y: 5)
-                    }
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(post.liked ? Theme.brand : .white.opacity(0.8))
+                    .transition(.scale.combined(with: .opacity))
             }
-            Text(post.liked ? (myReaction != nil ? "Tvoje selfie" : "Líbí se ti") : "Líbí se mi")
-                .lineLimit(1)
-                .fixedSize()
         }
-        .padding(.leading, myReaction != nil ? -8 : 0)
-        .font(.system(size: 14, weight: .bold))
-        .foregroundStyle(post.liked ? .black : .white.opacity(0.85))
-        .padding(.horizontal, 14)
-        .frame(height: 40)
-        .background(post.liked ? Theme.brand : .white.opacity(0.07), in: Capsule())
-        .shadow(color: Theme.brand.opacity(post.liked ? 0.45 : 0), radius: 12)
-        .scaleEffect(holding ? 1.12 : 1)
-        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: holding)
-        .animation(.snappy, value: post.liked)
-        .contentShape(Capsule())
+        .id(post.myEmoji ?? "none")
+        .symbolEffect(.bounce, value: likeBounce)
+        .scaleEffect(holding ? 1.25 : 1)
+        .frame(width: 44, height: 40)
+        .contentShape(Rectangle())
+        .animation(.spring(response: 0.3, dampingFraction: 0.55), value: holding)
+        .animation(.spring(response: 0.35, dampingFraction: 0.6), value: post.myEmoji)
         .onTapGesture {
-            likeBounce += 1
-            onLike()
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { picking.toggle() }
         }
         .onLongPressGesture(minimumDuration: 0.35) {
             holding = false
+            picking = false
             camera = true
         } onPressingChanged: { pressing in
             holding = pressing
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: likeBounce)
+        .sensoryFeedback(.selection, trigger: picking) { _, open in open }
         .sensoryFeedback(.impact(weight: .heavy), trigger: camera) { _, open in open }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(post.liked ? "Zrušit lajk" : "Dát lajk")
-        .accessibilityValue("\(post.likes) lajků")
+        .accessibilityLabel(post.liked ? "Tvoje reakce \(post.myEmoji ?? "")" : "Reagovat")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { onLike() }
+        .accessibilityAction { picking = true }
         .accessibilityAction(named: "Reagovat selfie") { camera = true }
+    }
+
+    /// Nabídka emoji nad srdíčkem. Výběr rovnou potvrdí reakci.
+    private var emojiPicker: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(SocialAPI.emojis.enumerated()), id: \.element) { index, emoji in
+                let current = post.liked && post.myEmoji == emoji
+                Button {
+                    choose(emoji)
+                } label: {
+                    Text(emoji)
+                        .font(.system(size: 26))
+                        .frame(width: 44, height: 44)
+                        .background(current ? Theme.brand.opacity(0.25) : .clear, in: Circle())
+                        .overlay(Circle().strokeBorder(Theme.brand.opacity(current ? 0.9 : 0), lineWidth: 1.5))
+                }
+                .buttonStyle(SocialEmojiStyle())
+                .transition(.scale(scale: 0.3).combined(with: .opacity).animation(.spring(response: 0.3, dampingFraction: 0.6).delay(Double(index) * 0.03)))
+                .accessibilityLabel(emoji)
+                .accessibilityAddTraits(current ? .isSelected : [])
+            }
+            if post.liked {
+                Rectangle().fill(.white.opacity(0.15)).frame(width: 1, height: 26).padding(.horizontal, 3)
+                Button {
+                    withAnimation(.snappy) { picking = false }
+                    onUnlike()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(width: 36, height: 44)
+                }
+                .buttonStyle(SocialEmojiStyle())
+                .accessibilityLabel("Zrušit reakci")
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background {
+            Capsule()
+                .fill(Color(white: 0.13))
+                .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+                .shadow(color: .black.opacity(0.55), radius: 18, y: 8)
+        }
+        .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
+    }
+
+    private func choose(_ emoji: String) {
+        withAnimation(.snappy) { picking = false }
+        likeBounce += 1
+        guard !(post.liked && post.myEmoji == emoji) else { return }
+        onLike(emoji)
+    }
+}
+
+/// Emoji v nabídce se při stisku zvětší.
+struct SocialEmojiStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 1.35 : 1, anchor: .bottom)
+            .animation(.spring(response: 0.22, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
 
