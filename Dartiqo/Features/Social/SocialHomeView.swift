@@ -77,12 +77,10 @@ struct SocialHomeView: View {
             let top = geo.safeAreaInsets.top
             ScrollView {
                 VStack(spacing: 0) {
-                    header
-                        // Hlavička sedí na stejném místě jako datum na Dartiqo.
-                        .padding(.top, Self.headerTop)
+                    // Nápis Dartiqo Social je nahoře v liště, tady jsou rovnou filtry a příspěvky.
                     if showsPosts {
                         posts
-                            .padding(.top, 22)
+                            .padding(.top, Self.headerTop)
                             .padding(.bottom, 40)
                         Spacer(minLength: 0)
                     } else {
@@ -139,6 +137,10 @@ struct SocialHomeView: View {
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarLeading) {
                 SocialSwitchButton(side: .social)
+            }
+            .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .principal) {
+                header
             }
             .sharedBackgroundVisibility(.hidden)
             if showsPosts && account.user != nil {
@@ -332,34 +334,19 @@ struct SocialHomeView: View {
         .background(SocialCardBackground())
     }
 
+    /// Nápis Dartiqo Social uprostřed horní lišty.
     private var header: some View {
-        ZStack {
-            HomeTicks()
-                .frame(height: 60)
-                // Čárky ke krajům plynule zmizí, ať je neusekne okraj displeje.
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .black, location: 0.3),
-                            .init(color: .black, location: 0.7),
-                            .init(color: .clear, location: 1)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-            VStack(spacing: 3) {
-                Text("DARTIQO")
-                    .font(.system(size: 12, weight: .semibold))
-                    .kerning(1)
-                    .foregroundStyle(.white.opacity(0.55))
-                Text("Social")
-                    .font(.system(size: 18, weight: .bold).width(.expanded))
-                    .kerning(-0.6)
-                    .foregroundStyle(.white)
-            }
+        VStack(spacing: 1) {
+            Text("DARTIQO")
+                .font(.system(size: 10, weight: .semibold))
+                .kerning(1)
+                .foregroundStyle(.white.opacity(0.6))
+            Text("Social")
+                .font(.system(size: 18, weight: .bold).width(.expanded))
+                .kerning(-0.6)
+                .foregroundStyle(.white)
         }
+        .fixedSize()
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -391,8 +378,8 @@ struct SocialHomeView: View {
         }
     }
 
-    /// Odsazení hlavičky pod lištou, stejné jako datum na Dartiqo.
-    private static let headerTop: CGFloat = 2
+    /// Odsazení obsahu pod lištou.
+    private static let headerTop: CGFloat = 8
 }
 
 /// Teplé světlo značky shora: žlutá pod stavovým řádkem přejde přes jantar a spálenou oranžovou do černé.
