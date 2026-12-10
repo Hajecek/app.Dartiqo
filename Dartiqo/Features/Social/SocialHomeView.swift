@@ -780,12 +780,16 @@ struct SocialHomeView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .kerning(1)
                 .foregroundStyle(.white.opacity(0.6))
-            // „o“ má stejnou výšku jako ostatní písmena, jen je roztažené do šířky.
+            // „o“ je ovál jako kapsle: rovný nahoře i dole, zaoblené jen konce.
+            // Výška odpovídá malým písmenům, spodek sedí na účaří.
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text("S")
-                Text("o")
-                    .scaleEffect(x: 1.9)
-                    .padding(.horizontal, 5.6)
+                Capsule()
+                    .strokeBorder(lineWidth: 3.0)
+                    .frame(width: 23, height: 10.8)
+                    .alignmentGuide(.firstTextBaseline) { $0.height - 0.2 }
+                    .padding(.horizontal, 1.2)
+                    .accessibilityHidden(true)
                 Text("cial")
             }
             .font(.system(size: 18, weight: .bold).width(.expanded))
@@ -796,7 +800,8 @@ struct SocialHomeView: View {
         .opacity(refreshingTitle ? 0 : 1)
         .scaleEffect(refreshingTitle ? 0.85 : 1)
         .blur(radius: refreshingTitle ? 6 : 0)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Dartiqo Social")
         .accessibilityAddTraits(.isHeader)
     }
 
