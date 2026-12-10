@@ -43,6 +43,13 @@ final class SocialFeedModel {
     /// `force` načte znovu i když už je zdroj nastavený (přepínač ho mění hned kvůli animaci).
     func switchSource(_ source: Source, force: Bool = false) async {
         guard force || source != self.source else { return }
+        select(source)
+        await reload()
+    }
+
+    /// Přepne zdroj hned (bez sítě): uložené příspěvky se ukážou ve stejném snímku
+    /// jako animace přepnutí. Načtení nového stavu je na `reload()`.
+    func select(_ source: Source) {
         self.source = source
         incoming = []
         if let hit = cache[source] {
@@ -53,7 +60,6 @@ final class SocialFeedModel {
             posts = []
             loaded = false
         }
-        await reload()
     }
 
     func reload() async {

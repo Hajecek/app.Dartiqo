@@ -89,6 +89,10 @@ struct SocialHomeView: View {
     @State private var section: SocialProfileSection = .posts
     /// Přepnulo se na záložku vpravo (obsah přijede zprava).
     @State private var sectionForward = true
+    /// Poslední příspěvky každé záložky: odjíždějící záložka ukazuje svoje, ne nové.
+    @State private var sectionPosts: [SocialProfileSection: [SocialPost]] = [:]
+    /// Kdy se naposledy přepnulo: dlaždice pak naskakují postupně.
+    @State private var sectionSwitchedAt = Date.distantPast
     @State private var editingBio = false
     @State private var profileFor: SocialAuthor?
     /// Příspěvek otevřený z mřížky profilu.
@@ -139,12 +143,34 @@ struct SocialHomeView: View {
         }
     }
 
-    private func switchSection(_ section: SocialProfileSection) {
-        if let source = source(for: section) {
-            Task { await feed.switchSource(source, force: true) }
-        } else {
-            Task { await profile.reloadReplies() }
+    /// Záložka se přepíná ve stejné animaci jako lišta: směr, uložené příspěvky
+    /// i nová záložka se změní najednou, síť doběhne potom.
+    private var sectionSelection: Binding<SocialProfileSection> {
+        Binding {
+            section
+        } set: { new in
+            guard new != section else { return }
+            let all = SocialProfileSection.allCases
+            sectionForward = (all.firstIndex(of: new) ?? 0) > (all.firstIndex(of: section) ?? 0)
+            sectionSwitchedAt = .now
+            if let current = source(for: section), feed.source == current, feed.loaded {
+                sectionPosts[section] = feed.posts
+            }
+            section = new
+            if let source = source(for: new) {
+                feed.select(source)
+                Task { await feed.reload() }
+            } else {
+                Task { await profile.reloadReplies() }
+            }
         }
+    }
+
+    /// Příspěvky záložky: živé z feedu, nebo naposledy uložené, když feed ukazuje jinou.
+    private func posts(in section: SocialProfileSection) -> [SocialPost]? {
+        guard let source = source(for: section) else { return nil }
+        if feed.source == source { return feed.loaded ? feed.posts : sectionPosts[section] }
+        return sectionPosts[section]
     }
 
     private func openProfile(_ author: SocialAuthor) {
@@ -304,11 +330,6 @@ struct SocialHomeView: View {
             if isProfile, profile.profile == nil { await profile.load() }
             guard showsPosts, !feed.loaded else { return }
             await feed.reload()
-        }
-        .onChange(of: section) { old, new in
-            let all = SocialProfileSection.allCases
-            sectionForward = (all.firstIndex(of: new) ?? 0) > (all.firstIndex(of: old) ?? 0)
-            switchSection(new)
         }
         // Živá aktualizace jen když je feed vidět a aplikace je v popředí.
         .task(id: showsPosts && scenePhase == .active) {
@@ -492,53 +513,69 @@ struct SocialHomeView: View {
                     notice(icon: "lock.fill", title: "Soukromý profil", text: "Příspěvky uvidíš, až budete kamarádi.")
                         .padding(.horizontal, 16)
                 } else {
-                    SocialProfileTabBar(sections: sections, selection: $section)
+                    SocialProfileTabBar(sections: sections, selection: sectionSelection)
                         .padding(.bottom, 14)
-                    // Obsah vyjede ze strany, kam se přepnulo.
-                    profileSection
-                        .id(section)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: sectionForward ? .trailing : .leading).combined(with: .opacity),
-                            removal: .move(edge: sectionForward ? .leading : .trailing).combined(with: .opacity)
-                        ))
+                    // Nová záložka přijede ze strany, kam se přepnulo, stará odjede
+                    // na druhou a rozostří se. Obě leží přes sebe, ne pod sebou.
+                    ZStack(alignment: .top) {
+                        profileSection(section)
+                            .id(section)
+                            .transition(.asymmetric(
+                                insertion: .modifier(
+                                    active: SocialSectionSlide(x: sectionForward ? 80 : -80, blur: 10, opacity: 0, scale: 0.97),
+                                    identity: SocialSectionSlide()
+                                ),
+                                removal: .modifier(
+                                    active: SocialSectionSlide(x: sectionForward ? -60 : 60, blur: 8, opacity: 0, scale: 0.97),
+                                    identity: SocialSectionSlide()
+                                )
+                            ))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .animation(.spring(response: 0.48, dampingFraction: 0.86), value: section)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private var profileSection: some View {
+    private func profileSection(_ section: SocialProfileSection) -> some View {
+        let live = source(for: section) == feed.source
         if section == .replies {
             replies
                 .padding(.horizontal, 16)
-        } else if !feed.loaded {
-            ProgressView().tint(.white).padding(.top, 40)
-        } else if feed.posts.isEmpty {
-            Group {
-                if let error = feed.error {
-                    notice(icon: "wifi.exclamationmark", title: "Nepodařilo se načíst", text: error)
-                } else {
-                    profileEmpty
+        } else if let posts = posts(in: section) {
+            if posts.isEmpty {
+                Group {
+                    if live, let error = feed.error {
+                        notice(icon: "wifi.exclamationmark", title: "Nepodařilo se načíst", text: error)
+                    } else {
+                        profileEmpty
+                    }
+                }
+                .padding(.horizontal, 16)
+            } else {
+                let animateIn = Date.now.timeIntervalSince(sectionSwitchedAt) < 0.8
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    ForEach(Array(posts.enumerated()), id: \.element.id) { index, post in
+                        Button { openedPost = post.id } label: {
+                            SocialPostTile(post: post, showsAuthor: section != .posts)
+                        }
+                        .buttonStyle(SocialTileStyle())
+                        .modifier(SocialTileAppear(index: index, animate: animateIn))
+                        .onAppear {
+                            if live, post.id == feed.posts.last?.id { Task { await feed.loadMore() } }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .animation(.snappy, value: posts.map(\.id))
+                if live, feed.loadingMore {
+                    ProgressView().tint(.white).padding()
                 }
             }
-            .padding(.horizontal, 16)
         } else {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                ForEach(feed.posts) { post in
-                    Button { openedPost = post.id } label: {
-                        SocialPostTile(post: post, showsAuthor: section != .posts)
-                    }
-                    .buttonStyle(SocialTileStyle())
-                    .onAppear {
-                        if post.id == feed.posts.last?.id { Task { await feed.loadMore() } }
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .animation(.snappy, value: feed.posts.map(\.id))
-            if feed.loadingMore {
-                ProgressView().tint(.white).padding()
-            }
+            ProgressView().tint(.white).padding(.top, 40)
         }
     }
 
@@ -824,3 +861,41 @@ struct SocialBackground: View {
         .environmentObject(AppStore())
 }
 #endif
+
+/// Posun, rozostření a průhlednost obsahu záložky při přepnutí.
+private struct SocialSectionSlide: ViewModifier {
+    var x: CGFloat = 0
+    var blur: CGFloat = 0
+    var opacity: Double = 1
+    var scale: CGFloat = 1
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(scale, anchor: .top)
+            .offset(x: x)
+            .blur(radius: blur)
+            .opacity(opacity)
+    }
+}
+
+/// Dlaždice po přepnutí záložky naskakují jedna po druhé.
+private struct SocialTileAppear: ViewModifier {
+    var index: Int
+    var animate: Bool
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let hidden = animate && !shown && !reduceMotion
+        content
+            .opacity(hidden ? 0 : 1)
+            .scaleEffect(hidden ? 0.86 : 1)
+            .offset(y: hidden ? 16 : 0)
+            .onAppear {
+                guard animate, !shown else { return }
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.78).delay(0.06 + Double(min(index, 11)) * 0.035)) {
+                    shown = true
+                }
+            }
+    }
+}
