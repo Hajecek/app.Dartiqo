@@ -107,6 +107,8 @@ struct SocialPollBuilder: View {
           }
         }
         .preferredColorScheme(.dark)
+        // Rozepsanou anketu nejde omylem stáhnout dolů, jen přes Zavřít.
+        .interactiveDismissDisabled(!trimmedQuestion.isEmpty || !poll.filled.isEmpty)
         .tint(Theme.brand)
         .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86), value: step)
         .animation(.spring(response: 0.38, dampingFraction: 0.85), value: poll.options.count)
@@ -125,32 +127,44 @@ struct SocialPollBuilder: View {
     // MARK: Kroky nahoře
 
     /// Tři kroky jako kapsle. Hotový krok jde klepnutím otevřít znovu.
+    /// Tři kroky jako tři šipky jednoho náhozu. Hotový krok jde klepnutím otevřít znovu.
     private var stepper: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             ForEach(Step.allCases, id: \.self) { item in
                 let current = item == step
                 let done = item.rawValue < step.rawValue
+                if item != .question {
+                    Capsule()
+                        .fill(item.rawValue <= step.rawValue ? AnyShapeStyle(DartBoard.green) : AnyShapeStyle(.white.opacity(0.12)))
+                        .frame(height: 2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 8)
+                }
                 Button {
                     go(to: item)
                 } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Capsule()
-                            .fill(current || done ? AnyShapeStyle(SocialPollStyle.fill) : AnyShapeStyle(.white.opacity(0.12)))
-                            .frame(height: 4)
-                        HStack(spacing: 4) {
+                    HStack(spacing: 7) {
+                        ZStack {
+                            Circle()
+                                .fill(done ? DartBoard.green : (current ? DartBoard.red : Color.white.opacity(0.06)))
+                            Circle()
+                                .strokeBorder(current ? DartBoard.cream.opacity(0.9) : .white.opacity(done ? 0 : 0.15), lineWidth: 1.5)
                             if done {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 9, weight: .heavy))
+                                    .font(.system(size: 11, weight: .heavy))
+                                    .foregroundStyle(.white)
                             } else {
                                 Text("\(item.rawValue + 1)")
-                                    .font(.system(size: 11, weight: .heavy).monospacedDigit())
+                                    .font(.system(size: 12, weight: .heavy).monospacedDigit())
+                                    .foregroundStyle(current ? .white : .white.opacity(0.4))
                             }
-                            Text(item.title)
-                                .font(.system(size: 12, weight: .bold))
                         }
-                        .foregroundStyle(current ? .white : (done ? Theme.brand : .white.opacity(0.4)))
+                        .frame(width: 26, height: 26)
+                        Text(item.title)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(current ? .white : (done ? DartBoard.green : .white.opacity(0.4)))
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -159,6 +173,7 @@ struct SocialPollBuilder: View {
                 .accessibilityAddTraits(current ? .isSelected : [])
             }
         }
+        .animation(.snappy, value: step)
     }
 
     private func go(to target: Step) {
@@ -247,7 +262,7 @@ struct SocialPollBuilder: View {
         let duplicate = !value.isEmpty && poll.options.indices.contains { $0 < index && poll.options[$0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == value.lowercased() }
         let filled = !value.isEmpty
         return HStack(spacing: 12) {
-            SocialPollLetter(index: index, lit: focused || filled, square: poll.multiple)
+            SocialPollTarget(index: index, hit: filled, lit: focused || filled, square: poll.multiple, size: 30)
             TextField(index < 2 ? "Odpověď" : "Další odpověď", text: Binding(
                 get: { poll.options.indices.contains(index) ? poll.options[index] : "" },
                 set: { value in
@@ -287,7 +302,7 @@ struct SocialPollBuilder: View {
         .padding(.leading, 10)
         .padding(.trailing, 12)
         .frame(height: 56)
-        .background(fieldBackground(focused: focused, warning: duplicate))
+        .background(fieldBackground(focused: focused, warning: duplicate, tint: DartBoard.color(index)))
         .contentShape(Rectangle())
         .onTapGesture { focus = .option(index) }
         .id(Field.option(index))
@@ -302,9 +317,12 @@ struct SocialPollBuilder: View {
             HStack(spacing: 12) {
                 Image(systemName: "plus")
                     .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(Theme.brand)
+                    .foregroundStyle(DartBoard.color(poll.options.count))
                     .frame(width: 30, height: 30)
-                    .background(Theme.brand.opacity(0.14), in: RoundedRectangle(cornerRadius: poll.multiple ? 8 : 15, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: poll.multiple ? 8 : 15, style: .continuous)
+                            .strokeBorder(DartBoard.color(poll.options.count).opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    }
                 Text("Přidat odpověď")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.brand)
@@ -506,20 +524,20 @@ struct SocialPollBuilder: View {
             .foregroundStyle(.white.opacity(0.55))
     }
 
-    private func fieldBackground(focused: Bool, warning: Bool = false) -> some View {
+    private func fieldBackground(focused: Bool, warning: Bool = false, tint: Color = Theme.brand) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return shape
-            .fill(focused ? Theme.brand.opacity(0.10) : .white.opacity(0.05))
+            .fill(focused ? tint.opacity(0.10) : .white.opacity(0.05))
             .overlay {
-                shape.strokeBorder(warning ? .orange : (focused ? Theme.brand : .white.opacity(0.10)), lineWidth: focused || warning ? 1.5 : 1)
+                shape.strokeBorder(warning ? .orange : (focused ? tint : .white.opacity(0.10)), lineWidth: focused || warning ? 1.5 : 1)
             }
     }
 
     private var backdrop: some View {
         ZStack(alignment: .top) {
             Color(white: 0.04)
-            LinearGradient(colors: [Theme.brand.opacity(0.18), .clear], startPoint: .top, endPoint: .center)
-                .frame(height: 320)
+            RadialGradient(colors: [DartBoard.red.opacity(0.20), .clear], center: UnitPoint(x: 0.25, y: 0), startRadius: 0, endRadius: 360)
+                .frame(height: 380)
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
@@ -531,31 +549,10 @@ struct SocialPollBuilder: View {
 enum SocialPollStyle {
     /// Žlutá do oranžové, stejná jako u ankety ve feedu.
     static let fill = LinearGradient(colors: [Theme.brand, Color(red: 1, green: 0.66, blue: 0.1)], startPoint: .leading, endPoint: .trailing)
-    static let letters = ["A", "B", "C", "D", "E", "F"]
 }
 
-/// Písmeno odpovědi. U ankety s více odpověďmi je hranaté.
-struct SocialPollLetter: View {
-    var index: Int
-    var lit: Bool
-    var square: Bool
-
-    var body: some View {
-        Text(SocialPollStyle.letters[min(index, SocialPollStyle.letters.count - 1)])
-            .font(.system(size: 13, weight: .heavy, design: .rounded))
-            .foregroundStyle(lit ? .black : .white.opacity(0.7))
-            .frame(width: 30, height: 30)
-            .background {
-                RoundedRectangle(cornerRadius: square ? 8 : 15, style: .continuous)
-                    .fill(lit ? AnyShapeStyle(SocialPollStyle.fill) : AnyShapeStyle(.white.opacity(0.09)))
-            }
-            .animation(.snappy, value: lit)
-            .animation(.snappy, value: square)
-            .accessibilityHidden(true)
-    }
-}
-
-/// Náhled ankety, jak bude vypadat ve feedu. Bez hlasování, jen na ukázku.
+/// Náhled ankety, jak bude vypadat ve feedu (před hlasováním). Terč ukazuje
+/// odpovědi jako stejně velké výseče v jejich barvách.
 struct SocialPollDraftPreview: View {
     /// nil = otázku neukazovat (v příspěvku je nad náhledem jako text).
     var question: String?
@@ -567,6 +564,8 @@ struct SocialPollDraftPreview: View {
         SocialPollDraft.durations.first { $0.hours == draft.hours }?.title ?? "\(draft.hours) h"
     }
 
+    private func dim(_ part: Int) -> Double { highlight == nil || highlight == part ? 1 : 0.6 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let question {
@@ -575,15 +574,15 @@ struct SocialPollDraftPreview: View {
                     .foregroundStyle(question.isEmpty ? .white.opacity(0.3) : .white)
                     .lineLimit(3)
                     .padding(.horizontal, 4)
-                    .opacity(highlight == nil || highlight == 0 ? 1 : 0.7)
+                    .opacity(dim(0))
             }
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    Label("Anketa", systemImage: "chart.bar.xaxis")
+                    Label("Anketa", systemImage: "target")
                         .font(.system(size: 11, weight: .heavy))
                         .kerning(0.8)
                         .textCase(.uppercase)
-                        .foregroundStyle(Theme.brand)
+                        .foregroundStyle(DartBoard.cream)
                     Spacer(minLength: 6)
                     HStack(spacing: 6) {
                         Circle().fill(Color(red: 0.3, green: 0.9, blue: 0.45)).frame(width: 6, height: 6)
@@ -595,47 +594,65 @@ struct SocialPollDraftPreview: View {
                     .padding(.horizontal, 9)
                     .frame(height: 22)
                     .background(.white.opacity(0.08), in: Capsule())
+                    .opacity(dim(2))
+                }
+                HStack(spacing: 14) {
+                    SocialPollBoard(
+                        shares: Array(repeating: 1 / Double(draft.options.count), count: draft.options.count),
+                        numbers: false
+                    )
+                    .frame(width: 84, height: 84)
+                    .opacity(dim(1))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("0")
+                            .font(.system(size: 30, weight: .black, design: .rounded))
+                            .foregroundStyle(.white)
+                        Text("hlasujících")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .padding(.top, -6)
+                        HStack(spacing: 8) {
+                            meta(draft.multiple ? "Více odpovědí" : "1 odpověď", icon: draft.multiple ? "checklist" : "scope")
+                            if draft.anonymous { meta("Anonymní", icon: "eye.slash.fill") }
+                            if !draft.changeable { meta("Bez změny", icon: "lock.fill") }
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.top, 4)
+                        .opacity(dim(2))
+                    }
+                    Spacer(minLength: 0)
                 }
                 VStack(spacing: 6) {
                     ForEach(Array(draft.options.enumerated()), id: \.offset) { index, option in
                         let label = option.trimmingCharacters(in: .whitespacesAndNewlines)
                         HStack(spacing: 10) {
-                            SocialPollLetter(index: index, lit: false, square: draft.multiple)
-                                .scaleEffect(0.85)
-                            Text(label.isEmpty ? "Odpověď \(SocialPollStyle.letters[min(index, 5)])" : label)
+                            SocialPollTarget(index: index, lit: !label.isEmpty, square: draft.multiple, size: 22)
+                            Text(label.isEmpty ? "Odpověď \(index + 1)" : label)
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(label.isEmpty ? .white.opacity(0.3) : .white)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 8)
-                        .frame(height: 40)
+                        .padding(.horizontal, 9)
+                        .frame(height: 38)
                         .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(.white.opacity(0.1))
-                        }
                     }
                 }
-                .opacity(highlight == nil || highlight == 1 ? 1 : 0.7)
-                HStack(spacing: 10) {
-                    meta("0 hlasujících", icon: "person.2.fill")
-                    if draft.anonymous { meta("Anonymní", icon: "eye.slash.fill") }
-                    if draft.multiple { meta("Více odpovědí", icon: "checklist") }
-                    if !draft.changeable { meta("Bez změny", icon: "lock.fill") }
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .opacity(highlight == nil || highlight == 2 ? 1 : 0.7)
+                .opacity(dim(1))
             }
             .padding(12)
             .background {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(LinearGradient(colors: [Theme.brand.opacity(0.10), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                ZStack {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Color(white: 0.06))
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(RadialGradient(colors: [DartBoard.red.opacity(0.14), .clear], center: UnitPoint(x: 0.15, y: 0.3), startRadius: 0, endRadius: 180))
+                }
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [Theme.brand.opacity(0.45), .white.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                    .strokeBorder(.white.opacity(0.09), lineWidth: 1)
             }
         }
         .animation(.snappy, value: draft)
