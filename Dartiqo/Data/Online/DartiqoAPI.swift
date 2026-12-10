@@ -277,12 +277,13 @@ struct DartiqoAPI {
     var baseURL: URL
     var token: String?
 
-    private struct Response: Decodable {
+    struct Response: Decodable {
         var token: String?
         var user: AccountUser?
         var message: String?
         var ids: [String]?
         var matches: [OnlineHistoryRecord]?
+        var moments: [RemoteMoment]?
         var people: [DirectoryPerson]?
         var friends: [FriendLink]?
         var incoming: [FriendLink]?
@@ -436,7 +437,7 @@ struct DartiqoAPI {
         }
     }
 
-    private func send(_ path: String, method: String = "POST", body: Data? = nil, query: [URLQueryItem] = []) async throws -> Response {
+    func send(_ path: String, method: String = "POST", body: Data? = nil, query: [URLQueryItem] = []) async throws -> Response {
         guard var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false) else {
             throw APIError.badServer
         }

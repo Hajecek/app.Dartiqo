@@ -75,7 +75,7 @@ struct MomentsView: View {
                             .padding(14)
                         }
                     }
-                    Text("Klipy jsou jen v tomhle telefonu. Ven se dostanou, když je sdílíš.")
+                    Text("S přihlášeným účtem se klipy ukládají i na tvůj Dartiqo účet, takže o ně nepřijdeš ani po přeinstalaci. Vidíš je jen ty.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.42))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -387,7 +387,7 @@ struct MomentDetailView: View {
                 dismiss()
             }
         } message: {
-            Text("Video se smaže z telefonu a nejde vrátit.")
+            Text("Video se smaže z telefonu i z tvého účtu a nejde vrátit.")
         }
     }
 

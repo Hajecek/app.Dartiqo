@@ -25,6 +25,7 @@ import Combine
     private let defaults = UserDefaults.standard
     private lazy var live = LiveMatchSync(account: self)
     private lazy var matches = MatchSync(account: self)
+    private lazy var moments = MomentSync(account: self)
     /// Poslední revision, kterou jsme propsali do AppStore (brání smyčce push↔pull).
     private var appliedRevision = 0
     private var watchTask: Task<Void, Never>?
@@ -337,6 +338,12 @@ import Combine
     /// Odešle na web dohrané a zrušené zápasy, které tam ještě nejsou, a provede čekající mazání.
     func syncMatches(_ store: AppStore) async {
         await matches.run(store)
+        await moments.run(store)
+    }
+
+    /// Pošle na web nové a upravené Moments a smaže ty smazané.
+    func syncMoments(_ store: AppStore) async {
+        await moments.run(store)
     }
 
     func syncLive(_ match: Match?, store: AppStore) {

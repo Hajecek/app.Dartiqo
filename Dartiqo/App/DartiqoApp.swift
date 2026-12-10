@@ -38,6 +38,7 @@ import SwiftUI
                     handlePush(note.userInfo?["type"] as? String, open: true)
                 }
                 .onAppear {
+                    MomentStore.shared.onChange = { Task { await account.syncMoments(store) } }
                     if let type = PushRegistrar.pendingRoute {
                         PushRegistrar.pendingRoute = nil
                         handlePush(type, open: true)
