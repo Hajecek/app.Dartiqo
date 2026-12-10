@@ -17,26 +17,20 @@ struct SocialReactionCamera: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let side = min(proxy.size.width - 76, 400)
+            // Čtverec skoro přes celou šířku, rohy hledáčku mají kolem sebe jen malou mezeru.
+            let side = min(proxy.size.width - 44, 440)
             ZStack {
                 VStack(spacing: 0) {
                     topBar
-                    Spacer(minLength: 16)
-                    VStack(spacing: 6) {
-                        Text(shot == nil ? "Reaguj selfie" : "Poslat jako reakci?")
-                            .font(.system(size: 26, weight: .black).width(.expanded))
-                            .kerning(-0.6)
-                            .contentTransition(.opacity)
-                        Text(shot == nil ? "Vejdi se do čtverce a zmáčkni spoušť." : "Uvidí ji všichni u příspěvku.")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.6))
-                    }
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.bottom, 22)
+                    Spacer(minLength: 12)
                     frame(side: side)
                         .scaleEffect(appeared || reduceMotion ? 1 : 0.9)
-                    Spacer(minLength: 16)
+                    Text(shot == nil ? "Vejdi se do čtverce a zmáčkni spoušť." : "Uvidí ji všichni u příspěvku.")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .padding(.top, 22)
+                        .contentTransition(.opacity)
+                    Spacer(minLength: 12)
                     controls
                         .padding(.bottom, 24)
                 }
@@ -49,8 +43,7 @@ struct SocialReactionCamera: View {
         // Pozadí nesmí ovlivnit rozvržení (kruh záře je širší než obrazovka).
         .background { backdrop }
         .preferredColorScheme(.dark)
-        .statusBarHidden()
-        .task { await camera.start() }
+                .task { await camera.start() }
         .onAppear {
             withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { appeared = true }
             guard !reduceMotion else { return }
@@ -83,24 +76,31 @@ struct SocialReactionCamera: View {
         .ignoresSafeArea()
     }
 
+    /// Nahoře: zavřít vlevo, nadpis uprostřed.
     private var topBar: some View {
-        HStack {
-            Button("Zavřít", systemImage: "xmark") { dismiss() }
-                .labelStyle(.iconOnly)
-                .font(.system(size: 16, weight: .bold))
+        ZStack {
+            Text(shot == nil ? "Reaguj selfie" : "Poslat jako reakci?")
+                .font(.system(size: 22, weight: .black).width(.expanded))
+                .kerning(-0.5)
                 .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .glassEffect(.regular.interactive(), in: .circle)
-            Spacer()
-            Label("Přední kamera", systemImage: "person.crop.square")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 10)
-                .frame(height: 28)
-                .background(Theme.brand, in: Capsule())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 56)
+                .contentTransition(.opacity)
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Button("Zavřít", systemImage: "xmark") { dismiss() }
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                Spacer()
+            }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.top, 8)
+        .animation(.snappy, value: shot != nil)
     }
 
     /// Čtvercový výřez s kamerou nebo vyfocenou fotkou a žlutými rohy.
@@ -138,7 +138,7 @@ struct SocialReactionCamera: View {
     /// Žluté rohy hledáčku kolem výřezu.
     private func corners(side: CGFloat) -> some View {
         let length: CGFloat = 34
-        let inset: CGFloat = -8
+        let inset: CGFloat = -7
         return ZStack {
             ForEach(0..<4, id: \.self) { index in
                 Path { path in
