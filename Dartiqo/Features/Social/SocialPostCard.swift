@@ -48,11 +48,14 @@ struct SocialPostCard: View {
         }
         .padding(16)
         .background(cardBackground)
-        .confirmationDialog("Smazat příspěvek?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Smazat", role: .destructive, action: onDelete)
-        } message: {
-            Text("Zmizí i lajky, reakce a komentáře. Nejde to vrátit.")
-        }
+        .socialConfirm(
+            isPresented: $confirmDelete,
+            icon: "trash.fill",
+            title: "Smazat příspěvek?",
+            message: "Zmizí i lajky, selfie reakce a komentáře. Nejde to vrátit.",
+            confirm: "Smazat příspěvek",
+            onConfirm: onDelete
+        )
         .confirmationDialog("Proč příspěvek nahlašuješ?", isPresented: $reporting, titleVisibility: .visible) {
             ForEach(SocialReportReason.allCases) { reason in
                 Button(reason.title) { onReport(reason) }

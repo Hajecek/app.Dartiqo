@@ -123,10 +123,14 @@ struct SocialComposerView: View {
         .onChange(of: photoItem) { _, item in
             Task { await loadPhoto(item) }
         }
-        .confirmationDialog("Zahodit rozepsaný příspěvek?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-            Button("Zahodit", role: .destructive) { dismiss() }
-            Button("Psát dál", role: .cancel) {}
-        }
+        .socialConfirm(
+            isPresented: $confirmDiscard,
+            icon: "trash.fill",
+            title: "Zahodit příspěvek?",
+            message: "Rozepsaný text i vybraná příloha se ztratí.",
+            confirm: "Zahodit",
+            cancel: "Psát dál"
+        ) { dismiss() }
         .sensoryFeedback(.selection, trigger: attachment?.kind)
         .sensoryFeedback(.selection, trigger: browser)
         .sensoryFeedback(.success, trigger: posted)
