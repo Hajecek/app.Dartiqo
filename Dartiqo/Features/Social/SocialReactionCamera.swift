@@ -1,71 +1,112 @@
 import SwiftUI
 @preconcurrency import AVFoundation
-import PhotosUI
 
-/// Selfie reakce: po podržení srdíčka se objeví kulatý náhled přední kamery a spoušť.
-/// Fotka se uloží jako reakce u příspěvku. Bez kamery (simulátor) jde vybrat fotku z galerie.
+/// Selfie reakce: po podržení srdíčka se objeví zabarvená obrazovka se čtvercovým výřezem,
+/// ve kterém je přední kamera. Vyfotíš se spouští dole a fotku pošleš jako reakci.
+/// Co je ve výřezu, to se pošle (čtverec ze středu fotky).
 struct SocialReactionCamera: View {
     var onCapture: (Data) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var camera = SocialSelfieCamera()
     @State private var shot: UIImage?
     @State private var flash = false
     @State private var appeared = false
-    @State private var libraryItem: PhotosPickerItem?
+    @State private var glow = false
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.92).ignoresSafeArea()
-            Circle()
-                .fill(Theme.brand.opacity(0.18))
-                .frame(width: 420, height: 420)
-                .blur(radius: 120)
-
-            VStack(spacing: 28) {
-                Text(shot == nil ? "Reaguj selfie" : "Poslat jako reakci?")
-                    .font(.system(size: 24, weight: .black).width(.expanded))
-                    .kerning(-0.6)
+        GeometryReader { proxy in
+            let side = min(proxy.size.width - 76, 400)
+            ZStack {
+                VStack(spacing: 0) {
+                    topBar
+                    Spacer(minLength: 16)
+                    VStack(spacing: 6) {
+                        Text(shot == nil ? "Reaguj selfie" : "Poslat jako reakci?")
+                            .font(.system(size: 26, weight: .black).width(.expanded))
+                            .kerning(-0.6)
+                            .contentTransition(.opacity)
+                        Text(shot == nil ? "Vejdi se do čtverce a zmáčkni spoušť." : "Uvidí ji všichni u příspěvku.")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
                     .foregroundStyle(.white)
-                lens
-                controls
-            }
-            .scaleEffect(appeared ? 1 : 0.85)
-            .opacity(appeared ? 1 : 0)
-
-            VStack {
-                HStack {
-                    Button("Zavřít", systemImage: "xmark") { dismiss() }
-                        .labelStyle(.iconOnly)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                    Spacer()
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 22)
+                    frame(side: side)
+                        .scaleEffect(appeared || reduceMotion ? 1 : 0.9)
+                    Spacer(minLength: 16)
+                    controls
+                        .padding(.bottom, 24)
                 }
-                Spacer()
-            }
-            .padding(20)
+                .opacity(appeared ? 1 : 0)
 
-            Color.white.opacity(flash ? 0.85 : 0).ignoresSafeArea().allowsHitTesting(false)
+                Color.white.opacity(flash ? 0.9 : 0).ignoresSafeArea().allowsHitTesting(false)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        // Pozadí nesmí ovlivnit rozvržení (kruh záře je širší než obrazovka).
+        .background { backdrop }
         .preferredColorScheme(.dark)
+        .statusBarHidden()
         .task { await camera.start() }
-        .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { appeared = true } }
-        .onDisappear { camera.stop() }
-        .onChange(of: libraryItem) { _, item in
-            Task {
-                if let data = try? await item?.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                    withAnimation(.snappy) { shot = image }
-                }
-            }
+        .onAppear {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { appeared = true }
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { glow = true }
         }
+        .onDisappear { camera.stop() }
         .sensoryFeedback(.impact(weight: .medium), trigger: shot != nil)
     }
 
-    /// Kulatý náhled kamery, po vyfocení zamrzne na fotce.
-    private var lens: some View {
+    /// Zabarvené pozadí: žlutá záře shora, dole tma.
+    private var backdrop: some View {
         ZStack {
+            Color.black
+            LinearGradient(colors: [Theme.brand.opacity(0.55), Theme.brand.opacity(0.12), .black], startPoint: .top, endPoint: .bottom)
+            Circle()
+                .fill(Theme.brand.opacity(glow ? 0.32 : 0.18))
+                .frame(width: 520, height: 520)
+                .blur(radius: 130)
+                .frame(width: 0, height: 0)
+            // Jemné tečky, ať pozadí není plochá barva.
+            Canvas { context, size in
+                let step: CGFloat = 22
+                for x in stride(from: step / 2, to: size.width, by: step) {
+                    for y in stride(from: step / 2, to: size.height, by: step) {
+                        context.fill(Path(ellipseIn: CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6)), with: .color(.white.opacity(0.07)))
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    private var topBar: some View {
+        HStack {
+            Button("Zavřít", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular.interactive(), in: .circle)
+            Spacer()
+            Label("Přední kamera", systemImage: "person.crop.square")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(Theme.brand, in: Capsule())
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+    }
+
+    /// Čtvercový výřez s kamerou nebo vyfocenou fotkou a žlutými rohy.
+    private func frame(side: CGFloat) -> some View {
+        ZStack {
+            Color(white: 0.08)
             if let shot {
                 Image(uiImage: shot)
                     .resizable()
@@ -74,36 +115,60 @@ struct SocialReactionCamera: View {
             } else if camera.available {
                 SocialCameraPreview(session: camera.session)
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     Image(systemName: camera.denied ? "video.slash.fill" : "camera.fill")
-                        .font(.system(size: 34, weight: .semibold))
+                        .font(.system(size: 38, weight: .semibold))
                     Text(camera.denied ? "Povol kameru v Nastavení" : "Kamera tu není k dispozici")
-                        .font(.system(size: 14, weight: .semibold))
-                        .multilineTextAlignment(.center)
+                        .font(.system(size: 15, weight: .semibold))
                 }
-                .foregroundStyle(.white.opacity(0.6))
-                .padding(30)
+                .foregroundStyle(.white.opacity(0.55))
             }
         }
-        .frame(width: 280, height: 280)
-        .background(Color(white: 0.1))
-        .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 4))
-        .shadow(color: Theme.brand.opacity(0.35), radius: 30)
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 36, style: .continuous)
+                .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+        }
+        .overlay { corners(side: side) }
+        .shadow(color: Theme.brand.opacity(glow ? 0.45 : 0.25), radius: 40)
+        .animation(.snappy, value: shot != nil)
+    }
+
+    /// Žluté rohy hledáčku kolem výřezu.
+    private func corners(side: CGFloat) -> some View {
+        let length: CGFloat = 34
+        let inset: CGFloat = -8
+        return ZStack {
+            ForEach(0..<4, id: \.self) { index in
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: length))
+                    path.addLine(to: CGPoint(x: 0, y: 10))
+                    path.addQuadCurve(to: CGPoint(x: 10, y: 0), control: .zero)
+                    path.addLine(to: CGPoint(x: length, y: 0))
+                }
+                .stroke(Theme.brand, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                .frame(width: length, height: length)
+                .rotationEffect(.degrees(Double(index) * 90))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: [.topLeading, .topTrailing, .bottomTrailing, .bottomLeading][index])
+            }
+        }
+        .padding(inset)
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder
     private var controls: some View {
         if let shot {
-            HStack(spacing: 16) {
+            HStack(spacing: 14) {
                 Button {
                     withAnimation(.snappy) { self.shot = nil }
                 } label: {
                     Label("Znovu", systemImage: "arrow.counterclockwise")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 22)
-                        .frame(height: 52)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
                         .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 Button {
@@ -112,39 +177,35 @@ struct SocialReactionCamera: View {
                         dismiss()
                     }
                 } label: {
-                    Label("Poslat", systemImage: "heart.fill")
-                        .font(.system(size: 16, weight: .bold))
+                    Label("Poslat", systemImage: "paperplane.fill")
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.black)
-                        .padding(.horizontal, 26)
-                        .frame(height: 52)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
                         .background(Theme.brand, in: Capsule())
+                        .shadow(color: Theme.brand.opacity(0.4), radius: 14, y: 4)
                 }
             }
             .buttonStyle(SocialTileStyle())
+            .padding(.horizontal, 24)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         } else {
-            HStack(spacing: 34) {
-                PhotosPicker(selection: $libraryItem, matching: .images) {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 50, height: 50)
-                        .glassEffect(.regular.interactive(), in: .circle)
+            Button {
+                Task { await capture() }
+            } label: {
+                ZStack {
+                    Circle().strokeBorder(.white, lineWidth: 5).frame(width: 88, height: 88)
+                    Circle().fill(Theme.brand).frame(width: 70, height: 70)
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(.black)
                 }
-                .accessibilityLabel("Vybrat fotku z galerie")
-                Button {
-                    Task { await capture() }
-                } label: {
-                    ZStack {
-                        Circle().strokeBorder(.white, lineWidth: 5).frame(width: 84, height: 84)
-                        Circle().fill(Theme.brand).frame(width: 66, height: 66)
-                    }
-                }
-                .buttonStyle(SocialTileStyle())
-                .disabled(!camera.available)
-                .opacity(camera.available ? 1 : 0.35)
-                .accessibilityLabel("Vyfotit")
-                Color.clear.frame(width: 50, height: 50)
             }
+            .buttonStyle(SocialTileStyle())
+            .disabled(!camera.available)
+            .opacity(camera.available ? 1 : 0.35)
+            .accessibilityLabel("Vyfotit")
+            .transition(.scale.combined(with: .opacity))
         }
     }
 
@@ -157,7 +218,7 @@ struct SocialReactionCamera: View {
         }
     }
 
-    /// Čtverec ze středu, 720 px, JPEG. Server si ho ještě zmenší.
+    /// Čtverec ze středu, 720 px, JPEG. Výřez na obrazovce ukazuje stejný střed fotky.
     static func jpeg(_ image: UIImage) -> Data? {
         let side = min(image.size.width, image.size.height)
         let target = CGSize(width: 720, height: 720)
