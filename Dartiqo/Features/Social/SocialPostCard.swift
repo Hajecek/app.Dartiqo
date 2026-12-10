@@ -21,6 +21,9 @@ struct SocialPostCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmDelete = false
+    /// Anketa: měním hlas / ukázat, kdo hlasoval (spouští se z menu ⋯).
+    @State private var pollChanging = false
+    @State private var pollVoters = false
     @State private var reporting = false
     @State private var camera = false
     @State private var likeBounce = 0
@@ -147,6 +150,9 @@ struct SocialPostCard: View {
             }
             Spacer(minLength: 8)
             Menu {
+                if let poll = post.poll, post.kind == .poll {
+                    pollActions(poll)
+                }
                 if !post.body.isEmpty {
                     Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
                 }
@@ -163,6 +169,21 @@ struct SocialPostCard: View {
                     .background(.white.opacity(0.06), in: Circle())
             }
             .accessibilityLabel("Možnosti příspěvku")
+        }
+    }
+
+    /// Akce ankety v menu ⋯: změnit nebo stáhnout hlas a kdo hlasoval.
+    @ViewBuilder
+    private func pollActions(_ poll: SocialPoll) -> some View {
+        let over = poll.closed || poll.closeDate <= .now
+        Section("Anketa") {
+            if poll.voted && poll.changeable && !over {
+                Button("Změnit hlas", systemImage: "arrow.triangle.2.circlepath") { pollChanging = true }
+                Button("Stáhnout hlas", systemImage: "arrow.uturn.backward") { onVote([]) }
+            }
+            if !poll.anonymous && poll.voters > 0 && (poll.voted || over) {
+                Button("Kdo hlasoval", systemImage: "person.2") { pollVoters = true }
+            }
         }
     }
 
@@ -185,7 +206,7 @@ struct SocialPostCard: View {
             }
         case .poll:
             if let poll = post.poll {
-                SocialPollView(postID: post.id, poll: poll, onVote: onVote)
+                SocialPollView(postID: post.id, poll: poll, onVote: onVote, changing: $pollChanging, showVoters: $pollVoters)
             }
         }
     }

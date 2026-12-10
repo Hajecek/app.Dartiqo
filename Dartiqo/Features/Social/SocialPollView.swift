@@ -7,13 +7,14 @@ struct SocialPollView: View {
     var postID: String
     var poll: SocialPoll
     var onVote: ([Int]) -> Void
+    /// Měním hlas: odpovědi jsou zase k výběru (zapíná se z menu ⋯ v kartě).
+    @Binding var changing: Bool
+    /// Seznam, kdo hlasoval (otevírá se z menu ⋯ v kartě).
+    @Binding var showVoters: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Výběr u ankety s více odpověďmi, než se odešle.
     @State private var picked: Set<Int> = []
-    /// Měním hlas: odpovědi jsou zase k výběru.
-    @State private var changing = false
-    @State private var showVoters = false
     @State private var voted = 0
     /// Pruhy výsledků vyrostou z nuly, až se ukážou.
     @State private var grown = false
@@ -74,6 +75,9 @@ struct SocialPollView: View {
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85), value: results)
         .animation(.snappy, value: picked)
         .onAppear { if results { grown = true } }
+        .onChange(of: changing) { _, now in
+            picked = now && poll.multiple ? Set(poll.myVotes) : []
+        }
         .onChange(of: results) { _, now in
             if now {
                 grown = false
@@ -160,9 +164,11 @@ struct SocialPollView: View {
 
     // MARK: Pata
 
+    /// Pod anketou jen počet hlasujících; akce jsou v menu ⋯ příspěvku.
+    /// Při změně hlasu je tu navíc Zrušit.
     private func footer(results: Bool, over: Bool) -> some View {
         HStack(spacing: 12) {
-            Text(Self.summary(voters: poll.voters, anonymous: poll.anonymous, multiple: poll.multiple))
+            Text(changing ? "Vyber novou odpověď" : Self.summary(voters: poll.voters, anonymous: poll.anonymous, multiple: poll.multiple))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.55))
                 .contentTransition(.numericText())
@@ -170,20 +176,7 @@ struct SocialPollView: View {
                 .minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if changing {
-                if poll.voted {
-                    footerButton("Stáhnout hlas") { submit([]) }
-                }
-                footerButton("Zrušit") { changing = false; picked = [] }
-            } else {
-                if !poll.anonymous && poll.voters > 0 && results {
-                    footerButton("Kdo hlasoval") { showVoters = true }
-                }
-                if poll.voted && poll.changeable && !over {
-                    footerButton("Změnit") {
-                        picked = Set(poll.myVotes)
-                        changing = true
-                    }
-                }
+                footerButton("Zrušit") { changing = false }
             }
         }
     }
