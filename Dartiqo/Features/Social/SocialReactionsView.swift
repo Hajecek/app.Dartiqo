@@ -1,36 +1,236 @@
 import SwiftUI
 
-/// Reakce na příspěvek přes celou obrazovku. Začíná nejnovější reakcí,
-/// doleva a doprava se listuje na další. Selfie je velká fotka, klasický lajk velký avatar.
+/// Reakce na příspěvek jako balíček karet. Každá karta má svůj náklon, horní jde
+/// chytit a odhodit do strany. Dole je pás všech, kdo reagovali: kdo je navrchu,
+/// koho už jsem odhodil, a klepnutím jde kdokoli vytáhnout nahoru.
 struct SocialReactionsView: View {
     var post: SocialPost
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entries: [SocialReactionEntry] = []
     @State private var loading = true
     @State private var failure: String?
-    @State private var page: String?
+    /// Karty v balíčku, první je navrchu.
+    @State private var deck: [String] = []
+    /// Odhozené karty, poslední odhozená je na konci.
+    @State private var thrown: [String] = []
+    @State private var drag: CGSize = .zero
+    /// Karta, která právě odlétá (už nejde chytit).
+    @State private var flying: String?
+    @State private var throwTick = 0
+    @State private var stripWidth: CGFloat = 0
 
-    private var index: Int {
-        entries.firstIndex { $0.id == page } ?? 0
-    }
+    /// Kolik karet je v balíčku vidět pod sebou.
+    private static let visible = 4
+
+    private var top: SocialReactionEntry? { deck.first.flatMap(entry) }
+
+    private func entry(_ id: String) -> SocialReactionEntry? { entries.first { $0.id == id } }
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            backdrop
             if loading && entries.isEmpty {
                 ProgressView().tint(.white)
             } else if entries.isEmpty {
                 ContentUnavailableView("Zatím bez reakcí", systemImage: "heart", description: Text(failure ?? "Podrž srdíčko a reaguj selfie."))
             } else {
-                pager
+                GeometryReader { geo in
+                    let width = min(geo.size.width - 72, geo.size.height * 0.62)
+                    ZStack {
+                        if deck.isEmpty { finished.transition(.scale(scale: 0.9).combined(with: .opacity)) }
+                        ForEach(Array(deck.prefix(Self.visible).enumerated().reversed()), id: \.element) { depth, id in
+                            if let entry = entry(id) {
+                                card(entry, width: width, depth: depth)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .safeAreaInset(edge: .top) { topBar }
-        .safeAreaInset(edge: .bottom) { dots }
+        .safeAreaInset(edge: .bottom) { strip }
         .preferredColorScheme(.dark)
         .task { await load() }
-        .sensoryFeedback(.selection, trigger: page)
+        .sensoryFeedback(.impact(weight: .medium), trigger: throwTick)
     }
+
+    // MARK: Pozadí
+
+    /// Rozmazaná fotka horní karty, ať obrazovka hraje její barvou.
+    private var backdrop: some View {
+        ZStack {
+            Color.black
+            if let top, top.hasPhoto {
+                SocialReactionPhoto(postID: post.id, reaction: reaction(top))
+                    .blur(radius: 70)
+                    .opacity(0.45)
+                    .id(top.id)
+                    .transition(.opacity)
+            } else {
+                Circle()
+                    .fill(Theme.brand.opacity(0.16))
+                    .frame(width: 360, height: 360)
+                    .blur(radius: 110)
+            }
+            LinearGradient(colors: [.black.opacity(0.5), .clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.45), value: deck.first)
+    }
+
+    // MARK: Karty
+
+    /// Náklon karty podle jejího id: pokaždé stejný, každá karta jiný.
+    private func tilt(_ id: String) -> Double {
+        let hash = id.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
+        let degrees = Double(Int(hash % 17) - 8) // -8° … +8°
+        // Žádná karta úplně rovně, ať balíček vypadá rozházeně.
+        return abs(degrees) < 3 ? (degrees < 0 ? -3.5 : 3.5) : degrees
+    }
+
+    private func card(_ entry: SocialReactionEntry, width: CGFloat, depth: Int) -> some View {
+        let isTop = depth == 0
+        let moving = isTop ? drag : .zero
+        let rotation = tilt(entry.id) * (isTop ? 0.6 : 1) + Double(moving.width / 16)
+        return SocialReactionCard(postID: post.id, entry: entry, reaction: reaction(entry))
+            .frame(width: width)
+            .scaleEffect(1 - CGFloat(depth) * 0.045)
+            .offset(x: moving.width + CGFloat(depth) * tilt(entry.id) * 1.2, y: moving.height * 0.6 + CGFloat(depth) * -14)
+            .rotationEffect(.degrees(rotation), anchor: .bottom)
+            .opacity(depth >= Self.visible - 1 ? 0.6 : 1)
+            .shadow(color: .black.opacity(isTop ? 0.55 : 0.35), radius: isTop ? 28 : 14, y: isTop ? 16 : 8)
+            .overlay(alignment: .top) {
+                if isTop { throwHint.offset(y: -42) }
+            }
+            .zIndex(Double(Self.visible - depth))
+            .allowsHitTesting(isTop && flying == nil)
+            .gesture(isTop ? throwGesture(entry.id, width: width) : nil)
+            .transition(.asymmetric(
+                insertion: .scale(scale: 1.08).combined(with: .opacity),
+                removal: .opacity
+            ))
+            .accessibilityElement(children: .combine)
+            .accessibilityAction(named: "Odhodit") { throwCard(entry.id, direction: 1) }
+    }
+
+    /// Šipky nad horní kartou podle směru tahu.
+    @ViewBuilder
+    private var throwHint: some View {
+        let strength = min(abs(drag.width) / 110, 1)
+        if strength > 0.05 {
+            Image(systemName: drag.width > 0 ? "arrow.right" : "arrow.left")
+                .font(.system(size: 15, weight: .black))
+                .foregroundStyle(.black)
+                .frame(width: 34, height: 34)
+                .background(Theme.brand, in: Circle())
+                .opacity(strength)
+                .scaleEffect(0.7 + strength * 0.3)
+        }
+    }
+
+    private func throwGesture(_ id: String, width: CGFloat) -> some Gesture {
+        DragGesture()
+            .onChanged { value in drag = value.translation }
+            .onEnded { value in
+                let far = abs(value.translation.width) > width * 0.32
+                let fast = abs(value.predictedEndTranslation.width) > width * 0.9
+                if far || fast {
+                    throwCard(id, direction: value.translation.width >= 0 ? 1 : -1, lift: value.translation.height)
+                } else {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.65)) { drag = .zero }
+                }
+            }
+    }
+
+    /// Karta odletí do strany a zmizí z balíčku.
+    private func throwCard(_ id: String, direction: CGFloat, lift: CGFloat = 0) {
+        guard deck.first == id, flying == nil else { return }
+        flying = id
+        throwTick += 1
+        if reduceMotion {
+            finishThrow(id)
+            return
+        }
+        withAnimation(.easeIn(duration: 0.28)) {
+            drag = CGSize(width: direction * 700, height: lift * 1.5 - 60)
+        } completion: {
+            finishThrow(id)
+        }
+    }
+
+    private func finishThrow(_ id: String) {
+        var plain = Transaction()
+        plain.disablesAnimations = true
+        withTransaction(plain) {
+            drag = .zero
+            flying = nil
+        }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+            deck.removeAll { $0 == id }
+            thrown.append(id)
+        }
+    }
+
+    /// Poslední odhozená karta zpátky navrch.
+    private func undo() {
+        guard let id = thrown.popLast() else { return }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
+            deck.insert(id, at: 0)
+        }
+    }
+
+    /// Klepnutí na hráče v pásu: jeho karta přijde navrch.
+    private func bringToTop(_ id: String) {
+        guard flying == nil, deck.first != id else { return }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
+            deck.removeAll { $0 == id }
+            thrown.removeAll { $0 == id }
+            deck.insert(id, at: 0)
+        }
+    }
+
+    private func reshuffle() {
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.78)) {
+            deck = entries.map(\.id)
+            thrown = []
+        }
+    }
+
+    /// Všechny karty odhozené.
+    private var finished: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "rectangle.stack.badge.person.crop")
+                .font(.system(size: 40, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+            Text(finishedTitle)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.white)
+            Button {
+                reshuffle()
+            } label: {
+                Label("Zamíchat znovu", systemImage: "arrow.trianglehead.2.clockwise")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 18)
+                    .frame(height: 44)
+                    .background(Theme.brand, in: Capsule())
+            }
+            .buttonStyle(SocialTileStyle())
+        }
+    }
+
+    private var finishedTitle: String {
+        switch entries.count {
+        case 1: "To je jediná reakce"
+        case 2: "Obě reakce prohlédnuté"
+        case 3, 4: "Všechny \(entries.count) reakce prohlédnuté"
+        default: "Všech \(entries.count) reakcí prohlédnuto"
+        }
+    }
+
+    // MARK: Lišty
 
     private var topBar: some View {
         HStack {
@@ -45,126 +245,174 @@ struct SocialReactionsView: View {
                 Text("Reakce")
                     .font(.system(size: 16, weight: .bold))
                 if !entries.isEmpty {
-                    Text("\(index + 1) z \(entries.count)")
+                    Text(deck.isEmpty ? "vše prohlédnuto" : "zbývá \(deck.count) z \(entries.count)")
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(.white.opacity(0.55))
                         .contentTransition(.numericText())
                 }
             }
             .foregroundStyle(.white)
             Spacer()
-            Color.clear.frame(width: 44, height: 44)
+            Button("Vrátit kartu", systemImage: "arrow.uturn.backward") { undo() }
+                .labelStyle(.iconOnly)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(thrown.isEmpty ? .white.opacity(0.3) : .white)
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .disabled(thrown.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
-        .animation(.snappy, value: index)
+        .animation(.snappy, value: deck.count)
     }
 
-    private var pager: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 0) {
-                ForEach(entries) { entry in
-                    page(entry)
-                        .containerRelativeFrame(.horizontal)
-                        .id(entry.id)
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $page)
-        .scrollIndicators(.hidden)
-    }
-
-    private func page(_ entry: SocialReactionEntry) -> some View {
-        VStack(spacing: 20) {
-            Spacer(minLength: 0)
-            Group {
-                if entry.hasPhoto {
-                    SocialReactionPhoto(postID: post.id, reaction: SocialReaction(author: entry.author, photoKey: entry.photoKey ?? entry.at))
-                } else {
-                    // Klasický lajk: velký avatar na tmavém poli.
-                    ZStack {
-                        LinearGradient(colors: [Color(white: 0.14), Color(white: 0.07)], startPoint: .top, endPoint: .bottom)
-                        Circle()
-                            .fill(Theme.brand.opacity(0.18))
-                            .frame(width: 220, height: 220)
-                            .blur(radius: 60)
-                        SocialAvatar(author: entry.author, size: 150)
-                    }
-                    .overlay(alignment: .topLeading) {
-                        Text(entry.emoji ?? "❤️")
-                            .font(.system(size: 64))
-                            .rotationEffect(.degrees(-12))
-                            .padding(22)
-                    }
-                }
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 32, style: .continuous)
-                    .strokeBorder(Theme.brand.opacity(entry.mine ? 1 : 0.3), lineWidth: entry.mine ? 3 : 1)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                // U selfie je vybrané emoji v rohu; u lajku bez fotky je velké nahoře.
-                if entry.hasPhoto {
-                Text(entry.emoji ?? "❤️")
-                    .font(.system(size: 26))
-                    .frame(width: 54, height: 54)
-                    .background(Color(white: 0.12), in: Circle())
-                    .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 2))
-                    .padding(14)
-                }
-            }
-            .padding(.horizontal, 20)
-
-            HStack(spacing: 12) {
-                SocialAvatar(author: entry.author, size: 42)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.mine ? "Ty" : entry.author.displayName)
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
-                        Text("\(entry.hasPhoto ? "Selfie reakce" : "Reagoval \(entry.emoji ?? "❤️")") · \(SocialDate.relative(SocialDate.parse(entry.at), now: context.date))")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.5))
-                            .lineLimit(1)
-                    }
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 24)
-            Spacer(minLength: 0)
-        }
-    }
-
+    /// Všichni, kdo reagovali: navrchu žlutý kroužek, odhození ztlumení.
     @ViewBuilder
-    private var dots: some View {
-        if entries.count > 1 {
-            HStack(spacing: 6) {
-                ForEach(entries.prefix(12)) { entry in
-                    Capsule()
-                        .fill(entry.id == (page ?? entries.first?.id) ? Theme.brand : .white.opacity(0.25))
-                        .frame(width: entry.id == (page ?? entries.first?.id) ? 18 : 6, height: 6)
+    private var strip: some View {
+        if !entries.isEmpty {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 14) {
+                        ForEach(entries) { entry in
+                            reactor(entry).id(entry.id)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    // Pár lidí stojí uprostřed, víc jich jde posouvat.
+                    .frame(minWidth: stripWidth)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
+                .scrollIndicators(.hidden)
+                .onChange(of: deck.first) { _, id in
+                    guard let id else { return }
+                    withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
                 }
             }
-            .animation(.snappy, value: page)
-            .padding(.bottom, 10)
+            .padding(.bottom, 6)
         }
+    }
+
+    private func reactor(_ entry: SocialReactionEntry) -> some View {
+        let onTop = deck.first == entry.id
+        let gone = thrown.contains(entry.id)
+        return Button { bringToTop(entry.id) } label: {
+            VStack(spacing: 5) {
+                SocialAvatar(author: entry.author, size: 50)
+                    .padding(3)
+                    .overlay(Circle().strokeBorder(onTop ? Theme.brand : .white.opacity(0.15), lineWidth: onTop ? 2.5 : 1))
+                    .overlay(alignment: .bottomTrailing) {
+                        Text(entry.emoji ?? "❤️")
+                            .font(.system(size: 15))
+                            .frame(width: 24, height: 24)
+                            .background(Color(white: 0.12), in: Circle())
+                            .overlay(alignment: .topTrailing) {
+                                if entry.hasPhoto {
+                                    Image(systemName: "camera.fill")
+                                        .font(.system(size: 7, weight: .black))
+                                        .foregroundStyle(.black)
+                                        .frame(width: 12, height: 12)
+                                        .background(Theme.brand, in: Circle())
+                                        .offset(x: 3, y: -3)
+                                }
+                            }
+                            .offset(x: 4, y: 4)
+                    }
+                Text(entry.mine ? "Ty" : entry.author.first.isEmpty ? entry.author.username : entry.author.first)
+                    .font(.system(size: 11, weight: onTop ? .bold : .medium))
+                    .foregroundStyle(onTop ? .white : .white.opacity(0.6))
+                    .lineLimit(1)
+                    .frame(maxWidth: 62)
+            }
+            .scaleEffect(onTop ? 1.08 : 1)
+            .opacity(gone ? 0.35 : 1)
+            .animation(.spring(response: 0.35, dampingFraction: 0.75), value: onTop)
+            .animation(.easeOut(duration: 0.2), value: gone)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(entry.author.displayName), \(entry.emoji ?? "❤️")")
+        .accessibilityAddTraits(onTop ? .isSelected : [])
+    }
+
+    private func reaction(_ entry: SocialReactionEntry) -> SocialReaction {
+        SocialReaction(author: entry.author, photoKey: entry.photoKey ?? entry.at)
     }
 
     private func load() async {
         guard let api = SocialAPI() else { loading = false; return }
         do {
-            // Nejnovější první, ať se ukáže hned po otevření.
+            // Nejnovější navrchu.
             entries = try await api.reactions(post.id).sorted { SocialDate.parse($0.at) > SocialDate.parse($1.at) }
-            page = entries.first?.id
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.8)) {
+                deck = entries.map(\.id)
+            }
         } catch {
             failure = error.localizedDescription
         }
         loading = false
+    }
+}
+
+/// Jedna karta reakce: fotka (nebo velký avatar) a pod ní kdo a jak reagoval.
+struct SocialReactionCard: View {
+    var postID: String
+    var entry: SocialReactionEntry
+    var reaction: SocialReaction
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                if entry.hasPhoto {
+                    SocialReactionPhoto(postID: postID, reaction: reaction)
+                } else {
+                    ZStack {
+                        LinearGradient(colors: [Color(white: 0.17), Color(white: 0.08)], startPoint: .top, endPoint: .bottom)
+                        Circle()
+                            .fill(Theme.brand.opacity(0.2))
+                            .frame(width: 200, height: 200)
+                            .blur(radius: 55)
+                        SocialAvatar(author: entry.author, size: 130)
+                    }
+                }
+            }
+            .aspectRatio(4 / 5, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                Text(entry.emoji ?? "❤️")
+                    .font(.system(size: entry.hasPhoto ? 30 : 46))
+                    .rotationEffect(.degrees(12))
+                    .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+                    .padding(12)
+            }
+
+            HStack(spacing: 10) {
+                SocialAvatar(author: entry.author, size: 34)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.mine ? "Ty" : entry.author.displayName)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
+                        Text("\(entry.hasPhoto ? "Selfie reakce" : "Reakce \(entry.emoji ?? "❤️")") · \(SocialDate.relative(SocialDate.parse(entry.at), now: context.date))")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+        }
+        .padding(10)
+        .background(Color(white: 0.1), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(entry.mine ? Theme.brand.opacity(0.9) : .white.opacity(0.1), lineWidth: entry.mine ? 2 : 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 }
 
