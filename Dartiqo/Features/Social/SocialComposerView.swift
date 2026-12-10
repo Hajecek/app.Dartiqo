@@ -86,7 +86,9 @@ struct SocialComposerView: View {
                 avatarColumn
                 VStack(alignment: .leading, spacing: 14) {
                     nameRow
+                    // Volné místo mezi jménem a textem, ať pole nelepí na hlavičku.
                     editor
+                        .padding(.top, 18)
                     if loadingPhoto {
                         loadingCard
                     }
