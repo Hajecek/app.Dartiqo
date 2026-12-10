@@ -5,6 +5,12 @@ import PhotosUI
 /// jako ve vlákně, pod textem příloha nebo editor ankety. Dole nad klávesnicí
 /// plovoucí dok s přílohami: fotka, Moment, zápas a anketa.
 struct SocialComposerView: View {
+    /// S čím začít: rovnou otevře výběr fotky, Momentu, zápasu nebo panel ankety.
+    enum Start: Hashable {
+        case photo, moment, match, poll
+    }
+
+    var start: Start? = nil
     var onPosted: (SocialPost) -> Void
 
     @EnvironmentObject private var store: AppStore
@@ -56,6 +62,10 @@ struct SocialComposerView: View {
     @FocusState private var focus: Field?
     /// Panel Nová anketa (krok za krokem).
     @State private var buildingPoll = false
+    /// Výběr fotky otevřený bez klepnutí do doku (když composer začíná fotkou).
+    @State private var photoPicking = false
+    @State private var started = false
+    @ObservedObject private var chrome = SocialChrome.shared
 
     private static let limit = 2000
 
@@ -148,7 +158,24 @@ struct SocialComposerView: View {
         .animation(spring, value: attachment)
         .animation(spring, value: poll.options.count)
         .animation(.easeOut(duration: 0.2), value: failure)
-        .onAppear { focus = .text }
+        .onAppear {
+            chrome.composerOpen = true
+            guard !started else { return }
+            started = true
+            guard let start else { focus = .text; return }
+            // Až dojede přechod na stránku, otevře se rovnou to, s čím composer začíná.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                switch start {
+                case .photo: photoPicking = true
+                case .moment: picker = .moments
+                case .match: picker = .matches
+                case .poll: buildingPoll = true
+                }
+            }
+        }
+        .onDisappear { chrome.composerOpen = false }
+        .photosPicker(isPresented: $photoPicking, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             Task { await loadPhoto(item) }
         }

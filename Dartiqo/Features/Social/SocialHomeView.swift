@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Záložky sociální sítě Dartiqo. Zatím jen kostra, obsah přijde postupně.
 enum SocialTab: String, CaseIterable, Identifiable, Hashable {
-    case feed, discover, messages, profile
+    case feed, discover, compose, messages, profile
 
     var id: Self { self }
 
@@ -10,6 +10,7 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .feed: "Novinky"
         case .discover: "Hráči"
+        case .compose: "Přidat"
         case .messages: "Zprávy"
         case .profile: "Profil"
         }
@@ -19,6 +20,7 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .feed: "house.fill"
         case .discover: "person.2.fill"
+        case .compose: "plus"
         case .messages: "bubble.left.and.bubble.right.fill"
         case .profile: "person.crop.circle.fill"
         }
@@ -28,6 +30,7 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .feed: "Tady uvidíš zápasy, rekordy a novinky svých kamarádů."
         case .discover: "Najdi hráče ze svého okolí a z celého světa."
+        case .compose: "Nový příspěvek."
         case .messages: "Domluv si zápas nebo pošli gratulaci po výhře."
         case .profile: "Tvůj veřejný profil, jak ho uvidí ostatní."
         }
@@ -35,19 +38,55 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// Kořen sociální sítě Dartiqo: vlastní spodní menu, každá záložka má svůj navigační zásobník.
+/// Uprostřed menu je místo pro velké žluté + (nový příspěvek), které leží nad ním.
 struct SocialRootView: View {
     @State private var tab: SocialTab = .feed
+    @State private var request: SocialComposeRequest?
+    @ObservedObject private var chrome = SocialChrome.shared
 
     var body: some View {
-        TabView(selection: $tab) {
-            ForEach(SocialTab.allCases) { item in
-                Tab(item.title, systemImage: item.icon, value: item) {
-                    NavigationStack { SocialHomeView(tab: item) }
-                }
+        TabView(selection: Binding(
+            get: { tab },
+            set: { item in
+                // Prostřední položka není záložka, jen otevře nový příspěvek.
+                if item == .compose { compose(nil) } else { tab = item }
             }
+        )) {
+            Tab(SocialTab.feed.title, systemImage: SocialTab.feed.icon, value: SocialTab.feed) { stack(.feed) }
+            Tab(SocialTab.discover.title, systemImage: SocialTab.discover.icon, value: SocialTab.discover) { stack(.discover) }
+            Tab(value: SocialTab.compose) {
+                Color.black
+            } label: {
+                // Pod žlutým tlačítkem; když by nebylo vidět, funguje i tahle položka.
+                Label(SocialTab.compose.title, systemImage: SocialTab.compose.icon)
+            }
+            Tab(SocialTab.messages.title, systemImage: SocialTab.messages.icon, value: SocialTab.messages) { stack(.messages) }
+            Tab(SocialTab.profile.title, systemImage: SocialTab.profile.icon, value: SocialTab.profile) { stack(.profile) }
         }
         .tint(Theme.brand)
         .preferredColorScheme(.dark)
+        .overlay(alignment: .bottom) {
+            if !chrome.composerOpen {
+                SocialComposeButton { start in compose(start) }
+                    .offset(y: Self.buttonDrop)
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+            }
+        }
+        .ignoresSafeArea(.keyboard)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: chrome.composerOpen)
+    }
+
+    /// Posun + svisle, aby sedělo na středu spodního menu.
+    private static let buttonDrop: CGFloat = -11
+
+    private func stack(_ item: SocialTab) -> some View {
+        NavigationStack { SocialHomeView(tab: item, request: $request) }
+    }
+
+    /// Přepne na Novinky a řekne feedu, ať otevře composer.
+    private func compose(_ start: SocialComposerView.Start?) {
+        tab = .feed
+        request = SocialComposeRequest(start: start)
     }
 }
 
@@ -57,8 +96,11 @@ struct SocialHomeView: View {
     @EnvironmentObject private var store: AppStore
     @ObservedObject private var account = DartiqoAccount.shared
     var tab: SocialTab
+    /// Žádost o nový příspěvek z + ve spodním menu (vyřizuje ji jen feed).
+    @Binding var request: SocialComposeRequest?
     @State private var feed: SocialFeedModel
-    @State private var composing = false
+    /// Otevřený composer i s tím, s čím začíná (jedna hodnota, ať se start neztratí).
+    @State private var composing: Composing?
     @State private var commentsFor: SocialPost?
     @State private var reactionsFor: SocialPost?
     /// Při tahu dolů a obnově nápis nahoře zmizí, ať se netluče s kapkou z Dynamic Islandu.
@@ -72,9 +114,23 @@ struct SocialHomeView: View {
     /// Jak často se feed na obrazovce ptá serveru na změny.
     private static let liveInterval: Duration = .seconds(5)
 
-    init(tab: SocialTab) {
+    init(tab: SocialTab, request: Binding<SocialComposeRequest?> = .constant(nil)) {
         self.tab = tab
+        _request = request
         _feed = State(initialValue: SocialFeedModel(source: tab == .profile ? .author(Self.myProfileID(DartiqoAccount.shared.user?.publicId)) : .everyone))
+    }
+
+    struct Composing: Hashable {
+        let id = UUID()
+        var start: SocialComposerView.Start?
+    }
+
+    /// Převezme žádost z + ve spodním menu a otevře composer (jen ve feedu a přihlášený).
+    private func takeRequest() {
+        guard tab == .feed, let request else { return }
+        self.request = nil
+        guard account.user != nil, composing == nil else { return }
+        composing = Composing(start: request.start)
     }
 
     /// Záložky, které ukazují příspěvky. Ostatní mají zatím jen úvodní text.
@@ -165,7 +221,7 @@ struct SocialHomeView: View {
             .sharedBackgroundVisibility(.hidden)
             if showsPosts && account.user != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Nový příspěvek", systemImage: "plus") { composing = true }
+                    Button("Nový příspěvek", systemImage: "plus") { composing = Composing(start: nil) }
                         .tint(Theme.brand)
                 }
             }
@@ -194,8 +250,10 @@ struct SocialHomeView: View {
                 await feed.reload()
             }
         }
-        .navigationDestination(isPresented: $composing) {
-            SocialComposerView { post in
+        .onChange(of: request) { _, _ in takeRequest() }
+        .onAppear { takeRequest() }
+        .navigationDestination(item: $composing) { item in
+            SocialComposerView(start: item.start) { post in
                 withAnimation(.snappy) { feed.insert(post) }
             }
         }
