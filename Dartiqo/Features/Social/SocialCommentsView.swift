@@ -5,6 +5,9 @@ struct SocialCommentsView: View {
     var post: SocialPost
     /// Nový počet komentářů, ať ho feed ukáže hned.
     var onCount: (Int) -> Void
+    /// V detailu příspěvku: bez vlastní navigace, nad komentáři je příspěvek.
+    var header: AnyView? = nil
+    var embedded: Bool { header != nil }
 
     @Environment(\.dismiss) private var dismiss
     @State private var comments: [SocialComment] = []
@@ -17,24 +20,59 @@ struct SocialCommentsView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        NavigationStack {
+        if embedded {
+            thread
+        } else {
+            NavigationStack {
+                thread
+                    .navigationTitle("Komentáře")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Zavřít", systemImage: "xmark") { dismiss() }
+                        }
+                    }
+                    .background(Color.black.ignoresSafeArea())
+            }
+            .preferredColorScheme(.dark)
+        }
+    }
+
+    private var thread: some View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
+                        if let header {
+                            header
+                            HStack(spacing: 6) {
+                                Image(systemName: "bubble.left.and.bubble.right.fill")
+                                    .foregroundStyle(Theme.brand)
+                                Text("Komentáře")
+                                if !comments.isEmpty {
+                                    Text("\(comments.count)")
+                                        .foregroundStyle(.white.opacity(0.45))
+                                        .monospacedDigit()
+                                }
+                            }
+                            .font(.system(size: 15, weight: .heavy))
+                            .padding(.top, 6)
+                        }
                         if loading && comments.isEmpty {
                             ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.top, 40)
                         } else if comments.isEmpty {
                             ContentUnavailableView("Zatím bez komentářů", systemImage: "bubble.left.and.bubble.right", description: Text("Napiš první."))
-                                .padding(.top, 30)
+                                .padding(.top, embedded ? 0 : 30)
                         }
                         ForEach(comments) { comment in
                             row(comment).id(comment.id)
                         }
                     }
-                    .padding(20)
+                    .padding(embedded ? 16 : 20)
                 }
-                .onChange(of: comments.last?.id) { _, id in
-                    guard let id else { return }
+                .scrollIndicators(.hidden)
+                .onChange(of: comments.last?.id) { old, id in
+                    // V detailu se po načtení neroluje dolů, jen po novém komentáři.
+                    guard let id, !(embedded && old == nil) else { return }
                     withAnimation { proxy.scrollTo(id, anchor: .bottom) }
                 }
             }
@@ -53,14 +91,6 @@ struct SocialCommentsView: View {
                     composer
                 }
             }
-            .background(Color.black.ignoresSafeArea())
-            .navigationTitle("Komentáře")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Zavřít", systemImage: "xmark") { dismiss() }
-                }
-            }
             .confirmationDialog("Proč komentář nahlašuješ?", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }), titleVisibility: .visible) {
                 ForEach(SocialReportReason.allCases) { reason in
                     Button(reason.title) {
@@ -70,8 +100,6 @@ struct SocialCommentsView: View {
             }
             .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reported) {}
             .task { await load() }
-        }
-        .preferredColorScheme(.dark)
     }
 
     private func row(_ comment: SocialComment) -> some View {

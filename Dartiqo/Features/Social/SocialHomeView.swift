@@ -569,24 +569,21 @@ struct SocialHomeView: View {
     }
 
     /// Příspěvky z mřížky jako karty, posunuté na ten, na který hráč klepl.
+    /// Detail z mřížky: jen ten jeden příspěvek a pod ním jeho komentáře.
+    @ViewBuilder
     private func postDetail(_ id: String) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 14) {
-                    ForEach(feed.posts) { post in
-                        card(post).id(post.id)
-                    }
-                }
-                .padding(16)
-            }
-            .scrollIndicators(.hidden)
-            .task {
-                try? await Task.sleep(for: .milliseconds(60))
-                proxy.scrollTo(id, anchor: .top)
+        Group {
+            if let post = feed.posts.first(where: { $0.id == id }) {
+                SocialCommentsView(post: post, onCount: { count in
+                    feed.setCommentCount(post.id, count)
+                    profile.setCommentCount(post.id, count)
+                }, header: AnyView(card(post)))
+            } else {
+                ContentUnavailableView("Příspěvek už tu není", systemImage: "square.slash")
             }
         }
         .background { SocialProfileBackground().ignoresSafeArea() }
-        .navigationTitle(section.title)
+        .navigationTitle("Příspěvek")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
     }
