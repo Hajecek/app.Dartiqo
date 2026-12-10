@@ -7,7 +7,7 @@ struct SocialMatchCardView: View {
     var match: SocialMatchCard
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Řádky naskočí postupně a skóre se napočítá od nuly.
+    /// Řádky po zobrazení postupně naskočí.
     @State private var shown = false
     /// Záře v pozadí pomalu putuje ze strany na stranu.
     @State private var drift = false
@@ -34,7 +34,8 @@ struct SocialMatchCardView: View {
 
     private func animateIn() {
         guard !reduceMotion else { shown = true; return }
-        withAnimation(.spring(response: 0.9, dampingFraction: 0.9).delay(0.15)) { shown = true }
+        // Řádky mají vlastní .animation(value: shown), stačí jen přepnout.
+        shown = true
         withAnimation(.easeInOut(duration: 1.1).delay(0.3)) { sweep = true }
         // Bez withAnimation: nekonečná animace v onAppear by rozhýbala i rozložení řádků.
         // Přelévání záře má vlastní .animation přímo u kruhů.
@@ -165,10 +166,11 @@ struct SocialMatchCardView: View {
                     .foregroundStyle(.white.opacity(player.winner ? 0.95 : 0.6))
                     .frame(width: Self.statWidth, alignment: .trailing)
             }
-            Text("\(shown ? player.score : 0)")
+            // Skóre je pevné: napočítávání přes numericText se při živé obnově feedu
+            // zaseklo v půlce přechodu a číslo zmizelo.
+            Text("\(player.score)")
                 .font(.system(size: 22, weight: .black).monospacedDigit())
                 .foregroundStyle(player.winner ? Theme.brand : .white)
-                .contentTransition(.numericText())
                 .frame(width: Self.scoreWidth, alignment: .trailing)
         }
         .padding(.horizontal, 10)
