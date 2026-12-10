@@ -131,11 +131,22 @@ private struct MomentBadge: View {
     var body: some View {
         Label(kind.title, systemImage: kind.symbol)
             .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.white)
+            .labelStyle(BadgeLabelStyle())
+            .foregroundStyle(.black)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(Theme.brand.opacity(0.9), in: Capsule())
-            .lineLimit(1)
+            .background(Theme.brand, in: Capsule())
+    }
+}
+
+private struct BadgeLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon
+            configuration.title
+        }
     }
 }
 
