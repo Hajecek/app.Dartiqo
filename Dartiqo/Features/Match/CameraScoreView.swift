@@ -223,7 +223,11 @@ struct CameraScoreView: View {
             )
         }
         .onChange(of: calibrating) { _, open in
-            if open { camera.stop() }
+            if open {
+                camera.setMomentTap(nil)
+                MomentRecorder.shared.end()
+                camera.stop()
+            }
         }
         .onChange(of: dartCount) { old, new in
             // Hráč vrátil šipku (Zpět). Konec kola sem nepatří: ten vyřídí `endVisit`.
@@ -286,11 +290,14 @@ struct CameraScoreView: View {
             camera.setBoardAnchor(current(calibration).camera, zoom: current(calibration).zoom ?? 1)
             camera.onPacket = { packet in consume(packet, calibration: feed.calibration ?? calibration) }
             await camera.prepare()
+            camera.setMomentTap(MomentRecorder.shared.begin())
             camera.setZoom(current(calibration).zoom ?? 1)
             zoomState?.wrappedValue = zoomShown(calibration)
         }
         .onDisappear {
             zoomState?.wrappedValue = nil
+            camera.setMomentTap(nil)
+            MomentRecorder.shared.end()
             camera.stop()
             persist(calibration)
         }

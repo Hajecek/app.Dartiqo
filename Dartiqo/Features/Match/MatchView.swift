@@ -153,6 +153,7 @@ struct MatchView: View {
             .sheet(isPresented: correctionPresented, onDismiss: resumeHoldAfterCorrection) { correctionCover }
             .sheet(isPresented: dartEditPresented, onDismiss: resumeHoldAfterDartEdit) { dartEditCover }
             .task(id: botTaskKey) { await throwBotDart() }
+            .overlay(alignment: .top) { MomentSavedToast().padding(.top, 6) }
             .onAppear(perform: prepareMatch)
             .onDisappear(perform: leaveMatch)
             .onChange(of: voice.lastError) { _, message in
@@ -3377,6 +3378,9 @@ struct MatchView: View {
     }
     /// Arm hold *before* publishing the advanced match so the UI never flashes the next player's surface.
     private func applyVisitHold(game: Match, darts: [Dart], player: Int, fromBot: Bool) {
+        if !fromBot, surface == .camera, !link.isRemote(player) {
+            noteMoment(after: game, before: activeMatch, player: player)
+        }
         holdDarts = darts
         holdPlayer = player
         holdSurface = fromBot ? .board : surface
@@ -3404,6 +3408,40 @@ struct MatchView: View {
             }
         }
         scheduleVisitHold(darts: darts, celebrate180: celebrate180)
+    }
+    /// Zápas přes kameru: kolo může být Moment, který se uloží jako krátké video z kamery.
+    private func noteMoment(after game: Match, before: Match?, player: Int) {
+        guard let visit = game.visits.last, visit.player == player, game.players.indices.contains(player) else { return }
+        let config = game.config
+        let playsSets = config.setsToWin > 1
+        let setsBefore = (before ?? game).states.map(\.sets).reduce(0, +)
+        let legs = game.states.map { String($0.legs) }.joined(separator: " : ")
+        let score = playsSets
+            ? "Sety \(game.states.map { String($0.sets) }.joined(separator: " : ")) · Legy \(legs)"
+            : "Legy \(legs)"
+        let mode = config.mode == .x01 ? "\(config.startingScore)" : config.mode.shortTitle
+        let names = game.players.map(\.name).joined(separator: " vs ")
+        let facts = MomentVisitFacts(
+            playerName: game.players[player].name,
+            credited: visit.credited,
+            bust: visit.bust,
+            checkout: visit.checkout,
+            remaining: visit.remaining,
+            darts: visit.darts.map(\.label),
+            leg: visit.leg,
+            set: playsSets ? setsBefore + 1 : nil,
+            visitInLeg: game.visits.filter { $0.player == player && $0.leg == visit.leg }.count,
+            wonLeg: game.legWinner == player,
+            wonMatch: game.finished && game.winner == player,
+            isX01: config.mode == .x01
+        )
+        MomentRecorder.shared.note(MomentContext(
+            matchID: game.id,
+            matchTitle: "\(mode) · \(names)",
+            matchStartedAt: game.createdAt,
+            score: score,
+            facts: facts
+        ))
     }
     @MainActor private func scheduleVisitHold(darts: [Dart], celebrate180: Bool = false) {
         let delay = activeMatch?.config.settings.botDelay ?? 1.5

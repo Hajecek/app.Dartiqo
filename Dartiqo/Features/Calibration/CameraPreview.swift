@@ -173,6 +173,8 @@ final class CameraSession: NSObject, ObservableObject {
     }
     #endif
     func noteMode(_ mode: VisionMode) { relay.setMode(mode) }
+    /// Snímky z kamery se navíc posílají sem, ať se z nich dají vystřihnout Moments.
+    func setMomentTap(_ buffer: MomentClipBuffer?) { relay.setTap(buffer) }
     func resetVision() { relay.reset() }
 
     func setCaptureRotation(_ angle: CGFloat) {
@@ -252,6 +254,7 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
     /// Kamera, ze které jdou snímky. Z ní se čte skutečné přiblížení každého snímku.
     nonisolated(unsafe) weak var device: AVCaptureDevice?
     private var snapshotWaiters: [(SnapshotBox) -> Void] = []
+    private var tap: MomentClipBuffer?
     private var busy = false
     private var last = CFAbsoluteTime(0)
 
@@ -280,13 +283,19 @@ nonisolated private final class FrameRelay: NSObject, AVCaptureVideoDataOutputSa
         lock.lock(); self.mode = mode; lock.unlock()
     }
 
+    func setTap(_ buffer: MomentClipBuffer?) {
+        lock.lock(); tap = buffer; lock.unlock()
+    }
+
     func reset() { analyzer.reset() }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         lock.lock()
         let waiters = snapshotWaiters
         snapshotWaiters = []
+        let tap = tap
         lock.unlock()
+        tap?.append(sampleBuffer)
         if !waiters.isEmpty {
             let box = SnapshotBox(image: CMSampleBufferGetImageBuffer(sampleBuffer).flatMap(FrameSnapshot.image))
             for waiter in waiters { waiter(box) }

@@ -299,6 +299,9 @@ struct ProfileSummary: Equatable {
 private struct ProfileRows: View {
     @EnvironmentObject private var store: AppStore
     var summary: ProfileSummary
+    @ObservedObject private var moments = MomentStore.shared
+
+    private var momentCount: String? { moments.moments.isEmpty ? nil : "\(moments.moments.count)" }
 
     var body: some View {
         let milestones = summary.milestones
@@ -310,6 +313,9 @@ private struct ProfileRows: View {
             ProfileHeadToHeadCard(summary: summary)
                 .padding(.bottom, 14)
             ProfileGroup {
+                ProfileLink(symbol: "film.stack", title: "Moments", value: momentCount, isLast: false) {
+                    MomentsView()
+                }
                 ProfileLink(symbol: "rosette", title: "Milníky", value: "\(milestones.filter(\.done).count)/\(milestones.count)", isLast: true) {
                     MilestonesView(items: milestones)
                 }
