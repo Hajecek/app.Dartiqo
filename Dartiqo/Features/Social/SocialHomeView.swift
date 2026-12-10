@@ -786,7 +786,7 @@ struct SocialHomeView: View {
                 Text("S")
                 Capsule()
                     .strokeBorder(lineWidth: 3.0)
-                    .frame(width: 23, height: 10.8)
+                    .frame(width: 27, height: 10.8)
                     .alignmentGuide(.firstTextBaseline) { $0.height - 0.2 }
                     .padding(.horizontal, 1.2)
                     .accessibilityHidden(true)

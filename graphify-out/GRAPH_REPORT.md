@@ -1,7 +1,7 @@
 # Graph Report - social-network-expansion-payment-1c06eb  (2026-12-11)
 
 ## Corpus Check
-- 265 files · ~406,816 words
+- 265 files · ~406,838 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 17 file(s) not represented in the graph (top: .plist 6, (none) 2, .mlmodel 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `16de3ca6`
+- Built from commit: `b93ad414`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -288,8 +288,8 @@
   Tools/DartVision/README.md → DartiqoTests/BoardPointTests.swift
 - `.me` --references--> `DartiqoAccount`  [INFERRED]
   Dartiqo/Features/Social/SocialHomeView.swift → Dartiqo/Data/Online/DartiqoAccount.swift
-- `.monthCells` --references--> `PlayTime`  [INFERRED]
-  Dartiqo/Features/Profile/PlayerStatsView.swift → Dartiqo/Core/Game/PlayerStats.swift
+- `CompactScore` --references--> `String`  [EXTRACTED]
+  DartiqoLiveActivity/MatchLiveActivityWidget.swift → Dartiqo/Features/Career/CareerTournamentView.swift
 
 ## Import Cycles
 - None detected.
@@ -1205,7 +1205,7 @@ Nodes (5): ProfileHeadToHeadCard, .body, .total, ProfilePhoto, RivalSummary
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `String` to `BoardCalibration`, `PlayTime`, `AppStore`, `Dart`, `Path`, `Aim`, `SetupView`, `LiveMatchState`, `OutRule`, `Equatable`, `TrainingRun`, `OutRule`, `ManualScorePad`, `DartWatch`, `SetupDraft`, `TipSamples`, `BotPlayingStyle`, `CareerAvatar`, `OnlineRoomView`, `VisitLog`, `SocialReactionsView`, `RankedLeague`, `SocialPollBuilder`, `CareerTimeTravelView`, `TrainingPlayView`, `CareerMoneyView`, `XCTestCase`, `DartTipTests`, `SetupView.swift`, `Color`, `TrainingHomeView`, `TrainingKind`, `TrainingModels.swift`, `SocialHomeView`, `Match`, `.progress`, `.award`, `LoginView`, `CoinTossView`, `Avatar`, `OnlineMatchLink`, `GameConfig`, `MatchDetailView`, `.route`, `OnlineMatch`, `VoiceScoreListener`, `TrainingCoach`, `HistoryView`, `RankedLeagueBoardView`, `SocialPost`, `HeadToHeadView.swift`, `Kind`, `.adoptLocalServer`, `TargetSeriesStatsSheet`, `BotPickerSheet`, `PlayerStatsView`, `Context`, `TrainingCenterView`, `CareerMatchResult`, `ClassicTrainingSetupView`, `Theme`, `GhostKind`, `SocialMatchCard`, `SeatDraft`, `CelebrationFillGIF`, `CheckoutStats`, `DoubleInsight`, `CommentaryTakeRecorder`, `GameOutcome`, `.body`, `CareerTournamentDetail`, `SocialPollView`, `CodingKeys`, `CountingNumber`, `HeadToHeadPregameView`, `TrainingDefinition`, `SocialAPI`, `Int`, `MomentStore`, `Int`, `.tapHaptic`, `CareerSkill`, `MatchLiveActivity`, `DirectoryPerson`, `Profile`, `DirectoryPerson`, `MatchLiveActivityWidget.swift`, `OnlineCompletionRow`, `CareerStore`, `DateRangeSheet`, `Level`, `SocialAudience`, `HeadToHead`, `TrainingXPBreakdown`, `AvatarPicker`, `RivalKey`, `OnlineConnectionOverlay`, `.discoverLocalServer`, `SocialFollowUser`, `MatchClock`, `CareerBracketCanvas`, `MakersNoteView.swift`, `CareerCalendarView`, `TrainingSession`, `Probe`, `SocialProfileHeader`, `ProfileView.swift`, `StatsPeriod`, `DartiqoAPI`, `Match`, `SocialComposerView`, `AppIconPicker`, `RankedLadder`, `MomentsView.swift`, `SocialCommentsView`, `LegCeremonyView`, `TrainingSetupView`, `StreakSheet`, `Color`, `CareerNextMatchCard`, `PushRegistrar`, `VoiceScoreParser`, `CareerAvatar`, `PlayTimeLabel`, `ProfileDotPulse`, `Int`, `RankedSearchView`, `CareerLiveSimView`, `CodingKeys`, `RankedOverallBoardView`, `SwiftUI`, `.tasks`, `SettingsView.swift`, `Bool`, `BotLevel`, `Moment`, `BoardCalibrationTests`, `H2HOutcome`, `MomentKind`, `View`, `MatchView`, `MomentVisitFacts`, `AppStore.swift`, `TrainingSetupView`, `RankedRulesSheet`, `LoginView.swift`, `Opening`, `.body`, `SocialPostCard`, `Color`, `Decodable`, `RecentGamesCard`, `ProfileFriendsCard`, `ContentState`, `MomentClipBuffer`, `HeadToHeadProfileEntry`, `MatchContext`, `ClockStyle`, `CodingKeys`, `SocialPostTile`, `BoardLens`, `PlayTimeActivityCalendar`, `OnlineHistoryRecord`, `CommentaryLibraryView`, `HomeAverageTrend`, `StatsView.swift`, `SocialConfirmModal`, `CheckoutStatsView`, `CommentaryLibrary`, `MatchScoreBanner`, `RankedAvatar`, `.body`, `HeadToHeadStandingView`, `CareerArticleView`, `CodingKeys`, `RankedResultView`, `QuickPlaySheet`, `Level`, `MatchDetailPage`, `MatchScoreboard`, `SocialPostKind`, `DuelRow`, `HistoryModeFilter`, `HomeActivityCard`, `HintRoute`, `.init`, `SkillChart`, `BoardCalibrationView`, `Kind`, `CareerMatchSample`, `RivalSummary`?**
-  _High betweenness centrality (0.509) - this node is a cross-community bridge._
+  _High betweenness centrality (0.507) - this node is a cross-community bridge._
 - **Are the 29 inferred relationships involving `AppStore` (e.g. with `DartiqoApp` and `CommentaryLibrary`) actually correct?**
   _`AppStore` has 29 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `feed`, `discover`, `compose` to the rest of the system?**
@@ -1213,7 +1213,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `BoardCalibration` be split into smaller, more focused modules?**
   _Cohesion score 0.04902167052387966 - nodes in this community are weakly interconnected._
 - **Why does `Double` connect `Double` to `BoardCalibration`, `PlayTime`, `AppStore`, `Dart`, `Path`, `Aim`, `LiveMatchState`, `OutRule`, `Equatable`, `TrainingRun`, `OutRule`, `ManualScorePad`, `DartWatch`, `TipSamples`, `BotPlayingStyle`, `CareerAvatar`, `OnlineRoomView`, `SocialReactionsView`, `RankedLeague`, `SocialPollBuilder`, `CareerTimeTravelView`, `BoardPointModel`, `TrainingPlayView`, `CareerMoneyView`, `LaunchDust`, `DartTipTests`, `SetupView.swift`, `Color`, `TrainingKind`, `SocialHomeView`, `.progress`, `BoardPointModel`, `.award`, `CoinTossView`, `GameConfig`, `MatchDetailView`, `HeadToHeadView.swift`, `Kind`, `TargetSeriesStatsSheet`, `BotPickerSheet`, `PlayerStatsView`, `XCTestCase`, `CareerMatchResult`, `ClassicTrainingSetupView`, `SIMD2`, `SocialMatchCard`, `SeatDraft`, `CheckoutStats`, `DoubleInsight`, `GameOutcome`, `CareerTournamentDetail`, `SocialPollView`, `CountingNumber`, `HeadToHeadPregameView`, `MatchSavedSplash`, `SocialAPI`, `MomentStore`, `ScoringSetup`, `String`, `CareerSkill`, `DirectoryPerson`, `CareerStore`, `Level`, `HeadToHead`, `CareerBracketCanvas`, `TrainingSession`, `CareerTimeTravelView.swift`, `ProfileView.swift`, `DartiqoAPI`, `Match`, `BotStatistics`, `RankedLadder`, `LegCeremonyView`, `TrainingSetupView`, `.reading`, `CareerNextMatchCard`, `CareerAvatar`, `ProfileDotPulse`, `RankedSearchView`, `CareerLiveSimView`, `.render`, `SettingsView.swift`, `BotLevel`, `BoardCalibrationTests`, `View`, `MatchView`, `MomentVisitFacts`, `DartSample`, `.`throw``, `LoginView.swift`, `SocialPostCard`, `Color`, `Decodable`, `MomentClipBuffer`, `CommentaryLibraryView`, `HomeAverageTrend`, `.body`, `HeadToHeadStandingView`, `RankedResultView`, `Level`, `DuelRow`, `SkillChart`, `BoardCalibrationView`, `CareerMatchSample`?**
-  _High betweenness centrality (0.129) - this node is a cross-community bridge._
+  _High betweenness centrality (0.144) - this node is a cross-community bridge._
 - **Are the 104 inferred relationships involving `Dart` (e.g. with `.doubleHitRate()` and `.learn()`) actually correct?**
   _`Dart` has 104 INFERRED edges - model-reasoned connections that need verification._
 - **Should `PlayTime` be split into smaller, more focused modules?**
