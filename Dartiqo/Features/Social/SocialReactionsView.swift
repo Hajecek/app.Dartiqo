@@ -126,10 +126,12 @@ struct SocialReactionsView: View {
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text("\(entry.hasPhoto ? "Selfie reakce" : "Reagoval \(entry.emoji ?? "❤️")") · \(SocialDate.relative(SocialDate.parse(entry.at)))")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .lineLimit(1)
+                    TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
+                        Text("\(entry.hasPhoto ? "Selfie reakce" : "Reagoval \(entry.emoji ?? "❤️")") · \(SocialDate.relative(SocialDate.parse(entry.at), now: context.date))")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .lineLimit(1)
+                    }
                 }
                 Spacer()
             }

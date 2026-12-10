@@ -23,6 +23,12 @@ final class SocialFeedModel {
     var error: String?
     private var nextCursor: Int?
     private var generation = 0
+    /// Nové příspěvky z živé aktualizace, které se ukážou až po klepnutí na „Nové příspěvky“.
+    private(set) var incoming: [SocialPost] = []
+    /// Příspěvky, se kterými právě něco dělám (lajk, hlas…): živá aktualizace na ně nesahá.
+    private var busy: [String: Int] = [:]
+    /// Počítadlo změn u příspěvku; odpověď živé aktualizace z doby před změnou se zahodí.
+    private var touched: [String: Int] = [:]
 
     init(source: Source) {
         self.source = source
@@ -35,6 +41,7 @@ final class SocialFeedModel {
         guard force || source != self.source else { return }
         self.source = source
         posts = []
+        incoming = []
         loaded = false
         await reload()
     }
@@ -53,6 +60,7 @@ final class SocialFeedModel {
             let page = try await fetch(api, before: nil)
             guard mine == generation else { return }
             posts = page.posts
+            incoming = []
             nextCursor = page.nextCursor
             isPrivate = page.private ?? false
             error = nil
@@ -93,6 +101,8 @@ final class SocialFeedModel {
 
     /// Lajk s emoji z nabídky, nebo bez emoji (dvojklik na obsah: klasický lajk, dřívější emoji zůstane).
     func like(_ post: SocialPost, emoji: String?) async {
+        begin(post.id)
+        defer { end(post.id) }
         guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
         let backup = posts[index]
         if !posts[index].liked { posts[index].likes += 1 }
@@ -111,6 +121,8 @@ final class SocialFeedModel {
     }
 
     func unlike(_ post: SocialPost) async {
+        begin(post.id)
+        defer { end(post.id) }
         guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
         let backup = posts[index]
         posts[index].liked = false
@@ -128,6 +140,8 @@ final class SocialFeedModel {
     }
 
     func toggleRepost(_ post: SocialPost) async {
+        begin(post.id)
+        defer { end(post.id) }
         guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
         let on = !(posts[index].reposted ?? false)
         let backup = posts[index]
@@ -144,6 +158,8 @@ final class SocialFeedModel {
 
     /// Hlas v anketě: ukáže se hned, server pak vrátí přesné počty.
     func vote(_ post: SocialPost, options: [Int]) async {
+        begin(post.id)
+        defer { end(post.id) }
         guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }), posts[index].poll != nil else { return }
         let backup = posts[index]
         posts[index].poll?.apply(options)
@@ -157,6 +173,8 @@ final class SocialFeedModel {
     }
 
     func toggleBookmark(_ post: SocialPost) async {
+        begin(post.id)
+        defer { end(post.id) }
         guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
         let on = !(posts[index].bookmarked ?? false)
         posts[index].bookmarked = on
@@ -172,6 +190,8 @@ final class SocialFeedModel {
 
     /// Lajk se selfie. Fotka se hned ukáže v řadě reakcí, server pak vrátí přesný stav.
     func react(_ post: SocialPost, photo: Data, me: SocialAuthor) async {
+        begin(post.id)
+        defer { end(post.id) }
         guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
         let backup = posts[index]
         if !posts[index].liked { posts[index].likes += 1 }
@@ -220,6 +240,62 @@ final class SocialFeedModel {
             self.error = error.localizedDescription
             return false
         }
+    }
+
+    // MARK: Živá aktualizace
+
+    private func begin(_ id: String) {
+        busy[id, default: 0] += 1
+        touched[id, default: 0] += 1
+    }
+
+    private func end(_ id: String) {
+        busy[id, default: 1] -= 1
+        if busy[id] == 0 { busy[id] = nil }
+        touched[id, default: 0] += 1
+    }
+
+    /// Jedno kolo živé aktualizace: čerstvé počty načtených příspěvků,
+    /// zmizelé příspěvky pryč a nové nahoru do zásobníku (nebo rovnou, když je feed prázdný).
+    func liveTick() async {
+        guard loaded, !loading, let api = SocialAPI() else { return }
+        let mine = generation
+        let ids = Array(posts.prefix(SocialAPI.liveMax).map(\.id))
+        let after = (posts + incoming).map(\.cursor).max()
+        let stamps = touched
+        guard let page = try? await api.live(source: source, after: after, ids: ids), mine == generation else { return }
+
+        let fresh = Dictionary(page.posts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let requested = Set(ids)
+        var next: [SocialPost] = []
+        for post in posts {
+            // Rozdělaná nebo mezitím změněná akce má přednost před starší odpovědí serveru.
+            if busy[post.id] != nil || touched[post.id] != stamps[post.id] {
+                next.append(post)
+            } else if let updated = fresh[post.id] {
+                next.append(updated)
+            } else if !requested.contains(post.id) {
+                next.append(post)
+            }
+            // Vyžádaný a nevrácený příspěvek už divák vidět nemá: zmizí.
+        }
+        if next != posts { posts = next }
+
+        let known = Set(posts.map(\.id)).union(incoming.map(\.id))
+        let newcomers = page.fresh.filter { !known.contains($0.id) }
+        guard !newcomers.isEmpty else { return }
+        if posts.isEmpty {
+            posts = newcomers
+        } else {
+            incoming = (newcomers + incoming).sorted { $0.cursor > $1.cursor }
+        }
+    }
+
+    /// Klepnutí na „Nové příspěvky“: zásobník nahoru do feedu.
+    func showIncoming() {
+        let known = Set(posts.map(\.id))
+        posts = incoming.filter { !known.contains($0.id) } + posts
+        incoming = []
     }
 
     /// Počet komentářů po návratu z vlákna.

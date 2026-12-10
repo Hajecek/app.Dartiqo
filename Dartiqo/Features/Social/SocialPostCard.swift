@@ -136,10 +136,14 @@ struct SocialPostCard: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
                 }
-                Text("@\(post.author.username) · \(SocialDate.relative(post.date))")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .lineLimit(1)
+                // Čas běží sám: „teď“ se po minutě změní na „před 1 min“.
+                TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
+                    Text("@\(post.author.username) · \(SocialDate.relative(post.date, now: context.date))")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1)
+                        .contentTransition(.numericText())
+                }
             }
             Spacer(minLength: 8)
             Menu {

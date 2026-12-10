@@ -67,9 +67,11 @@ struct SocialCommentsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(comment.author.displayName).font(.system(size: 14, weight: .bold))
-                    Text(SocialDate.relative(comment.date))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.45))
+                    TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
+                        Text(SocialDate.relative(comment.date, now: context.date))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
                 }
                 Text(comment.body)
                     .font(.system(size: 15))

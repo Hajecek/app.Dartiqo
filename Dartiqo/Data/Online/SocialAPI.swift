@@ -250,6 +250,9 @@ enum SocialDate {
     static func parse(_ value: String) -> Date { iso.date(from: value) ?? .now }
 
     /// „teď“, „před 5 min“, „před 3 h“, „včera“, pak datum.
+    /// Jak často se přepočítají časy na obrazovce („před 3 min“, „zbývá 2 h“).
+    static let tick: TimeInterval = 15
+
     static func relative(_ date: Date, now: Date = .now) -> String {
         let seconds = max(0, now.timeIntervalSince(date))
         if seconds < 60 { return "teď" }
@@ -358,6 +361,29 @@ struct SocialAPI {
 
     func pollVoters(_ postID: String) async throws -> [SocialPollVoters] {
         try await request(VotersResponse.self, "api/v1/social/posts/\(postID)/poll/voters", method: "GET").options
+    }
+
+    struct LivePage: Decodable {
+        var posts: [SocialPost]
+        var fresh: [SocialPost]
+    }
+
+    /// Kolik načtených příspěvků se obnoví jedním dotazem (stejně jako na serveru).
+    static let liveMax = 50
+
+    /// Živá aktualizace: čerstvý stav načtených příspěvků a nové od kurzoru `after`.
+    @MainActor func live(source: SocialFeedModel.Source, after: Int?, ids: [String]) async throws -> LivePage {
+        var query = [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
+        switch source {
+        case .everyone: query.append(URLQueryItem(name: "scope", value: "all"))
+        case .friends: query.append(URLQueryItem(name: "scope", value: "friends"))
+        case .bookmarks: query.append(URLQueryItem(name: "scope", value: "bookmarks"))
+        case .author(let publicId):
+            query.append(URLQueryItem(name: "scope", value: "author"))
+            query.append(URLQueryItem(name: "author", value: publicId))
+        }
+        if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
+        return try await request(LivePage.self, "api/v1/social/live", method: "GET", query: query)
     }
 
     func bookmarks(before: Int?) async throws -> FeedPage {

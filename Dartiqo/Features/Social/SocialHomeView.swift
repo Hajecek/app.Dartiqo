@@ -64,7 +64,13 @@ struct SocialHomeView: View {
     /// Při tahu dolů a obnově nápis nahoře zmizí, ať se netluče s kapkou z Dynamic Islandu.
     @State private var refreshingTitle = false
     @State private var reportThanks = false
+    /// Feed je odscrollovaný nahoře: nové příspěvky z živé aktualizace se vloží rovnou.
+    @State private var atTop = true
+    @Environment(\.scenePhase) private var scenePhase
     @Namespace private var scopeSlider
+
+    /// Jak často se feed na obrazovce ptá serveru na změny.
+    private static let liveInterval: Duration = .seconds(5)
 
     init(tab: SocialTab) {
         self.tab = tab
@@ -76,8 +82,10 @@ struct SocialHomeView: View {
 
     var body: some View {
         GeometryReader { geo in
+          ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
+                    Color.clear.frame(height: 0).id(Self.topID)
                     // Nápis Dartiqo Social je nahoře v liště, tady jsou rovnou filtry a příspěvky.
                     if showsPosts {
                         posts
@@ -94,6 +102,27 @@ struct SocialHomeView: View {
                 .frame(maxWidth: .infinity, minHeight: geo.size.height - Self.headerTop)
             }
             .scrollIndicators(.hidden)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top < 60
+            } action: { _, top in
+                atTop = top
+                if top, !feed.incoming.isEmpty { withAnimation(.snappy) { feed.showIncoming() } }
+            }
+            .overlay(alignment: .top) {
+                if showsPosts, !feed.incoming.isEmpty {
+                    incomingPill {
+                        withAnimation(.snappy) { feed.showIncoming() }
+                        // Posun až po vložení, jinak ho rozložení nových karet zastaví v půlce.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(80))
+                            withAnimation(.smooth(duration: 0.45)) { proxy.scrollTo(Self.topID, anchor: .top) }
+                        }
+                    }
+                    .padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: feed.incoming.isEmpty)
             .scrollEdgeEffectHidden(true, for: .top)
             .islandRefresh(active: $refreshingTitle, fill: false) {
                 async let account: Void = DartiqoAccount.shared.refresh(into: store)
@@ -102,6 +131,7 @@ struct SocialHomeView: View {
             }
             // Pozadí stojí pevně za obsahem: při obnově i při scrollu je pořád stejné.
             .background { SocialBackground().ignoresSafeArea() }
+          }
         }
         // Lišta jen s logem a tlačítkem zpět na stejném místě jako na Dartiqo, bez pozadí a bez názvu.
         .navigationBarTitleDisplayMode(.inline)
@@ -144,6 +174,18 @@ struct SocialHomeView: View {
         .task {
             guard showsPosts, !feed.loaded else { return }
             await feed.reload()
+        }
+        // Živá aktualizace jen když je feed vidět a aplikace je v popředí.
+        .task(id: showsPosts && scenePhase == .active) {
+            guard showsPosts, scenePhase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.liveInterval)
+                guard !Task.isCancelled else { break }
+                await feed.liveTick()
+            }
+        }
+        .onChange(of: feed.incoming.map(\.id)) { _, ids in
+            if atTop, !ids.isEmpty { withAnimation(.snappy) { feed.showIncoming() } }
         }
         .onChange(of: account.user?.publicId) { _, publicId in
             guard showsPosts else { return }
@@ -225,6 +267,36 @@ struct SocialHomeView: View {
         }
         .padding(.horizontal, 16)
         .animation(.snappy, value: feed.posts.map(\.id))
+    }
+
+    private static let topID = "social-top"
+
+    /// „Nové příspěvky“ s avatary autorů. Klepnutí je vloží nahoru a odjede k nim.
+    private func incomingPill(_ action: @escaping () -> Void) -> some View {
+        let authors = Array(Dictionary(grouping: feed.incoming, by: \.author.username).values.compactMap(\.first).prefix(3))
+        let count = feed.incoming.count
+        return Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 13, weight: .heavy))
+                HStack(spacing: -8) {
+                    ForEach(authors, id: \.id) { post in
+                        SocialAvatar(author: post.author, size: 24)
+                            .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 2))
+                    }
+                }
+                Text(count == 1 ? "1 nový příspěvek" : (2...4).contains(count) ? "\(count) nové příspěvky" : "\(count) nových příspěvků")
+                    .font(.system(size: 14, weight: .bold))
+            }
+            .foregroundStyle(.black)
+            .padding(.leading, 14)
+            .padding(.trailing, 16)
+            .frame(height: 40)
+            .background(Theme.brand, in: Capsule())
+            .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+        }
+        .buttonStyle(SocialTileStyle())
+        .sensoryFeedback(.impact(weight: .light), trigger: count)
     }
 
     /// Já jako autor, pro okamžité zobrazení vlastní selfie reakce.
