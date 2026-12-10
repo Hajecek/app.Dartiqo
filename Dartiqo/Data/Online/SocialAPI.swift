@@ -60,12 +60,40 @@ struct SocialMoment: Codable, Equatable {
 }
 
 /// Karta dohraného zápasu. Ukládá jen to, co karta ukazuje.
+/// Statistiky hráčů a průběh po legech jsou volitelné: starší karty je nemají.
 struct SocialMatchCard: Codable, Equatable {
     struct Player: Codable, Equatable {
         var name: String
         var score: Int
         var average: Double?
         var winner: Bool
+        /// Průměr prvních tří kol každého legu.
+        var first9: Double? = nil
+        /// Zavření: trefené a hozené šipky na double (jen double out).
+        var checkoutHits: Int? = nil
+        var checkoutDarts: Int? = nil
+        /// Nejvyšší nához a nejvyšší zavření.
+        var best: Int? = nil
+        var highestCheckout: Int? = nil
+        var oneEighties: Int? = nil
+        /// Náhozy 140–179 a 100–139.
+        var ton40: Int? = nil
+        var ton: Int? = nil
+        var darts: Int? = nil
+        /// Nejméně šipek na vyhraný leg.
+        var bestLeg: Int? = nil
+
+        var checkoutRate: Double? {
+            guard let checkoutHits, let checkoutDarts, checkoutDarts > 0 else { return nil }
+            return Double(checkoutHits) / Double(checkoutDarts)
+        }
+    }
+
+    /// Jeden leg: kdo ho vyhrál, na kolik šipek a průměry všech hráčů v něm.
+    struct Leg: Codable, Equatable {
+        var winner: Int?
+        var darts: Int?
+        var averages: [Double?]
     }
 
     var id: String?
@@ -76,6 +104,11 @@ struct SocialMatchCard: Codable, Equatable {
     var players: [Player]
     var highestCheckout: Int?
     var oneEighties: Int
+    /// „Double out“ apod.
+    var detail: String? = nil
+    /// Délka zápasu v sekundách.
+    var duration: Int? = nil
+    var legs: [Leg]? = nil
 }
 
 /// Anketa v příspěvku. Otázka je text příspěvku.
@@ -503,6 +536,9 @@ struct SocialAPI {
 // MARK: - Zápas a Moment do příspěvku
 
 extension SocialMatchCard {
+    /// Nejvíc legů, které karta nese (delší zápasy se zkrátí na začátek).
+    static let maxLegs = 60
+
     /// Karta z dohraného zápasu v telefonu.
     init(match: Match) {
         let config = match.config
@@ -511,6 +547,8 @@ extension SocialMatchCard {
         let mode = config.mode == .x01 ? "\(config.startingScore)" : config.mode.shortTitle
         let x01 = config.mode == .x01
         let iso = ISO8601DateFormatter()
+        let legNumbers = Array(Set(match.visits.map(\.leg))).sorted()
+        let round2 = { (value: Double) in (value * 100).rounded() / 100 }
         self.init(
             id: match.id.uuidString.lowercased(),
             title: match.players.map(\.name).joined(separator: " vs "),
@@ -519,15 +557,72 @@ extension SocialMatchCard {
             scoreLabel: (playsSets ? "Sety " : "Legy ") + scores.map(String.init).joined(separator: " : "),
             players: match.players.indices.map { index in
                 let average = x01 ? match.average(for: index) : 0
-                return Player(
+                var player = Player(
                     name: match.players[index].name,
                     score: scores[index],
-                    average: x01 && average > 0 ? (average * 100).rounded() / 100 : nil,
+                    average: x01 && average > 0 ? round2(average) : nil,
                     winner: match.finished && match.winner == index
                 )
+                if x01 { Self.fill(&player, index: index, match: match, legs: legNumbers) }
+                return player
             },
             highestCheckout: x01 ? match.visits.filter(\.checkout).map(\.credited).max() : nil,
-            oneEighties: x01 ? match.visits.filter { !$0.bust && $0.credited == 180 }.count : 0
+            oneEighties: x01 ? match.visits.filter { !$0.bust && $0.credited == 180 }.count : 0,
+            detail: x01 ? config.outRule.title : nil,
+            duration: match.playedDuration > 0 ? Int(match.playedDuration) : nil,
+            legs: x01 ? legNumbers.prefix(Self.maxLegs).map { leg in
+                let winner = match.visits.first { $0.leg == leg && $0.checkout }?.player
+                return Leg(
+                    winner: winner,
+                    darts: winner.map { match.thrownDarts(for: $0, leg: leg) },
+                    averages: match.players.indices.map { index in
+                        let value = match.average(for: index, leg: leg)
+                        return value > 0 ? round2(value) : nil
+                    }
+                )
+            } : nil
         )
+    }
+
+    /// Statistiky jednoho hráče v x01.
+    private static func fill(_ player: inout Player, index: Int, match: Match, legs: [Int]) {
+        let visits = match.visits.filter { $0.player == index }
+        let complete = visits.filter { !$0.bust && ($0.darts.count >= 3 || $0.enteredAsTotal == true) }
+        // Prvních 9: první tři kola každého legu dohromady.
+        var openingPoints = 0, openingDarts = 0
+        for leg in legs {
+            for visit in visits.filter({ $0.leg == leg }).prefix(3) {
+                openingPoints += visit.credited
+                openingDarts += max(visit.darts.count, visit.enteredAsTotal == true ? 3 : 0)
+            }
+        }
+        if openingDarts > 0 { player.first9 = (Double(openingPoints) * 3 / Double(openingDarts) * 100).rounded() / 100 }
+        player.best = visits.filter { !$0.bust }.map(\.credited).max()
+        player.highestCheckout = visits.filter(\.checkout).map(\.credited).max()
+        player.oneEighties = complete.filter { $0.credited == 180 }.count
+        player.ton40 = complete.filter { (140..<180).contains($0.credited) }.count
+        player.ton = complete.filter { (100..<140).contains($0.credited) }.count
+        player.darts = match.thrownDarts(for: index)
+        player.bestLeg = legs
+            .filter { leg in visits.contains { $0.leg == leg && $0.checkout } }
+            .map { match.thrownDarts(for: index, leg: $0) }
+            .filter { $0 > 0 }
+            .min()
+        // Zavření: šipky hozené na zavíratelný double (jen double out a jen šipka po šipce).
+        guard match.config.outRule(for: index) == .double else { return }
+        var attempts = 0, hits = 0
+        for visit in visits where visit.enteredAsTotal != true && !visit.darts.isEmpty {
+            var left = visit.bust ? visit.remaining : visit.remaining + visit.credited
+            for dart in visit.darts {
+                if left == 50 || (left <= 40 && left > 0 && left.isMultiple(of: 2)) { attempts += 1 }
+                left -= dart.score
+                if left <= 1 { break }
+            }
+            if visit.checkout { hits += 1 }
+        }
+        if attempts > 0 {
+            player.checkoutHits = min(hits, attempts)
+            player.checkoutDarts = attempts
+        }
     }
 }

@@ -32,6 +32,10 @@ struct SocialPostCard: View {
     @State private var holding = false
     @State private var picking = false
 
+    /// Anketa a zápas mají vlastní tlačítka: dvojklepnutí na like je jen na hlavičce a textu,
+    /// aby rychlé klepání na odpovědi nebo legy omylem nelajkovalo.
+    private var hasControls: Bool { post.kind == .poll || post.kind == .match }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 14) {
@@ -53,7 +57,7 @@ struct SocialPostCard: View {
             }
             // U ankety jen hlavička a otázka: rychlá klepnutí na odpovědi nesmí dát lajk.
             .contentShape(Rectangle())
-            .gesture(TapGesture(count: 2).onEnded { doubleTapLike() }, isEnabled: post.kind == .poll)
+            .gesture(TapGesture(count: 2).onEnded { doubleTapLike() }, isEnabled: hasControls)
             content
             actions
         }
@@ -61,7 +65,7 @@ struct SocialPostCard: View {
         .background(cardBackground)
         // Dvojklik kamkoli na kartu dá klasický lajk.
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .gesture(TapGesture(count: 2).onEnded { doubleTapLike() }, isEnabled: post.kind != .poll)
+        .gesture(TapGesture(count: 2).onEnded { doubleTapLike() }, isEnabled: !hasControls)
         // S omezeným pohybem jen srdce, bez pruhu kolem karty.
         .overlay { if !reduceMotion { likeRing } }
         .overlay { heartBurst }
@@ -784,63 +788,6 @@ private struct SocialVideoPlayer: View {
 }
 
 /// Karta dohraného zápasu: hráči se skóre a průměrem, vítěz žlutě.
-struct SocialMatchCardView: View {
-    var match: SocialMatchCard
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label(match.mode, systemImage: "target")
-                    .font(.system(size: 12, weight: .heavy))
-                    .kerning(0.6)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Theme.brand)
-                Spacer()
-                Text(match.scoreLabel)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            VStack(spacing: 8) {
-                ForEach(Array(match.players.enumerated()), id: \.offset) { _, player in
-                    HStack(spacing: 10) {
-                        Image(systemName: player.winner ? "trophy.fill" : "circle.fill")
-                            .font(.system(size: player.winner ? 13 : 6))
-                            .foregroundStyle(player.winner ? Theme.brand : .white.opacity(0.25))
-                            .frame(width: 18)
-                        Text(player.name)
-                            .font(.system(size: 16, weight: player.winner ? .bold : .medium))
-                            .foregroundStyle(.white.opacity(player.winner ? 1 : 0.75))
-                            .lineLimit(1)
-                        Spacer()
-                        if let average = player.average {
-                            Text(average, format: .number.precision(.fractionLength(1)))
-                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.5))
-                        }
-                        Text("\(player.score)")
-                            .font(.system(size: 22, weight: .black).monospacedDigit())
-                            .foregroundStyle(player.winner ? Theme.brand : .white)
-                            .frame(minWidth: 28, alignment: .trailing)
-                    }
-                }
-            }
-            if match.highestCheckout != nil || match.oneEighties > 0 {
-                HStack(spacing: 8) {
-                    if match.oneEighties > 0 { SocialStatPill(value: "\(match.oneEighties)×", label: "180") }
-                    if let checkout = match.highestCheckout { SocialStatPill(value: "\(checkout)", label: "nejvyšší zavření") }
-                }
-            }
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(LinearGradient(colors: [Color(white: 0.14), Color(white: 0.06)], startPoint: .topLeading, endPoint: .bottomTrailing))
-        )
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.08)))
-        .accessibilityElement(children: .combine)
-    }
-}
-
 struct SocialStatPill: View {
     var value: String
     var label: String?
