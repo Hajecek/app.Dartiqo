@@ -173,7 +173,7 @@ struct SocialHomeView: View {
         }
         .sheet(item: $reactionsFor) { post in
             SocialReactionsView(post: post)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reportThanks) {}
@@ -192,9 +192,8 @@ struct SocialHomeView: View {
             if account.user == nil {
                 notice(icon: "person.crop.circle.badge.exclamationmark", title: "Přihlas se", text: "Příspěvky Dartiqo Social jsou svázané s účtem Dartiqo. Přihlásit se můžeš v profilu.")
             } else {
-                // Filtr sedí hned pod hlavičkou, příspěvek se přidává až pod ním.
+                // Filtr sedí hned pod hlavičkou. Nový příspěvek se přidává tlačítkem + nahoře.
                 if tab == .feed { scopePicker }
-                composePrompt
                 if feed.isPrivate {
                     notice(icon: "lock.fill", title: "Soukromý profil", text: "Příspěvky uvidíš, až budete kamarádi.")
                 } else if !feed.loaded {
@@ -257,32 +256,6 @@ struct SocialHomeView: View {
     }
 
     /// Řádek „Co je nového?“ s tvou fotkou, otevře nový příspěvek.
-    private var composePrompt: some View {
-        Button { composing = true } label: {
-            HStack(spacing: 12) {
-                if let user = account.user {
-                    SocialAvatar(author: SocialAuthor(publicId: user.publicId ?? "", username: user.username, first: user.first, last: user.last, photo: user.photo), size: 38)
-                }
-                Text("Co je nového u terče?")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
-                Spacer()
-                HStack(spacing: 14) {
-                    Image(systemName: "photo")
-                    Image(systemName: "video")
-                    Image(systemName: "target")
-                }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.brand)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(SocialCardBackground())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Nový příspěvek")
-    }
-
     /// Všichni hráči, nebo jen kamarádi: ovladač přes celou šířku, žlutý jezdec přejede na vybranou stranu.
     private var scopePicker: some View {
         HStack(spacing: 0) {

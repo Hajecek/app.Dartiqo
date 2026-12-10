@@ -106,7 +106,6 @@ struct SocialPostCard: View {
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    kindChip
                 }
                 Text("@\(post.author.username) · \(SocialDate.relative(post.date))")
                     .font(.system(size: 12, weight: .medium))
@@ -128,27 +127,6 @@ struct SocialPostCard: View {
                     .background(.white.opacity(0.06), in: Circle())
             }
             .accessibilityLabel("Možnosti příspěvku")
-        }
-    }
-
-    @ViewBuilder
-    private var kindChip: some View {
-        let label: (String, String)? = switch post.kind {
-        case .text: nil
-        case .photo: ("Fotka", "photo.fill")
-        case .moment: (post.moment?.kind.title ?? "Moment", post.moment?.kind.symbol ?? "video.fill")
-        case .match: (post.match?.mode ?? "Zápas", "target")
-        }
-        if let label {
-            Label(label.0, systemImage: label.1)
-                .font(.system(size: 10, weight: .heavy))
-                .textCase(.uppercase)
-                .lineLimit(1)
-                .foregroundStyle(post.kind == .photo ? .black : .black)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(accent, in: Capsule())
-                .fixedSize()
         }
     }
 
@@ -196,33 +174,53 @@ struct SocialPostCard: View {
 
     // MARK: Reakce
 
+    /// Moje selfie u příspěvku, pokud jsem reagoval.
+    private var myReaction: SocialReaction? {
+        guard post.myReaction == true, let user = DartiqoAccount.shared.user else { return nil }
+        return post.reactions?.first { reaction in
+            if let id = user.publicId, !id.isEmpty, reaction.author.publicId == id { return true }
+            return reaction.author.username == user.username
+        }
+    }
+
+    /// Řada selfie reakcí; moje je první. Klepnutí otevře reakce ve velkém.
     private func reactionStrip(_ reactions: [SocialReaction]) -> some View {
-        Button(action: onReactions) {
-            HStack(spacing: 10) {
-                HStack(spacing: -12) {
-                    ForEach(Array(reactions.prefix(5).enumerated()), id: \.element) { index, reaction in
-                        SocialReactionBubble(postID: post.id, reaction: reaction, size: 40)
+        let mine = myReaction
+        let ordered = (mine.map { [$0] } ?? []) + reactions.filter { $0 != mine }
+        return Button(action: onReactions) {
+            HStack(spacing: 12) {
+                HStack(spacing: -14) {
+                    ForEach(Array(ordered.prefix(5).enumerated()), id: \.element) { index, reaction in
+                        SocialReactionBubble(postID: post.id, reaction: reaction, size: 46, highlighted: reaction == mine)
                             .zIndex(Double(10 - index))
                     }
                 }
-                Text(reactionText(reactions))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(reactionText(ordered, mine: mine != nil))
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text("Zobrazit selfie reakce")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.brand)
+                }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.35))
             }
+            .padding(10)
+            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(SocialTileStyle())
-        .accessibilityLabel("Reakce: \(reactionText(reactions))")
+        .accessibilityLabel("Selfie reakce: \(reactionText(ordered, mine: mine != nil))")
     }
 
-    private func reactionText(_ reactions: [SocialReaction]) -> String {
+    private func reactionText(_ reactions: [SocialReaction], mine: Bool) -> String {
+        let others = max(post.likes, reactions.count) - 1
+        if mine { return others > 0 ? "Ty a \(others) \(others == 1 ? "další" : "dalších")" : "Reagoval jsi selfie" }
         let first = reactions[0].author.first.isEmpty ? reactions[0].author.username : reactions[0].author.first
-        let others = max(post.likes - 1, reactions.count - 1)
-        return others > 0 ? "\(first) a \(others) další" : "\(first) reaguje"
+        return others > 0 ? "\(first) a \(others) \(others == 1 ? "další" : "dalších")" : "\(first) reaguje selfie"
     }
 
     // MARK: Lišta
@@ -234,6 +232,8 @@ struct SocialPostCard: View {
                 HStack(spacing: 7) {
                     Image(systemName: "bubble.right.fill")
                     Text(post.comments > 0 ? "\(post.comments)" : "Komentovat")
+                        .lineLimit(1)
+                        .fixedSize()
                         .contentTransition(.numericText())
                 }
                 .font(.system(size: 14, weight: .bold))
@@ -251,6 +251,8 @@ struct SocialPostCard: View {
                     Text("\(post.likes) \(post.likes == 1 ? "lajk" : (2...4).contains(post.likes) ? "lajky" : "lajků")")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1)
+                        .fixedSize()
                         .contentTransition(.numericText())
                 }
                 .buttonStyle(.plain)
@@ -260,26 +262,44 @@ struct SocialPostCard: View {
     }
 
     /// Klepnutí = lajk, podržení = selfie reakce. Malý foťák v rohu napovídá, že jde podržet.
+    /// Když jsem reagoval, je tlačítko žluté a místo srdíčka ukazuje moje selfie.
     private var likeButton: some View {
-        HStack(spacing: 7) {
-            Image(systemName: post.liked ? "heart.fill" : "heart")
-                .foregroundStyle(post.liked ? .black : .white.opacity(0.85))
-                .symbolEffect(.bounce, value: likeBounce)
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "camera.fill")
-                        .font(.system(size: 7, weight: .black))
-                        .foregroundStyle(post.liked ? Theme.brand : .black)
-                        .padding(2.5)
-                        .background(post.liked ? .black : Theme.brand, in: Circle())
-                        .offset(x: 6, y: 5)
-                }
-            Text(post.liked ? (post.myReaction == true ? "Selfie" : "Líbí se") : "Líbí se mi")
+        HStack(spacing: 8) {
+            if let mine = myReaction {
+                SocialReactionBubble(postID: post.id, reaction: mine, size: 28, highlighted: false)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 8, weight: .black))
+                            .foregroundStyle(Theme.brand)
+                            .padding(3)
+                            .background(.black, in: Circle())
+                            .offset(x: 4, y: 3)
+                    }
+                    .symbolEffect(.bounce, value: likeBounce)
+            } else {
+                Image(systemName: post.liked ? "heart.fill" : "heart")
+                    .foregroundStyle(post.liked ? .black : .white.opacity(0.85))
+                    .symbolEffect(.bounce, value: likeBounce)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 7, weight: .black))
+                            .foregroundStyle(post.liked ? Theme.brand : .black)
+                            .padding(2.5)
+                            .background(post.liked ? .black : Theme.brand, in: Circle())
+                            .offset(x: 6, y: 5)
+                    }
+            }
+            Text(post.liked ? (myReaction != nil ? "Tvoje selfie" : "Líbí se ti") : "Líbí se mi")
+                .lineLimit(1)
+                .fixedSize()
         }
+        .padding(.leading, myReaction != nil ? -8 : 0)
         .font(.system(size: 14, weight: .bold))
         .foregroundStyle(post.liked ? .black : .white.opacity(0.85))
         .padding(.horizontal, 14)
         .frame(height: 40)
         .background(post.liked ? Theme.brand : .white.opacity(0.07), in: Capsule())
+        .shadow(color: Theme.brand.opacity(post.liked ? 0.45 : 0), radius: 12)
         .scaleEffect(holding ? 1.12 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.6), value: holding)
         .animation(.snappy, value: post.liked)
@@ -310,6 +330,8 @@ struct SocialReactionBubble: View {
     var postID: String
     var reaction: SocialReaction
     var size: CGFloat = 40
+    /// Moje reakce má silnější žlutý okraj.
+    var highlighted = false
     @State private var data: Data?
 
     var body: some View {
@@ -323,7 +345,7 @@ struct SocialReactionBubble: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().strokeBorder(Color(white: 0.08), lineWidth: 2.5))
-        .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 1.5).padding(2))
+        .overlay(Circle().strokeBorder(Theme.brand, lineWidth: highlighted ? 3 : 1.5).padding(2))
         .task(id: reaction.photoKey) {
             data = SocialMediaCache.shared.cachedReaction(postID, reaction)
             if data == nil { data = await SocialMediaCache.shared.reaction(postID, reaction) }
@@ -348,6 +370,8 @@ struct SocialCardBackground: View {
 struct SocialAvatar: View {
     var author: SocialAuthor
     var size: CGFloat = 40
+    /// Moje reakce má silnější žlutý okraj.
+    var highlighted = false
     @State private var data: Data?
 
     var body: some View {
