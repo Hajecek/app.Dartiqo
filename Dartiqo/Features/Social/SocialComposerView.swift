@@ -55,6 +55,7 @@ struct SocialComposerView: View {
     /// Stejné id i při opakovaném pokusu, server pak příspěvek nezdvojí.
     @State private var postID = UUID()
     @FocusState private var focus: Field?
+    @Namespace private var durationSlider
 
     private static let limit = 2000
 
@@ -299,110 +300,111 @@ struct SocialComposerView: View {
 
     // MARK: Anketa
 
+    private static let pollLetters = ["A", "B", "C", "D", "E", "F"]
+    private static let pollFill = LinearGradient(colors: [Theme.brand, Color(red: 1, green: 0.66, blue: 0.1)], startPoint: .leading, endPoint: .trailing)
+
+    /// Editor ankety vypadá jako anketa ve feedu: stejný panel, odpovědi s písmeny,
+    /// pod nimi délka hlasování a tři dlaždice s pravidly.
     private var pollEditor: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Label("Anketa", systemImage: "chart.bar.xaxis")
-                    .font(.system(size: 13, weight: .heavy))
-                    .kerning(0.6)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Theme.brand)
-                Spacer()
-                Button("Odebrat anketu", systemImage: "xmark") { attachment = nil }
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 12, weight: .heavy))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .frame(width: 28, height: 28)
-                    .background(.white.opacity(0.08), in: Circle())
-            }
+        VStack(alignment: .leading, spacing: 18) {
+            pollHeader
 
             VStack(spacing: 8) {
                 ForEach(poll.options.indices, id: \.self) { index in
                     optionField(index)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 }
                 if poll.options.count < SocialPollDraft.maxOptions {
-                    Button {
-                        poll.options.append("")
-                        focus = .option(poll.options.count - 1)
-                    } label: {
-                        Label("Přidat odpověď", systemImage: "plus")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.brand)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 14)
-                            .frame(height: 48)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(Theme.brand.opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-                            }
-                    }
-                    .buttonStyle(SocialTileStyle())
+                    addOptionRow
                 }
             }
+
+            durationPicker
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("Délka hlasování")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.55))
-                HStack(spacing: 6) {
-                    ForEach(SocialPollDraft.durations, id: \.hours) { duration in
-                        let selected = poll.hours == duration.hours
-                        Button {
-                            poll.hours = duration.hours
-                        } label: {
-                            Text(duration.title)
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(selected ? .black : .white.opacity(0.8))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 36)
-                                .background(selected ? Theme.brand : .white.opacity(0.07), in: Capsule())
-                        }
-                        .buttonStyle(SocialTileStyle())
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
+                sectionTitle("Pravidla", icon: "slider.horizontal.3")
+                HStack(spacing: 8) {
+                    ruleTile("Více odpovědí", icon: "checklist", isOn: $poll.multiple)
+                    ruleTile("Anonymní", icon: "eye.slash.fill", isOn: $poll.anonymous)
+                    ruleTile("Změna hlasu", icon: "arrow.triangle.2.circlepath", isOn: $poll.changeable)
                 }
-                .animation(.snappy, value: poll.hours)
-                .sensoryFeedback(.selection, trigger: poll.hours)
+                Text(rulesSummary)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+                    .animation(.easeOut(duration: 0.2), value: rulesSummary)
             }
 
-            VStack(spacing: 0) {
-                settingRow("Více odpovědí", detail: "Hráč může vybrat víc možností.", icon: "checklist", isOn: $poll.multiple)
-                Divider().overlay(.white.opacity(0.06)).padding(.leading, 52)
-                settingRow("Anonymní hlasování", detail: "Nikdo neuvidí, kdo jak hlasoval.", icon: "eye.slash.fill", isOn: $poll.anonymous)
-                Divider().overlay(.white.opacity(0.06)).padding(.leading, 52)
-                settingRow("Hlas jde změnit", detail: "Do konce hlasování si to může rozmyslet.", icon: "arrow.triangle.2.circlepath", isOn: $poll.changeable)
+            if let hint = pollHint {
+                Label(hint, systemImage: "info.circle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .transition(.opacity)
             }
-            .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .padding(16)
-        .background(SocialCardBackground())
+        .background {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(LinearGradient(colors: [Theme.brand.opacity(0.10), Color(white: 0.07)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Theme.brand.opacity(0.25), lineWidth: 1)
+                .strokeBorder(LinearGradient(colors: [Theme.brand.opacity(0.5), .white.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
         }
+        .animation(.easeOut(duration: 0.2), value: pollHint)
+    }
+
+    private var pollHeader: some View {
+        HStack(spacing: 8) {
+            Label("Anketa", systemImage: "chart.bar.xaxis")
+                .font(.system(size: 11, weight: .heavy))
+                .kerning(0.8)
+                .textCase(.uppercase)
+                .foregroundStyle(Theme.brand)
+            Text("\(poll.filled.count)/\(SocialPollDraft.maxOptions)")
+                .font(.system(size: 11, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.45))
+                .contentTransition(.numericText())
+            Spacer(minLength: 6)
+            Button("Odebrat anketu", systemImage: "xmark") { attachment = nil }
+                .labelStyle(.iconOnly)
+                .font(.system(size: 11, weight: .heavy))
+                .foregroundStyle(.white.opacity(0.7))
+                .frame(width: 26, height: 26)
+                .background(.white.opacity(0.08), in: Circle())
+        }
+    }
+
+    private func sectionTitle(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(.white.opacity(0.55))
     }
 
     private func optionField(_ index: Int) -> some View {
         let focused = focus == .option(index)
         let value = poll.options[index].trimmingCharacters(in: .whitespacesAndNewlines)
         let duplicate = !value.isEmpty && poll.options.indices.contains { $0 < index && poll.options[$0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == value.lowercased() }
-        return HStack(spacing: 10) {
-            Text("\(index + 1)")
-                .font(.system(size: 13, weight: .heavy).monospacedDigit())
-                .foregroundStyle(focused ? .black : .white.opacity(0.6))
-                .frame(width: 24, height: 24)
-                .background(focused ? Theme.brand : .white.opacity(0.08), in: Circle())
-            TextField(index < 2 ? "Odpověď \(index + 1)" : "Odpověď \(index + 1) (nepovinná)", text: Binding(
+        let filled = !value.isEmpty
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let badge = RoundedRectangle(cornerRadius: poll.multiple ? 8 : 15, style: .continuous)
+        return HStack(spacing: 12) {
+            Text(Self.pollLetters[min(index, Self.pollLetters.count - 1)])
+                .font(.system(size: 13, weight: .heavy, design: .rounded))
+                .foregroundStyle(focused || filled ? .black : .white.opacity(0.7))
+                .frame(width: 30, height: 30)
+                .background(badge.fill(focused || filled ? AnyShapeStyle(Self.pollFill) : AnyShapeStyle(.white.opacity(0.09))))
+                .animation(.snappy, value: filled)
+                .animation(.snappy, value: poll.multiple)
+            TextField(index < 2 ? "Odpověď" : "Další odpověď", text: Binding(
                 get: { poll.options.indices.contains(index) ? poll.options[index] : "" },
                 set: { value in
                     guard poll.options.indices.contains(index) else { return }
                     poll.options[index] = String(value.replacingOccurrences(of: "\n", with: " ").prefix(SocialPollDraft.optionLimit))
                 }
             ))
-            .font(.system(size: 16, weight: .medium))
+            .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(.white)
             .tint(Theme.brand)
             .focused($focus, equals: .option(index))
@@ -410,55 +412,174 @@ struct SocialComposerView: View {
             .onSubmit {
                 focus = index + 1 < poll.options.count ? .option(index + 1) : nil
             }
+            if focused && value.count > SocialPollDraft.optionLimit - 20 {
+                Text("\(SocialPollDraft.optionLimit - value.count)")
+                    .font(.system(size: 12, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.orange)
+            }
             if duplicate {
-                Image(systemName: "exclamationmark.circle.fill")
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14))
                     .foregroundStyle(.orange)
                     .accessibilityLabel("Stejná odpověď už je v anketě")
             }
             if poll.options.count > 2 {
-                Button("Odebrat odpověď", systemImage: "minus.circle.fill") {
+                Button("Odebrat odpověď", systemImage: "xmark") {
                     poll.options.remove(at: index)
                     if case .option(let current) = focus, current >= poll.options.count { focus = nil }
                 }
                 .labelStyle(.iconOnly)
-                .font(.system(size: 18))
-                .foregroundStyle(.white.opacity(0.35))
+                .font(.system(size: 10, weight: .heavy))
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 24, height: 24)
+                .background(.white.opacity(0.08), in: Circle())
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 48)
-        .background(.white.opacity(focused ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.leading, 10)
+        .padding(.trailing, 12)
+        .frame(height: 52)
+        .background(focused ? Theme.brand.opacity(0.10) : .white.opacity(0.05), in: shape)
         .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(duplicate ? .orange : (focused ? Theme.brand : .white.opacity(0.1)), lineWidth: focused || duplicate ? 1.5 : 1)
+            shape.strokeBorder(duplicate ? .orange : (focused ? Theme.brand : .white.opacity(0.10)), lineWidth: focused || duplicate ? 1.5 : 1)
         }
+        .contentShape(shape)
+        .onTapGesture { focus = .option(index) }
         .animation(.easeOut(duration: 0.15), value: focused)
     }
 
-    private func settingRow(_ title: String, detail: String, icon: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
+    private var addOptionRow: some View {
+        Button {
+            poll.options.append("")
+            focus = .option(poll.options.count - 1)
+        } label: {
             HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(isOn.wrappedValue ? .black : Theme.brand)
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(Theme.brand)
                     .frame(width: 30, height: 30)
-                    .background(isOn.wrappedValue ? Theme.brand : Theme.brand.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                    Text(detail)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .fixedSize(horizontal: false, vertical: true)
+                    .background(Theme.brand.opacity(0.14), in: RoundedRectangle(cornerRadius: poll.multiple ? 8 : 15, style: .continuous))
+                Text("Přidat odpověď")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                Spacer()
+                Text("ještě \(SocialPollDraft.maxOptions - poll.options.count)")
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.35))
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 14)
+            .frame(height: 52)
+            .overlay {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(Theme.brand.opacity(0.4), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SocialTileStyle())
+    }
+
+    /// Délka hlasování: posuvný výběr se žlutou kapslí a datum konce pod ním.
+    private var durationPicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                sectionTitle("Délka hlasování", icon: "clock.fill")
+                Spacer()
+                Text("skončí " + Date.now.addingTimeInterval(Double(poll.hours) * 3600).formatted(.dateTime.weekday(.abbreviated).day().month(.defaultDigits).hour().minute()))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            HStack(spacing: 0) {
+                ForEach(SocialPollDraft.durations, id: \.hours) { duration in
+                    let selected = poll.hours == duration.hours
+                    Button {
+                        poll.hours = duration.hours
+                    } label: {
+                        Text(duration.title)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(selected ? .black : .white.opacity(0.75))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 34)
+                            .background {
+                                if selected {
+                                    Capsule()
+                                        .fill(Self.pollFill)
+                                        .matchedGeometryEffect(id: "duration", in: durationSlider)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
+            .padding(3)
+            .background(.white.opacity(0.06), in: Capsule())
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: poll.hours)
+            .sensoryFeedback(.selection, trigger: poll.hours)
         }
-        .tint(Theme.brand)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 10)
-        .animation(.snappy, value: isOn.wrappedValue)
-        .sensoryFeedback(.selection, trigger: isOn.wrappedValue)
+    }
+
+    /// Dlaždice pravidla: zapnutá svítí žlutě, klepnutí ji přepne.
+    private func ruleTile(_ title: String, icon: String, isOn: Binding<Bool>) -> some View {
+        let on = isOn.wrappedValue
+        return Button {
+            isOn.wrappedValue.toggle()
+        } label: {
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(on ? .black : Theme.brand)
+                    .frame(width: 36, height: 36)
+                    .background {
+                        Circle().fill(on ? AnyShapeStyle(Self.pollFill) : AnyShapeStyle(Theme.brand.opacity(0.12)))
+                    }
+                    .symbolEffect(.bounce, value: on)
+                Text(title)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(on ? 1 : 0.7))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(on ? "Zapnuto" : "Vypnuto")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(on ? Theme.brand : .white.opacity(0.35))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(on ? Theme.brand.opacity(0.10) : .white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(on ? Theme.brand.opacity(0.7) : .white.opacity(0.08), lineWidth: on ? 1.5 : 1)
+            }
+        }
+        .buttonStyle(SocialTileStyle())
+        .animation(.snappy, value: on)
+        .sensoryFeedback(.selection, trigger: on)
+        .accessibilityLabel(title)
+        .accessibilityValue(on ? "zapnuto" : "vypnuto")
+        .accessibilityAddTraits(.isToggle)
+    }
+
+    /// Pravidla jednou větou, ať je hned jasné, jak bude anketa fungovat.
+    private var rulesSummary: String {
+        [
+            poll.multiple ? "Jde vybrat víc odpovědí" : "Jen jedna odpověď",
+            poll.anonymous ? "nikdo neuvidí, kdo jak hlasoval" : "u hlasů bude vidět, kdo hlasoval",
+            poll.changeable ? "hlas jde do konce změnit" : "hlas už nejde změnit"
+        ].joined(separator: " · ") + "."
+    }
+
+    /// Co ještě chybí, aby šla anketa přidat.
+    private var pollHint: String? {
+        if poll.filled.count < 2 { return nil }
+        let list = poll.filled.map { $0.lowercased() }
+        if Set(list).count != list.count { return "Dvě odpovědi jsou stejné." }
+        if trimmed.isEmpty { return "Nahoru napiš otázku." }
+        return nil
     }
 
     // MARK: Náhled přílohy
