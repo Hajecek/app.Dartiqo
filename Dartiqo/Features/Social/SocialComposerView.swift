@@ -64,7 +64,9 @@ struct SocialComposerView: View {
 
     private static let limit = 2000
 
-    init(kind: SocialPostKind, draft saved: SocialSavedDraft? = nil, editing: SocialPost? = nil, onPosted: @escaping (SocialPost) -> Void) {
+    /// `match`: sdílení dohraného zápasu (konec zápasu). Composer začne jako Zápas s vybranou
+    /// kartou a výběr neotevírá; publikum a komentáře přijdou z výchozích jako u nového příspěvku.
+    init(kind: SocialPostKind, draft saved: SocialSavedDraft? = nil, editing: SocialPost? = nil, match: SocialMatchCard? = nil, onPosted: @escaping (SocialPost) -> Void) {
         // Starší druhy fotka a Moment jsou teď Příspěvek s médiem; neznámý druh je Příspěvek.
         let formKind: SocialPostKind
         let start: SocialComposerAction?
@@ -108,8 +110,14 @@ struct SocialComposerView: View {
             return
         }
         guard let saved else {
-            startAction = start
-            _draft = State(initialValue: SocialDraft(kind: formKind, body: ""))
+            var draft = SocialDraft(kind: formKind, body: "")
+            if formKind == .match, let match {
+                draft.match = match
+                startAction = nil
+            } else {
+                startAction = start
+            }
+            _draft = State(initialValue: draft)
             return
         }
         // Pokračování v konceptu: nic se samo neotvírá, publikum z konceptu nepřepíše výchozí.

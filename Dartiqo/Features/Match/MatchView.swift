@@ -4830,16 +4830,10 @@ struct MatchView: View {
     @ViewBuilder
     private func resultActions(_ game: Match) -> some View {
         if link.isOnline {
-            Button(action: onOnlineExit) {
-                Label(link.isCareer ? "Zpět do kariéry" : "Zpět do lobby", systemImage: link.isCareer ? "trophy.fill" : "person.2.fill")
-                    .font(.headline)
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(Color.black)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .contentShape(Capsule())
+            HStack(spacing: 12) {
+                MatchShareButton(game: game)
+                onlineExitButton
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.tint(MatchColors.finish).interactive(), in: Capsule())
             .padding(.horizontal, 16)
             .padding(.top, 10)
             .padding(.bottom, 6)
@@ -4848,6 +4842,19 @@ struct MatchView: View {
         } else {
             localResultActions(game)
         }
+    }
+
+    private var onlineExitButton: some View {
+        Button(action: onOnlineExit) {
+            Label(link.isCareer ? "Zpět do kariéry" : "Zpět do lobby", systemImage: link.isCareer ? "trophy.fill" : "person.2.fill")
+                .font(.headline)
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(Color.black)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(MatchColors.finish).interactive(), in: Capsule())
     }
 
     private func localResultActions(_ game: Match) -> some View {
@@ -4867,6 +4874,8 @@ struct MatchView: View {
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: Capsule())
 
+            MatchShareButton(game: game)
+
             Button { leaveToHome() } label: {
                 Label("Domů", systemImage: "house.fill")
                     .font(.headline)
@@ -4884,6 +4893,42 @@ struct MatchView: View {
         .padding(.bottom, 6)
         .frame(maxWidth: 780)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// „Sdílet“ na konci zápasu: composer Socialu v sheetu s tímhle zápasem. Jen přihlášenému
+/// a jen u zápasu s vítězem. Účet sleduje jen tohle tlačítko, ne celá obrazovka zápasu.
+private struct MatchShareButton: View {
+    let game: Match
+    @EnvironmentObject private var store: AppStore
+    @ObservedObject private var account = DartiqoAccount.shared
+    @State private var composing = false
+    @State private var posted = 0
+
+    var body: some View {
+        if account.user != nil, game.finished, game.winner != nil {
+            Button { composing = true } label: {
+                Label("Sdílet", systemImage: "square.and.arrow.up")
+                    .font(.headline)
+                    .labelStyle(.titleAndIcon)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .accessibilityHint("Sdílí výsledek do Socialu")
+            .sensoryFeedback(.success, trigger: posted) { _, _ in store.data.haptics }
+            .sheet(isPresented: $composing) {
+                NavigationStack {
+                    // Composer se po zveřejnění zavře sám; feed si příspěvek načte při dalším otevření.
+                    SocialComposerView(kind: .match, match: SocialMatchCard(match: game)) { _ in
+                        posted += 1
+                    }
+                }
+                .environmentObject(store)
+            }
+        }
     }
 }
 
