@@ -1,0 +1,272 @@
+import AVFoundation
+import Combine
+import SwiftUI
+
+// MARK: - Geometrie
+
+/// Rozložení plátna 1080 × 1920 v zadaném prostoru. Autor (builder) i divák (přehrávač)
+/// používají tuhle geometrii, takže vrstvy sedí stejně na každé obrazovce.
+struct StoryCanvasGeometry: Equatable {
+    static let size = CGSize(width: 1080, height: 1920)
+
+    /// Největší 9:16 obdélník, který se vejde do `container` (letterbox), vystředěný.
+    var frame: CGRect
+    /// Poměr zobrazené šířky plátna k 1080.
+    var k: CGFloat
+
+    init(container: CGSize) {
+        let ratio = Self.size.width / Self.size.height
+        var width = container.width
+        var height = width / ratio
+        if height > container.height {
+            height = container.height
+            width = height * ratio
+        }
+        frame = CGRect(
+            x: (container.width - width) / 2,
+            y: (container.height - height) / 2,
+            width: width,
+            height: height
+        )
+        k = width / Self.size.width
+    }
+
+    /// Střed vrstvy v lokálních souřadnicích plátna (počátek v levém horním rohu plátna).
+    func point(x: Double, y: Double) -> CGPoint {
+        CGPoint(x: frame.width * x, y: frame.height * y)
+    }
+}
+
+/// Rozměry v bodech plátna 1080 × 1920, sdílí je builder.
+enum StoryCanvasMetrics {
+    static let stickerFont: CGFloat = 52
+    static let stickerHeight: CGFloat = 96
+    static let emojiSize: CGFloat = 170
+    /// Vodorovné i svislé odsazení podkladu textu.
+    static let textPadding: CGFloat = 24
+}
+
+extension Color {
+    /// `#RRGGBB` na barvu, cokoli jiného je nil.
+    init?(storyHex: String) {
+        guard let (r, g, b) = Self.storyRGB(storyHex) else { return nil }
+        self.init(red: r, green: g, blue: b)
+    }
+
+    /// Složky 0–1 z `#RRGGBB`.
+    static func storyRGB(_ hex: String) -> (Double, Double, Double)? {
+        guard hex.count == 7, hex.hasPrefix("#"), let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        return (
+            Double((value >> 16) & 0xFF) / 255,
+            Double((value >> 8) & 0xFF) / 255,
+            Double(value & 0xFF) / 255
+        )
+    }
+}
+
+// MARK: - Plátno
+
+enum StoryBackgroundSource: Equatable {
+    case remote(SocialStoryBackground)
+}
+
+/// Sdílené vykreslení Story: pozadí a vrstvy na plátně 9:16 s černým letterboxem.
+struct StoryCanvas: View {
+    var background: StoryBackgroundSource
+    var layers: [SocialStoryLayer]
+    /// Video hraje (true) nebo stojí (false).
+    var playing: Bool = true
+    /// True = pozadí je načtené, false = chyba.
+    var onMediaReady: (Bool) -> Void = { _ in }
+    var onTapLayer: ((SocialStoryLayer) -> Void)? = nil
+
+    var body: some View {
+        GeometryReader { proxy in
+            let geometry = StoryCanvasGeometry(container: proxy.size)
+            ZStack {
+                switch background {
+                case .remote(let remote):
+                    StoryBackgroundView(background: remote, playing: playing, onMediaReady: onMediaReady)
+                }
+                ForEach(layers.sorted { $0.z < $1.z }) { layer in
+                    if case .unsupported = layer.content {
+                        EmptyView()
+                    } else {
+                        StoryLayerView(layer: layer, k: geometry.k, onTap: tapHandler(for: layer))
+                            .rotationEffect(.radians(layer.rotation))
+                            .scaleEffect(layer.scale)
+                            .position(geometry.point(x: layer.x, y: layer.y))
+                    }
+                }
+            }
+            .frame(width: geometry.frame.width, height: geometry.frame.height)
+            .clipped()
+            .position(x: geometry.frame.midX, y: geometry.frame.midY)
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .background(Color.black)
+    }
+
+    /// Klepnutí mají jen nálepky mention, hashtag a playWithMe, a to když je hlídač nastaven.
+    private func tapHandler(for layer: SocialStoryLayer) -> (() -> Void)? {
+        guard let onTapLayer else { return nil }
+        switch layer.content {
+        case .mention, .hashtag, .playWithMe: return { onTapLayer(layer) }
+        default: return nil
+        }
+    }
+}
+
+// MARK: - Pozadí
+
+private struct StoryBackgroundView: View {
+    var background: SocialStoryBackground
+    var playing: Bool
+    var onMediaReady: (Bool) -> Void
+
+    var body: some View {
+        switch background.kind {
+        case .gradient:
+            let colors = Theme.storyGradients[background.gradient ?? ""] ?? Theme.storyGradients["night"] ?? [.black]
+            LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+                .onAppear { onMediaReady(true) }
+        case .photo:
+            StoryRemoteImage(path: background.mediaUrl, onResult: onMediaReady)
+        case .video:
+            StoryVideoBackground(background: background, playing: playing, onMediaReady: onMediaReady)
+        }
+    }
+}
+
+/// Obrázek ze serveru vyplní plátno a ořízne se.
+private struct StoryRemoteImage: View {
+    var path: String?
+    var onResult: ((Bool) -> Void)?
+    @State private var data: Data?
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                if let data, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
+            }
+            .clipped()
+            .task(id: path) {
+                guard let path else {
+                    onResult?(false)
+                    return
+                }
+                if let cached = SocialMediaCache.shared.cachedImage(path: path) {
+                    data = cached
+                    onResult?(true)
+                    return
+                }
+                let loaded = await SocialMediaCache.shared.image(path: path)
+                data = loaded
+                onResult?(loaded != nil)
+            }
+    }
+}
+
+/// Video: nejdřív poster, po `.readyToPlay` hraje přehrávač přes něj.
+private struct StoryVideoBackground: View {
+    var background: SocialStoryBackground
+    var playing: Bool
+    var onMediaReady: (Bool) -> Void
+    @State private var player: AVPlayer?
+    @State private var ready = false
+
+    var body: some View {
+        ZStack {
+            if let poster = background.posterUrl, background.hasPoster {
+                StoryRemoteImage(path: poster)
+            }
+            if let player {
+                StoryPlayerLayer(player: player)
+                    .opacity(ready ? 1 : 0)
+            }
+        }
+        .task(id: background.mediaUrl) { await load() }
+        .onChange(of: playing) { _, _ in sync() }
+        .onDisappear {
+            player?.pause()
+            player = nil
+        }
+    }
+
+    private func load() async {
+        ready = false
+        guard let path = background.mediaUrl, let api = SocialAPI(), let url = api.mediaURL(path) else {
+            onMediaReady(false)
+            return
+        }
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": api.mediaHeaders])
+        let item = AVPlayerItem(asset: asset)
+        let avPlayer = AVPlayer(playerItem: item)
+        SocialVideoAudio.prepare(withSound: true)
+        player = avPlayer
+        sync()
+        for await status in item.publisher(for: \.status).values {
+            switch status {
+            case .readyToPlay:
+                ready = true
+                onMediaReady(true)
+                return
+            case .failed:
+                onMediaReady(false)
+                return
+            default:
+                continue
+            }
+        }
+    }
+
+    private func sync() {
+        if playing { player?.play() } else { player?.pause() }
+    }
+}
+
+/// Vrstva přehrávače bez ovládacích prvků, video vyplní plátno.
+private struct StoryPlayerLayer: UIViewRepresentable {
+    var player: AVPlayer
+
+    final class View: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> View {
+        let view = View()
+        view.playerLayer.videoGravity = .resizeAspectFill
+        view.playerLayer.player = player
+        return view
+    }
+
+    func updateUIView(_ view: View, context: Context) {
+        if view.playerLayer.player !== player { view.playerLayer.player = player }
+    }
+}
+
+// MARK: - Náhled
+
+#Preview {
+    func layer(_ id: String, _ y: Double, _ content: SocialStoryLayer.Content, z: Int = 0) -> SocialStoryLayer {
+        SocialStoryLayer(id: id, x: 0.5, y: y, scale: 1, rotation: 0, z: z, variant: .light, content: content)
+    }
+    return StoryCanvas(
+        background: .remote(SocialStoryBackground(kind: .gradient, gradient: "ember", hasPoster: false)),
+        layers: [
+            layer("t", 0.12, .text(SocialStoryText(text: "Dnes padla 180", font: .bold, color: "#FFFFFF", background: .translucent, align: .center, size: 80, width: 800))),
+            layer("m", 0.24, .mention(username: "hajecek", publicId: "abc")),
+            layer("h", 0.34, .hashtag("darts")),
+            layer("l", 0.44, .location(SocialLocation(name: "Praha"))),
+            layer("c", 0.54, .time(.now)),
+            layer("e", 0.66, .emoji("🎯")),
+            layer("p", 0.8, .playWithMe),
+        ]
+    )
+    .ignoresSafeArea()
+}

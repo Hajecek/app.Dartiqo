@@ -80,6 +80,18 @@ enum Theme {
     /// Tmavý spodek prémiových karet ve feedu, do kterého se přelévá barva zdroje.
     static let cardInk = Color(red: 0.06, green: 0.06, blue: 0.07)
 
+    /// Přechody pozadí Stories podle klíče ze serveru. Tmavé, aby pod nimi byl čitelný bílý text.
+    static let storyGradients: [String: [Color]] = [
+        "dusk": [Color(red: 0.16, green: 0.12, blue: 0.36), Color(red: 0.48, green: 0.20, blue: 0.46), Color(red: 0.80, green: 0.36, blue: 0.40)],
+        "ember": [Color(red: 0.32, green: 0.07, blue: 0.10), Color(red: 0.70, green: 0.20, blue: 0.12), Color(red: 0.88, green: 0.42, blue: 0.10)],
+        "ocean": [Color(red: 0.03, green: 0.14, blue: 0.30), Color(red: 0.05, green: 0.38, blue: 0.55), Color(red: 0.10, green: 0.56, blue: 0.62)],
+        "forest": [Color(red: 0.04, green: 0.18, blue: 0.14), Color(red: 0.10, green: 0.38, blue: 0.24), Color(red: 0.30, green: 0.52, blue: 0.22)],
+        "violet": [Color(red: 0.18, green: 0.08, blue: 0.40), Color(red: 0.44, green: 0.18, blue: 0.68), Color(red: 0.66, green: 0.30, blue: 0.72)],
+        "steel": [Color(red: 0.10, green: 0.12, blue: 0.16), Color(red: 0.24, green: 0.28, blue: 0.34), Color(red: 0.38, green: 0.43, blue: 0.50)],
+        "sunrise": [Color(red: 0.50, green: 0.14, blue: 0.30), Color(red: 0.82, green: 0.34, blue: 0.26), Color(red: 0.90, green: 0.56, blue: 0.20)],
+        "night": [Color(red: 0.02, green: 0.03, blue: 0.10), Color(red: 0.07, green: 0.09, blue: 0.22)],
+    ]
+
     static let heroWash = LinearGradient(
         colors: [Color(white: 0.14), .black],
         startPoint: .topLeading,
