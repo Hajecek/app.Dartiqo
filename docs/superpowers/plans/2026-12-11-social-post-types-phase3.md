@@ -430,6 +430,26 @@
 - [ ] **Krok 3:** V simulátoru ověř formulář, výběr fotky, náhled a koncept s fotkou. Nic nezveřejňuj.
 - [ ] **Krok 4:** Commit `Social: create a this or that`.
 
+### Task 8b: App: Přidat otevře rovnou composer s výběrem typu dole
+
+Požadavek uživatele (11. 12.): „při kliknutí na přidat se rovnou ukáže přidání a já si jen dole vyberu, co chci přidat“. Nahrazuje panel „Co přidáš?“ (mřížku typů).
+
+**Soubory:**
+- Upravit: `Features/Social/Composer/SocialDraftsSheet.swift` (`SocialComposeEntry`), `SocialComposerView.swift`.
+- Odebrat: `PostTypes/SocialTypePickerSheet.swift` (pokud ho nic jiného nepoužívá).
+
+**Rozhraní a chování:**
+- Klepnutí na Přidat otevře composer hned jako „Příspěvek“ (`.post`).
+- Dole nad dockem je vodorovný pruh typů z `SocialPostTypes.creatable` (ikona + název, barva typu; vybraný zvýrazněný, posun do strany když se nevejde). Klepnutí přepne typ: titulek, placeholder, formulář a dock se vymění animovaně (respektuje Omezit pohyb), haptika `.selection`.
+- Text (otázka/popis) se při přepnutí zachová. Data formuláře ostatních typů se zachovají v rámci otevřeného composeru, odešle se jen aktivní typ.
+- Pruh typů se ukazuje jen u nového příspěvku. Při úpravě příspěvku, otevření konceptu a sdílení zápasu/úspěchu z jiné obrazovky je typ pevný a pruh skrytý.
+- Koncepty: v horní liště composeru tlačítko „Koncepty (N)“ (jen když N > 0) otevře `SocialDraftsSheet`; výběr konceptu ho otevře v composeru.
+
+- [ ] **Krok 1:** Implementuj.
+- [ ] **Krok 2:** Build a testy appky: PASS.
+- [ ] **Krok 3:** V simulátoru ověř: Přidat → composer, přepínání všech typů, zachování textu, Koncepty. Nic nezveřejňuj.
+- [ ] **Krok 4:** Commit `Social: compose opens directly with a type bar`.
+
 ### Task 9: Závěrečné ověření a merge
 
 - [ ] **Krok 1:** Spusť backend `tests/social/run.php`. Očekávání: 0 chyb.
