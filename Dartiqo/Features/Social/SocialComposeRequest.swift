@@ -3,6 +3,6 @@ import SwiftUI
 /// Žádost o nový příspěvek z panelu typů (Přidat ve spodním menu). Feed ji převezme a otevře composer.
 struct SocialComposeRequest: Equatable {
     let id = UUID()
-    /// Druh vybraný na panelu (nil = jen text).
+    /// Druh vybraný na panelu (nil = Příspěvek).
     var start: SocialPostKind?
 }

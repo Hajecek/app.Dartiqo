@@ -62,17 +62,3 @@ enum SocialPostTypes {
         }
     }
 }
-
-extension SocialComposerView.Start {
-    /// Čím composer začne pro druh vybraný na panelu (nil = prázdný composer).
-    /// Příspěvek zatím otevře dnešní composer bez přílohy, vlastní formulář přijde v Tasku 9.
-    init?(kind: SocialPostKind) {
-        switch kind {
-        case .photo: self = .photo
-        case .moment: self = .moment
-        case .match: self = .match
-        case .poll: self = .poll
-        case .text, .post, .unknown: return nil
-        }
-    }
-}

@@ -477,7 +477,7 @@ struct SocialDraft {
 }
 
 /// Médium v rozepsaném příspěvku.
-nonisolated enum SocialDraftMedia: Sendable {
+nonisolated enum SocialDraftMedia: Sendable, Equatable {
     /// JPEG.
     case photo(Data)
     /// Video v souboru, `poster` je JPEG náhled (z něj se berou i rozměry videa).

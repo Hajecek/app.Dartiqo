@@ -210,7 +210,7 @@ struct SocialHomeView: View {
 
     struct Composing: Hashable {
         let id = UUID()
-        var start: SocialComposerView.Start?
+        var kind: SocialPostKind
     }
 
     /// Převezme žádost z + ve spodním menu a otevře composer (jen ve feedu a přihlášený).
@@ -218,7 +218,7 @@ struct SocialHomeView: View {
         guard tab == .feed, let request else { return }
         self.request = nil
         guard account.user != nil, composing == nil else { return }
-        composing = Composing(start: request.start.flatMap { SocialComposerView.Start(kind: $0) })
+        composing = Composing(kind: request.start ?? .post)
     }
 
     /// Po zavření panelu typů otevře composer s vybraným druhem.
@@ -226,7 +226,7 @@ struct SocialHomeView: View {
         guard let kind = pickedType else { return }
         pickedType = nil
         guard composing == nil else { return }
-        composing = Composing(start: SocialComposerView.Start(kind: kind))
+        composing = Composing(kind: kind)
     }
 
     /// Záložky, které ukazují příspěvky. Ostatní mají zatím jen úvodní text.
@@ -321,7 +321,7 @@ struct SocialHomeView: View {
             .sharedBackgroundVisibility(.hidden)
             if !isPushed && account.user != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Nový příspěvek", systemImage: "plus") { composing = Composing(start: nil) }
+                    Button("Nový příspěvek", systemImage: "plus") { composing = Composing(kind: .post) }
                         .tint(.white)
                 }
             }
@@ -401,7 +401,7 @@ struct SocialHomeView: View {
         .onChange(of: request) { _, _ in takeRequest() }
         .onAppear { takeRequest() }
         .navigationDestination(item: $composing) { item in
-            SocialComposerView(start: item.start) { post in
+            SocialComposerView(kind: item.kind) { post in
                 withAnimation(.snappy) { feed.insert(post) }
             }
         }
@@ -562,7 +562,7 @@ struct SocialHomeView: View {
                     model: profile,
                     fallback: profileAuthor ?? (isPushed ? nil : me),
                     onEditBio: { editingBio = true },
-                    onCompose: { composing = Composing(start: nil) }
+                    onCompose: { composing = Composing(kind: .post) }
                 )
                 .padding(.bottom, 18)
                 if profile.profile?.private == true {
@@ -651,7 +651,7 @@ struct SocialHomeView: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.white.opacity(0.55))
             if section == .posts, profile.profile?.mine == true {
-                Button("Přidat první příspěvek") { composing = Composing(start: nil) }
+                Button("Přidat první příspěvek") { composing = Composing(kind: .post) }
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.brand)
                     .padding(.top, 2)
