@@ -730,7 +730,7 @@ struct SocialHomeView: View {
         Task { await feed.switchSource(source, force: true) }
     }
 
-    /// Velký nadpis Feed. Klepnutím se otevře výběr, pod ním žlutě, co se ukazuje.
+    /// Velký nadpis Feed bez šipky. Klepnutím se otevře výběr, pod ním žlutě, co se ukazuje.
     /// Vpravo malý přepínač Všichni / Přátelé se žlutým kolečkem, které přejede.
     private var feedHeader: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -741,18 +741,9 @@ struct SocialHomeView: View {
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("Feed")
-                            .font(.system(size: 34, weight: .black).width(.expanded))
-                            .foregroundStyle(.white)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 14, weight: .black))
-                            .foregroundStyle(.black)
-                            .frame(width: 24, height: 24)
-                            .background(Theme.brand, in: Circle())
-                            .rotationEffect(.degrees(friendsOnly ? 180 : 0))
-                            .offset(y: -4)
-                    }
+                    Text("Feed")
+                        .font(.system(size: 34, weight: .black).width(.expanded))
+                        .foregroundStyle(.white)
                     Text(friendsOnly ? "Jen přátelé" : "Všichni hráči")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.brand)
