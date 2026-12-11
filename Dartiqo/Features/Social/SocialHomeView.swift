@@ -204,6 +204,8 @@ struct SocialHomeView: View {
         var kind: SocialPostKind
         /// Uložený koncept, ve kterém se pokračuje.
         var draft: SocialSavedDraft?
+        /// Upravovaný vlastní příspěvek (nil = nový).
+        var editing: SocialPost?
 
         static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
         func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -389,8 +391,18 @@ struct SocialHomeView: View {
         .onChange(of: request) { _, _ in takeRequest() }
         .onAppear { takeRequest() }
         .navigationDestination(item: $composing) { item in
-            SocialComposerView(kind: item.kind, draft: item.draft) { post in
+            SocialComposerView(kind: item.kind, draft: item.draft, editing: item.editing) { post in
+                // Upravený příspěvek nahradí `.socialPostEdited` všude, nový jde nahoru.
+                guard item.editing == nil else { return }
                 withAnimation(.snappy) { feed.insert(post) }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .socialPostEdited)) { note in
+            guard let post = note.object as? SocialPost else { return }
+            feed.replace(post)
+            profile.replace(post)
+            for (key, posts) in sectionPosts {
+                sectionPosts[key] = posts.map { $0.id == post.id ? post : $0 }
             }
         }
         .navigationDestination(item: $openedPost) { id in postDetail(id) }
@@ -529,6 +541,7 @@ struct SocialHomeView: View {
             onDelete: { Task { await feed.delete(post) } },
             onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } },
             onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
+            onEdit: { composing = Composing(kind: post.kind, editing: post) },
             onAuthor: { openProfile(post.author) },
             onOpen: inDetail ? nil : { open(post, keyboard: false) }
         )

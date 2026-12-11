@@ -4,15 +4,22 @@ import SwiftUI
 /// a Přidat, pod ní tvůj avatar, publikum a text jako ve vlákně, pod textem formulář
 /// druhu (Příspěvek, Anketa, Zápas). Dole nad klávesnicí plovoucí dok s počtem znaků.
 struct SocialComposerView: View {
-    // Task 13: `editing: SocialPost? = nil` (úprava vlastního příspěvku). Úprava koncepty
-    // nenabízí: nastaví `offersDrafts = false` a zavření se zeptá jen na zahození.
+    /// Po zveřejnění nový příspěvek, při úpravě příspěvek tak, jak ho vrátil server.
     var onPosted: (SocialPost) -> Void
+
+    /// Úprava vlastního příspěvku (nil = nový). Média a formulář druhu jsou jen pro čtení,
+    /// pole mimo `editable` zamčená.
+    private let editingPost: SocialPost?
+    /// Co server dovolí změnit (u nového příspěvku všechno).
+    private var editable: Set<SocialPostEdit.Field> {
+        editingPost.map(SocialPostEdit.editable) ?? Set(SocialPostEdit.Field.allCases)
+    }
 
     /// Uložený koncept, ve kterém se pokračuje: jeho id se použije při novém uložení
     /// a po zveřejnění se koncept smaže. Média se načtou při příchodu (videa jako dočasné kopie).
     private let saved: SocialSavedDraft?
-    /// Při zavření rozepsaného příspěvku nabídnout „Uložit koncept“.
-    private let offersDrafts = true
+    /// Při zavření rozepsaného příspěvku nabídnout „Uložit koncept“. Úprava koncepty nenabízí.
+    private var offersDrafts: Bool { editingPost == nil }
 
     /// Druh, jehož formulář composer ukazuje (.post, .poll nebo .match).
     private let kind: SocialPostKind
@@ -57,7 +64,7 @@ struct SocialComposerView: View {
 
     private static let limit = 2000
 
-    init(kind: SocialPostKind, draft saved: SocialSavedDraft? = nil, onPosted: @escaping (SocialPost) -> Void) {
+    init(kind: SocialPostKind, draft saved: SocialSavedDraft? = nil, editing: SocialPost? = nil, onPosted: @escaping (SocialPost) -> Void) {
         // Starší druhy fotka a Moment jsou teď Příspěvek s médiem; neznámý druh je Příspěvek.
         let formKind: SocialPostKind
         let start: SocialComposerAction?
@@ -80,7 +87,23 @@ struct SocialComposerView: View {
         }
         self.kind = formKind
         self.onPosted = onPosted
-        self.saved = saved
+        self.saved = editing == nil ? saved : nil
+        self.editingPost = editing
+        if let editing {
+            // Úprava: předvyplní text, místo, publikum a komentáře. Druh se nemění, nic se samo neotvírá.
+            var draft = SocialDraft(kind: formKind, body: editing.body)
+            draft.audience = editing.audience ?? .everyone
+            draft.comments = editing.commentPolicy ?? .everyone
+            draft.location = editing.location
+            var text = AttributedString(editing.body)
+            SocialComposeText.highlight(&text)
+            startAction = nil
+            _draft = State(initialValue: draft)
+            _text = State(initialValue: text)
+            _selection = State(initialValue: AttributedTextSelection(insertionPoint: text.endIndex))
+            _audienceTouched = State(initialValue: true)
+            return
+        }
         guard let saved else {
             startAction = start
             _draft = State(initialValue: SocialDraft(kind: formKind, body: ""))
@@ -113,17 +136,29 @@ struct SocialComposerView: View {
     private var trimmed: String { draft.trimmedBody }
 
     private var hasContent: Bool {
-        switch kind {
+        if let editingPost { return editingPost.kind == .poll || SocialPostEdit.allowsEmptyBody(editingPost) }
+        return switch kind {
         case .poll: SocialPollForm.hasContent(draft)
         case .match: SocialMatchForm.hasContent(draft)
         default: SocialPostForm.hasContent(draft)
         }
     }
 
-    private var dirty: Bool { !trimmed.isEmpty || hasContent || draft.location != nil }
+    /// Změny proti upravovanému příspěvku (jen povolená pole), nil u nového.
+    private var changes: SocialPostEdit? {
+        editingPost.map {
+            SocialPostEdit.changes(from: $0, body: draft.body, location: draft.location, audience: draft.audience, comments: draft.comments)
+        }
+    }
+
+    private var dirty: Bool {
+        if let changes { return !changes.isEmpty }
+        return !trimmed.isEmpty || hasContent || draft.location != nil
+    }
 
     private var formIsValid: Bool {
-        switch kind {
+        if let editingPost { return !trimmed.isEmpty || SocialPostEdit.allowsEmptyBody(editingPost) }
+        return switch kind {
         case .poll: SocialPollForm.isValid(draft)
         case .match: SocialMatchForm.isValid(draft)
         default: SocialPostForm.isValid(draft)
@@ -131,7 +166,18 @@ struct SocialComposerView: View {
     }
 
     private var canSend: Bool {
-        !sending && trimmed.count <= Self.limit && formIsValid
+        !sending && trimmed.count <= Self.limit && formIsValid && !(changes?.isEmpty ?? false)
+    }
+
+    private func locked(_ field: SocialPostEdit.Field) -> Bool { !editable.contains(field) }
+
+    /// Společná tlačítka doku, která při úpravě nejdou použít.
+    private var lockedActions: Set<SocialComposerAction> {
+        var actions: Set<SocialComposerAction> = []
+        if locked(.body) { actions.formUnion([.mention, .hashtag]) }
+        if locked(.location) { actions.insert(.location) }
+        if locked(.comments) { actions.insert(.comments) }
+        return actions
     }
 
     private var placeholder: String {
@@ -143,7 +189,9 @@ struct SocialComposerView: View {
     }
 
     private var dockItems: [SocialComposerDockItem] {
-        switch kind {
+        // Při úpravě se média ani formulář druhu nemění.
+        if editingPost != nil { return [] }
+        return switch kind {
         case .poll: SocialPollForm.dockItems
         case .match: SocialMatchForm.dockItems
         default: SocialPostForm.dockItems
@@ -167,7 +215,8 @@ struct SocialComposerView: View {
     }
 
     private var title: String {
-        switch kind {
+        if editingPost != nil { return "Upravit příspěvek" }
+        return switch kind {
         case .poll: "Nová anketa"
         case .match: "Sdílet zápas"
         default: "Nový příspěvek"
@@ -184,13 +233,20 @@ struct SocialComposerView: View {
                 avatarColumn
                 VStack(alignment: .leading, spacing: 14) {
                     nameRow
+                    if audienceLocked { lockedCaption }
                     // Volné místo mezi jménem a textem, ať pole nelepí na hlavičku.
-                    editor
-                        .padding(.top, 18)
+                    VStack(alignment: .leading, spacing: 6) {
+                        editor
+                        if locked(.body) { lockedCaption }
+                    }
+                    .padding(.top, 18)
                     form
                     if let location = draft.location {
                         locationChip(location)
                             .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
+                    }
+                    if editingPost != nil, locked(.location), draft.location != nil {
+                        lockedCaption
                     }
                     if let failure {
                         failureRow(failure)
@@ -210,15 +266,16 @@ struct SocialComposerView: View {
                         .transition(.opacity)
                 }
                 SocialMentionSuggestions(query: mentionQuery, onPick: insertMention)
-                SocialComposerDock(items: dockItems, draft: draft, count: trimmed.count, limit: Self.limit, onAction: perform)
+                SocialComposerDock(items: dockItems, draft: draft, count: trimmed.count, limit: Self.limit, locked: lockedActions, onAction: perform)
             }
         }
         .background { backdrop }
         .sheet(isPresented: $choosingAudience) {
-            SocialAudienceSheet(audience: draft.audience, comments: draft.comments, offersDefault: true) { newAudience, newComments, remember in
+            SocialAudienceSheet(audience: draft.audience, comments: draft.comments, offersDefault: editingPost == nil) { newAudience, newComments, remember in
                 audienceTouched = true
-                draft.audience = newAudience
-                draft.comments = newComments
+                // Při úpravě se změní jen to, co server dovolí.
+                if !locked(.audience) { draft.audience = newAudience }
+                if !locked(.comments) { draft.comments = newComments }
                 if remember { Task { await rememberAudience() } }
             }
         }
@@ -257,7 +314,7 @@ struct SocialComposerView: View {
                     if sending {
                         ProgressView().tint(.black)
                     } else {
-                        Text("Přidat").fontWeight(.bold)
+                        Text(editingPost == nil ? "Přidat" : "Uložit").fontWeight(.bold)
                     }
                 }
                 .buttonStyle(.glassProminent)
@@ -326,7 +383,10 @@ struct SocialComposerView: View {
         if let saved {
             draft.media = SocialDraftStore.shared.composerItems(for: saved)
         }
-        guard let startAction else { editing = true; return }
+        guard let startAction else {
+            if !locked(.body) { editing = true }
+            return
+        }
         // Až dojede přechod na stránku, otevře se rovnou to, s čím composer začíná.
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(450))
@@ -362,9 +422,21 @@ struct SocialComposerView: View {
                 editing = false
                 choosingAudience = true
             }
+            .disabled(audienceLocked)
+            .opacity(audienceLocked ? 0.5 : 1)
             Spacer(minLength: 0)
         }
         .frame(minHeight: 22)
+    }
+
+    /// Publikum i komentáře jsou při úpravě zamčené.
+    private var audienceLocked: Bool { locked(.audience) && locked(.comments) }
+
+    /// Popisek u pole, které po zveřejnění nejde změnit.
+    private var lockedCaption: some View {
+        Label("Po zveřejnění už nejde změnit", systemImage: "lock.fill")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white.opacity(0.45))
     }
 
     private var editor: some View {
@@ -378,6 +450,8 @@ struct SocialComposerView: View {
             minHeight: hasContent ? 34 : 130,
             focus: $editing
         )
+        .disabled(locked(.body))
+        .opacity(locked(.body) ? 0.6 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel(kind == .poll ? "Otázka ankety" : "Text příspěvku")
     }
@@ -386,6 +460,7 @@ struct SocialComposerView: View {
 
     /// Společné akce vyřídí kostra, ostatní pošle formuláři.
     private func perform(_ new: SocialComposerAction) {
+        guard !lockedActions.contains(new) else { return }
         switch new {
         case .mention: insertTrigger("@")
         case .hashtag: insertTrigger("#")
@@ -443,20 +518,23 @@ struct SocialComposerView: View {
             Text(location.name)
                 .lineLimit(1)
                 .foregroundStyle(.white)
-            Button {
-                draft.location = nil
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .heavy))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 22, height: 22)
-                    .background(.white.opacity(0.12), in: Circle())
+            if !locked(.location) {
+                Button {
+                    draft.location = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(width: 22, height: 22)
+                        .background(.white.opacity(0.12), in: Circle())
+                }
+                .accessibilityLabel("Odebrat místo")
             }
-            .accessibilityLabel("Odebrat místo")
         }
         .font(.system(size: 14, weight: .semibold))
         .padding(.leading, 10)
-        .padding(.trailing, 5)
+        .padding(.trailing, locked(.location) ? 10 : 5)
+        .frame(minHeight: 32)
         .padding(.vertical, 5)
         .background(.white.opacity(0.08), in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
@@ -551,6 +629,14 @@ struct SocialComposerView: View {
     }
 
     private var previewPost: SocialPost {
+        // Úprava: původní příspěvek se změnami, média se načtou ze serveru.
+        if var post = editingPost {
+            post.body = trimmed
+            post.location = draft.location
+            post.audience = draft.audience
+            post.commentPolicy = draft.comments
+            return post
+        }
         let author: SocialAuthor = account.user.map {
             SocialAuthor(publicId: $0.publicId ?? "", username: $0.username, first: $0.first, last: $0.last, photo: $0.photo)
         } ?? SocialAuthor(publicId: "", username: "", first: "", last: "", photo: nil)
@@ -583,6 +669,23 @@ struct SocialComposerView: View {
 
     @ViewBuilder
     private var form: some View {
+        if let editingPost {
+            readOnlyContent(editingPost)
+        } else {
+            typeForm
+        }
+    }
+
+    /// Při úpravě obsah příspěvku tak, jak je na serveru (média z URL), jen pro čtení.
+    /// Karusel jde listovat, anketu ani zápas klepnutím nezměníš.
+    private func readOnlyContent(_ post: SocialPost) -> some View {
+        SocialPostTypes.content(for: post)
+            .allowsHitTesting(post.kind == .post)
+            .accessibilityHint("Po zveřejnění už nejde změnit")
+    }
+
+    @ViewBuilder
+    private var typeForm: some View {
         switch kind {
         case .poll:
             SocialPollForm(draft: $draft, action: $action)
@@ -616,6 +719,10 @@ struct SocialComposerView: View {
             failure = "Přihlas se k účtu Dartiqo."
             return
         }
+        if let editingPost, let changes {
+            await save(editingPost, changes, api: api)
+            return
+        }
         editing = false
         sending = true
         failure = nil
@@ -645,6 +752,25 @@ struct SocialComposerView: View {
             posted += 1
             if let saved { SocialDraftStore.shared.delete(saved.id) }
             onPosted(post)
+            dismiss()
+        } catch {
+            failure = error.localizedDescription
+            sendFailed = true
+        }
+    }
+
+    /// Uloží úpravu (jen změněná povolená pole). Upravený příspěvek nahradí feed, profil i tagy.
+    private func save(_ post: SocialPost, _ changes: SocialPostEdit, api: SocialAPI) async {
+        editing = false
+        sending = true
+        failure = nil
+        sendFailed = false
+        defer { sending = false }
+        do {
+            let saved = try await api.edit(id: post.id, body: changes.body, location: changes.location, audience: changes.audience, comments: changes.comments)
+            posted += 1
+            NotificationCenter.default.post(name: .socialPostEdited, object: saved)
+            onPosted(saved)
             dismiss()
         } catch {
             failure = error.localizedDescription

@@ -88,6 +88,13 @@ final class SocialProfileModel {
         repliesCursor = page.nextCursor
     }
 
+    /// Upravený příspěvek i u odpovědí, které ho ukazují.
+    func replace(_ post: SocialPost) {
+        for index in replies.indices where replies[index].post.id == post.id {
+            replies[index].post = post
+        }
+    }
+
     /// Po návratu z vlákna: počet komentářů u příspěvku v odpovědích.
     func setCommentCount(_ postID: String, _ count: Int) {
         for index in replies.indices where replies[index].post.id == postID {

@@ -89,6 +89,8 @@ struct SocialTagFeedView: View {
     @State private var reactionsFor: SocialPost?
     @State private var profileFor: SocialAuthor?
     @State private var reportThanks = false
+    /// Id upravovaného vlastního příspěvku.
+    @State private var editingID: String?
 
     init(tag: String) {
         self.tag = tag
@@ -136,6 +138,15 @@ struct SocialTagFeedView: View {
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
+        .navigationDestination(item: $editingID) { id in
+            if let post = feed.posts.first(where: { $0.id == id }) {
+                SocialComposerView(kind: post.kind, editing: post) { _ in }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .socialPostEdited)) { note in
+            guard let post = note.object as? SocialPost else { return }
+            feed.replace(post)
+        }
         .sheet(item: $commentsFor) { post in
             SocialCommentsView(post: post) { count in feed.setCommentCount(post.id, count) }
                 .presentationDetents([.medium, .large])
@@ -169,6 +180,7 @@ struct SocialTagFeedView: View {
             onDelete: { Task { await feed.delete(post) } },
             onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } },
             onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
+            onEdit: { editingID = post.id },
             onAuthor: { profileFor = post.author }
         )
     }

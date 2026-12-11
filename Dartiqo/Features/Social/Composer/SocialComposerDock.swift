@@ -50,6 +50,8 @@ struct SocialComposerDock: View {
     let draft: SocialDraft
     let count: Int
     let limit: Int
+    /// Tlačítka, která nejdou použít (při úpravě pole, které po zveřejnění nejde změnit).
+    var locked: Set<SocialComposerAction> = []
     let onAction: (SocialComposerAction) -> Void
 
     var body: some View {
@@ -57,10 +59,12 @@ struct SocialComposerDock: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 2) {
                     ForEach(items) { button($0) }
-                    Capsule()
-                        .fill(.white.opacity(0.14))
-                        .frame(width: 1.5, height: 24)
-                        .padding(.horizontal, 4)
+                    if !items.isEmpty {
+                        Capsule()
+                            .fill(.white.opacity(0.14))
+                            .frame(width: 1.5, height: 24)
+                            .padding(.horizontal, 4)
+                    }
                     ForEach(SocialComposerDockItem.common) { button($0) }
                 }
             }
@@ -78,7 +82,7 @@ struct SocialComposerDock: View {
     }
 
     private func button(_ item: SocialComposerDockItem) -> some View {
-        let enabled = item.isEnabled(draft)
+        let enabled = item.isEnabled(draft) && !locked.contains(item.action)
         return Button { onAction(item.action) } label: {
             icon(item.icon, item.title, active: item.isActive(draft) && enabled)
         }

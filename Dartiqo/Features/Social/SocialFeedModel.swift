@@ -337,6 +337,11 @@ final class SocialFeedModel {
         update(postID) { $0.comments = count }
     }
 
+    /// Upravený příspěvek ze serveru místo starého (když ho feed má).
+    func replace(_ post: SocialPost) {
+        update(post.id) { $0 = post }
+    }
+
     func update(_ postID: String, _ change: (inout SocialPost) -> Void) {
         guard let index = posts.firstIndex(where: { $0.id == postID }) else { return }
         change(&posts[index])

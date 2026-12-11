@@ -20,6 +20,8 @@ struct SocialPostCard: View {
     var onReport: (SocialReportReason) -> Void
     /// Změna publika a komentářů u vlastního příspěvku.
     var onPrivacy: (SocialAudience, SocialCommentPolicy) -> Void = { _, _ in }
+    /// Úprava vlastního příspěvku (nil = karta úpravu nenabízí, např. v náhledu).
+    var onEdit: (() -> Void)? = nil
     /// Klepnutí na fotku nebo jméno autora otevře jeho profil.
     var onAuthor: () -> Void = {}
     /// Klepnutí na kartu otevře detail příspěvku; nil = karta už je v detailu.
@@ -42,6 +44,9 @@ struct SocialPostCard: View {
     /// Anketa má vlastní tlačítka: dvojklepnutí na like je jen na hlavičce a textu,
     /// aby rychlé klepání na odpovědi omylem nelajkovalo.
     private var hasControls: Bool { post.kind == .poll }
+
+    /// „Upravit“ jen u vlastního příspěvku, u kterého server něco upravit dovolí.
+    private var canEdit: Bool { post.mine && !(post.editable ?? []).isEmpty && onEdit != nil }
 
     /// Krátký text bez obrázku (text, anketa, příspěvek bez médií) je velkým písmem.
     private var bigText: Bool {
@@ -212,6 +217,9 @@ struct SocialPostCard: View {
                 }
                 if !post.body.isEmpty {
                     Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
+                }
+                if canEdit, let onEdit {
+                    Button("Upravit", systemImage: "pencil", action: onEdit)
                 }
                 if post.mine {
                     Button("Kdo uvidí a komentuje", systemImage: "lock.shield") { editingPrivacy = true }
