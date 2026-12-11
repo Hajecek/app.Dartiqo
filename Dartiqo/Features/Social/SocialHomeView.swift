@@ -53,7 +53,15 @@ struct SocialRootView: View {
             // Ikona Social: široké protáhlé O jako v nápisu nahoře.
             Tab(SocialTab.feed.title, image: "SocialWideO", value: SocialTab.feed) { stack(.feed) }
             Tab(SocialTab.discover.title, systemImage: SocialTab.discover.icon, value: SocialTab.discover) { stack(.discover) }
-            Tab(SocialTab.compose.title, systemImage: SocialTab.compose.icon, value: SocialTab.compose) { Color.black }
+            // Přidat: žlutá kapsle s plusem, bez textu, ať se od ostatních odliší.
+            Tab(value: SocialTab.compose) { Color.black } label: {
+                Label {
+                    Text("")
+                } icon: {
+                    Image("SocialAddButton").renderingMode(.original)
+                }
+                .accessibilityLabel(SocialTab.compose.title)
+            }
             Tab(SocialTab.messages.title, systemImage: SocialTab.messages.icon, value: SocialTab.messages) { stack(.messages) }
             Tab(SocialTab.profile.title, systemImage: SocialTab.profile.icon, value: SocialTab.profile) { stack(.profile) }
         }
