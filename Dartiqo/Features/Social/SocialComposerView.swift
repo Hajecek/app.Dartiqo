@@ -519,6 +519,8 @@ struct SocialComposerView: View {
                     onComments: {}, onReactions: {}, onDelete: {}, onReport: { _ in }
                 )
                 .allowsHitTesting(false)
+                // Média ještě nejsou na serveru: karusel kreslí fotky a plakáty videí z draftu.
+                .environment(\.socialLocalMedia, previewMedia)
                 .padding(16)
             }
             .navigationTitle("Náhled")
@@ -533,6 +535,19 @@ struct SocialComposerView: View {
         .preferredColorScheme(.dark)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    /// Lokální obrázky médií pro náhled podle pozice (fotka, nebo plakát videa).
+    private var previewMedia: [Int: Data] {
+        var images: [Int: Data] = [:]
+        for (index, item) in draft.media.enumerated() {
+            switch item {
+            case .photo(let data): images[index] = data
+            case .video(_, _, let poster): images[index] = poster
+            case .moment: break
+            }
+        }
+        return images
     }
 
     private var previewPost: SocialPost {

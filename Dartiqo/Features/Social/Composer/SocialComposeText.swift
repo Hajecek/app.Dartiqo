@@ -26,6 +26,28 @@ enum SocialComposeText {
         }
     }
 
+    /// Text příspěvku s odkazy: `@handle` jen když je v `mentions` (na profil), `#tag` vždy (na feed s tagem).
+    /// Odkazy mají barvu `Theme.brand`, zbytek textu zůstává bez barvy (bere ji z karty).
+    static func linked(_ text: String, mentions: [SocialMention]) -> AttributedString {
+        var result = AttributedString(text)
+        let whole = NSRange(text.startIndex..., in: text)
+        let known = Dictionary(mentions.map { ($0.handle.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        for match in mention.matches(in: text, range: whole) {
+            guard let range = Range(match.range, in: text), let target = Range(range, in: result) else { continue }
+            guard let found = known[text[range].dropFirst().lowercased()], let url = SocialLink.user(found.publicId).url else { continue }
+            SocialLink.remember(handle: found.handle, publicId: found.publicId)
+            result[target].link = url
+            result[target].foregroundColor = Theme.brand
+        }
+        for match in hashtag.matches(in: text, range: whole) {
+            guard let range = Range(match.range, in: text), let target = Range(range, in: result),
+                  let url = SocialLink.tag(String(text[range].dropFirst())).url else { continue }
+            result[target].link = url
+            result[target].foregroundColor = Theme.brand
+        }
+        return result
+    }
+
     /// Rozepsaná zmínka těsně před kurzorem: rozsah od `@` po kurzor a dotaz bez `@`.
     static func mentionToken(in text: AttributedString, selection: AttributedTextSelection) -> (range: Range<AttributedString.Index>, query: String)? {
         guard case .insertionPoint(let cursor) = selection.indices(in: text) else { return nil }

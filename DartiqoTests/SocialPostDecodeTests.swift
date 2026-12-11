@@ -150,4 +150,43 @@ import UIKit
         let poster = try #require(body.range(of: "name=\"posters[]\"; filename=\"poster-1.jpg\"\r\nContent-Type: image/jpeg\r\n\r\nPOSTER\r\n"))
         #expect(meta.lowerBound < photo.lowerBound && photo.lowerBound < clip.lowerBound && clip.lowerBound < poster.lowerBound)
     }
+
+    /// Neznámý druh z novějšího serveru: registr typů ho kreslí jako `SocialUnknownCard`
+    /// (case `.unknown` v `SocialPostTypes.content(for:)`), appka ho serveru nehlásí.
+    @Test func unknownKindShowsUpdateCard() throws {
+        let post = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "u", kind: "zzz").utf8))
+        guard case .unknown(let raw) = post.kind else {
+            Issue.record("Neznámý druh se má dekódovat jako .unknown")
+            return
+        }
+        #expect(raw == "zzz")
+        #expect(!SocialPostKind.supported.contains(post.kind))
+        #expect(!SocialAPI.kindsHeader.split(separator: ",").contains("zzz"))
+    }
+
+    @Test func linkedBody() throws {
+        let text = "Ahoj @testik a @nikdo, mrkni na #test a #Šipky_2!"
+        let linked = SocialComposeText.linked(text, mentions: [SocialMention(handle: "testik", publicId: "p1")])
+        let links = linked.runs.compactMap { run in run.link.map { (String(linked[run.range].characters), $0) } }
+        #expect(links.map(\.0) == ["@testik", "#test", "#Šipky_2"])
+        #expect(links.map(\.1).compactMap(SocialLink.init) == [.user("p1"), .tag("test"), .tag("Šipky_2")])
+        #expect(SocialLink.user("p1").url?.absoluteString == "dartiqo-social://user/p1")
+        #expect(SocialLink.tag("test").url?.absoluteString == "dartiqo-social://tag/test")
+    }
+
+    @Test func carouselAspectIsClamped() {
+        func aspect(_ width: Int?, _ height: Int?) -> Double {
+            Double(SocialPostMediaCarousel.aspect(of: SocialMedia(position: 0, type: .photo, width: width, height: height)))
+        }
+        #expect(abs(aspect(1080, 1920) - 0.8) < 0.0001)
+        #expect(abs(aspect(3000, 1000) - 1.91) < 0.0001)
+        #expect(abs(aspect(1200, 900) - 4.0 / 3.0) < 0.0001)
+        #expect(aspect(nil, nil) == 1)
+    }
+
+    @Test func mediaURLFromServerPath() {
+        let api = SocialAPI(baseURL: URL(string: "http://127.0.0.1:8099/dartiqo")!, token: "t")
+        #expect(api.mediaURL("/api/v1/social/posts/d/media/0?thumb=1")?.absoluteString == "http://127.0.0.1:8099/dartiqo/api/v1/social/posts/d/media/0?thumb=1")
+        #expect(api.mediaURL("/api/v1/social/posts/d/media/1")?.absoluteString == "http://127.0.0.1:8099/dartiqo/api/v1/social/posts/d/media/1")
+    }
 }

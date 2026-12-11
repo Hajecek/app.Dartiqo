@@ -398,6 +398,8 @@ struct SocialHomeView: View {
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
+        // Klepnutí na @hráče nebo #tag v textu karty.
+        .socialLinkRouting(profile: isProfile ? profileTarget : nil)
         .socialComposeEntry(isPresented: $pickingType) { kind, draft in
             guard composing == nil else { return }
             composing = Composing(kind: kind, draft: draft)
@@ -674,6 +676,7 @@ struct SocialHomeView: View {
             }
         }
         .background { SocialProfileBackground().ignoresSafeArea() }
+        .socialLinkRouting()
         .navigationTitle("Příspěvek")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)

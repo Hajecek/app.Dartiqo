@@ -13,6 +13,8 @@ final class SocialFeedModel {
         case reposts(String)
         /// Moje uložené příspěvky.
         case bookmarks
+        /// Příspěvky s hashtagem (bez `#`).
+        case tag(String)
     }
 
     var source: Source
@@ -290,6 +292,7 @@ final class SocialFeedModel {
     /// zmizelé příspěvky pryč a nové nahoru do zásobníku (nebo rovnou, když je feed prázdný).
     func liveTick() async {
         guard loaded, !loading, let api = SocialAPI() else { return }
+        if case .tag = source { return }
         let mine = generation
         let ids = Array(posts.prefix(SocialAPI.liveMax).map(\.id))
         let after = (posts + incoming).map(\.cursor).max()
@@ -346,6 +349,7 @@ final class SocialFeedModel {
         case .author(let publicId): try await api.posts(of: publicId, before: before)
         case .reposts(let publicId): try await api.posts(of: publicId, before: before, reposts: true)
         case .bookmarks: try await api.bookmarks(before: before)
+        case .tag(let tag): try await api.tagFeed(tag, before: before)
         }
     }
 }
@@ -394,6 +398,35 @@ final class SocialMediaCache {
         running[key] = nil
         if let data { images[key] = data }
         return data
+    }
+
+    // MARK: Média standardního příspěvku (podle cesty ze serveru)
+
+    func cachedImage(path: String) -> Data? { images[path] }
+
+    /// Fotka nebo náhled položky karuselu. Klíč je cesta, ta je pro každé médium jiná.
+    func image(path: String) async -> Data? {
+        if let data = images[path] { return data }
+        if let task = running[path] { return await task.value }
+        let task = Task { try? await SocialAPI()?.media(path: path) }
+        running[path] = task
+        let data = await task.value
+        running[path] = nil
+        if let data { images[path] = data }
+        return data
+    }
+
+    /// Video Momentu z karuselu jako soubor (stejný přehrávač jako u příspěvku s Momentem).
+    func video(path: String) async throws -> URL {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("SocialVideos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = path.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : "_" }.joined()
+        let file = folder.appendingPathComponent("\(name).mp4")
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        guard let api = SocialAPI() else { throw APIError.unauthorized("Přihlas se k účtu Dartiqo.") }
+        let data = try await api.media(path: path, timeout: 120)
+        try data.write(to: file, options: .atomic)
+        return file
     }
 
     /// Video Momentu jako soubor, ať ho přehrávač může přehrávat dokola.

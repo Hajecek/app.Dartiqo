@@ -513,6 +513,11 @@ struct SocialAPI {
     var baseURL: URL
     var token: String
 
+    init(baseURL: URL, token: String) {
+        self.baseURL = baseURL
+        self.token = token
+    }
+
     @MainActor init?(account: DartiqoAccount? = nil) {
         guard let api = (account ?? .shared).api, let token = api.token else { return nil }
         baseURL = api.baseURL
@@ -776,6 +781,9 @@ struct SocialAPI {
         case .reposts(let publicId):
             query.append(URLQueryItem(name: "scope", value: "reposts"))
             query.append(URLQueryItem(name: "author", value: publicId))
+        case .tag:
+            // Feed s tagem živou aktualizaci nemá.
+            throw APIError.badServer
         }
         if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
         return try await request(LivePage.self, "api/v1/social/live", method: "GET", query: query)
@@ -827,6 +835,29 @@ struct SocialAPI {
         request.timeoutInterval = file == "video" ? 120 : 30
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(Self.kindsHeader, forHTTPHeaderField: "X-Social-Kinds")
+        return try await perform(request)
+    }
+
+    /// Plná adresa média ze serverové cesty (`/api/v1/social/posts/{id}/media/0?thumb=1`).
+    func mediaURL(_ path: String) -> URL? {
+        guard let parts = URLComponents(string: path) else { return nil }
+        let clean = parts.path.hasPrefix("/") ? String(parts.path.dropFirst()) : parts.path
+        guard !clean.isEmpty, var components = URLComponents(url: baseURL.appending(path: clean), resolvingAgainstBaseURL: false) else { return nil }
+        components.queryItems = parts.queryItems
+        return components.url
+    }
+
+    /// Hlavičky pro stažení média (i pro `AVURLAsset`, který si video bere po částech).
+    var mediaHeaders: [String: String] {
+        ["Authorization": "Bearer \(token)", "X-Social-Kinds": Self.kindsHeader]
+    }
+
+    /// Fotka nebo náhled média standardního příspěvku podle cesty ze serveru.
+    func media(path: String, timeout: TimeInterval = 30) async throws -> Data {
+        guard let url = mediaURL(path) else { throw APIError.badServer }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        for (field, value) in mediaHeaders { request.setValue(value, forHTTPHeaderField: field) }
         return try await perform(request)
     }
 

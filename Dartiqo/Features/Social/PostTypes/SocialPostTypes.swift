@@ -25,7 +25,6 @@ enum SocialPostTypes {
     }
 
     /// Obsah karty ve feedu podle druhu (bez rámu s autorem a akcemi).
-    /// Ve fázi 1 vrací dnešní obsah karet; Task 12 sem přidá kartu `post` a `unknown`.
     @MainActor @ViewBuilder static func content(for post: SocialPost) -> some View {
         content(for: post, onDoubleTap: nil, onVote: { _ in }, pollChanging: .constant(false), pollVoters: .constant(false))
     }
@@ -40,11 +39,14 @@ enum SocialPostTypes {
         pollVoters: Binding<Bool>
     ) -> some View {
         switch post.kind {
-        case .text, .post:
+        case .text:
             EmptyView()
+        case .post:
+            if let media = post.media, !media.isEmpty {
+                SocialPostMediaCarousel(postID: post.id, media: media, onDoubleTap: onDoubleTap)
+            }
         case .unknown:
-            // Karta „Aktualizuj Dartiqo“ přijde v Tasku 12.
-            EmptyView()
+            SocialUnknownCard(kind: post.kind)
         case .photo:
             SocialPhotoView(postID: post.id, size: post.photo, onDoubleTap: onDoubleTap)
         case .moment:
