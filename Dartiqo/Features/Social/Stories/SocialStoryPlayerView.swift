@@ -1,0 +1,295 @@
+import SwiftUI
+
+/// Celoobrazovkový přehrávač Stories: proužky průběhu, hlavička autora, plátno a gesta.
+/// Stav (kde jsem, co je další) drží čistý `StoryPlayback`.
+struct SocialStoryPlayerView: View {
+    let model: SocialStoriesModel
+    var onOpen: (SocialLink) -> Void
+
+    @State private var playback: StoryPlayback
+    /// Okamžik otevření: Stories prošlé už při otevření se vynechají, ty, které vyprší
+    /// během přehrávání, se dohrají (rozhodnutí 3).
+    @State private var openedAt: Date
+    /// Podržení prstu: pauza a skrytá hlavička.
+    @State private var holding = false
+    @State private var pressStart: Date?
+    @State private var holdTask: Task<Void, Never>?
+    @State private var dragY: CGFloat = 0
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Podržení delší než tohle je pauza, kratší dotyk je klepnutí.
+    private static let holdDelay: Double = 0.2
+    /// Tah dolů delší než tohle zavře přehrávač.
+    private static let closeDistance: CGFloat = 120
+
+    init(model: SocialStoriesModel, startAuthor: String, onOpen: @escaping (SocialLink) -> Void) {
+        self.model = model
+        self.onOpen = onOpen
+        let now = Date.now
+        _openedAt = State(initialValue: now)
+        _playback = State(initialValue: StoryPlayback(authors: model.authors(now: now), start: startAuthor))
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .top) {
+                Color.black.ignoresSafeArea()
+                if let author = currentAuthor, let story = currentStory {
+                    StoryCanvas(
+                        background: .remote(story.background),
+                        layers: story.layers,
+                        playing: !paused,
+                        onMediaReady: { ok in
+                            if ok { playback.mediaReady = true } else { playback.mediaFailedAt = .now }
+                        },
+                        onTapLayer: { layer in tapped(layer, in: story) }
+                    )
+                    // Nové plátno pro každou Story (i se stejným pozadím) a pro start znovu.
+                    .id("\(story.id)#\(playback.restarts)")
+
+                    VStack(spacing: 10) {
+                        progressBars(count: author.stories.count, duration: story.durationSeconds)
+                        header(author: author.author, story: story)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .opacity(holding ? 0 : 1)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: holding)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(gesture(width: proxy.size.width))
+            .offset(y: reduceMotion ? 0 : dragY)
+            .scaleEffect(reduceMotion ? 1 : 1 - min(dragY, 400) / 2000)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .statusBarHidden()
+        .task(id: paused) { await runClock() }
+        .onChange(of: currentStory?.id, initial: true) { _, _ in storyShown() }
+    }
+
+    // MARK: - Stav
+
+    private var paused: Bool { holding || dragY > 0 || scenePhase != .active }
+
+    /// Autoři s počty bez živého filtru času (Story, která vyprší během hraní, se dohraje).
+    private var authors: [SocialStoryTrayAuthor] { model.authors(now: openedAt) }
+
+    private var storyCounts: [Int] {
+        let current = authors
+        return playback.authorIDs.map { id in current.first { $0.id == id }?.stories.count ?? 0 }
+    }
+
+    private var currentAuthor: SocialStoryTrayAuthor? { author(at: playback.authorIndex) }
+
+    private var currentStory: SocialStory? { story(for: playback) }
+
+    private func author(at index: Int) -> SocialStoryTrayAuthor? {
+        guard playback.authorIDs.indices.contains(index) else { return nil }
+        let id = playback.authorIDs[index]
+        return authors.first { $0.id == id }
+    }
+
+    private func story(for state: StoryPlayback) -> SocialStory? {
+        guard let stories = author(at: state.authorIndex)?.stories, stories.indices.contains(state.storyIndex) else { return nil }
+        return stories[state.storyIndex]
+    }
+
+    // MARK: - Čas
+
+    /// Smyčka po 1/30 s; při pauze (`paused`) se úloha zruší a čas stojí.
+    private func runClock() async {
+        guard !paused else { return }
+        let clock = ContinuousClock()
+        var last = clock.now
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1.0 / 30))
+            guard !Task.isCancelled else { return }
+            let now = clock.now
+            let delta = now - last
+            last = now
+            let dt = Double(delta.components.seconds) + Double(delta.components.attoseconds) / 1e18
+            tick(dt)
+        }
+    }
+
+    private func tick(_ dt: Double) {
+        guard let story = currentStory else {
+            // Autor mezitím zmizel: rovnou dál.
+            handle(playback.next(storyCounts: storyCounts))
+            return
+        }
+        handle(playback.advance(by: dt, duration: story.durationSeconds, storyCounts: storyCounts))
+    }
+
+    private func handle(_ step: StoryPlayback.Step) {
+        if step == .close { dismiss() }
+    }
+
+    /// Nová Story na obrazovce: označit jako viděnou a přednačíst médium další Story.
+    private func storyShown() {
+        guard let story = currentStory else { return }
+        model.markSeen(story.id)
+        var upcoming = playback
+        guard upcoming.next(storyCounts: storyCounts) == .story, let next = self.story(for: upcoming) else { return }
+        let background = next.background
+        let path: String? = switch background.kind {
+        case .photo: background.mediaUrl
+        case .video: background.hasPoster ? background.posterUrl : nil
+        case .gradient: nil
+        }
+        guard let path else { return }
+        Task { _ = await SocialMediaCache.shared.image(path: path) }
+    }
+
+    // MARK: - Navigace ven
+
+    private func tapped(_ layer: SocialStoryLayer, in story: SocialStory) {
+        switch layer.content {
+        case .mention(_, let publicId): open(.user(publicId))
+        case .hashtag(let tag): open(.tag(tag))
+        case .playWithMe: open(.user(story.author.publicId))
+        default: break
+        }
+    }
+
+    private func open(_ link: SocialLink) {
+        dismiss()
+        onOpen(link)
+    }
+
+    // MARK: - Gesta
+
+    /// Klepnutí (levá třetina zpět, jinde dál), podržení (pauza) a tah dolů (zavřít).
+    private func gesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if pressStart == nil {
+                    pressStart = .now
+                    holdTask = Task {
+                        try? await Task.sleep(for: .seconds(Self.holdDelay))
+                        guard !Task.isCancelled else { return }
+                        holding = true
+                    }
+                }
+                let down = max(0, value.translation.height)
+                if down > 10 { dragY = down }
+            }
+            .onEnded { value in
+                holdTask?.cancel()
+                holdTask = nil
+                let held = pressStart.map { Date.now.timeIntervalSince($0) >= Self.holdDelay } ?? false
+                pressStart = nil
+                let moved = abs(value.translation.width) > 10 || abs(value.translation.height) > 10
+
+                if value.translation.height > Self.closeDistance {
+                    dismiss()
+                    return
+                }
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.25)) { dragY = 0 }
+                holding = false
+                guard !held, !moved else { return }
+
+                if value.location.x < width / 3 {
+                    playback.previous(storyCounts: storyCounts)
+                } else {
+                    handle(playback.next(storyCounts: storyCounts))
+                }
+            }
+    }
+
+    // MARK: - Části
+
+    private func progressBars(count: Int, duration: Double) -> some View {
+        HStack(spacing: 4) {
+            ForEach(0..<count, id: \.self) { index in
+                let fill: Double = index < playback.storyIndex ? 1
+                    : index > playback.storyIndex ? 0
+                    : min(1, playback.elapsed / max(duration, 0.1))
+                Capsule()
+                    .fill(.white.opacity(0.3))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { bar in
+                            Capsule()
+                                .fill(.white)
+                                .frame(width: bar.size.width * fill)
+                        }
+                    }
+                    .frame(height: 2.5)
+            }
+        }
+    }
+
+    private func header(author: SocialAuthor, story: SocialStory) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                open(.user(author.publicId))
+            } label: {
+                HStack(spacing: 8) {
+                    SocialAvatar(author: author, size: 32)
+                    Text(author.displayName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(SocialDate.relative(story.created))
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Zavřít")
+        }
+    }
+}
+
+#Preview("Přehrávač Stories") {
+    let iso = ISO8601DateFormatter()
+    let now = Date.now
+    func author(_ id: String, _ first: String) -> SocialAuthor {
+        SocialAuthor(publicId: id, username: first.lowercased(), first: first, last: "", photo: nil)
+    }
+    func story(_ id: String, by who: SocialAuthor, gradient: String, text: String, seen: Bool = false) -> SocialStory {
+        SocialStory(
+            id: id, author: who, mine: false,
+            createdAt: iso.string(from: now.addingTimeInterval(-1800)),
+            expiresAt: iso.string(from: now.addingTimeInterval(80_000)),
+            audience: .everyone,
+            background: SocialStoryBackground(kind: .gradient, gradient: gradient, width: nil, height: nil,
+                                              durationMs: nil, hasPoster: false, mediaUrl: nil, posterUrl: nil),
+            layers: [
+                SocialStoryLayer(id: "\(id)-t", x: 0.5, y: 0.4, scale: 1, rotation: 0, z: 1, variant: .light,
+                                 content: .text(SocialStoryText(text: text, font: .bold, color: "#FFFFFF",
+                                                                background: .none, align: .center, size: 90, width: 900))),
+                SocialStoryLayer(id: "\(id)-h", x: 0.5, y: 0.6, scale: 1, rotation: -0.1, z: 2, variant: .light,
+                                 content: .hashtag("darts")),
+            ],
+            seen: seen, myReaction: nil, viewCount: nil)
+    }
+    let petr = author("p1", "Petr")
+    let jana = author("j1", "Jana")
+    let model = SocialStoriesModel(authors: [
+        SocialStoryTrayAuthor(author: petr, stories: [
+            story("s1", by: petr, gradient: "dusk", text: "180!"),
+            story("s2", by: petr, gradient: "dusk", text: "Další leg"),
+        ], allSeen: false, latestAt: iso.string(from: now)),
+        SocialStoryTrayAuthor(author: jana, stories: [
+            story("s3", by: jana, gradient: "ocean", text: "Trénink"),
+        ], allSeen: false, latestAt: iso.string(from: now)),
+    ])
+    return SocialStoryPlayerView(model: model, startAuthor: "p1", onOpen: { _ in })
+}
