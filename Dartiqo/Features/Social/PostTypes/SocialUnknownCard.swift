@@ -3,7 +3,6 @@ import SwiftUI
 /// Obsah příspěvku druhu, který tahle verze appky nezná (novější server).
 /// Tlačítko do App Store jen když je známé id appky; v konfiguraci zatím není.
 struct SocialUnknownCard: View {
-    var kind: SocialPostKind
     /// Id appky v App Store (`itms-apps://`). Bez id se tlačítko neukáže.
     var appStoreID: String? = nil
     @Environment(\.openURL) private var openURL
@@ -42,7 +41,7 @@ struct SocialUnknownCard: View {
 }
 
 #Preview("Neznámý druh") {
-    SocialUnknownCard(kind: .unknown("quiz"))
+    SocialUnknownCard()
         .padding()
         .background(.black)
 }

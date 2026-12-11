@@ -35,7 +35,6 @@ enum SocialComposeText {
         for match in mention.matches(in: text, range: whole) {
             guard let range = Range(match.range, in: text), let target = Range(range, in: result) else { continue }
             guard let found = known[text[range].dropFirst().lowercased()], let url = SocialLink.user(found.publicId).url else { continue }
-            SocialLink.remember(handle: found.handle, publicId: found.publicId)
             result[target].link = url
             result[target].foregroundColor = Theme.brand
         }

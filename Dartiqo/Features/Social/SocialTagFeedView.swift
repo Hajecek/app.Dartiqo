@@ -33,13 +33,14 @@ enum SocialLink: Equatable {
     }
 
     /// Přezdívky ze zmínek: otevřený profil má hned jméno v liště, než se načte.
-    private static var handles: [String: String] = [:]
+    /// Plní je karta při zobrazení (ne při kreslení textu).
+    @MainActor private static var handles: [String: String] = [:]
 
-    static func remember(handle: String, publicId: String) {
-        handles[publicId] = handle
+    @MainActor static func remember(_ mentions: [SocialMention]) {
+        for mention in mentions { handles[mention.publicId] = mention.handle }
     }
 
-    static func handle(of publicId: String) -> String? { handles[publicId] }
+    @MainActor static func handle(of publicId: String) -> String? { handles[publicId] }
 }
 
 /// Klepnutí na `@hráče` nebo `#tag` v textu karty: otevře profil nebo feed s tagem

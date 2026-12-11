@@ -46,7 +46,7 @@ enum SocialPostTypes {
                 SocialPostMediaCarousel(postID: post.id, media: media, onDoubleTap: onDoubleTap)
             }
         case .unknown:
-            SocialUnknownCard(kind: post.kind)
+            SocialUnknownCard()
         case .photo:
             SocialPhotoView(postID: post.id, size: post.photo, onDoubleTap: onDoubleTap)
         case .moment:

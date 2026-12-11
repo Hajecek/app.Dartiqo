@@ -113,6 +113,8 @@ struct SocialPostCard: View {
             }
         }
         .zIndex(picking ? 1 : 0)
+        // Přezdívky zmínek pro lištu profilu otevřeného z odkazu.
+        .onAppear { if let mentions = post.mentions { SocialLink.remember(mentions) } }
         .socialConfirm(
             isPresented: $confirmDelete,
             icon: "trash.fill",

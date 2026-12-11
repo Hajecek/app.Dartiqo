@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import Combine
 
 extension EnvironmentValues {
     /// Náhled v composeru: lokální obrázky médií podle pozice (fotka, nebo plakát videa).
@@ -141,19 +142,44 @@ private struct SocialMediaPhoto: View {
     }
 }
 
+/// Zvuk videí v karuselu. Ztlumený autoplay běží v `.ambient` (nepřeruší hudbu jiných appek),
+/// se zvukem `.playback`. Kategorii, kterou si nastavil hlasový komentář nebo zadávání hlasem
+/// (`.spokenAudio`, `.playAndRecord`), nepřepisuje.
+@MainActor
+enum SocialVideoAudio {
+    static func prepare(withSound: Bool) {
+        let session = AVAudioSession.sharedInstance()
+        guard session.category != .playAndRecord, session.mode != .spokenAudio else { return }
+        if withSound {
+            guard session.category != .playback else { return }
+            try? session.setCategory(.playback, mode: .moviePlayback)
+        } else {
+            // Výchozí kategorie, nebo naše po videu se zvukem: zpátky na mix s ostatními.
+            let ours = session.category == .playback && session.mode == .moviePlayback
+            guard session.category == .soloAmbient || ours else { return }
+            try? session.setCategory(.ambient)
+        }
+    }
+}
+
 /// Video v karuselu. Ztlumené hraje dokola, jen když je stránka vidět; jinak se přehrávač uvolní.
-/// S omezeným pohybem se samo nespouští, hraje až po klepnutí na tlačítko.
+/// S omezeným pohybem (nebo mimo scrollovací seznam, třeba v detailu) se samo nespouští,
+/// hraje až po klepnutí na tlačítko, pak se zvukem.
 private struct SocialMediaVideo: View {
     var item: SocialMedia
     /// Plakát z draftu v náhledu composeru.
     var poster: Data?
+    /// Karta je vidět a stránka je vybraná (mimo ScrollView zůstává false).
     var active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var posterData: Data?
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
-    /// Hráč video spustil sám (tlačítkem), pak hraje se zvukem.
+    /// Hráč video spustil sám (tlačítkem), pak hraje se zvukem i mimo viditelnost ze scrollu.
     @State private var started = false
+    /// Video nejde načíst (vypršelé přihlášení, síť): zpátky plakát s tlačítkem.
+    @State private var failed = false
+    @State private var watch: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -163,10 +189,11 @@ private struct SocialMediaVideo: View {
                     .transition(.opacity)
             } else if item.url != nil {
                 Button {
+                    failed = false
                     started = true
                     sync()
                 } label: {
-                    Image(systemName: "play.fill")
+                    Image(systemName: failed ? "arrow.clockwise" : "play.fill")
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(.black)
                         .frame(width: 56, height: 56)
@@ -174,7 +201,7 @@ private struct SocialMediaVideo: View {
                         .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Přehrát video")
+                .accessibilityLabel(failed ? "Video nejde přehrát, zkusit znovu" : "Přehrát video")
             }
         }
         .overlay(alignment: .bottomLeading) {
@@ -189,34 +216,64 @@ private struct SocialMediaVideo: View {
             }
         }
         .onAppear { sync() }
-        .onChange(of: active) { _, _ in sync() }
+        .onChange(of: active) { _, now in
+            // Odjelo z obrazovky nebo na jinou stránku: uvolnit i video spuštěné klepnutím.
+            if !now { started = false }
+            sync()
+        }
         .onChange(of: reduceMotion) { _, _ in sync() }
-        .onDisappear { release() }
+        .onDisappear {
+            started = false
+            release()
+        }
     }
 
-    /// Spustí, zastaví nebo uvolní přehrávač podle toho, jestli je video vidět.
+    /// Spustí, zastaví nebo uvolní přehrávač. Klepnutí (`started`) obchází viditelnost,
+    /// autoplay potřebuje viditelnou stránku, žádné omezení pohybu a žádnou chybu.
     private func sync() {
-        guard active else {
+        guard active || started else {
             release()
-            started = false
             return
         }
-        guard !reduceMotion || started else {
+        guard started || (!reduceMotion && !failed) else {
             player?.pause()
             return
         }
         if player == nil {
             guard let path = item.url, let api = SocialAPI(), let url = api.mediaURL(path) else { return }
             let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": api.mediaHeaders])
+            let template = AVPlayerItem(asset: asset)
             let queue = AVQueuePlayer()
             queue.isMuted = !started
-            looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(asset: asset))
+            SocialVideoAudio.prepare(withSound: started)
+            let looping = AVPlayerLooper(player: queue, templateItem: template)
+            looper = looping
+            watchFailure(of: looping, queue: queue)
             withAnimation(.easeOut(duration: 0.2)) { player = queue }
+        } else if started, player?.isMuted == true {
+            SocialVideoAudio.prepare(withSound: true)
+            player?.isMuted = false
         }
         player?.play()
     }
 
+    /// Hlídá looper: když se video nenačte (status `.failed`), přehrávač pryč a plakát s tlačítkem.
+    private func watchFailure(of looper: AVPlayerLooper, queue: AVQueuePlayer) {
+        watch?.cancel()
+        watch = Task { @MainActor in
+            for await status in looper.publisher(for: \.status).values where status == .failed {
+                guard !Task.isCancelled, player === queue else { return }
+                failed = true
+                started = false
+                release()
+                return
+            }
+        }
+    }
+
     private func release() {
+        watch?.cancel()
+        watch = nil
         player?.pause()
         looper?.disableLooping()
         player?.removeAllItems()
