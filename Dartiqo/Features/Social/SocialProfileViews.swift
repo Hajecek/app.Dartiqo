@@ -615,7 +615,7 @@ struct SocialPostTile: View {
         case .poll: ("Anketa", "chart.bar.fill")
         case .moment: post.moment?.hasVideo == true ? ("Video", "play.fill") : ("Moment", "sparkles")
         case .photo: ("Fotka", "photo.fill")
-        case .text: ("Text", "text.quote")
+        case .text, .post, .unknown: ("Text", "text.quote")
         }
     }
 
@@ -789,7 +789,7 @@ struct SocialReplyCard: View {
         case .photo: return "Fotka"
         case .moment: return "Moment"
         case .poll: return "Anketa"
-        case .text: return "Příspěvek"
+        case .text, .post, .unknown: return "Příspěvek"
         }
     }
 
@@ -799,7 +799,7 @@ struct SocialReplyCard: View {
         case .photo: "photo.fill"
         case .moment: "sparkles"
         case .poll: "chart.bar.fill"
-        case .text: "text.bubble.fill"
+        case .text, .post, .unknown: "text.bubble.fill"
         }
     }
 }

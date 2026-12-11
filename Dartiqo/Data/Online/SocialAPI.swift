@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 // MARK: - Modely Dartiqo Social (stejné tvary jako SocialService na serveru)
 
@@ -15,8 +16,38 @@ struct SocialAuthor: Codable, Equatable, Hashable {
     }
 }
 
-enum SocialPostKind: String, Codable, CaseIterable, Identifiable {
-    case text, photo, moment, match, poll
+nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
+    case text, photo, moment, match, poll, post
+    /// Druh, který tahle verze appky nezná (novější server).
+    case unknown(String)
+
+    /// Druhy, které appka umí zobrazit. Posílá se serveru v hlavičce `X-Social-Kinds`.
+    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post]
+
+    init(rawValue: String) {
+        self = Self.supported.first { $0.rawValue == rawValue } ?? .unknown(rawValue)
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    var rawValue: String {
+        switch self {
+        case .text: "text"
+        case .photo: "photo"
+        case .moment: "moment"
+        case .match: "match"
+        case .poll: "poll"
+        case .post: "post"
+        case .unknown(let value): value
+        }
+    }
 
     var id: Self { self }
 
@@ -27,18 +58,56 @@ enum SocialPostKind: String, Codable, CaseIterable, Identifiable {
         case .moment: "Moment"
         case .match: "Zápas"
         case .poll: "Anketa"
+        case .post, .unknown: "Příspěvek"
         }
     }
 
     var symbol: String {
         switch self {
-        case .text: "text.alignleft"
+        case .text, .post, .unknown: "text.alignleft"
         case .photo: "photo.fill"
         case .moment: "video.fill"
         case .match: "target"
         case .poll: "chart.bar.xaxis"
         }
     }
+}
+
+/// Jedno médium v příspěvku druhu `post` (fotka, video nebo Moment).
+struct SocialMedia: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable { case photo, video, moment }
+
+    var position: Int
+    var type: Kind
+    var width: Int?
+    var height: Int?
+    var durationMs: Int?
+    /// Cesta na serveru (`/api/v1/social/posts/{id}/media/0`).
+    var url: String?
+    var thumbUrl: String?
+    var moment: SocialMoment?
+
+    var id: Int { position }
+}
+
+/// Místo u příspěvku.
+struct SocialLocation: Codable, Equatable {
+    var name: String
+    var lat: Double?
+    var lng: Double?
+
+    var json: [String: Any] {
+        var object: [String: Any] = ["name": name]
+        if let lat { object["lat"] = lat }
+        if let lng { object["lng"] = lng }
+        return object
+    }
+}
+
+/// Zmínka hráče v textu (`@handle`).
+struct SocialMention: Codable, Equatable {
+    var handle: String
+    var publicId: String
 }
 
 /// Sdílený Moment: údaje z doby sdílení, video a náhled se stahují zvlášť.
@@ -222,6 +291,14 @@ struct SocialPost: Codable, Identifiable, Equatable {
     var commentPolicy: SocialCommentPolicy?
     var canComment: Bool?
     var canRepost: Bool?
+    /// Média příspěvku druhu `post`. Starší server klíč neposílá.
+    var media: [SocialMedia]?
+    var location: SocialLocation?
+    var mentions: [SocialMention]?
+    /// Kdy autor příspěvek naposledy upravil (ISO), nil = neupravený.
+    var editedAt: String?
+    /// Co smí autor upravit (`body`, `location`, `audience`, `comments`). Jen u vlastních.
+    var editable: [String]?
 
     var date: Date { SocialDate.parse(createdAt) }
 }
@@ -392,8 +469,26 @@ struct SocialDraft {
     var poll: SocialPollDraft?
     var audience: SocialAudience = .everyone
     var comments: SocialCommentPolicy = .everyone
-    /// JPEG fotky (u druhu photo).
+    /// JPEG fotky (u druhu photo). Pro starší volající, mapuje se na `media`.
     var photo: Data?
+    /// Média v pořadí, jak je hráč seřadil.
+    var media: [SocialDraftMedia] = []
+    var location: SocialLocation?
+
+    /// Média k odeslání: `media`, a bez nich případná `photo`.
+    var allMedia: [SocialDraftMedia] {
+        if !media.isEmpty { return media }
+        return photo.map { [.photo($0)] } ?? []
+    }
+}
+
+/// Médium v rozepsaném příspěvku.
+enum SocialDraftMedia {
+    /// JPEG.
+    case photo(Data)
+    /// Video v souboru, `poster` je JPEG náhled.
+    case video(URL, durationMs: Int, poster: Data?)
+    case moment(UUID)
 }
 
 enum SocialDate {
@@ -509,11 +604,106 @@ struct SocialAPI {
             ] as [String: Any]
         }
         let path = "api/v1/social/posts/\(id.uuidString.lowercased())"
-        if let photo = draft.photo {
-            fields["match"] = nil
-            return try await multipart(PostResponse.self, path, fields: fields.compactMapValues { $0 as? String }, file: ("photo", "photo.jpg", "image/jpeg", photo)).post
+        if !draft.media.isEmpty {
+            let upload = Self.mediaUpload(draft.media)
+            var form = Self.stringFields(fields)
+            if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
+            form.append(("mediaMeta", try Self.jsonString(upload.meta)))
+            return try await multipart(PostResponse.self, path, fields: form, files: upload.files).post
         }
+        if let photo = draft.photo {
+            var form = Self.stringFields(fields)
+            if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
+            return try await multipart(PostResponse.self, path, fields: form, files: [MultipartFile(name: "photo", filename: "photo.jpg", mime: "image/jpeg", source: .data(photo))]).post
+        }
+        if let location = draft.location { fields["location"] = location.json }
         return try await request(PostResponse.self, path, body: fields).post
+    }
+
+    /// Úprava vlastního příspěvku. Pole s nil se nemění; `location: .some(nil)` místo smaže.
+    func edit(id: String, body: String?, location: SocialLocation??, audience: SocialAudience?, comments: SocialCommentPolicy?) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(id)/edit", body: Self.editBody(body: body, location: location, audience: audience, comments: comments)).post
+    }
+
+    /// Tělo požadavku na úpravu. Vnější nil = klíč chybí, `.some(nil)` = JSON null.
+    static func editBody(body: String?, location: SocialLocation??, audience: SocialAudience?, comments: SocialCommentPolicy?) -> [String: Any] {
+        var fields: [String: Any] = [:]
+        if let body { fields["body"] = body }
+        if let location { fields["location"] = location.map { $0.json as Any } ?? NSNull() }
+        if let audience { fields["audience"] = audience.rawValue }
+        if let comments { fields["comments"] = comments.rawValue }
+        return fields
+    }
+
+    private struct UsersResponse: Decodable { var users: [SocialAuthor] }
+
+    /// Hledání hráčů (pro zmínky `@`).
+    func searchUsers(_ q: String) async throws -> [SocialAuthor] {
+        try await request(UsersResponse.self, "api/v1/social/users/search", method: "GET", query: [URLQueryItem(name: "q", value: q)]).users
+    }
+
+    /// Příspěvky s hashtagem (bez `#`).
+    func tagFeed(_ tag: String, before: Int?) async throws -> FeedPage {
+        let clean = tag.replacingOccurrences(of: "/", with: "")
+        let query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+        return try await request(FeedPage.self, "api/v1/social/tags/\(clean)/posts", method: "GET", query: query)
+    }
+
+    // MARK: Média k nahrání
+
+    struct MultipartFile {
+        enum Source { case data(Data), file(URL) }
+        var name: String
+        var filename: String
+        var mime: String
+        var source: Source
+    }
+
+    /// `mediaMeta` a soubory pro multipart. Fotky a videa jdou do `media[]` ve stejném pořadí
+    /// jako jejich položky v `mediaMeta` (Moment soubor nemá), náhledy videí do `posters[]`.
+    static func mediaUpload(_ media: [SocialDraftMedia]) -> (meta: [[String: Any]], files: [MultipartFile]) {
+        var meta: [[String: Any]] = []
+        var files: [MultipartFile] = []
+        var posters: [MultipartFile] = []
+        for (index, item) in media.enumerated() {
+            switch item {
+            case .photo(let data):
+                var entry: [String: Any] = ["type": "photo"]
+                if let size = imageSize(data) { entry["width"] = size.width; entry["height"] = size.height }
+                meta.append(entry)
+                files.append(MultipartFile(name: "media[]", filename: "photo-\(index).jpg", mime: "image/jpeg", source: .data(data)))
+            case .video(let url, let durationMs, let poster):
+                var entry: [String: Any] = ["type": "video", "durationMs": durationMs]
+                // Rozměry videa bereme z náhledu (snímek z videa, stejný poměr stran).
+                if let poster, let size = imageSize(poster) { entry["width"] = size.width; entry["height"] = size.height }
+                if let poster {
+                    entry["poster"] = true
+                    posters.append(MultipartFile(name: "posters[]", filename: "poster-\(index).jpg", mime: "image/jpeg", source: .data(poster)))
+                }
+                meta.append(entry)
+                let ext = url.pathExtension.lowercased()
+                let mime = ext == "mov" ? "video/quicktime" : "video/mp4"
+                files.append(MultipartFile(name: "media[]", filename: "video-\(index).\(ext.isEmpty ? "mp4" : ext)", mime: mime, source: .file(url)))
+            case .moment(let id):
+                meta.append(["type": "moment", "momentId": id.uuidString.lowercased()])
+            }
+        }
+        return (meta, files + posters)
+    }
+
+    private static func imageSize(_ data: Data) -> (width: Int, height: Int)? {
+        guard let image = UIImage(data: data) else { return nil }
+        let width = Int((image.size.width * image.scale).rounded())
+        let height = Int((image.size.height * image.scale).rounded())
+        return width > 0 && height > 0 ? (width, height) : nil
+    }
+
+    private static func stringFields(_ fields: [String: Any]) -> [(String, String)] {
+        fields.compactMap { key, value in (value as? String).map { (key, $0) } }.sorted { $0.0 < $1.0 }
+    }
+
+    private static func jsonString(_ object: Any) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
     }
 
     /// Změní publikum a komentáře u vlastního příspěvku.
@@ -603,7 +793,7 @@ struct SocialAPI {
 
     /// Lajk se selfie. Nová fotka nahradí předchozí.
     func react(_ postID: String, photo: Data) async throws -> LikeResult {
-        try await multipart(LikeResult.self, "api/v1/social/posts/\(postID)/like", fields: [:], file: ("photo", "reaction.jpg", "image/jpeg", photo))
+        try await multipart(LikeResult.self, "api/v1/social/posts/\(postID)/like", fields: [], files: [MultipartFile(name: "photo", filename: "reaction.jpg", mime: "image/jpeg", source: .data(photo))])
     }
 
     func reactions(_ postID: String) async throws -> [SocialReactionEntry] {
@@ -641,6 +831,7 @@ struct SocialAPI {
         var request = URLRequest(url: baseURL.appending(path: "api/v1/social/posts/\(postID)/\(file)"))
         request.timeoutInterval = file == "video" ? 120 : 30
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(Self.kindsHeader, forHTTPHeaderField: "X-Social-Kinds")
         return try await perform(request)
     }
 
@@ -665,6 +856,7 @@ struct SocialAPI {
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(Self.kindsHeader, forHTTPHeaderField: "X-Social-Kinds")
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -672,24 +864,56 @@ struct SocialAPI {
         return try decode(type, from: try await perform(request))
     }
 
-    private func multipart<T: Decodable>(_ type: T.Type, _ path: String, fields: [String: String], file: (name: String, filename: String, mime: String, data: Data)) async throws -> T {
+    /// Druhy příspěvků, které appka umí. Bez hlavičky server `post` převede na text/fotku.
+    static let kindsHeader = SocialPostKind.supported.map(\.rawValue).joined(separator: ",")
+
+    /// Multipart s víc soubory. Tělo se skládá do dočasného souboru (videa se nečtou celá do paměti)
+    /// a posílá přes `upload(fromFile:)`.
+    private func multipart<T: Decodable>(_ type: T.Type, _ path: String, fields: [(String, String)], files: [MultipartFile]) async throws -> T {
         let boundary = "dartiqo-\(UUID().uuidString)"
-        var body = Data()
-        for (name, value) in fields {
-            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
-        }
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(file.name)\"; filename=\"\(file.filename)\"\r\nContent-Type: \(file.mime)\r\n\r\n".utf8))
-        body.append(file.data)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        let bodyFile = try Self.writeMultipart(boundary: boundary, fields: fields, files: files)
+        defer { try? FileManager.default.removeItem(at: bodyFile) }
 
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = "POST"
         request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(Self.kindsHeader, forHTTPHeaderField: "X-Social-Kinds")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
-        return try decode(type, from: try await perform(request))
+        return try decode(type, from: try await perform(request, file: bodyFile))
+    }
+
+    /// Zapíše tělo multipartu do dočasného souboru: nejdřív pole, pak soubory v daném pořadí.
+    static func writeMultipart(boundary: String, fields: [(String, String)], files: [MultipartFile]) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "social-upload-\(UUID().uuidString).multipart")
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw APIError.server("Nepodařilo se připravit nahrávání.") }
+        do {
+            let output = try FileHandle(forWritingTo: url)
+            defer { try? output.close() }
+            for (name, value) in fields {
+                try output.write(contentsOf: Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
+            }
+            for file in files {
+                try output.write(contentsOf: Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(file.name)\"; filename=\"\(file.filename)\"\r\nContent-Type: \(file.mime)\r\n\r\n".utf8))
+                switch file.source {
+                case .data(let data):
+                    try output.write(contentsOf: data)
+                case .file(let source):
+                    let input = try FileHandle(forReadingFrom: source)
+                    defer { try? input.close() }
+                    while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+                        try output.write(contentsOf: chunk)
+                    }
+                }
+                try output.write(contentsOf: Data("\r\n".utf8))
+            }
+            try output.write(contentsOf: Data("--\(boundary)--\r\n".utf8))
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+        return url
     }
 
     private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
@@ -700,11 +924,15 @@ struct SocialAPI {
         }
     }
 
-    private func perform(_ request: URLRequest) async throws -> Data {
+    private func perform(_ request: URLRequest, file: URL? = nil) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await APIConnection.shared.data(for: request)
+            if let file {
+                (data, response) = try await APIConnection.shared.upload(for: request, fromFile: file)
+            } else {
+                (data, response) = try await APIConnection.shared.data(for: request)
+            }
         } catch {
             throw APIError.network(error.localizedDescription)
         }

@@ -219,8 +219,25 @@ final class APIConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var session: URLSession
 
+    /// Nahrávání velkých souborů (videa): delší limity než běžné požadavky.
+    private let uploadSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.waitsForConnectivity = false
+        config.timeoutIntervalForRequest = 90
+        config.timeoutIntervalForResource = 600
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
+
     private init() {
         session = Self.make()
+    }
+
+    /// Nahraje tělo požadavku ze souboru.
+    func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse) {
+        let local = ServerConfig.isLocal(request.url?.absoluteString ?? "")
+        return try await uploadSession.upload(for: Self.prepared(request, local: local), fromFile: file)
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {

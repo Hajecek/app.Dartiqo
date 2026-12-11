@@ -143,7 +143,7 @@ struct SocialPostCard: View {
 
     private var accent: Color {
         switch post.kind {
-        case .text: .white
+        case .text, .post, .unknown: .white
         case .photo: Color(red: 0.35, green: 0.78, blue: 1)
         case .moment, .match, .poll: Theme.brand
         }
@@ -233,7 +233,10 @@ struct SocialPostCard: View {
     @ViewBuilder
     private var content: some View {
         switch post.kind {
-        case .text:
+        case .text, .post:
+            EmptyView()
+        case .unknown:
+            // Karta „Aktualizuj Dartiqo“ přijde v Tasku 12.
             EmptyView()
         case .photo:
             SocialPhotoView(postID: post.id, size: post.photo) { doubleTapLike() }
