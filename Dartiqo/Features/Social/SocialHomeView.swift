@@ -38,12 +38,10 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// Kořen sociální sítě Dartiqo: vlastní spodní menu, každá záložka má svůj navigační zásobník.
-/// Prostřední položka + není záložka: otevře panel s výběrem druhu příspěvku.
+/// Prostřední položka + není záložka: otevře rovnou composer (druh se vybírá dole v něm).
 struct SocialRootView: View {
     @State private var tab: SocialTab = .feed
     @State private var request: SocialComposeRequest?
-    /// Otevřený panel s výběrem druhu příspěvku.
-    @State private var pickingType = false
 
     var body: some View {
         TabView(selection: Binding(
@@ -69,21 +67,17 @@ struct SocialRootView: View {
         }
         .tint(Theme.brand)
         .preferredColorScheme(.dark)
-        .sensoryFeedback(.impact(weight: .light), trigger: pickingType) { _, open in open }
-        .socialComposeEntry(isPresented: $pickingType) { kind, draft in
-            // Composer otevře feed (přepne se na Social).
-            tab = .feed
-            request = SocialComposeRequest(start: kind, draft: draft)
-        }
+        .sensoryFeedback(.impact(weight: .light), trigger: request) { _, new in new != nil }
     }
 
     private func stack(_ item: SocialTab) -> some View {
         NavigationStack { SocialHomeView(tab: item, request: $request) }
     }
 
-    /// Otevře panel s výběrem druhu příspěvku.
+    /// Otevře composer ve feedu (přepne se na Social).
     private func compose() {
-        pickingType = true
+        tab = .feed
+        request = SocialComposeRequest()
     }
 }
 
@@ -119,8 +113,6 @@ struct SocialHomeView: View {
     @State private var showPrivacy = false
     /// Otevřený composer i s tím, s čím začíná (jedna hodnota, ať se start neztratí).
     @State private var composing: Composing?
-    /// Panel s výběrem druhu z + v hlavičce feedu.
-    @State private var pickingType = false
     @State private var commentsFor: SocialPost?
     @State private var reactionsFor: SocialPost?
     /// Při tahu dolů a obnově nápis nahoře zmizí, ať se netluče s kapkou z Dynamic Islandu.
@@ -202,8 +194,6 @@ struct SocialHomeView: View {
     struct Composing: Hashable {
         let id = UUID()
         var kind: SocialPostKind
-        /// Uložený koncept, ve kterém se pokračuje.
-        var draft: SocialSavedDraft?
         /// Upravovaný vlastní příspěvek (nil = nový).
         var editing: SocialPost?
 
@@ -216,7 +206,7 @@ struct SocialHomeView: View {
         guard tab == .feed, let request else { return }
         self.request = nil
         guard account.user != nil, composing == nil else { return }
-        composing = Composing(kind: request.start ?? .post, draft: request.draft)
+        composing = Composing(kind: .post)
     }
 
     /// Záložky, které ukazují příspěvky. Ostatní mají zatím jen úvodní text.
@@ -349,7 +339,7 @@ struct SocialHomeView: View {
             .sharedBackgroundVisibility(.hidden)
             if showsPosts && account.user != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Nový příspěvek", systemImage: "plus") { pickingType = true }
+                    Button("Nový příspěvek", systemImage: "plus") { composing = Composing(kind: .post) }
                         .tint(Theme.brand)
                 }
             }
@@ -391,7 +381,7 @@ struct SocialHomeView: View {
         .onChange(of: request) { _, _ in takeRequest() }
         .onAppear { takeRequest() }
         .navigationDestination(item: $composing) { item in
-            SocialComposerView(kind: item.kind, draft: item.draft, editing: item.editing) { post in
+            SocialComposerView(kind: item.kind, editing: item.editing) { post in
                 // Upravený příspěvek nahradí `.socialPostEdited` všude, nový jde nahoru.
                 guard item.editing == nil else { return }
                 withAnimation(.snappy) { feed.insert(post) }
@@ -412,10 +402,6 @@ struct SocialHomeView: View {
         }
         // Klepnutí na @hráče nebo #tag v textu karty.
         .socialLinkRouting(profile: isProfile ? profileTarget : nil)
-        .socialComposeEntry(isPresented: $pickingType) { kind, draft in
-            guard composing == nil else { return }
-            composing = Composing(kind: kind, draft: draft)
-        }
         .sheet(isPresented: $editingBio) {
             SocialBioEditor(initial: profile.profile?.bio ?? "") { bio in await profile.saveBio(bio) }
         }

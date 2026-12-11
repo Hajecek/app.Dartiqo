@@ -231,4 +231,37 @@ import Testing
         restored.restoreForm(draft.formData)
         #expect(restored.quiz == quiz)
     }
+
+    /// Po přepnutí druhu v composeru se odešle a uloží jen aktivní druh.
+    @Test func activeOnlyKeepsOnlyActiveKind() throws {
+        var draft = SocialDraft(kind: .post, body: "Otázka")
+        draft.media = [.photo(Data([1, 2, 3]))]
+        draft.poll = SocialPollDraft()
+        draft.thisOrThat = SocialThisOrThatDraft()
+        draft.location = SocialLocation(name: "Praha", lat: 50, lng: 14)
+        draft.kind = .quiz
+        draft.quiz = SocialQuizDraft()
+
+        let quiz = draft.activeOnly
+        #expect(quiz.quiz != nil)
+        #expect(quiz.poll == nil && quiz.thisOrThat == nil && quiz.match == nil && quiz.achievement == nil)
+        #expect(quiz.media.isEmpty)
+        #expect(quiz.body == "Otázka" && quiz.location != nil)
+        #expect(draft.hasOtherKindData)
+        // Koncept nese jen formulář kvízu.
+        var restored = SocialDraft(kind: .quiz, body: "")
+        restored.restoreForm(quiz.formData)
+        #expect(restored.quiz != nil)
+
+        draft.kind = .post
+        let post = draft.activeOnly
+        #expect(post.media.count == 1)
+        #expect(post.poll == nil && post.quiz == nil && post.thisOrThat == nil)
+        #expect(SocialAPI.createFields(post)["quiz"] == nil)
+        #expect(SocialAPI.createFields(post)["poll"] == nil)
+
+        var clean = SocialDraft(kind: .post, body: "Ahoj")
+        clean.media = [.photo(Data([1]))]
+        #expect(!clean.hasOtherKindData)
+    }
 }

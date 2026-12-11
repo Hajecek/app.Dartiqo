@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Jeden druh příspěvku, jak ho ukazuje panel „Co přidáš?“.
+/// Jeden druh příspěvku, jak ho ukazuje pruh druhů v composeru.
 struct SocialPostTypeInfo: Identifiable {
     let kind: SocialPostKind
     let title: String

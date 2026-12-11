@@ -69,7 +69,7 @@ enum Theme {
     static let volt = positive
     /// Teplá zlatá (kariérní úspěchy, trofeje). Přechod ze značkové žluté do ní.
     static let gold = Color(red: 1, green: 0.66, blue: 0.12)
-    /// Odstín typu „Úspěch“ (karta, dlaždice, panel „Co přidáš?“).
+    /// Odstín typu „Úspěch“ (karta, dlaždice, pruh druhů v composeru).
     static let achievement = gold
     /// Odstín typu „Kvíz“ (karta, dlaždice). Fialová, aby se nepletla se správně/špatně.
     static let quiz = Color(red: 0.66, green: 0.55, blue: 1)

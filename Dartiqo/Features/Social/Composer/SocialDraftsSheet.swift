@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Seznam uložených konceptů, nejnovější první. Klepnutí otevře koncept v composeru,
+/// Seznam uložených konceptů, nejnovější první (otevírá ho Koncepty v composeru). Klepnutí otevře koncept v composeru,
 /// potažením doleva se smaže.
 struct SocialDraftsSheet: View {
     var onOpen: (SocialSavedDraft) -> Void
@@ -74,57 +74,5 @@ struct SocialDraftsSheet: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("Otevře koncept")
-    }
-}
-
-/// Vstup do psaní: panel „Co přidáš?“ s řádkem Koncepty a seznam konceptů.
-/// Panely jdou po sobě: composer (nebo seznam) se otevře až po zavření předchozího panelu.
-private struct SocialComposeEntry: ViewModifier {
-    @Binding var isPresented: Bool
-    var onCompose: (SocialPostKind, SocialSavedDraft?) -> Void
-
-    @ObservedObject private var store = SocialDraftStore.shared
-    @State private var pickedType: SocialPostKind?
-    @State private var wantsDrafts = false
-    @State private var listing = false
-    @State private var pickedDraft: SocialSavedDraft?
-
-    func body(content: Content) -> some View {
-        content
-            .sheet(isPresented: $isPresented, onDismiss: typeClosed) {
-                SocialTypePickerSheet(drafts: store.drafts.count, onDrafts: {
-                    wantsDrafts = true
-                    isPresented = false
-                }) { kind in pickedType = kind }
-            }
-            .sheet(isPresented: $listing, onDismiss: listClosed) {
-                SocialDraftsSheet { draft in
-                    pickedDraft = draft
-                    listing = false
-                }
-            }
-    }
-
-    private func typeClosed() {
-        if wantsDrafts {
-            wantsDrafts = false
-            listing = true
-        } else if let kind = pickedType {
-            pickedType = nil
-            onCompose(kind, nil)
-        }
-    }
-
-    private func listClosed() {
-        guard let draft = pickedDraft else { return }
-        pickedDraft = nil
-        onCompose(draft.kind, draft)
-    }
-}
-
-extension View {
-    /// Panel s druhy příspěvků a koncepty. `onCompose` dostane druh a případně koncept k otevření.
-    func socialComposeEntry(isPresented: Binding<Bool>, onCompose: @escaping (SocialPostKind, SocialSavedDraft?) -> Void) -> some View {
-        modifier(SocialComposeEntry(isPresented: isPresented, onCompose: onCompose))
     }
 }

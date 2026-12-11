@@ -31,6 +31,35 @@ struct SocialSavedDraft: Codable, Identifiable, Equatable {
 }
 
 extension SocialDraft {
+    /// Druhy, které nesou média (fotky, videa, Moment). Ostatní je neposílají ani neukládají.
+    private static let mediaKinds: Set<SocialPostKind> = [.post, .photo, .moment, .text]
+
+    /// Jen data aktivního druhu (`kind`): to se odešle a uloží do konceptu.
+    /// Composer při přepnutí druhu nechá formuláře ostatních druhů v draftu, ale ty nikam nejdou.
+    var activeOnly: SocialDraft {
+        var out = self
+        if kind != .poll { out.poll = nil }
+        if kind != .quiz { out.quiz = nil }
+        if kind != .thisOrThat { out.thisOrThat = nil }
+        if kind != .match { out.match = nil }
+        if kind != .achievement { out.achievement = nil }
+        if !Self.mediaKinds.contains(kind) {
+            out.media = []
+            out.photo = nil
+            out.momentID = nil
+        }
+        return out
+    }
+
+    /// V draftu zůstala data jiného druhu, než je aktivní (po přepnutí druhu v composeru).
+    var hasOtherKindData: Bool {
+        let active = activeOnly
+        return (poll != nil && active.poll == nil) || (quiz != nil && active.quiz == nil)
+            || (thisOrThat != nil && active.thisOrThat == nil) || (match != nil && active.match == nil)
+            || (achievement != nil && active.achievement == nil) || (!media.isEmpty && active.media.isEmpty)
+            || (photo != nil && active.photo == nil) || (momentID != nil && active.momentID == nil)
+    }
+
     /// JSON formuláře druhu pro uložený koncept (anketa, kvíz, This or That, zápas, úspěch), jinak nil.
     var formData: Data? {
         switch kind {
