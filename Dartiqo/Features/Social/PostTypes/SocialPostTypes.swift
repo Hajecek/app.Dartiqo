@@ -62,7 +62,8 @@ enum SocialPostTypes {
             if let match = post.match {
                 SocialMatchCardView(match: match)
             }
-        case .poll:
+        case .poll, .quiz, .thisOrThat:
+            // Kvíz a This or That zatím kreslí karta ankety; vlastní karty přijdou samostatně.
             if let poll = post.poll {
                 SocialPollView(postID: post.id, poll: poll, onVote: onVote, changing: pollChanging, showVoters: pollVoters)
             }

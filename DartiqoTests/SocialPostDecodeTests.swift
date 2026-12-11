@@ -14,26 +14,28 @@ import UIKit
     }
 
     @Test func unknownKind() throws {
-        let single = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "a", kind: "quiz").utf8))
-        #expect(single.kind == .unknown("quiz"))
-        #expect(single.kind.rawValue == "quiz")
+        let single = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "a", kind: "bingo").utf8))
+        #expect(single.kind == .unknown("bingo"))
+        #expect(single.kind.rawValue == "bingo")
         #expect(single.kind.title == "Příspěvek")
 
         let page = """
-        {"ok":true,"posts":[\(Self.post(id: "a", kind: "quiz")),\(Self.post(id: "b", kind: "text"))],"nextCursor":null}
+        {"ok":true,"posts":[\(Self.post(id: "a", kind: "bingo")),\(Self.post(id: "b", kind: "text"))],"nextCursor":null}
         """
         let feed = try JSONDecoder().decode(SocialAPI.FeedPage.self, from: Data(page.utf8))
         #expect(feed.posts.count == 2)
-        #expect(feed.posts[0].kind == .unknown("quiz"))
+        #expect(feed.posts[0].kind == .unknown("bingo"))
         #expect(feed.posts[1].kind == .text)
     }
 
     @Test func kindRoundTrip() throws {
-        for kind in SocialPostKind.supported + [.unknown("quiz")] {
+        for kind in SocialPostKind.supported + [.unknown("bingo")] {
             let data = try JSONEncoder().encode([kind])
             #expect(try JSONDecoder().decode([SocialPostKind].self, from: data) == [kind])
         }
-        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post,achievement")
+        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post,achievement,this_or_that,quiz")
+        #expect(SocialPostKind(rawValue: "quiz") == .quiz)
+        #expect(SocialPostKind(rawValue: "this_or_that") == .thisOrThat)
     }
 
     @Test func legacyPhoto() throws {
@@ -124,9 +126,145 @@ import UIKit
         #expect(object["key"] as? String == "best-visit")
         #expect(object["source"] as? String == "record")
         #expect(object["value"] as? String == "180")
-        let json = try #require(SocialAPI.achievementJSON(draft))
+        let json = try #require(Dictionary(uniqueKeysWithValues: SocialAPI.formFields(fields))["achievement"])
         #expect(json.contains("best-visit"))
         #expect(SocialAPI.createFields(SocialDraft(kind: .text, body: "x"))["achievement"] == nil)
+    }
+
+    // MARK: Hlasování (anketa, kvíz, This or That)
+
+    private static func pollJSON(_ extra: String = "", closesAt: String = #""2030-01-01T00:00:00Z""#, options: String? = nil) -> String {
+        let list = options ?? #"[{"id":1,"label":"Ano","votes":0},{"id":2,"label":"Ne","votes":0}]"#
+        return #"{"options":"# + list + #","voters":3,"myVotes":[],"multiple":false,"anonymous":false,"changeable":false,"closesAt":"# + closesAt + #","closed":false"# + extra + "}"
+    }
+
+    private static func decodePoll(_ json: String) throws -> SocialPoll {
+        try JSONDecoder().decode(SocialPoll.self, from: Data(json.utf8))
+    }
+
+    @Test func quizDecodesHidden() throws {
+        let poll = try Self.decodePoll(Self.pollJSON(#","mode":"quiz","correctOptionId":null,"explanation":null,"resultsHidden":true"#, closesAt: "null"))
+        #expect(poll.mode == .quiz)
+        #expect(poll.resultsHidden)
+        #expect(poll.correctOptionId == nil)
+        #expect(poll.explanation == nil)
+        #expect(poll.voters == 3)
+    }
+
+    @Test func quizDecodesRevealed() throws {
+        let poll = try Self.decodePoll(Self.pollJSON(#","mode":"quiz","correctOptionId":2,"explanation":"Protože.","resultsHidden":false"#))
+        #expect(poll.mode == .quiz)
+        #expect(!poll.resultsHidden)
+        #expect(poll.correctOptionId == 2)
+        #expect(poll.explanation == "Protože.")
+        let post = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "q", kind: "quiz", extra: #","poll":"# + Self.pollJSON(#","mode":"quiz","correctOptionId":2"#)).utf8))
+        #expect(post.kind == .quiz)
+        #expect(post.poll?.correctOptionId == 2)
+        #expect(post.poll?.resultsHidden == false)
+    }
+
+    @Test func openEndedPollDecodes() throws {
+        let poll = try Self.decodePoll(Self.pollJSON(#","mode":"this_or_that""#, closesAt: "null"))
+        #expect(poll.closesAt == nil)
+        #expect(poll.closeDate == nil)
+        #expect(poll.isOver(.now) == false)
+        #expect(poll.isOver(.distantFuture) == false)
+        var closed = poll
+        closed.closed = true
+        #expect(closed.isOver(.now))
+        // Starší odpověď ankety bez nových klíčů.
+        let legacy = try Self.decodePoll(Self.pollJSON(closesAt: #""2020-01-01T00:00:00Z""#))
+        #expect(legacy.mode == .poll)
+        #expect(!legacy.resultsHidden)
+        #expect(legacy.correctOptionId == nil)
+        #expect(legacy.options.allSatisfy { $0.photo == nil })
+        #expect(legacy.isOver(.now))
+    }
+
+    @Test func thisOrThatPhotoDecodes() throws {
+        let options = #"[{"id":1,"label":"Steel","votes":4,"photo":null},{"id":2,"label":"Tungsten","votes":6,"photo":{"url":"/api/v1/social/posts/x/media/0","width":1200,"height":900}}]"#
+        let json = Self.post(id: "t", kind: "this_or_that", extra: #","poll":"# + Self.pollJSON(#","mode":"this_or_that""#, closesAt: "null", options: options))
+        let post = try JSONDecoder().decode(SocialPost.self, from: Data(json.utf8))
+        #expect(post.kind == .thisOrThat)
+        let poll = try #require(post.poll)
+        #expect(poll.mode == .thisOrThat)
+        #expect(poll.options[0].photo == nil)
+        #expect(poll.options[1].photo == SocialPollPhoto(url: "/api/v1/social/posts/x/media/0", width: 1200, height: 900))
+    }
+
+    @Test func unknownModeIsPoll() throws {
+        #expect(try Self.decodePoll(Self.pollJSON(#","mode":"bingo""#)).mode == .poll)
+    }
+
+    @Test func quizFieldsMultipart() throws {
+        var quiz = SocialQuizDraft()
+        quiz.options = ["Ano", "", "Ne", "Možná"]
+        quiz.correct = 2
+        quiz.explanation = "Vysvětlení"
+        quiz.hours = 24
+        #expect(quiz.isValid)
+        let draft = SocialDraft(kind: .quiz, body: "Otázka?", quiz: quiz)
+        let fields = SocialAPI.createFields(draft)
+        #expect(fields["kind"] as? String == "quiz")
+        let object = try #require(fields["quiz"] as? [String: Any])
+        #expect(object["options"] as? [String] == ["Ano", "Ne", "Možná"])
+        // Index do poslaného (vyplněného) seznamu.
+        #expect(object["correct"] as? Int == 1)
+        #expect(object["explanation"] as? String == "Vysvětlení")
+        #expect(object["hours"] as? Int == 24)
+
+        // Multipart pošle kvíz i anketu jako JSON řetězce.
+        let form = Dictionary(uniqueKeysWithValues: SocialAPI.formFields(fields))
+        let quizJSON = try #require(form["quiz"])
+        let decoded = try #require(try JSONSerialization.jsonObject(with: Data(quizJSON.utf8)) as? [String: Any])
+        #expect(decoded["correct"] as? Int == 1)
+        #expect(form["kind"] == "quiz")
+
+        var poll = SocialPollDraft()
+        poll.options = ["A", "B"]
+        let pollForm = Dictionary(uniqueKeysWithValues: SocialAPI.formFields(SocialAPI.createFields(SocialDraft(kind: .poll, body: "?", poll: poll))))
+        let pollJSON = try #require(pollForm["poll"])
+        let pollObject = try #require(try JSONSerialization.jsonObject(with: Data(pollJSON.utf8)) as? [String: Any])
+        #expect(pollObject["options"] as? [String] == ["A", "B"])
+    }
+
+    @Test func quizDraftValidity() {
+        var quiz = SocialQuizDraft()
+        quiz.options = ["Ano", "Ne"]
+        #expect(!quiz.isValid) // bez správné
+        quiz.correct = 1
+        #expect(quiz.isValid)
+        quiz.options = ["Ano", "ano"]
+        #expect(!quiz.isValid)
+        quiz.options = ["Ano", ""]
+        #expect(!quiz.isValid)
+        quiz.options = ["Ano", "Ne"]
+        quiz.explanation = String(repeating: "x", count: SocialQuizDraft.explanationLimit + 1)
+        #expect(!quiz.isValid)
+    }
+
+    @Test func thisOrThatMediaMeta() throws {
+        var tot = SocialThisOrThatDraft()
+        tot.labels = ["Steel", "Tungsten"]
+        tot.photos = [nil, Data("PHOTO".utf8)]
+        #expect(tot.isValid)
+        let draft = SocialDraft(kind: .thisOrThat, body: "Co hraješ?", thisOrThat: tot)
+        let fields = SocialAPI.createFields(draft)
+        let object = try #require(fields["thisOrThat"] as? [String: Any])
+        let options = try #require(object["options"] as? [[String: Any]])
+        #expect(options.map { $0["label"] as? String } == ["Steel", "Tungsten"])
+        #expect(object["hours"] == nil)
+
+        let upload = SocialAPI.thisOrThatUpload(tot)
+        #expect(upload.meta.count == 1)
+        #expect(upload.meta.first?["type"] as? String == "photo")
+        #expect(upload.meta.first?["option"] as? Int == 1)
+        #expect(upload.files.count == 1)
+        #expect(upload.files.first?.name == "media[]")
+
+        var same = tot
+        same.labels = ["Steel", "steel"]
+        #expect(!same.isValid)
     }
 
     @Test func careerAchievementKeyOptional() throws {

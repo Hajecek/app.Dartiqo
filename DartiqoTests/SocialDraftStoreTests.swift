@@ -178,4 +178,57 @@ import Testing
         restored2.restoreForm(record2.formData)
         #expect(restored2.achievement == record2.achievement)
     }
+
+    @Test func legacyPollDraftDecodes() throws {
+        let json = #"{"options":["Ano","Ne",""],"hours":72,"multiple":true,"anonymous":false,"changeable":true}"#
+        var draft = SocialDraft(kind: .poll, body: "Otázka")
+        draft.restoreForm(Data(json.utf8))
+        let poll = try #require(draft.poll)
+        #expect(poll.options == ["Ano", "Ne", ""])
+        #expect(poll.hours == 72)
+        #expect(poll.multiple)
+    }
+
+    @Test func thisOrThatDraftRoundTrip() throws {
+        let dir = Self.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = Data((0..<400).map { UInt8($0 % 251) })
+        var tot = SocialThisOrThatDraft()
+        tot.labels = ["Steel", "Tungsten"]
+        tot.photos = [nil, photo]
+        tot.hours = 24
+        let draft = SocialDraft(kind: .thisOrThat, body: "Co hraješ?", thisOrThat: tot)
+        let formData = try #require(draft.formData)
+        // Fotky nejsou v JSONu formuláře.
+        #expect(formData.count < photo.count)
+        let record = SocialSavedDraft(
+            id: UUID(), kind: .thisOrThat, body: draft.body, location: nil,
+            audience: .everyone, comments: .everyone, media: [], formData: formData, updatedAt: .now
+        )
+        try SocialDraftStore(directory: dir).save(record, items: [], optionPhotos: tot.photos)
+
+        let store = SocialDraftStore(directory: dir)
+        let saved = try #require(store.drafts.first)
+        #expect(saved.kind == .thisOrThat)
+        var restored = SocialDraft(kind: saved.kind, body: saved.body)
+        restored.restoreForm(saved.formData)
+        restored.thisOrThat?.photos = store.optionPhotos(for: saved)
+        #expect(restored.thisOrThat == tot)
+        #expect(restored.thisOrThat?.photos[1] == photo)
+
+        // Nové uložení bez fotek starou fotku smaže.
+        try store.save(saved, items: [], optionPhotos: [nil, nil])
+        #expect(store.optionPhotos(for: saved) == [nil, nil])
+    }
+
+    @Test func quizDraftRoundTrip() throws {
+        var quiz = SocialQuizDraft()
+        quiz.options = ["A", "B", "C"]
+        quiz.correct = 2
+        quiz.explanation = "Proto."
+        let draft = SocialDraft(kind: .quiz, body: "?", quiz: quiz)
+        var restored = SocialDraft(kind: .quiz, body: "?")
+        restored.restoreForm(draft.formData)
+        #expect(restored.quiz == quiz)
+    }
 }

@@ -167,7 +167,7 @@ struct SocialPostCard: View {
         switch post.kind {
         case .text, .post, .unknown: .white
         case .photo: Theme.sky
-        case .moment, .match, .poll, .achievement: Theme.brand
+        case .moment, .match, .poll, .achievement, .quiz, .thisOrThat: Theme.brand
         }
     }
 
@@ -241,7 +241,7 @@ struct SocialPostCard: View {
     /// Akce ankety v menu ⋯: změnit nebo stáhnout hlas a kdo hlasoval.
     @ViewBuilder
     private func pollActions(_ poll: SocialPoll) -> some View {
-        let over = poll.closed || poll.closeDate <= .now
+        let over = poll.isOver()
         Section("Anketa") {
             if poll.voted && poll.changeable && !over {
                 Button("Změnit hlas", systemImage: "arrow.triangle.2.circlepath") { pollChanging = true }

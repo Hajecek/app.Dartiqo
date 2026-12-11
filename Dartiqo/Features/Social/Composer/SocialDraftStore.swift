@@ -24,16 +24,19 @@ struct SocialSavedDraft: Codable, Identifiable, Equatable {
     var comments: SocialCommentPolicy
     /// Média v pořadí z pásu. Vyplní je `SocialDraftStore.save`.
     var media: [SocialSavedMedia]
-    /// JSON formuláře druhu (`SocialPollDraft`, `SocialMatchCard`, `SocialAchievement`).
+    /// JSON formuláře druhu (`SocialPollDraft`, `SocialQuizDraft`, `SocialThisOrThatDraft`, `SocialMatchCard`, `SocialAchievement`).
+    /// Fotky This or That v něm nejsou, leží vedle jako `option-0.jpg` / `option-1.jpg`.
     var formData: Data?
     var updatedAt: Date
 }
 
 extension SocialDraft {
-    /// JSON formuláře druhu pro uložený koncept (anketa, zápas, úspěch), jinak nil.
+    /// JSON formuláře druhu pro uložený koncept (anketa, kvíz, This or That, zápas, úspěch), jinak nil.
     var formData: Data? {
         switch kind {
         case .poll: poll.flatMap { try? JSONEncoder().encode($0) }
+        case .quiz: quiz.flatMap { try? JSONEncoder().encode($0) }
+        case .thisOrThat: thisOrThat.flatMap { try? JSONEncoder().encode($0) }
         case .match: match.flatMap { try? JSONEncoder().encode($0) }
         case .achievement: achievement.flatMap { try? JSONEncoder().encode($0) }
         default: nil
@@ -41,10 +44,13 @@ extension SocialDraft {
     }
 
     /// Obnoví formulář druhu z uloženého konceptu. Neznámý nebo poškozený formulář nechá prázdný.
+    /// Fotky This or That doplní volající z `SocialDraftStore.optionPhotos(for:)`.
     mutating func restoreForm(_ data: Data?) {
         guard let data else { return }
         switch kind {
         case .poll: poll = try? JSONDecoder().decode(SocialPollDraft.self, from: data)
+        case .quiz: quiz = try? JSONDecoder().decode(SocialQuizDraft.self, from: data)
+        case .thisOrThat: thisOrThat = try? JSONDecoder().decode(SocialThisOrThatDraft.self, from: data)
         case .match: match = try? JSONDecoder().decode(SocialMatchCard.self, from: data)
         case .achievement: achievement = try? JSONDecoder().decode(SocialAchievement.self, from: data)
         default: break
@@ -103,7 +109,8 @@ extension SocialDraft {
     /// Uloží koncept i s médii. Stejné id přepíše dřívější verzi: nejdřív se zapíšou nové soubory
     /// a `draft.json`, pak se smažou soubory, na které už nic neukazuje.
     /// Videa se do složky konceptu kopírují, takže úklid dočasných souborů composeru koncept nerozbije.
-    func save(_ draft: SocialSavedDraft, items: [SocialDraftMedia]) throws {
+    /// `optionPhotos` jsou fotky možností This or That (JPEG), ukládají se jako `option-{i}.jpg`.
+    func save(_ draft: SocialSavedDraft, items: [SocialDraftMedia], optionPhotos: [Data?] = []) throws {
         guard let directory, let folder = folder(draft.id) else { throw NoAccount() }
         try ensureDirectory(directory)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -130,11 +137,19 @@ extension SocialDraft {
                     return SocialSavedMedia(kind: .moment, momentId: id)
                 }
             }
+            var optionFiles: [String] = []
+            for (index, photo) in optionPhotos.enumerated() {
+                guard let photo else { continue }
+                let name = Self.optionFile(index)
+                try photo.write(to: folder.appending(path: name), options: .atomic)
+                written.append(folder.appending(path: name))
+                optionFiles.append(name)
+            }
             let encoder = JSONEncoder()
             try encoder.encode(saved).write(to: folder.appending(path: Self.manifest), options: .atomic)
 
             // Staré soubory z předchozího uložení stejného konceptu.
-            let keep = Set(saved.media.flatMap { [$0.file, $0.poster].compactMap { $0 } } + [Self.manifest])
+            let keep = Set(saved.media.flatMap { [$0.file, $0.poster].compactMap { $0 } } + optionFiles + [Self.manifest])
             for name in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] where !keep.contains(name) {
                 try? files.removeItem(at: folder.appending(path: name))
             }
@@ -185,6 +200,13 @@ extension SocialDraft {
             return .video(copy, durationMs: durationMs, poster: poster)
         }
     }
+
+    /// Fotky možností This or That (vždy dvě položky, chybějící = nil).
+    func optionPhotos(for draft: SocialSavedDraft) -> [Data?] {
+        (0..<2).map { index in folder(draft.id).flatMap { try? Data(contentsOf: $0.appending(path: Self.optionFile(index))) } }
+    }
+
+    private static func optionFile(_ index: Int) -> String { "option-\(index).jpg" }
 
     func delete(_ id: UUID) {
         if let folder = folder(id) { try? files.removeItem(at: folder) }

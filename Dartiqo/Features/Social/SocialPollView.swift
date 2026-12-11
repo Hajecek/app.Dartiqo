@@ -31,7 +31,7 @@ struct SocialPollView: View {
         }
     }
 
-    private func isOver(_ now: Date) -> Bool { poll.closed || poll.closeDate <= now }
+    private func isOver(_ now: Date) -> Bool { poll.isOver(now) }
     private func showsResults(_ now: Date) -> Bool { (poll.voted || isOver(now)) && !changing }
 
     /// Vítěz ukončené ankety, nebo vedoucí odpověď probíhající (při remíze nikdo).
@@ -45,7 +45,7 @@ struct SocialPollView: View {
         let results = showsResults(now)
         let over = isOver(now)
         return VStack(alignment: .leading, spacing: 12) {
-            SocialPollHeader(status: over ? "Ukončeno" : Self.remaining(until: poll.closeDate, now: now))
+            SocialPollHeader(status: over ? "Ukončeno" : poll.closeDate.map { Self.remaining(until: $0, now: now) } ?? "")
             VStack(spacing: 8) {
                 ForEach(poll.options) { option in
                     if results {

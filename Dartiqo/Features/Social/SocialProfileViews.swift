@@ -637,6 +637,8 @@ struct SocialPostTile: View {
         switch post.kind {
         case .match: ("Zápas", "target")
         case .poll: ("Anketa", "chart.bar.fill")
+        case .quiz: ("Kvíz", "questionmark.circle.fill")
+        case .thisOrThat: ("This or That", "rectangle.split.2x1.fill")
         case .achievement: ("Úspěch", "trophy.fill")
         case .moment: post.moment?.hasVideo == true ? ("Video", "play.fill") : ("Moment", "sparkles")
         case .photo: ("Fotka", "photo.fill")
@@ -838,6 +840,8 @@ struct SocialReplyCard: View {
         case .photo: return "Fotka"
         case .moment: return "Moment"
         case .poll: return "Anketa"
+        case .quiz: return "Kvíz"
+        case .thisOrThat: return "This or That"
         case .achievement: return reply.post.achievement?.title ?? "Úspěch"
         case .text, .post, .unknown: return "Příspěvek"
         }
@@ -849,6 +853,8 @@ struct SocialReplyCard: View {
         case .photo: "photo.fill"
         case .moment: "sparkles"
         case .poll: "chart.bar.fill"
+        case .quiz: "questionmark.circle.fill"
+        case .thisOrThat: "rectangle.split.2x1.fill"
         case .achievement: "trophy.fill"
         case .text, .post, .unknown: "text.bubble.fill"
         }

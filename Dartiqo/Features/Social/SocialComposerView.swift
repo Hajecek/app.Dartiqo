@@ -86,6 +86,10 @@ struct SocialComposerView: View {
         case .moment:
             formKind = .post
             start = .moment
+        case .thisOrThat, .quiz:
+            // Formuláře přidají další kroky; zatím jen druh (úprava otázky).
+            formKind = kind
+            start = nil
         case .post, .text, .unknown:
             formKind = .post
             start = nil
@@ -127,6 +131,7 @@ struct SocialComposerView: View {
         draft.location = saved.location
         // Neznámý nebo poškozený formulář: otevře se prázdný.
         draft.restoreForm(saved.formData)
+        if draft.thisOrThat != nil { draft.thisOrThat?.photos = SocialDraftStore.shared.optionPhotos(for: saved) }
         var text = AttributedString(saved.body)
         SocialComposeText.highlight(&text)
         startAction = nil
@@ -800,7 +805,7 @@ struct SocialComposerView: View {
             audience: draft.audience, comments: draft.comments, media: [], formData: formData, updatedAt: .now
         )
         do {
-            try SocialDraftStore.shared.save(record, items: draft.media)
+            try SocialDraftStore.shared.save(record, items: draft.media, optionPhotos: draft.thisOrThat?.photos ?? [])
             dismiss()
         } catch {
             failure = "Koncept se nepodařilo uložit."

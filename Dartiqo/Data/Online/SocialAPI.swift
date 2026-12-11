@@ -17,12 +17,12 @@ struct SocialAuthor: Codable, Equatable, Hashable {
 }
 
 nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
-    case text, photo, moment, match, poll, post, achievement
+    case text, photo, moment, match, poll, post, achievement, thisOrThat, quiz
     /// Druh, který tahle verze appky nezná (novější server).
     case unknown(String)
 
     /// Druhy, které appka umí zobrazit. Posílá se serveru v hlavičce `X-Social-Kinds`.
-    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post, .achievement]
+    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post, .achievement, .thisOrThat, .quiz]
 
     init(rawValue: String) {
         self = Self.supported.first { $0.rawValue == rawValue } ?? .unknown(rawValue)
@@ -46,6 +46,8 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .poll: "poll"
         case .post: "post"
         case .achievement: "achievement"
+        case .thisOrThat: "this_or_that"
+        case .quiz: "quiz"
         case .unknown(let value): value
         }
     }
@@ -60,6 +62,8 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .match: "Zápas"
         case .poll: "Anketa"
         case .achievement: "Úspěch"
+        case .thisOrThat: "This or That"
+        case .quiz: "Kvíz"
         case .post, .unknown: "Příspěvek"
         }
     }
@@ -72,6 +76,8 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .match: "target"
         case .achievement: "trophy.fill"
         case .poll: "chart.bar.xaxis"
+        case .thisOrThat: "rectangle.split.2x1.fill"
+        case .quiz: "questionmark.circle.fill"
         }
     }
 }
@@ -248,12 +254,30 @@ struct SocialMatchCard: Codable, Equatable {
     var legs: [Leg]? = nil
 }
 
-/// Anketa v příspěvku. Otázka je text příspěvku.
+/// Fotka možnosti This or That.
+struct SocialPollPhoto: Codable, Equatable, Hashable {
+    var url: String
+    var width: Int?
+    var height: Int?
+}
+
+/// Hlasování v příspěvku (anketa, kvíz, This or That). Otázka je text příspěvku.
 struct SocialPoll: Codable, Equatable {
+    /// Jaké hlasování to je. Neznámá hodnota z novějšího serveru se bere jako anketa.
+    enum Mode: String, Codable {
+        case poll, thisOrThat = "this_or_that", quiz
+
+        init(from decoder: Decoder) throws {
+            self = Mode(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .poll
+        }
+    }
+
     struct Option: Codable, Equatable, Identifiable {
         var id: Int
         var label: String
         var votes: Int
+        /// Fotka možnosti (jen This or That).
+        var photo: SocialPollPhoto? = nil
     }
 
     var options: [Option]
@@ -263,12 +287,20 @@ struct SocialPoll: Codable, Equatable {
     var multiple: Bool
     var anonymous: Bool
     var changeable: Bool
-    var closesAt: String
+    /// Konec hlasování, nil = bez konce (kvíz a This or That).
+    var closesAt: String?
     var closed: Bool
+    var mode: Mode = .poll
+    /// Správná odpověď kvízu. Server ji pošle jen autorovi, hráči, který hlasoval, a po konci.
+    var correctOptionId: Int?
+    var explanation: String?
+    /// Kvíz, u kterého server zatím neukazuje výsledky (hlasy jsou 0, správná odpověď chybí).
+    var resultsHidden = false
 
     var voted: Bool { !myVotes.isEmpty }
-    var closeDate: Date { SocialDate.parse(closesAt) }
-    var isOver: Bool { closed || closeDate <= .now }
+    var closeDate: Date? { closesAt.map(SocialDate.parse) }
+    /// Skončilo hlasování? Bez konce jen když ho server uzavřel.
+    func isOver(_ now: Date = .now) -> Bool { closed || closeDate.map { $0 <= now } ?? false }
 
     /// Podíl hlasujících, kteří odpověď vybrali (0…1).
     func share(_ option: Option) -> Double {
@@ -286,6 +318,29 @@ struct SocialPoll: Codable, Equatable {
         }
         voters = max(0, voters + (after.isEmpty ? 0 : 1) - (before.isEmpty ? 0 : 1))
         myVotes = chosen
+    }
+}
+
+extension SocialPoll {
+    private enum CodingKeys: String, CodingKey {
+        case options, voters, myVotes, multiple, anonymous, changeable, closesAt, closed, mode, correctOptionId, explanation, resultsHidden
+    }
+
+    /// Starší odpověď (fáze 1) nemá `mode`, `correctOptionId`, `explanation` ani `resultsHidden`.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        options = try c.decode([Option].self, forKey: .options)
+        voters = try c.decode(Int.self, forKey: .voters)
+        myVotes = try c.decode([Int].self, forKey: .myVotes)
+        multiple = try c.decode(Bool.self, forKey: .multiple)
+        anonymous = try c.decode(Bool.self, forKey: .anonymous)
+        changeable = try c.decode(Bool.self, forKey: .changeable)
+        closesAt = try c.decodeIfPresent(String.self, forKey: .closesAt)
+        closed = try c.decode(Bool.self, forKey: .closed)
+        mode = try c.decodeIfPresent(Mode.self, forKey: .mode) ?? .poll
+        correctOptionId = try c.decodeIfPresent(Int.self, forKey: .correctOptionId)
+        explanation = try c.decodeIfPresent(String.self, forKey: .explanation)
+        resultsHidden = try c.decodeIfPresent(Bool.self, forKey: .resultsHidden) ?? false
     }
 }
 
@@ -310,6 +365,58 @@ struct SocialPollDraft: Equatable, Codable {
     var isValid: Bool {
         let list = filled
         return list.count >= 2 && Set(list.map { $0.lowercased() }).count == list.count && list.allSatisfy { $0.count <= Self.optionLimit }
+    }
+}
+
+/// Nový kvíz z editoru. Délku nabízí `SocialPollDraft.durations`, nil = bez konce.
+struct SocialQuizDraft: Equatable, Codable {
+    static let maxOptions = 4
+    static let explanationLimit = 280
+
+    var options = ["", ""]
+    /// Index správné odpovědi v `options`.
+    var correct: Int?
+    var explanation = ""
+    var hours: Int? = nil
+
+    private static func clean(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var filled: [String] { options.map(Self.clean).filter { !$0.isEmpty } }
+
+    /// Index správné odpovědi ve vyplněných odpovědích (to se posílá serveru).
+    var filledCorrect: Int? {
+        guard let correct, options.indices.contains(correct), !Self.clean(options[correct]).isEmpty else { return nil }
+        return options[..<correct].filter { !Self.clean($0).isEmpty }.count
+    }
+
+    /// 2–4 různé odpovědi do 80 znaků, označená správná a vysvětlení do 280 znaků.
+    var isValid: Bool {
+        let list = filled
+        return (2...Self.maxOptions).contains(list.count)
+            && Set(list.map { $0.lowercased() }).count == list.count
+            && list.allSatisfy { $0.count <= SocialPollDraft.optionLimit }
+            && filledCorrect != nil
+            && Self.clean(explanation).count <= Self.explanationLimit
+    }
+}
+
+/// Nový This or That z editoru: dvě možnosti, každá s volitelnou fotkou. Délka nil = bez konce.
+struct SocialThisOrThatDraft: Equatable, Codable {
+    var labels = ["", ""]
+    /// JPEG fotky možností. Do JSONu konceptu nejdou, koncept je ukládá jako soubory.
+    var photos: [Data?] = [nil, nil]
+    var hours: Int? = nil
+
+    private enum CodingKeys: String, CodingKey { case labels, hours }
+
+    var trimmed: [String] { labels.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } }
+
+    /// Oba popisky 1–80 znaků a navzájem různé.
+    var isValid: Bool {
+        let list = trimmed
+        return list.count == 2
+            && list.allSatisfy { !$0.isEmpty && $0.count <= SocialPollDraft.optionLimit }
+            && list[0].lowercased() != list[1].lowercased()
     }
 }
 
@@ -538,6 +645,8 @@ struct SocialDraft {
     var match: SocialMatchCard?
     var achievement: SocialAchievement?
     var poll: SocialPollDraft?
+    var quiz: SocialQuizDraft?
+    var thisOrThat: SocialThisOrThatDraft?
     var audience: SocialAudience = .everyone
     var comments: SocialCommentPolicy = .everyone
     /// JPEG fotky u druhu photo (jde jako pole `photo`). Když jsou `media`, nepoužije se.
@@ -676,13 +785,32 @@ struct SocialAPI {
                 "changeable": poll.changeable
             ] as [String: Any]
         }
+        if let quiz = draft.quiz {
+            var object: [String: Any] = ["options": quiz.filled]
+            if let correct = quiz.filledCorrect { object["correct"] = correct }
+            let explanation = quiz.explanation.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !explanation.isEmpty { object["explanation"] = explanation }
+            if let hours = quiz.hours { object["hours"] = hours }
+            fields["quiz"] = object
+        }
+        if let thisOrThat = draft.thisOrThat {
+            var object: [String: Any] = ["options": thisOrThat.trimmed.map { ["label": $0] }]
+            if let hours = thisOrThat.hours { object["hours"] = hours }
+            fields["thisOrThat"] = object
+        }
         return fields
     }
 
-    /// Úspěch jako JSON řetězec (multipart), nil bez úspěchu.
-    static func achievementJSON(_ draft: SocialDraft) -> String? {
-        guard let achievement = draft.achievement, let data = try? JSONEncoder().encode(achievement) else { return nil }
-        return String(decoding: data, as: UTF8.self)
+    /// Fotky This or That pro multipart: `mediaMeta` `{type: photo, option: i}` a soubory `media[]` ve stejném pořadí.
+    nonisolated static func thisOrThatUpload(_ draft: SocialThisOrThatDraft) -> (meta: [[String: Any]], files: [MultipartFile]) {
+        var meta: [[String: Any]] = []
+        var files: [MultipartFile] = []
+        for (index, photo) in draft.photos.enumerated() {
+            guard let photo else { continue }
+            meta.append(["type": "photo", "option": index])
+            files.append(MultipartFile(name: "media[]", filename: "option-\(index).jpg", mime: "image/jpeg", source: .data(photo)))
+        }
+        return (meta, files)
     }
 
     /// Vytvoří příspěvek. Fotka a média jdou jako multipart, ostatní jako JSON.
@@ -690,15 +818,20 @@ struct SocialAPI {
     func create(id: UUID, draft: SocialDraft, progress: (@Sendable (Double) -> Void)? = nil) async throws -> SocialPost {
         var fields = Self.createFields(draft)
         let path = "api/v1/social/posts/\(id.uuidString.lowercased())"
+        if let thisOrThat = draft.thisOrThat, thisOrThat.photos.contains(where: { $0 != nil }) {
+            let upload = Self.thisOrThatUpload(thisOrThat)
+            var form = Self.formFields(fields)
+            form.append(("mediaMeta", try Self.jsonString(upload.meta)))
+            if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
+            return try await multipart(PostResponse.self, path, fields: form, files: upload.files, progress: progress).post
+        }
         if !draft.media.isEmpty {
-            var form = Self.stringFields(fields)
-            if let achievement = Self.achievementJSON(draft) { form.append(("achievement", achievement)) }
+            var form = Self.formFields(fields)
             if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
             return try await multipart(PostResponse.self, path, fields: form, media: draft.media, progress: progress).post
         }
         if let photo = draft.photo {
-            var form = Self.stringFields(fields)
-            if let achievement = Self.achievementJSON(draft) { form.append(("achievement", achievement)) }
+            var form = Self.formFields(fields)
             if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
             return try await multipart(PostResponse.self, path, fields: form, files: [MultipartFile(name: "photo", filename: "photo.jpg", mime: "image/jpeg", source: .data(photo))], progress: progress).post
         }
@@ -786,8 +919,14 @@ struct SocialAPI {
         return (5...8).contains(orientation) ? (height, width) : (width, height)
     }
 
-    private static func stringFields(_ fields: [String: Any]) -> [(String, String)] {
-        fields.compactMap { key, value in (value as? String).map { (key, $0) } }.sorted { $0.0 < $1.0 }
+    /// Pole pro multipart: řetězce tak, jak jsou, objekty a seznamy (`poll`, `quiz`, `thisOrThat`,
+    /// `match`, `achievement`) jako JSON řetězce. Seřazené podle názvu.
+    static func formFields(_ fields: [String: Any]) -> [(String, String)] {
+        fields.compactMap { key, value -> (String, String)? in
+            if let text = value as? String { return (key, text) }
+            if JSONSerialization.isValidJSONObject(value), let json = try? jsonString(value) { return (key, json) }
+            return nil
+        }.sorted { $0.0 < $1.0 }
     }
 
     nonisolated private static func jsonString(_ object: Any) throws -> String {
