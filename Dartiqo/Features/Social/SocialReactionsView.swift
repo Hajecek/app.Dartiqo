@@ -15,8 +15,11 @@ struct SocialReactionsView: View {
     /// Odhozené karty, poslední odhozená je na konci.
     @State private var thrown: [String] = []
     @State private var drag: CGSize = .zero
-    /// Karta, která právě odlétá (už nejde chytit).
+    /// Karta, která právě odlétá. Už není v balíčku, kreslí se zvlášť,
+    /// takže balíček se posune hned a odletující karta neskočí zpátky.
     @State private var flying: String?
+    @State private var flyOffset: CGSize = .zero
+    @State private var flyFlipped = false
     @State private var throwTick = 0
     @State private var stripWidth: CGFloat = 0
     /// Kde drží prst horní kartu, -1…1 v obou osách (pro náklon a odlesk).
@@ -52,6 +55,9 @@ struct SocialReactionsView: View {
                                 card(entry, width: width, depth: depth)
                             }
                         }
+                        if let flying, let entry = entry(flying) {
+                            flyer(entry, width: width)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -82,6 +88,8 @@ struct SocialReactionsView: View {
             if let top, top.hasPhoto {
                 SocialReactionPhoto(postID: post.id, reaction: reaction(top))
                     .blur(radius: 70)
+                    // Rozmazání se spočítá jednou do textury, prolínání je pak levné.
+                    .drawingGroup()
                     .opacity(0.3)
                     .scaleEffect(1.15)
                     .id(top.id)
@@ -122,22 +130,38 @@ struct SocialReactionsView: View {
             .scaleEffect((1 - level * 0.045) * (isTop && pressing ? 1.035 : 1))
             .offset(x: moving.width + level * tilt(entry.id) * 1.2, y: moving.height * 0.6 + level * -14)
             .rotationEffect(.degrees(rotation), anchor: .bottom)
-            .modifier(SocialIdleFloat(active: isTop && !pressing && flying == nil && !reduceMotion))
+            .modifier(SocialIdleFloat(active: isTop && !pressing && !reduceMotion))
             .opacity(depth >= Self.visible - 1 ? 0.6 + 0.4 * Double(pull) : 1)
             .shadow(color: .black.opacity(isTop ? 0.55 : 0.35), radius: isTop ? (pressing ? 40 : 28) : 14, y: isTop ? (pressing ? 26 : 16) : 8)
             .overlay(alignment: .top) {
                 if isTop { throwHint.offset(y: -42) }
             }
             .zIndex(Double(Self.visible - depth))
-            .allowsHitTesting(isTop && flying == nil)
+            .allowsHitTesting(isTop)
             .gesture(isTop ? throwGesture(entry.id, width: width) : nil)
+            // Odhozenou kartu převezme flyer, z balíčku zmizí beze stopy.
             .transition(.asymmetric(
                 insertion: .scale(scale: 1.08).combined(with: .opacity),
-                removal: .opacity
+                removal: .identity
             ))
             .accessibilityElement(children: .combine)
             .accessibilityAction(named: "Odhodit") { throwCard(entry.id, direction: 1) }
             .accessibilityAction(named: "Otočit") { flip() }
+    }
+
+    /// Odhozená karta na cestě z obrazovky. Navazuje přesně na místo,
+    /// kde ji prst pustil, a s balíčkem už nic nesdílí.
+    private func flyer(_ entry: SocialReactionEntry, width: CGFloat) -> some View {
+        SocialReactionCard(postID: post.id, entry: entry, reaction: reaction(entry))
+            .modifier(SocialCardFlip(angle: flyFlipped ? 180 : 0, back: SocialReactionCardBack(entry: entry)))
+            .frame(width: width)
+            .offset(x: flyOffset.width, y: flyOffset.height * 0.6)
+            .rotationEffect(.degrees(tilt(entry.id) * 0.6 + Double(flyOffset.width / 16)), anchor: .bottom)
+            .shadow(color: .black.opacity(0.55), radius: 28, y: 16)
+            .zIndex(100)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .transition(.identity)
     }
 
     /// Odlesk, který přejíždí po kartě podle prstu.
@@ -215,43 +239,55 @@ struct SocialReactionsView: View {
             }
     }
 
-    /// Karta odletí do strany a zmizí z balíčku.
+    /// Karta odletí do strany. Balíček se posune hned, ne až po doletu,
+    /// takže další karta vyjíždí nahoru souběžně s letem.
     private func throwCard(_ id: String, direction: CGFloat, lift: CGFloat = 0) {
-        guard deck.first == id, flying == nil else { return }
-        flying = id
+        guard deck.first == id else { return }
+        // Předchozí karta ještě letí: hned ji uklidit, ať se dá házet rychle za sebou.
+        flying = nil
         throwTick += 1
-        if !reduceMotion {
-            let now = Date.now
-            bursts.removeAll { now.timeIntervalSince($0.start) > SocialReactionBurst.duration }
-            bursts.append(SocialReactionBurst(start: now, emoji: entry(id)?.emoji ?? "❤️", direction: direction))
-        }
+
         if reduceMotion {
-            finishThrow(id)
+            var plain = Transaction()
+            plain.disablesAnimations = true
+            withTransaction(plain) { drag = .zero }
+            withAnimation(.easeOut(duration: 0.2)) {
+                deck.removeAll { $0 == id }
+                thrown.append(id)
+            }
             return
         }
-        withAnimation(.easeIn(duration: 0.28)) {
-            drag = CGSize(width: direction * 700, height: lift * 1.5 - 60)
-        } completion: {
-            finishThrow(id)
-        }
-    }
 
-    private func finishThrow(_ id: String) {
+        let now = Date.now
+        bursts.removeAll { now.timeIntervalSince($0.start) > SocialReactionBurst.duration }
+        bursts.append(SocialReactionBurst(start: now, emoji: entry(id)?.emoji ?? "❤️", direction: direction))
+
+        // Flyer převezme kartu přesně tam, kde je, a balíček se v témže
+        // okamžiku začne posouvat.
         var plain = Transaction()
         plain.disablesAnimations = true
         withTransaction(plain) {
+            flyOffset = drag
+            flyFlipped = flipped
+            flying = id
             drag = .zero
-            flying = nil
         }
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
             deck.removeAll { $0 == id }
             thrown.append(id)
+        }
+        let target = CGSize(width: direction * 760, height: lift * 1.5 - 80)
+        withAnimation(.easeIn(duration: 0.32)) {
+            flyOffset = target
+        } completion: {
+            if flying == id { flying = nil }
         }
     }
 
     /// Poslední odhozená karta zpátky navrch.
     private func undo() {
         guard let id = thrown.popLast() else { return }
+        if flying == id { flying = nil }
         withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) {
             deck.insert(id, at: 0)
         }
@@ -259,7 +295,8 @@ struct SocialReactionsView: View {
 
     /// Klepnutí na hráče v pásu: jeho karta přijde navrch.
     private func bringToTop(_ id: String) {
-        guard flying == nil, deck.first != id else { return }
+        guard deck.first != id else { return }
+        if flying == id { flying = nil }
         withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
             deck.removeAll { $0 == id }
             thrown.removeAll { $0 == id }
