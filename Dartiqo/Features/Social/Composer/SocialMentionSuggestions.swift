@@ -56,17 +56,22 @@ struct SocialMentionSuggestions: View {
         .accessibilityHint("Doplní zmínku do textu")
     }
 
+    /// Při každé změně dotazu se staré řádky schovají, ať nejde vložit hráč k jinému dotazu.
     private func search() async {
-        guard let query else {
-            users = []
-            return
-        }
+        users = []
+        guard let query else { return }
         do {
             try await Task.sleep(for: .milliseconds(250))
         } catch {
             return
         }
-        guard let api = SocialAPI(), let found = try? await api.searchUsers(query), !Task.isCancelled else { return }
-        users = Array(found.prefix(Self.maxRows))
+        guard let api = SocialAPI() else { return }
+        do {
+            let found = try await api.searchUsers(query)
+            guard !Task.isCancelled else { return }
+            users = Array(found.prefix(Self.maxRows))
+        } catch {
+            if !Task.isCancelled { users = [] }
+        }
     }
 }

@@ -227,7 +227,9 @@ nonisolated enum SocialMediaPrep {
         // Malá rezerva na zaokrouhlení délky z galerie.
         guard seconds <= maxVideoSeconds + 0.5 else { throw .tooLong }
 
-        let output = FileManager.default.temporaryDirectory.appending(path: "social-video-\(UUID().uuidString).mp4")
+        // Nejdřív rychlý preset 1280×720. Ten ale datový tok neomezuje (detailní minuta ~56 MB),
+        // takže když je výsledek nad limitem, překóduje se s pevným tokem (~24 MB za minutu).
+        var output = temporaryVideoURL()
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720) else { throw .failed }
         session.shouldOptimizeForNetworkUse = true
         do {
@@ -236,7 +238,18 @@ nonisolated enum SocialMediaPrep {
             try? FileManager.default.removeItem(at: output)
             throw .failed
         }
-        let size = (try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        var size = fileSize(output)
+        if size > maxVideoBytes {
+            try? FileManager.default.removeItem(at: output)
+            output = temporaryVideoURL()
+            do {
+                try await SocialVideoTranscoder.transcode(asset, to: output)
+            } catch {
+                try? FileManager.default.removeItem(at: output)
+                throw .failed
+            }
+            size = fileSize(output)
+        }
         guard size > 0 else {
             try? FileManager.default.removeItem(at: output)
             throw .failed
@@ -250,6 +263,14 @@ nonisolated enum SocialMediaPrep {
             throw .failed
         }
         return .video(output, durationMs: Int((min(seconds, maxVideoSeconds) * 1000).rounded()), poster: poster)
+    }
+
+    private static func temporaryVideoURL() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: "social-video-\(UUID().uuidString).mp4")
+    }
+
+    private static func fileSize(_ url: URL) -> Int {
+        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
     }
 
     /// První snímek (0,1 s) jako JPEG, nejvýš 1280 px, otočený podle videa.

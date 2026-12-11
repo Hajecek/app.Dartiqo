@@ -44,6 +44,8 @@ struct SocialComposerView: View {
     @State private var choosingAudience = false
     /// Hráč publikum změnil ručně, načtené výchozí ho už nepřepíše.
     @State private var audienceTouched = false
+    /// Výchozí publikum se načte jen jednou za composer (`.task` se může spustit znovu).
+    @State private var audienceLoaded = false
 
     private static let limit = 2000
 
@@ -586,6 +588,8 @@ struct SocialComposerView: View {
 
     /// Výchozí publikum a komentáře z nastavení soukromí.
     private func loadDefaultAudience() async {
+        guard !audienceLoaded, !audienceTouched else { return }
+        audienceLoaded = true
         guard let api = SocialAPI(), let settings = try? await api.privacySettings(), !audienceTouched else { return }
         draft.audience = settings.audience
         draft.comments = settings.audience == .me ? .off : settings.comments
