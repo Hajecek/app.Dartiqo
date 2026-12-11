@@ -458,12 +458,16 @@ struct PlayerStatsView: View {
     }
 
     private func recordItems(_ stats: PlayerStats) -> [(title: String, value: String, icon: String, tint: Color)] {
-        var items: [(title: String, value: String, icon: String, tint: Color)] = []
-        if let best = stats.bestMatchAverage, best > 0 { items.append(("Průměr zápasu", String(format: "%.1f", best), "chart.line.uptrend.xyaxis", .blue)) }
-        if stats.bestVisit > 0 { items.append(("Nejlepší kolo", "\(stats.bestVisit)", "flame.fill", .red)) }
-        if stats.checkout.highest > 0 { items.append(("Nejvyšší zavření", "\(stats.checkout.highest)", "checkmark.seal.fill", Theme.positive)) }
-        if let legDarts = stats.bestLegDarts { items.append(("Šipek na leg", "\(legDarts)", "stopwatch.fill", .orange)) }
-        return items
+        stats.records.map { ($0.title, $0.display, $0.icon, recordTint($0.key)) }
+    }
+
+    private func recordTint(_ key: String) -> Color {
+        switch key {
+        case "match-average": return .blue
+        case "best-visit": return .red
+        case "highest-checkout": return Theme.positive
+        default: return .orange
+        }
     }
 
     // MARK: Kariéra

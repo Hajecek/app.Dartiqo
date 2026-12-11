@@ -302,6 +302,38 @@ public struct PlayTime {
     }
 }
 
+/// Osobní rekord s datem zápasu, kde vznikl. Klíč je stabilní, aby šel rekord sdílet.
+public struct PlayerRecord: Equatable, Identifiable {
+    public let key: String
+    public let title: String
+    public let value: Double
+    public let display: String
+    public let icon: String
+    public let date: Date?
+    public var id: String { key }
+
+    /// Jediná tabulka klíčů, názvů a ikon rekordů.
+    private static let catalog: [String: (title: String, icon: String)] = [
+        "match-average": ("Průměr zápasu", "chart.line.uptrend.xyaxis"),
+        "best-visit": ("Nejlepší kolo", "flame.fill"),
+        "highest-checkout": ("Nejvyšší zavření", "flag.checkered"),
+        "leg-darts": ("Šipek na leg", "target")
+    ]
+
+    public static func title(for key: String) -> String? { catalog[key]?.title }
+    public static func icon(for key: String) -> String? { catalog[key]?.icon }
+
+    fileprivate init?(key: String, value: Double, display: String, date: Date?) {
+        guard let entry = Self.catalog[key] else { return nil }
+        self.key = key
+        self.title = entry.title
+        self.value = value
+        self.display = display
+        self.icon = entry.icon
+        self.date = date
+    }
+}
+
 /// Souhrn výkonu jednoho hráče přes dokončené zápasy.
 public struct PlayerStats {
     public struct MatchPoint: Identifiable {
@@ -345,8 +377,28 @@ public struct PlayerStats {
     public var nUnder20 = 0
     public var positioned: [Dart] = []
     public var timeline: [MatchPoint] = []
+    /// Datum zápasu, kde vznikl rekord (podle klíče `PlayerRecord`).
+    private var recordDates: [String: Date] = [:]
 
     public init() {}
+
+    /// Rekordy, které hráč má. Pořadí odpovídá sekci Rekordy v profilu.
+    public var records: [PlayerRecord] {
+        var items: [PlayerRecord?] = []
+        if let best = bestMatchAverage, best > 0 {
+            items.append(PlayerRecord(key: "match-average", value: best, display: String(format: "%.1f", best), date: recordDates["match-average"]))
+        }
+        if bestVisit > 0 {
+            items.append(PlayerRecord(key: "best-visit", value: Double(bestVisit), display: "\(bestVisit)", date: recordDates["best-visit"]))
+        }
+        if checkout.highest > 0 {
+            items.append(PlayerRecord(key: "highest-checkout", value: Double(checkout.highest), display: "\(checkout.highest)", date: recordDates["highest-checkout"]))
+        }
+        if let legDarts = bestLegDarts {
+            items.append(PlayerRecord(key: "leg-darts", value: Double(legDarts), display: "\(legDarts)", date: recordDates["leg-darts"]))
+        }
+        return items.compactMap { $0 }
+    }
 
     public var isEmpty: Bool { matches == 0 }
     /// X01: průměr na tři šipky. Ostatní režimy: body na kolo.
@@ -381,7 +433,11 @@ public struct PlayerStats {
             stats.darts += mine.reduce(0) { $0 + $1.darts.count }
             stats.visits += mine.count
             stats.points += mine.reduce(0) { $0 + $1.credited }
-            stats.bestVisit = max(stats.bestVisit, mine.map(\.credited).max() ?? 0)
+            let stamp = match.completedAt ?? match.createdAt
+            if let visit = mine.map(\.credited).max(), visit > stats.bestVisit {
+                stats.bestVisit = visit
+                stats.recordDates["best-visit"] = stamp
+            }
             stats.positioned += mine.filter { $0.enteredAsTotal != true }.flatMap(\.darts).filter { $0.x != nil && $0.y != nil }
 
             var matchFirst9: Double?
@@ -406,15 +462,22 @@ public struct PlayerStats {
                     darts9 += opening.reduce(0) { $0 + $1.darts.count }
                     if let finish = mine.last(where: { $0.leg == leg && $0.checkout }), finish.player == p {
                         let legDarts = mine.filter { $0.leg == leg }.reduce(0) { $0 + $1.darts.count }
-                        stats.bestLegDarts = min(stats.bestLegDarts ?? .max, legDarts)
+                        if legDarts < (stats.bestLegDarts ?? .max) {
+                            stats.bestLegDarts = legDarts
+                            stats.recordDates["leg-darts"] = stamp
+                        }
                     }
                 }
                 stats.first9Points += points9
                 stats.first9Darts += darts9
                 if darts9 > 0 { matchFirst9 = Double(points9) * 3 / Double(darts9) }
                 let average = match.average(for: p)
-                if !mine.isEmpty { stats.bestMatchAverage = max(stats.bestMatchAverage ?? 0, average) }
+                if !mine.isEmpty, average > (stats.bestMatchAverage ?? 0) {
+                    stats.bestMatchAverage = average
+                    stats.recordDates["match-average"] = stamp
+                }
                 let finish = CheckoutStats.make(from: match, player: p)
+                if finish.highest > stats.checkout.highest { stats.recordDates["highest-checkout"] = stamp }
                 matchCheckout = finish.percentage
                 stats.checkout.merge(finish)
             }
