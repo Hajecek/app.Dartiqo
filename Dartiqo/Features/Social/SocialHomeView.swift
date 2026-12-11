@@ -419,8 +419,8 @@ struct SocialHomeView: View {
             if account.user == nil {
                 notice(icon: "person.crop.circle.badge.exclamationmark", title: "Přihlas se", text: "Příspěvky Dartiqo Social jsou svázané s účtem Dartiqo. Přihlásit se můžeš v profilu.")
             } else {
-                // Filtr sedí hned pod hlavičkou. Nový příspěvek se přidává tlačítkem + nahoře.
-                scopePicker
+                // Nadpis Feed s filtrem: klepnutím na nadpis nebo na přepínač vpravo.
+                feedHeader
                 if feed.isPrivate {
                     notice(icon: "lock.fill", title: "Soukromý profil", text: "Příspěvky uvidíš, až budete kamarádi.")
                 } else if !feed.loaded {
@@ -722,46 +722,94 @@ struct SocialHomeView: View {
     }
 
     /// Všichni hráči, nebo jen kamarádi: ovladač přes celou šířku, žlutý jezdec přejede na vybranou stranu.
-    private var scopePicker: some View {
-        HStack(spacing: 0) {
+    private var friendsOnly: Bool { feed.source == .friends }
+
+    private func selectScope(_ source: SocialFeedModel.Source) {
+        guard feed.source != source else { return }
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) { feed.source = source }
+        Task { await feed.switchSource(source, force: true) }
+    }
+
+    /// Velký nadpis Feed. Klepnutím se otevře výběr, pod ním žlutě, co se ukazuje.
+    /// Vpravo malý přepínač Všichni / Přátelé se žlutým kolečkem, které přejede.
+    private var feedHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Menu {
+                Picker("Zobrazit", selection: Binding(get: { feed.source }, set: { selectScope($0) })) {
+                    Label("Všichni hráči", systemImage: "globe.europe.africa.fill").tag(SocialFeedModel.Source.everyone)
+                    Label("Jen přátelé", systemImage: "person.2.fill").tag(SocialFeedModel.Source.friends)
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("Feed")
+                            .font(.system(size: 34, weight: .black).width(.expanded))
+                            .foregroundStyle(.white)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 14, weight: .black))
+                            .foregroundStyle(.black)
+                            .frame(width: 24, height: 24)
+                            .background(Theme.brand, in: Circle())
+                            .rotationEffect(.degrees(friendsOnly ? 180 : 0))
+                            .offset(y: -4)
+                    }
+                    Text(friendsOnly ? "Jen přátelé" : "Všichni hráči")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                        .contentTransition(.interpolate)
+                        .id(friendsOnly)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .bottom).combined(with: .opacity),
+                            removal: .move(edge: .top).combined(with: .opacity)
+                        ))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Feed, \(friendsOnly ? "jen přátelé" : "všichni hráči")")
+            .accessibilityHint("Vybere, čí příspěvky se ukazují.")
+            Spacer(minLength: 0)
+            scopeToggle
+        }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 2)
+        .clipped()
+        .sensoryFeedback(.selection, trigger: feed.source)
+    }
+
+    /// Kompaktní přepínač: dvě kolečka s ikonou, vybrané je žluté.
+    private var scopeToggle: some View {
+        HStack(spacing: 2) {
             scopeButton("Všichni", icon: "globe.europe.africa.fill", .everyone)
             scopeButton("Přátelé", icon: "person.2.fill", .friends)
         }
         .padding(4)
         .glassEffect(.regular, in: .capsule)
-        .overlay(Capsule().strokeBorder(.white.opacity(0.08)))
-        .sensoryFeedback(.selection, trigger: feed.source)
+        .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
     }
 
     private func scopeButton(_ title: String, icon: String, _ source: SocialFeedModel.Source) -> some View {
         let selected = feed.source == source
         return Button {
-            guard !selected else { return }
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                feed.source = source
-            }
-            Task { await feed.switchSource(source, force: true) }
+            selectScope(source)
         } label: {
-            HStack(spacing: 7) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .bold))
-                Text(title)
-                    .font(.system(size: 15, weight: .bold))
-            }
-            .foregroundStyle(selected ? .black : .white.opacity(0.65))
-            .frame(maxWidth: .infinity)
-            .frame(height: 40)
-            .background {
-                if selected {
-                    Capsule()
-                        .fill(Theme.brand)
-                        .shadow(color: Theme.brand.opacity(0.35), radius: 10, y: 2)
-                        .matchedGeometryEffect(id: "scope", in: scopeSlider)
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(selected ? .black : .white.opacity(0.7))
+                .symbolEffect(.bounce, value: selected)
+                .frame(width: 42, height: 42)
+                .background {
+                    if selected {
+                        Circle()
+                            .fill(Theme.brand)
+                            .shadow(color: Theme.brand.opacity(0.45), radius: 10, y: 2)
+                            .matchedGeometryEffect(id: "scope", in: scopeSlider)
+                    }
                 }
-            }
-            .contentShape(Capsule())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
