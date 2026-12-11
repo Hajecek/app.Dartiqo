@@ -149,4 +149,33 @@ import Testing
         let data = try JSONEncoder().encode(poll)
         #expect(try JSONDecoder().decode(SocialPollDraft.self, from: data) == poll)
     }
+
+    @Test func achievementDraftRoundTrip() throws {
+        let dir = Self.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let achievement = SocialAchievement(
+            source: .career, key: "title:42", title: "První titul", detail: "Prague Open",
+            value: nil, date: "2026-12-03", careerId: "0123456789abcdef01234567"
+        )
+        var draft = SocialDraft(kind: .achievement, body: "Konečně!")
+        draft.achievement = achievement
+        let record = SocialSavedDraft(
+            id: UUID(), kind: .achievement, body: draft.body, location: nil,
+            audience: .everyone, comments: .everyone, media: [], formData: draft.formData, updatedAt: .now
+        )
+        try SocialDraftStore(directory: dir).save(record, items: [])
+
+        let saved = try #require(SocialDraftStore(directory: dir).drafts.first)
+        #expect(saved.kind == .achievement)
+        var restored = SocialDraft(kind: saved.kind, body: saved.body)
+        restored.restoreForm(saved.formData)
+        #expect(restored.achievement == achievement)
+
+        // Rekord bez data (starší data) projde také.
+        var record2 = draft
+        record2.achievement = SocialAchievement(source: .record, key: "best-visit", title: "Nejlepší nához", detail: nil, value: "140", date: nil, careerId: nil)
+        var restored2 = SocialDraft(kind: .achievement, body: "")
+        restored2.restoreForm(record2.formData)
+        #expect(restored2.achievement == record2.achievement)
+    }
 }

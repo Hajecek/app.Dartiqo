@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Nový příspěvek. Kostra společná všem druhům: nahoře lišta se Zavřít, ikonou druhu
 /// a Přidat, pod ní tvůj avatar, publikum a text jako ve vlákně, pod textem formulář
-/// druhu (Příspěvek, Anketa, Zápas). Dole nad klávesnicí plovoucí dok s počtem znaků.
+/// druhu (Příspěvek, Anketa, Zápas, Úspěch). Dole nad klávesnicí plovoucí dok s počtem znaků.
 struct SocialComposerView: View {
     /// Po zveřejnění nový příspěvek, při úpravě příspěvek tak, jak ho vrátil server.
     var onPosted: (SocialPost) -> Void
@@ -21,9 +21,9 @@ struct SocialComposerView: View {
     /// Při zavření rozepsaného příspěvku nabídnout „Uložit koncept“. Úprava koncepty nenabízí.
     private var offersDrafts: Bool { editingPost == nil }
 
-    /// Druh, jehož formulář composer ukazuje (.post, .poll nebo .match).
+    /// Druh, jehož formulář composer ukazuje (.post, .poll, .match nebo .achievement).
     private let kind: SocialPostKind
-    /// Co otevřít hned po příchodu (výběr fotky, Momentu, zápasu nebo panel ankety).
+    /// Co otevřít hned po příchodu (výběr fotky, Momentu, zápasu, úspěchu nebo panel ankety).
     private let startAction: SocialComposerAction?
 
     @ObservedObject private var account = DartiqoAccount.shared
@@ -75,14 +75,16 @@ struct SocialComposerView: View {
         case .match:
             formKind = .match
             start = .match
+        case .achievement:
+            formKind = .achievement
+            start = .achievement
         case .photo:
             formKind = .post
             start = .photo
         case .moment:
             formKind = .post
             start = .moment
-        case .post, .text, .achievement, .unknown:
-            // Formulář úspěchu přijde později; zatím se otevře jako běžný příspěvek.
+        case .post, .text, .unknown:
             formKind = .post
             start = nil
         }
@@ -116,13 +118,7 @@ struct SocialComposerView: View {
         draft.comments = saved.comments
         draft.location = saved.location
         // Neznámý nebo poškozený formulář: otevře se prázdný.
-        if let data = saved.formData {
-            switch formKind {
-            case .poll: draft.poll = try? JSONDecoder().decode(SocialPollDraft.self, from: data)
-            case .match: draft.match = try? JSONDecoder().decode(SocialMatchCard.self, from: data)
-            default: break
-            }
-        }
+        draft.restoreForm(saved.formData)
         var text = AttributedString(saved.body)
         SocialComposeText.highlight(&text)
         startAction = nil
@@ -141,6 +137,7 @@ struct SocialComposerView: View {
         return switch kind {
         case .poll: SocialPollForm.hasContent(draft)
         case .match: SocialMatchForm.hasContent(draft)
+        case .achievement: SocialAchievementForm.hasContent(draft)
         default: SocialPostForm.hasContent(draft)
         }
     }
@@ -162,6 +159,7 @@ struct SocialComposerView: View {
         return switch kind {
         case .poll: SocialPollForm.isValid(draft)
         case .match: SocialMatchForm.isValid(draft)
+        case .achievement: SocialAchievementForm.isValid(draft)
         default: SocialPostForm.isValid(draft)
         }
     }
@@ -185,6 +183,7 @@ struct SocialComposerView: View {
         switch kind {
         case .poll: SocialPollForm.placeholder(draft)
         case .match: SocialMatchForm.placeholder(draft)
+        case .achievement: SocialAchievementForm.placeholder(draft)
         default: SocialPostForm.placeholder(draft)
         }
     }
@@ -195,6 +194,7 @@ struct SocialComposerView: View {
         return switch kind {
         case .poll: SocialPollForm.dockItems
         case .match: SocialMatchForm.dockItems
+        case .achievement: SocialAchievementForm.dockItems
         default: SocialPostForm.dockItems
         }
     }
@@ -220,6 +220,7 @@ struct SocialComposerView: View {
         return switch kind {
         case .poll: "Nová anketa"
         case .match: "Sdílet zápas"
+        case .achievement: "Sdílet úspěch"
         default: "Nový příspěvek"
         }
     }
@@ -331,6 +332,7 @@ struct SocialComposerView: View {
         .animation(.easeOut(duration: 0.2), value: uploadProgress == nil)
         .animation(spring, value: draft.poll)
         .animation(spring, value: draft.match)
+        .animation(spring, value: draft.achievement)
         .animation(.easeOut(duration: 0.2), value: failure)
         .onAppear(perform: start)
         // Dočasná videa po zavření composeru (odeslaná i zahozená) nejsou potřeba.
@@ -474,7 +476,7 @@ struct SocialComposerView: View {
         case .preview:
             editing = false
             previewing = true
-        case .photo, .moment, .match, .poll:
+        case .photo, .moment, .match, .poll, .achievement:
             editing = false
             action = new
         }
@@ -663,6 +665,7 @@ struct SocialComposerView: View {
         post.media = media
         post.location = draft.location
         post.match = draft.match
+        post.achievement = draft.achievement
         return post
     }
 
@@ -678,7 +681,7 @@ struct SocialComposerView: View {
     }
 
     /// Při úpravě obsah příspěvku tak, jak je na serveru (média z URL), jen pro čtení.
-    /// Karusel jde listovat, anketu ani zápas klepnutím nezměníš.
+    /// Karusel jde listovat, anketu, zápas ani úspěch klepnutím nezměníš.
     private func readOnlyContent(_ post: SocialPost) -> some View {
         SocialPostTypes.content(for: post)
             .allowsHitTesting(post.kind == .post)
@@ -692,6 +695,8 @@ struct SocialComposerView: View {
             SocialPollForm(draft: $draft, action: $action)
         case .match:
             SocialMatchForm(draft: $draft, action: $action)
+        case .achievement:
+            SocialAchievementForm(draft: $draft, action: $action)
         default:
             SocialPostForm(draft: $draft, action: $action, failure: $failure)
         }
@@ -781,11 +786,7 @@ struct SocialComposerView: View {
 
     /// Uloží rozepsaný příspěvek jako koncept (koncept, ze kterého composer vznikl, přepíše) a zavře.
     private func saveDraft() {
-        let formData: Data? = switch kind {
-        case .poll: draft.poll.flatMap { try? JSONEncoder().encode($0) }
-        case .match: draft.match.flatMap { try? JSONEncoder().encode($0) }
-        default: nil
-        }
+        let formData = draft.formData
         let record = SocialSavedDraft(
             id: saved?.id ?? UUID(), kind: kind, body: draft.body, location: draft.location,
             audience: draft.audience, comments: draft.comments, media: [], formData: formData, updatedAt: .now

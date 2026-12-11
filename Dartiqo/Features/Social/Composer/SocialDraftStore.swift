@@ -24,9 +24,32 @@ struct SocialSavedDraft: Codable, Identifiable, Equatable {
     var comments: SocialCommentPolicy
     /// Média v pořadí z pásu. Vyplní je `SocialDraftStore.save`.
     var media: [SocialSavedMedia]
-    /// JSON formuláře druhu (`SocialPollDraft`, `SocialMatchCard`).
+    /// JSON formuláře druhu (`SocialPollDraft`, `SocialMatchCard`, `SocialAchievement`).
     var formData: Data?
     var updatedAt: Date
+}
+
+extension SocialDraft {
+    /// JSON formuláře druhu pro uložený koncept (anketa, zápas, úspěch), jinak nil.
+    var formData: Data? {
+        switch kind {
+        case .poll: poll.flatMap { try? JSONEncoder().encode($0) }
+        case .match: match.flatMap { try? JSONEncoder().encode($0) }
+        case .achievement: achievement.flatMap { try? JSONEncoder().encode($0) }
+        default: nil
+        }
+    }
+
+    /// Obnoví formulář druhu z uloženého konceptu. Neznámý nebo poškozený formulář nechá prázdný.
+    mutating func restoreForm(_ data: Data?) {
+        guard let data else { return }
+        switch kind {
+        case .poll: poll = try? JSONDecoder().decode(SocialPollDraft.self, from: data)
+        case .match: match = try? JSONDecoder().decode(SocialMatchCard.self, from: data)
+        case .achievement: achievement = try? JSONDecoder().decode(SocialAchievement.self, from: data)
+        default: break
+        }
+    }
 }
 
 /// Koncepty v `Application Support/SocialDrafts/{účet}/{id}/draft.json` a média vedle.

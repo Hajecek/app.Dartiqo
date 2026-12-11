@@ -3,14 +3,14 @@ import SwiftUI
 /// Akce z doku composeru. Akce formuláře (fotka, Moment, zápas, anketa) vyřídí formulář typu,
 /// společné akce (zmínka, tag, místo, komentáře, náhled) kostra.
 enum SocialComposerAction: Hashable {
-    case photo, moment, match, poll
+    case photo, moment, match, poll, achievement
     case mention, hashtag, location, comments, preview
 
     /// Společné tlačítko doku (stejné pro všechny druhy).
     var isCommon: Bool {
         switch self {
         case .mention, .hashtag, .location, .comments, .preview: true
-        case .photo, .moment, .match, .poll: false
+        case .photo, .moment, .match, .poll, .achievement: false
         }
     }
 }
