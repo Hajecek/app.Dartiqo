@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Nový příspěvek. Kostra společná všem druhům: nahoře lišta se Zavřít, ikonou druhu
 /// a Přidat, pod ní tvůj avatar, publikum a text jako ve vlákně, pod textem formulář
-/// druhu (Příspěvek, Anketa, Zápas, Úspěch). Dole nad klávesnicí plovoucí dok s počtem znaků.
+/// druhu (Příspěvek, Anketa, Kvíz, Zápas, Úspěch). Dole nad klávesnicí plovoucí dok s počtem znaků.
 struct SocialComposerView: View {
     /// Po zveřejnění nový příspěvek, při úpravě příspěvek tak, jak ho vrátil server.
     var onPosted: (SocialPost) -> Void
@@ -21,7 +21,7 @@ struct SocialComposerView: View {
     /// Při zavření rozepsaného příspěvku nabídnout „Uložit koncept“. Úprava koncepty nenabízí.
     private var offersDrafts: Bool { editingPost == nil }
 
-    /// Druh, jehož formulář composer ukazuje (.post, .poll, .match nebo .achievement).
+    /// Druh, jehož formulář composer ukazuje (.post, .poll, .quiz, .match nebo .achievement).
     private let kind: SocialPostKind
     /// Co otevřít hned po příchodu (výběr fotky, Momentu, zápasu, úspěchu nebo panel ankety).
     private let startAction: SocialComposerAction?
@@ -86,8 +86,12 @@ struct SocialComposerView: View {
         case .moment:
             formKind = .post
             start = .moment
-        case .thisOrThat, .quiz:
-            // Formuláře přidají další kroky; zatím jen druh (úprava otázky).
+        case .quiz:
+            // Formulář kvízu je přímo pod otázkou, začíná se psaním otázky.
+            formKind = .quiz
+            start = nil
+        case .thisOrThat:
+            // Formulář přidá další kroky; zatím jen druh (úprava otázky).
             formKind = kind
             start = nil
         case .post, .text, .unknown:
@@ -149,6 +153,7 @@ struct SocialComposerView: View {
         if let editingPost { return editingPost.kind == .poll || SocialPostEdit.allowsEmptyBody(editingPost) }
         return switch kind {
         case .poll: SocialPollForm.hasContent(draft)
+        case .quiz: SocialQuizForm.hasContent(draft)
         case .match: SocialMatchForm.hasContent(draft)
         case .achievement: SocialAchievementForm.hasContent(draft)
         default: SocialPostForm.hasContent(draft)
@@ -171,14 +176,18 @@ struct SocialComposerView: View {
         if let editingPost { return !trimmed.isEmpty || SocialPostEdit.allowsEmptyBody(editingPost) }
         return switch kind {
         case .poll: SocialPollForm.isValid(draft)
+        case .quiz: SocialQuizForm.isValid(draft)
         case .match: SocialMatchForm.isValid(draft)
         case .achievement: SocialAchievementForm.isValid(draft)
         default: SocialPostForm.isValid(draft)
         }
     }
 
+    /// Limit textu: otázka kvízu je kratší než text příspěvku.
+    private var limit: Int { kind == .quiz ? SocialQuizForm.questionLimit : Self.limit }
+
     private var canSend: Bool {
-        !sending && trimmed.unicodeScalars.count <= Self.limit && formIsValid && !(changes?.isEmpty ?? false)
+        !sending && trimmed.unicodeScalars.count <= limit && formIsValid && !(changes?.isEmpty ?? false)
     }
 
     private func locked(_ field: SocialPostEdit.Field) -> Bool { !editable.contains(field) }
@@ -195,6 +204,7 @@ struct SocialComposerView: View {
     private var placeholder: String {
         switch kind {
         case .poll: SocialPollForm.placeholder(draft)
+        case .quiz: SocialQuizForm.placeholder(draft)
         case .match: SocialMatchForm.placeholder(draft)
         case .achievement: SocialAchievementForm.placeholder(draft)
         default: SocialPostForm.placeholder(draft)
@@ -206,6 +216,7 @@ struct SocialComposerView: View {
         if editingPost != nil { return [] }
         return switch kind {
         case .poll: SocialPollForm.dockItems
+        case .quiz: SocialQuizForm.dockItems
         case .match: SocialMatchForm.dockItems
         case .achievement: SocialAchievementForm.dockItems
         default: SocialPostForm.dockItems
@@ -232,6 +243,7 @@ struct SocialComposerView: View {
         if editingPost != nil { return "Upravit příspěvek" }
         return switch kind {
         case .poll: "Nová anketa"
+        case .quiz: SocialQuizFormCopy.composerTitle
         case .match: "Sdílet zápas"
         case .achievement: "Sdílet úspěch"
         default: "Nový příspěvek"
@@ -281,7 +293,7 @@ struct SocialComposerView: View {
                         .transition(.opacity)
                 }
                 SocialMentionSuggestions(query: mentionQuery, onPick: insertMention)
-                SocialComposerDock(items: dockItems, draft: draft, count: trimmed.unicodeScalars.count, limit: Self.limit, locked: lockedActions, onAction: perform)
+                SocialComposerDock(items: dockItems, draft: draft, count: trimmed.unicodeScalars.count, limit: limit, locked: lockedActions, onAction: perform)
             }
         }
         .background { backdrop }
@@ -344,6 +356,7 @@ struct SocialComposerView: View {
         .animation(spring, value: draft.location)
         .animation(.easeOut(duration: 0.2), value: uploadProgress == nil)
         .animation(spring, value: draft.poll)
+        .animation(spring, value: draft.quiz)
         .animation(spring, value: draft.match)
         .animation(spring, value: draft.achievement)
         .animation(.easeOut(duration: 0.2), value: failure)
@@ -456,7 +469,7 @@ struct SocialComposerView: View {
     }
 
     private var editor: some View {
-        let question = kind == .poll && draft.poll != nil
+        let question = (kind == .poll && draft.poll != nil) || kind == .quiz
         return SocialComposeEditor(
             text: $text,
             selection: $selection,
@@ -469,7 +482,7 @@ struct SocialComposerView: View {
         .disabled(locked(.body))
         .opacity(locked(.body) ? 0.6 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel(kind == .poll ? "Otázka ankety" : "Text příspěvku")
+        .accessibilityLabel(kind == .poll ? "Otázka ankety" : kind == .quiz ? SocialQuizFormCopy.questionLabel : "Text příspěvku")
     }
 
     // MARK: Dok
@@ -489,7 +502,7 @@ struct SocialComposerView: View {
         case .preview:
             editing = false
             previewing = true
-        case .photo, .moment, .match, .poll, .achievement:
+        case .photo, .moment, .match, .poll, .achievement, .quiz:
             editing = false
             action = new
         }
@@ -679,6 +692,8 @@ struct SocialComposerView: View {
         post.location = draft.location
         post.match = draft.match
         post.achievement = draft.achievement
+        // Kvíz v náhledu jako u autora: správná odpověď a vysvětlení jsou vidět.
+        if kind == .quiz { post.poll = draft.quiz?.previewPoll }
         return post
     }
 
@@ -706,6 +721,8 @@ struct SocialComposerView: View {
         switch kind {
         case .poll:
             SocialPollForm(draft: $draft, action: $action)
+        case .quiz:
+            SocialQuizForm(draft: $draft, action: $action)
         case .match:
             SocialMatchForm(draft: $draft, action: $action)
         case .achievement:

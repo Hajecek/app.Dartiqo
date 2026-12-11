@@ -17,6 +17,7 @@ enum SocialPostTypes {
     static let creatable: [SocialPostTypeInfo] = [
         SocialPostTypeInfo(kind: .post, title: "Příspěvek", subtitle: "Text, fotky a videa", icon: "square.and.pencil", tint: Theme.brand),
         SocialPostTypeInfo(kind: .poll, title: "Anketa", subtitle: "Zeptej se ostatních", icon: "chart.bar.xaxis", tint: Theme.sky),
+        SocialPostTypeInfo(kind: .quiz, title: "Kvíz", subtitle: "Kdo ví správnou odpověď?", icon: "questionmark.bubble.fill", tint: Theme.quiz),
         SocialPostTypeInfo(kind: .match, title: "Zápas", subtitle: "Pochlub se výsledkem", icon: "target", tint: Theme.positive),
         SocialPostTypeInfo(kind: .achievement, title: "Úspěch", subtitle: "Pochlub se trofejí", icon: "trophy.fill", tint: Theme.achievement)
     ]
