@@ -124,7 +124,12 @@ struct SocialStoryPlayerView: View {
             title: "Smazat Story?",
             message: "Story zmizí hned i všem, kdo ji ještě neviděli.",
             confirm: "Smazat",
-            onConfirm: { Task { await deleteCurrent() } }
+            onConfirm: {
+                // Pauza musí platit hned, než se modal zavře a `confirmDelete` spadne na false.
+                guard !closed, !deleting, let id = currentStory?.id else { return }
+                deleting = true
+                Task { await delete(storyID: id) }
+            }
         )
     }
 
@@ -225,12 +230,14 @@ struct SocialStoryPlayerView: View {
         }
     }
 
-    private func deleteCurrent() async {
-        guard !closed, !deleting, let story = currentStory else { return }
-        deleting = true
+    /// Smaže Story vybranou při potvrzení; `deleting` už nastavil volající.
+    private func delete(storyID: String) async {
         defer { deleting = false }
-        if await model.delete(story.id) {
-            // `storyCounts` už neobsahuje smazanou Story (čas je zmrazený na `openedAt`).
+        let position = (playback.authorIndex, playback.storyIndex)
+        if await model.delete(storyID) {
+            // Posun jen když přehrávač stojí na místě smazané Story (model ji už vyndal;
+            // `storyCounts` ji neobsahuje, čas je zmrazený na `openedAt`).
+            guard !closed, (playback.authorIndex, playback.storyIndex) == position else { return }
             handle(playback.storyRemoved(storyCounts: storyCounts))
         } else {
             show("Story se nepodařilo smazat.")
@@ -290,6 +297,12 @@ struct SocialStoryPlayerView: View {
                 holdTask = nil
                 let held = pressStart.map { Date.now.timeIntervalSince($0) >= Self.holdDelay } ?? false
                 pressStart = nil
+                // Při mazání se dotyk jen uklidí; klepnutí nic neposouvá.
+                if deleting {
+                    holding = false
+                    dragY = 0
+                    return
+                }
                 let moved = abs(value.translation.width) > 10 || abs(value.translation.height) > 10
 
                 if value.translation.height > Self.closeDistance {
