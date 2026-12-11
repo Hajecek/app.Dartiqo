@@ -387,6 +387,9 @@ struct SocialComposerView: View {
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.immediately)
+        // Zaostřený editor drží posun u kurzoru: bez softwarové klávesnice (fyzická klávesnice, simulátor)
+        // ho scrollDismissesKeyboard nepustí a spodek formuláře se nedá odkrýt. Posunutí rukou ho pustí vždy.
+        .onScrollPhaseChange { _, phase in if phase == .interacting { editing = false } }
         // Změna ovládacího prvku ve formuláři (výzva, hledání soupeře) pustí editor textu: kurzor pak nestahuje
         // posunutý obsah zpátky nahoru a klávesnice nezůstane viset. Příchod a odchod formuláře (nil) se nepočítá.
         .onChange(of: draft.opponent) { old, new in if old != nil, new != nil { editing = false } }
