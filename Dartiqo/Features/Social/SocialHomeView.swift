@@ -120,6 +120,8 @@ struct SocialHomeView: View {
     @State private var reportThanks = false
     /// Feed je odscrollovaný nahoře: nové příspěvky z živé aktualizace se vloží rovnou.
     @State private var atTop = true
+    /// Řada Stories nad feedem (jen záložka Feed).
+    @State private var stories = SocialStoriesModel()
     @Environment(\.scenePhase) private var scenePhase
     @Namespace private var scopeSlider
 
@@ -211,6 +213,8 @@ struct SocialHomeView: View {
 
     /// Záložky, které ukazují příspěvky. Ostatní mají zatím jen úvodní text.
     private var showsPosts: Bool { tab == .feed || tab == .profile }
+    /// Řada Stories: jen na feedu a přihlášený.
+    private var showsStories: Bool { tab == .feed && account.user != nil }
 
     var body: some View {
         GeometryReader { geo in
@@ -262,11 +266,13 @@ struct SocialHomeView: View {
                 let onReplies = isProfile && section == .replies
                 let reloadsPosts = showsPosts && !onReplies
                 let reloadsHeader = isProfile
-                let feed = feed, profile = profile
+                let reloadsStories = showsStories
+                let feed = feed, profile = profile, stories = stories
                 async let posts: Void = reloadsPosts ? feed.reload() : ()
                 async let header: Void = reloadsHeader ? profile.load() : ()
                 async let answers: Void = onReplies ? profile.reloadReplies() : ()
-                _ = await (account, posts, header, answers)
+                async let tray: Void = reloadsStories ? stories.reload() : ()
+                _ = await (account, posts, header, answers, tray)
             }
             // Pozadí stojí pevně za obsahem: při obnově i při scrollu je pořád stejné.
             .background(alignment: .top) { backdrop }
@@ -348,8 +354,15 @@ struct SocialHomeView: View {
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task {
             if isProfile, profile.profile == nil { await profile.load() }
-            guard showsPosts, !feed.loaded else { return }
-            await feed.reload()
+            // Řada Stories se načítá souběžně s feedem; její chyba feed neovlivní.
+            let stories = stories, reloadsStories = showsStories
+            async let tray: Void = reloadsStories ? stories.reload() : ()
+            if showsPosts, !feed.loaded { await feed.reload() }
+            await tray
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, showsStories else { return }
+            Task { await stories.reload() }
         }
         // Živá aktualizace jen když je feed vidět a aplikace je v popředí.
         .task(id: showsPosts && scenePhase == .active) {
@@ -374,7 +387,10 @@ struct SocialHomeView: View {
                     await feed.switchSource(.author(profile.publicId), force: true)
                     await profile.load()
                 } else {
+                    let stories = stories, reloadsStories = showsStories
+                    async let tray: Void = reloadsStories ? stories.reload() : ()
                     await feed.reload()
+                    await tray
                 }
             }
         }
@@ -440,6 +456,11 @@ struct SocialHomeView: View {
             if account.user == nil {
                 notice(icon: "person.crop.circle.badge.exclamationmark", title: "Přihlas se", text: "Příspěvky Dartiqo Social jsou svázané s účtem Dartiqo. Přihlásit se můžeš v profilu.")
             } else {
+                if showsStories {
+                    // Kroužky jdou až k okrajům obrazovky.
+                    SocialStoryRow(model: stories)
+                        .padding(.horizontal, -16)
+                }
                 // Nadpis Feed s filtrem: klepnutím na nadpis nebo na přepínač vpravo.
                 feedHeader
                 if feed.isPrivate {

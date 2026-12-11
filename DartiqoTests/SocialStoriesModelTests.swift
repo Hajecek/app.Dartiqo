@@ -37,6 +37,15 @@ import Testing
         #expect(result.map(\.id) == ["A", "D", "C", "B"])
     }
 
+    /// Uložený účet bez `publicId` (starší přihlášení): moje Stories poznám podle `mine`.
+    @Test func arrangePutsMineFirstWithoutPublicId() {
+        let b = Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])
+        let a = Self.tray("A", latest: 12, stories: [Self.story(id: "a1", by: "A", seen: true, mine: true)])
+        let c = Self.tray("C", latest: 9, stories: [Self.story(id: "c1", by: "C", seen: true)])
+        let result = SocialStoryTray.arrange([b, c, a], me: nil, now: Self.now)
+        #expect(result.map(\.id) == ["A", "B", "C"])
+    }
+
     @Test func arrangeDropsExpired() {
         let first = Self.tray("B", latest: 5, stories: [
             Self.story(id: "b1", by: "B", seen: true, expiresInHours: -1),

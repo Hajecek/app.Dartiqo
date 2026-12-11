@@ -3,7 +3,7 @@ import Observation
 
 /// Řazení řady Stories (čistá funkce, aby šla testovat).
 enum SocialStoryTray {
-    /// Vyhodí prošlé Stories a autory bez Stories, seřadí: já (`me`), neviděné, viděné;
+    /// Vyhodí prošlé Stories a autory bez Stories, seřadí: já (`me` nebo Stories s `mine`), neviděné, viděné;
     /// uvnitř skupiny `latestAt` sestupně. `allSeen` se přepočítá ze zbylých Stories.
     static func arrange(_ authors: [SocialStoryTrayAuthor], me: String?, now: Date) -> [SocialStoryTrayAuthor] {
         let alive = authors.compactMap { author -> SocialStoryTrayAuthor? in
@@ -15,6 +15,8 @@ enum SocialStoryTray {
             return copy
         }
         func group(_ author: SocialStoryTrayAuthor) -> Int {
+            // `mine` ze serveru platí i u uloženého účtu bez `publicId`.
+            if author.stories.contains(where: \.mine) { return 0 }
             if let me, author.author.publicId == me { return 0 }
             return author.allSeen ? 2 : 1
         }
