@@ -458,7 +458,7 @@ struct SocialHomeView: View {
             } else {
                 if showsStories {
                     // Kroužky jdou až k okrajům obrazovky.
-                    SocialStoryRow(model: stories)
+                    SocialStoryRow(model: stories, me: me)
                         .padding(.horizontal, -16)
                 }
                 // Nadpis Feed s filtrem: klepnutím na nadpis nebo na přepínač vpravo.
