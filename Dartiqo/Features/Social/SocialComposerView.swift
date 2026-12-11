@@ -31,6 +31,12 @@ struct SocialComposerView: View {
     /// Koncept vybraný v seznamu; načte se po zavření seznamu (případně po potvrzení zahození).
     @State private var pickedDraft: SocialSavedDraft?
     @State private var confirmReplace = false
+    /// Klepnutí na druh v pruhu (haptika jen od hráče, ne při načtení konceptu).
+    @State private var typeTaps = 0
+    /// Koncepty jen u opravdu nového příspěvku (ne u úpravy a sdíleného zápasu).
+    private var showsDrafts: Bool {
+        offersDrafts && (typeSelectable || saved != nil) && !drafts.drafts.isEmpty
+    }
     /// Co otevřít hned po příchodu (výběr fotky, Momentu, zápasu, úspěchu nebo panel ankety).
     private let startAction: SocialComposerAction?
 
@@ -170,6 +176,7 @@ struct SocialComposerView: View {
     private func select(_ new: SocialPostKind) {
         guard typeSelectable, new != kind else { return }
         action = nil
+        typeTaps += 1
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.86)) {
             draft.kind = new
         }
@@ -178,6 +185,10 @@ struct SocialComposerView: View {
     /// Koncept z Konceptů: rozepsaný obsah se nejdřív potvrdí k zahození.
     private func draftPicked() {
         guard pickedDraft != nil else { return }
+        guard currentPicked != nil else {
+            pickedDraft = nil
+            return
+        }
         if dirty {
             confirmReplace = true
         } else {
@@ -186,9 +197,15 @@ struct SocialComposerView: View {
     }
 
     private func loadPicked() {
-        guard let record = pickedDraft else { return }
+        let record = currentPicked
         pickedDraft = nil
-        load(record)
+        if let record { load(record) }
+    }
+
+    /// Vybraný koncept tak, jak je teď v úložišti (smazaný koncept se nenačte).
+    private var currentPicked: SocialSavedDraft? {
+        guard let id = pickedDraft?.id else { return nil }
+        return drafts.drafts.first { $0.id == id }
     }
 
     private var info: SocialPostTypeInfo? { SocialPostTypes.info(kind) }
@@ -362,7 +379,7 @@ struct SocialComposerView: View {
                     SocialComposerTypeBar(selected: kind, onSelect: select)
                         .transition(.opacity)
                 }
-                SocialComposerDock(items: dockItems, draft: draft, count: trimmed.unicodeScalars.count, limit: limit, locked: lockedActions, onAction: perform)
+                SocialComposerDock(items: dockItems, draft: draft.activeOnly, count: trimmed.unicodeScalars.count, limit: limit, locked: lockedActions, onAction: perform)
             }
         }
         .background { backdrop }
@@ -409,17 +426,22 @@ struct SocialComposerView: View {
                 }
             }
             ToolbarItem(placement: .principal) { header }
-            if offersDrafts && !drafts.drafts.isEmpty {
+            if showsDrafts {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         editing = false
+                        // Dřívější výběr (zrušený dotaz) se nesmí načíst po pouhém zavření seznamu.
+                        pickedDraft = nil
                         showingDrafts = true
                     } label: {
+                        // Ikona s počtem: lišta nabízí položkám neomezenou šířku, takže celý nápis
+                        // „Koncepty (N)“ by vždy zkrátil titulek. Celý název nese accessibilityLabel.
                         HStack(spacing: 4) {
                             Image(systemName: "doc.text")
-                            Text("\(drafts.drafts.count)").monospacedDigit()
+                            Text("\(drafts.drafts.count)")
                         }
                         .font(.system(size: 14, weight: .semibold))
+                        .monospacedDigit()
                     }
                     .tint(.white)
                     .accessibilityLabel("Koncepty (\(drafts.drafts.count))")
@@ -472,6 +494,10 @@ struct SocialComposerView: View {
             confirm: "Otevřít",
             cancel: "Psát dál"
         ) { loadPicked() }
+        .onChange(of: confirmReplace) { _, open in
+            // Psát dál: vybraný koncept se zahodí (po Otevřít už ho `loadPicked` vynulovalo).
+            if !open { pickedDraft = nil }
+        }
         // Zahodit u konceptu zahodí jen změny, uložený koncept zůstane.
         .confirmationDialog("Uložit rozepsaný příspěvek?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("Uložit koncept") { saveDraft() }
@@ -482,7 +508,7 @@ struct SocialComposerView: View {
                 Text("Do konceptu se uloží jen \(info.title). Ostatní rozepsané druhy se zahodí.")
             }
         }
-        .sensoryFeedback(.selection, trigger: kind)
+        .sensoryFeedback(.selection, trigger: typeTaps)
         .sensoryFeedback(.selection, trigger: activeItem)
         .sensoryFeedback(.success, trigger: posted)
     }

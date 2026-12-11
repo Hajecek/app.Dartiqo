@@ -260,6 +260,24 @@ import Testing
         #expect(SocialAPI.createFields(post)["quiz"] == nil)
         #expect(SocialAPI.createFields(post)["poll"] == nil)
 
+        // Zápas, úspěch a média se k jinému druhu nepřibalí.
+        var mixed = SocialDraft(kind: .post, body: "")
+        mixed.photo = Data([9])
+        mixed.momentID = UUID()
+        mixed.achievement = SocialAchievement(source: .record, key: "best-visit", title: "Nejlepší nához", detail: nil, value: "140", date: nil, careerId: nil)
+        mixed.kind = .match
+        mixed.match = SocialMatchCard(id: nil, title: "501", mode: "x01", playedAt: nil, scoreLabel: "3 : 1", players: [], highestCheckout: nil, oneEighties: 0)
+        let match = mixed.activeOnly
+        #expect(match.match != nil && match.achievement == nil)
+        #expect(match.photo == nil && match.momentID == nil && match.media.isEmpty)
+        mixed.kind = .achievement
+        let achievement = mixed.activeOnly
+        #expect(achievement.achievement != nil && achievement.match == nil && achievement.photo == nil)
+        mixed.kind = .post
+        let withMedia = mixed.activeOnly
+        #expect(withMedia.photo != nil && withMedia.momentID != nil)
+        #expect(withMedia.match == nil && withMedia.achievement == nil)
+
         var clean = SocialDraft(kind: .post, body: "Ahoj")
         clean.media = [.photo(Data([1]))]
         #expect(!clean.hasOtherKindData)
