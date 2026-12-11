@@ -58,11 +58,12 @@ struct SocialAchievementPicker: View {
             .map(SocialAchievement.init(training:))
     }
 
-    /// Osobní rekordy profilu v X01 za celou dobu.
+    /// Osobní rekordy profilu v X01 za celou dobu. Jen ty, které server přijme.
     private var records: [SocialAchievement] {
         guard let profile = store.profile else { return [] }
         return PlayerStats.make(matches: store.matches, playerID: profile.id, mode: .x01, range: nil)
             .records
+            .filter(\.isShareable)
             .map(SocialAchievement.init(record:))
     }
 

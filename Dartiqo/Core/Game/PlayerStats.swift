@@ -320,6 +320,26 @@ public struct PlayerRecord: Equatable, Identifiable {
         "leg-darts": ("Šipek na leg", "stopwatch.fill")
     ]
 
+    /// Povolené hodnoty rekordů podle pravidel hry.
+    /// Zrcadlí `AchievementType::RECORDS` na serveru; při změně uprav obě místa.
+    public static let valueRanges: [String: ClosedRange<Double>] = [
+        "match-average": 0...180,
+        "best-visit": 1...180,
+        "highest-checkout": 2...180,
+        "leg-darts": 1...200
+    ]
+
+    /// Jestli server rekord přijme: zobrazená hodnota je prosté desetinné číslo
+    /// (`^\d{1,3}(\.\d{1,2})?$`, stejně jako server) a leží v rozsahu klíče.
+    public static func isShareable(key: String, display: String) -> Bool {
+        guard let range = valueRanges[key],
+              display.wholeMatch(of: /\d{1,3}(\.\d{1,2})?/) != nil,
+              let value = Double(display) else { return false }
+        return range.contains(value)
+    }
+
+    public var isShareable: Bool { Self.isShareable(key: key, display: display) }
+
     public static func title(for key: String) -> String? { catalog[key]?.title }
     public static func icon(for key: String) -> String? { catalog[key]?.icon }
 
