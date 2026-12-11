@@ -1,8 +1,8 @@
 import SwiftUI
 import PhotosUI
 
-/// Formulář druhu Příspěvek: text (v kostře) a jedna fotka nebo Moment.
-/// Příloha jde jako `media`. Task 10 nahradí jednu fotku pásem více médií.
+/// Formulář druhu Příspěvek: text (v kostře) a pás až 10 médií (fotky, videa, Moments).
+/// Média jdou jako `media` v pořadí z pásu.
 struct SocialPostForm: SocialPostTypeForm {
     @Binding var draft: SocialDraft
     /// Akce z doku, formulář ji vyřídí a vynuluje.
@@ -10,12 +10,18 @@ struct SocialPostForm: SocialPostTypeForm {
     @Binding var failure: String?
 
     @ObservedObject private var moments = MomentStore.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var photoItem: PhotosPickerItem?
+    /// Stálá id položek `draft.media` ve stejném pořadí (pro pás, přetahování a animace).
+    @State private var ids: [UUID] = []
+    @State private var pickerItems: [PhotosPickerItem] = []
     @State private var photoPicking = false
     @State private var momentPicking = false
-    @State private var loadingPhoto = false
+    /// Kolik vybraných médií se ještě načítá.
+    @State private var loading = 0
+    @State private var videoProblem: String?
+
+    /// Server bere nejvýš 10 médií. Moment se počítá taky.
+    static let maxMedia = 10
 
     init(draft: Binding<SocialDraft>, action: Binding<SocialComposerAction?>, failure: Binding<String?>) {
         _draft = draft
@@ -24,21 +30,22 @@ struct SocialPostForm: SocialPostTypeForm {
     }
 
     static let dockItems: [SocialComposerDockItem] = [
-        SocialComposerDockItem(action: .photo, icon: "photo.on.rectangle.angled", title: "Fotka") { draft in
-            draft.media.contains { if case .photo = $0 { true } else { false } }
-        },
+        SocialComposerDockItem(action: .photo, icon: "photo.on.rectangle.angled", title: "Fotky a videa", isActive: { draft in
+            draft.media.contains { if case .moment = $0 { false } else { true } }
+        }, isEnabled: { $0.media.count < maxMedia }),
         SocialComposerDockItem(action: .moment, icon: "video.fill", title: "Moment") { draft in
             draft.media.contains { if case .moment = $0 { true } else { false } }
         }
     ]
 
     static func isValid(_ draft: SocialDraft) -> Bool {
-        !draft.trimmedBody.isEmpty || !draft.media.isEmpty
+        (!draft.trimmedBody.isEmpty || !draft.media.isEmpty) && draft.media.count <= maxMedia
     }
 
     static func placeholder(_ draft: SocialDraft) -> String {
         switch draft.media.first {
-        case .photo: "Napiš něco k fotce…"
+        case .photo: draft.media.count > 1 ? "Napiš něco k fotkám…" : "Napiš něco k fotce…"
+        case .video: "Napiš něco k videu…"
         case .moment: "Co se v tom kole stalo?"
         default: "Co je nového u terče?"
         }
@@ -46,97 +53,141 @@ struct SocialPostForm: SocialPostTypeForm {
 
     static func hasContent(_ draft: SocialDraft) -> Bool { !draft.media.isEmpty }
 
+    private var items: [SocialStripItem] {
+        zip(ids, draft.media).map { SocialStripItem(id: $0, media: $1) }
+    }
+
+    private var free: Int { max(0, Self.maxMedia - draft.media.count - loading) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if loadingPhoto {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(.white.opacity(0.06))
-                    .frame(height: 220)
-                    .overlay { ProgressView().tint(.white) }
-            }
-            if let item = draft.media.first {
-                preview(item)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .top).combined(with: .opacity))
+            if !draft.media.isEmpty || loading > 0 {
+                SocialMediaStrip(
+                    items: items,
+                    loading: loading,
+                    canAdd: free > 0,
+                    onAdd: { photoPicking = true },
+                    onRemove: remove,
+                    onMove: move
+                )
+                Text("\(draft.media.count) z \(Self.maxMedia) · přetažením změníš pořadí")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.4))
             }
         }
         .onChange(of: action) { _, new in handle(new) }
-        .onAppear { handle(action) }
-        .photosPicker(isPresented: $photoPicking, selection: $photoItem, matching: .images)
-        .onChange(of: photoItem) { _, item in
-            Task { await loadPhoto(item) }
+        .onAppear {
+            syncIDs()
+            handle(action)
+        }
+        .onChange(of: draft.media.count) { _, _ in syncIDs() }
+        .photosPicker(
+            isPresented: $photoPicking,
+            selection: $pickerItems,
+            maxSelectionCount: max(1, free),
+            selectionBehavior: .ordered,
+            matching: .any(of: [.images, .videos])
+        )
+        .onChange(of: pickerItems) { _, picked in
+            guard !picked.isEmpty else { return }
+            pickerItems = []
+            Task { await load(picked) }
         }
         .sheet(isPresented: $momentPicking) {
             SocialComposerPickerSheet(title: "Tvoje Moments", onClose: { momentPicking = false }) {
                 momentList
             }
         }
+        .alert(videoProblem ?? "", isPresented: Binding(get: { videoProblem != nil }, set: { if !$0 { videoProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     private func handle(_ action: SocialComposerAction?) {
         guard let action else { return }
-        self.action = nil
         switch action {
-        case .photo: photoPicking = true
-        case .moment: momentPicking = true
-        case .match, .poll: break
+        case .photo:
+            self.action = nil
+            if free > 0 { photoPicking = true }
+        case .moment:
+            self.action = nil
+            momentPicking = true
+        default:
+            // Společné akce (zmínka, tag, místo…) vyřizuje kostra.
+            break
         }
     }
 
-    // MARK: Náhled přílohy
+    // MARK: Pás médií
 
-    @ViewBuilder
-    private func preview(_ item: SocialDraftMedia) -> some View {
-        switch item {
-        case .photo(let data):
-            if let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay(alignment: .topTrailing) { SocialComposerRemoveButton(action: remove) }
-            }
-        case .moment(let id):
-            if let moment = moments.moments.first(where: { $0.id == id }) {
-                momentCard(moment)
-                    .overlay(alignment: .topTrailing) { SocialComposerRemoveButton(action: remove) }
-            }
-        case .video:
-            // Video přidá až pás médií v Tasku 10.
-            EmptyView()
+    /// Id doplní nebo zahodí, když se média změnila zvenku (např. při novém draftu).
+    private func syncIDs() {
+        if ids.count != draft.media.count {
+            ids = draft.media.map { _ in UUID() }
         }
     }
 
-    private func remove() {
-        draft.media = []
-        photoItem = nil
+    private func append(_ media: SocialDraftMedia) {
+        guard draft.media.count < Self.maxMedia else {
+            SocialMediaPrep.deleteFiles([media])
+            return
+        }
+        ids.append(UUID())
+        draft.media.append(media)
     }
 
-    private func momentCard(_ moment: Moment) -> some View {
-        Color.white.opacity(0.05)
-            .aspectRatio(16 / 10, contentMode: .fit)
-            .overlay {
-                if let image = moments.thumbnail(moment) {
-                    Image(uiImage: image).resizable().scaledToFill()
+    private func remove(_ id: UUID) {
+        guard let index = ids.firstIndex(of: id), index < draft.media.count else { return }
+        let removed = draft.media[index]
+        ids.remove(at: index)
+        draft.media.remove(at: index)
+        SocialMediaPrep.deleteFiles([removed])
+    }
+
+    private func move(_ id: UUID, before target: UUID) {
+        guard let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target), from != to,
+              ids.count == draft.media.count else { return }
+        // Při přesunu doprava se položka dá za cíl, doleva před něj.
+        let destination = to > from ? to + 1 : to
+        ids.move(fromOffsets: IndexSet(integer: from), toOffset: destination)
+        draft.media.move(fromOffsets: IndexSet(integer: from), toOffset: destination)
+    }
+
+    /// Načte vybrané fotky a videa v pořadí výběru.
+    private func load(_ picked: [PhotosPickerItem]) async {
+        let accepted = Array(picked.prefix(free))
+        guard !accepted.isEmpty else { return }
+        loading += accepted.count
+        var problems: [String] = []
+        for item in accepted {
+            defer { loading -= 1 }
+            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                guard let movie = try? await item.loadTransferable(type: SocialPickedMovie.self) else {
+                    problems.append("Video se nepodařilo načíst.")
+                    continue
                 }
-            }
-            .overlay {
-                LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
-            }
-            .overlay(alignment: .topLeading) { MomentBadge(kind: moment.kind, large: true).padding(12) }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(moment.darts.joined(separator: " · "))
-                        .font(.system(size: 15, weight: .bold, design: .monospaced))
-                    Text(moment.matchTitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
+                do {
+                    append(try await SocialMediaPrep.video(movie.url))
+                } catch .tooLong {
+                    problems.append("Video může mít nejvýš 60 sekund.")
+                } catch .tooBig {
+                    problems.append("Video je moc velké (max. 30 MB).")
+                } catch {
+                    problems.append("Video se nepodařilo připravit.")
                 }
-                .foregroundStyle(.white)
-                .padding(12)
+            } else {
+                guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = await SocialMediaPrep.photo(data) else {
+                    problems.append("Fotku se nepodařilo načíst.")
+                    continue
+                }
+                append(.photo(jpeg))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        if let first = problems.first {
+            videoProblem = first
+        } else {
+            failure = nil
+        }
     }
 
     // MARK: Výběr Momentu
@@ -149,15 +200,23 @@ struct SocialPostForm: SocialPostTypeForm {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) {
                 ForEach(moments.moments) { moment in
                     Button {
-                        photoItem = nil
-                        draft.media = [.moment(moment.id)]
-                        momentPicking = false
+                        toggle(moment)
                     } label: {
                         momentTile(moment, selected: isSelected(moment))
                     }
                     .buttonStyle(SocialTileStyle())
                 }
             }
+        }
+    }
+
+    /// Klepnutí Moment přidá (a zavře výběr), u vybraného ho odebere.
+    private func toggle(_ moment: Moment) {
+        if let index = draft.media.firstIndex(of: .moment(moment.id)) {
+            remove(ids[index])
+        } else if draft.media.count < Self.maxMedia {
+            append(.moment(moment.id))
+            momentPicking = false
         }
     }
 
@@ -197,30 +256,5 @@ struct SocialPostForm: SocialPostTypeForm {
                 .foregroundStyle(.white.opacity(0.45))
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    // MARK: Fotka
-
-    /// Fotka zmenšená na nejvýše 2048 px a jako JPEG, ať nahrání netrvá.
-    private func loadPhoto(_ item: PhotosPickerItem?) async {
-        guard let item else { return }
-        loadingPhoto = true
-        defer { loadingPhoto = false }
-        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
-            failure = "Fotku se nepodařilo načíst."
-            return
-        }
-        let longest = max(image.size.width, image.size.height)
-        let scale = min(1, 2048 / max(longest, 1))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        if let jpeg = resized.jpegData(compressionQuality: 0.85) {
-            failure = nil
-            draft.media = [.photo(jpeg)]
-        }
     }
 }

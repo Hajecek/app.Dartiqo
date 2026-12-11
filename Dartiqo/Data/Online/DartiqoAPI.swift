@@ -234,10 +234,11 @@ final class APIConnection: @unchecked Sendable {
         session = Self.make()
     }
 
-    /// Nahraje tělo požadavku ze souboru.
-    func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse) {
+    /// Nahraje tělo požadavku ze souboru. `progress` dostává podíl odeslaných bajtů (0…1).
+    func upload(for request: URLRequest, fromFile file: URL, progress: (@Sendable (Double) -> Void)? = nil) async throws -> (Data, URLResponse) {
         let local = ServerConfig.isLocal(request.url?.absoluteString ?? "")
-        return try await uploadSession.upload(for: Self.prepared(request, local: local), fromFile: file)
+        let delegate = progress.map(UploadProgressDelegate.init)
+        return try await uploadSession.upload(for: Self.prepared(request, local: local), fromFile: file, delegate: delegate)
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
@@ -289,6 +290,20 @@ final class APIConnection: @unchecked Sendable {
         default:
             return false
         }
+    }
+}
+
+/// Průběh nahrávání jednoho požadavku (delegát jen pro danou úlohu).
+private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    let onProgress: @Sendable (Double) -> Void
+
+    init(_ onProgress: @escaping @Sendable (Double) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        onProgress(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
     }
 }
 

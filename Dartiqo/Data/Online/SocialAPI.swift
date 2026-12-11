@@ -578,8 +578,9 @@ struct SocialAPI {
         try await request(BioResult.self, "api/v1/social/profile", body: ["bio": bio]).bio
     }
 
-    /// Vytvoří příspěvek. Fotka jde jako multipart, ostatní jako JSON.
-    func create(id: UUID, draft: SocialDraft) async throws -> SocialPost {
+    /// Vytvoří příspěvek. Fotka a média jdou jako multipart, ostatní jako JSON.
+    /// `progress` hlásí podíl odeslaného těla multipartu (0…1), volá se mimo hlavní vlákno.
+    func create(id: UUID, draft: SocialDraft, progress: (@Sendable (Double) -> Void)? = nil) async throws -> SocialPost {
         var fields: [String: Any] = [
             "kind": draft.kind.rawValue, "body": draft.body,
             "audience": draft.audience.rawValue, "comments": draft.comments.rawValue
@@ -601,12 +602,12 @@ struct SocialAPI {
         if !draft.media.isEmpty {
             var form = Self.stringFields(fields)
             if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
-            return try await multipart(PostResponse.self, path, fields: form, media: draft.media).post
+            return try await multipart(PostResponse.self, path, fields: form, media: draft.media, progress: progress).post
         }
         if let photo = draft.photo {
             var form = Self.stringFields(fields)
             if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
-            return try await multipart(PostResponse.self, path, fields: form, files: [MultipartFile(name: "photo", filename: "photo.jpg", mime: "image/jpeg", source: .data(photo))]).post
+            return try await multipart(PostResponse.self, path, fields: form, files: [MultipartFile(name: "photo", filename: "photo.jpg", mime: "image/jpeg", source: .data(photo))], progress: progress).post
         }
         if let location = draft.location { fields["location"] = location.json }
         return try await request(PostResponse.self, path, body: fields).post
@@ -863,7 +864,7 @@ struct SocialAPI {
 
     /// Multipart s víc soubory. Tělo se skládá do dočasného souboru (videa se nečtou celá do paměti)
     /// a posílá přes `upload(fromFile:)`.
-    private func multipart<T: Decodable>(_ type: T.Type, _ path: String, fields: [(String, String)], files: [MultipartFile] = [], media: [SocialDraftMedia] = []) async throws -> T {
+    private func multipart<T: Decodable>(_ type: T.Type, _ path: String, fields: [(String, String)], files: [MultipartFile] = [], media: [SocialDraftMedia] = [], progress: (@Sendable (Double) -> Void)? = nil) async throws -> T {
         let boundary = "dartiqo-\(UUID().uuidString)"
         let bodyFile = try await Self.prepareMultipart(boundary: boundary, fields: fields, files: files, media: media)
         defer { try? FileManager.default.removeItem(at: bodyFile) }
@@ -875,7 +876,7 @@ struct SocialAPI {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(Self.kindsHeader, forHTTPHeaderField: "X-Social-Kinds")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        return try decode(type, from: try await perform(request, file: bodyFile))
+        return try decode(type, from: try await perform(request, file: bodyFile, progress: progress))
     }
 
     /// Připraví tělo multipartu mimo hlavní vlákno: z `media` doplní pole `mediaMeta`
@@ -931,12 +932,12 @@ struct SocialAPI {
         }
     }
 
-    private func perform(_ request: URLRequest, file: URL? = nil) async throws -> Data {
+    private func perform(_ request: URLRequest, file: URL? = nil, progress: (@Sendable (Double) -> Void)? = nil) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
             if let file {
-                (data, response) = try await APIConnection.shared.upload(for: request, fromFile: file)
+                (data, response) = try await APIConnection.shared.upload(for: request, fromFile: file, progress: progress)
             } else {
                 (data, response) = try await APIConnection.shared.data(for: request)
             }
