@@ -103,6 +103,18 @@ import UIKit
         #expect(post.achievement?.detail == nil)
     }
 
+    @Test func unreadableAchievementKeepsFeed() throws {
+        let bad = Self.post(id: "f", kind: "achievement", extra: #","achievement":{"source":"x","key":"k","title":"T"}"#)
+        let missing = Self.post(id: "g", kind: "achievement", extra: #","achievement":{"source":"career"}"#)
+        let page = #"{"ok":true,"posts":[\#(bad),\#(missing),\#(Self.post(id: "h", kind: "text"))],"nextCursor":null}"#
+        let feed = try JSONDecoder().decode(SocialAPI.FeedPage.self, from: Data(page.utf8))
+        #expect(feed.posts.count == 3)
+        #expect(feed.posts[0].achievement == nil)
+        #expect(feed.posts[1].achievement == nil)
+        let none = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "i", kind: "achievement").utf8))
+        #expect(none.achievement == nil)
+    }
+
     @Test func achievementDraftBody() throws {
         let achievement = SocialAchievement(source: .record, key: "best-visit", title: "Nejlepší návštěva", detail: nil, value: "180", date: "2026-12-11", careerId: nil)
         let draft = SocialDraft(kind: .achievement, body: "Hurá", achievement: achievement)

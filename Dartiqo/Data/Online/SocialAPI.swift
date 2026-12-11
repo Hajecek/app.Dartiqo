@@ -90,6 +90,26 @@ struct SocialAchievement: Codable, Equatable, Hashable {
     var careerId: String?
 }
 
+/// Obálka, která nečitelnou hodnotu dekóduje jako nil místo chyby (a chybějící klíč také).
+@propertyWrapper
+struct LenientDecoded<Value: Codable & Equatable>: Codable, Equatable {
+    var wrappedValue: Value?
+    init(wrappedValue: Value?) { self.wrappedValue = wrappedValue }
+    init(from decoder: Decoder) throws {
+        wrappedValue = try? decoder.singleValueContainer().decode(Value.self)
+    }
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
+
+extension KeyedDecodingContainer {
+    func decode<Value>(_ type: LenientDecoded<Value>.Type, forKey key: Key) throws -> LenientDecoded<Value> {
+        (try? decodeIfPresent(type, forKey: key)) ?? LenientDecoded(wrappedValue: nil)
+    }
+}
+
 /// Jedno médium v příspěvku druhu `post` (fotka, video nebo Moment).
 struct SocialMedia: Codable, Equatable, Identifiable {
     nonisolated enum Kind: Codable, Hashable {
@@ -332,7 +352,8 @@ struct SocialPost: Codable, Identifiable, Equatable {
     var bookmarked: Bool?
     var moment: SocialMoment?
     var match: SocialMatchCard?
-    var achievement: SocialAchievement?
+    /// Nečitelný úspěch (neznámý zdroj, chybějící pole) se dekóduje jako nil, ať nespadne celý feed.
+    @LenientDecoded var achievement: SocialAchievement?
     var photo: SocialPhotoSize?
     var poll: SocialPoll?
     /// Pro koho příspěvek je. Starší server klíč neposílá (= všichni).
