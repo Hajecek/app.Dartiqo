@@ -19,6 +19,13 @@ struct SocialPostCard: View {
     var onLeave: () async -> Void = {}
     /// Klepnutí na hráče v žebříčku výzvy otevře jeho profil.
     var onProfile: (SocialAuthor) -> Void = { _ in }
+    /// Hledám soupeře: nabídnout se, stáhnout se, uzavřít, přijmout zájemce, založit hru a připojit se. Vrací, jestli se povedlo.
+    var onOffer: () async -> Bool = { true }
+    var onWithdrawOffer: () async -> Bool = { true }
+    var onCloseOffer: () async -> Bool = { true }
+    var onAcceptApplicant: (SocialAuthor) async -> Bool = { _ in true }
+    var onPlayOpponent: () async -> Bool = { true }
+    var onJoinOpponentLobby: (String) async -> Bool = { _ in true }
     var onComments: () -> Void
     var onReactions: () -> Void
     var onDelete: () -> Void
@@ -41,6 +48,10 @@ struct SocialPostCard: View {
     /// Výzva: celý žebříček a potvrzení odchodu (z menu ⋯).
     @State private var challengeBoard = false
     @State private var confirmLeave = false
+    /// Hledám soupeře: seznam zájemců a potvrzení uzavření / stažení (z menu ⋯).
+    @State private var opponentApplicants = false
+    @State private var confirmCloseOffer = false
+    @State private var confirmWithdrawOffer = false
     @State private var editingPrivacy = false
     @State private var camera = false
     @State private var likeBounce = 0
@@ -51,7 +62,7 @@ struct SocialPostCard: View {
 
     /// Anketa, kvíz, This or That a výzva mají vlastní tlačítka: dvojklepnutí na like je jen na hlavičce a textu,
     /// aby rychlé klepání na odpovědi omylem nelajkovalo.
-    private var hasControls: Bool { post.kind == .poll || post.kind == .quiz || post.kind == .thisOrThat || post.kind == .challenge }
+    private var hasControls: Bool { post.kind == .poll || post.kind == .quiz || post.kind == .thisOrThat || post.kind == .challenge || post.kind == .findOpponent }
 
     /// „Upravit“ jen u vlastního příspěvku, u kterého server něco upravit dovolí.
     private var canEdit: Bool { post.mine && !(post.editable ?? []).isEmpty && onEdit != nil }
@@ -144,6 +155,35 @@ struct SocialPostCard: View {
             confirm: SocialChallengeCopy.leave,
             onConfirm: { Task { await onLeave() } }
         )
+        .socialConfirm(
+            isPresented: $confirmCloseOffer,
+            icon: "xmark.circle.fill",
+            title: "Uzavřít nabídku?",
+            message: "Zájemci se už nebudou moct nabízet. Domluvenou hru to nezruší.",
+            confirm: SocialOpponentCopy.closeMenu,
+            onConfirm: { Task { _ = await onCloseOffer() } }
+        )
+        .socialConfirm(
+            isPresented: $confirmWithdrawOffer,
+            icon: "arrow.uturn.backward.circle.fill",
+            title: "Stáhnout se?",
+            message: "Autor tě mezi zájemci neuvidí. Nabídnout se můžeš znovu, dokud je nabídka otevřená.",
+            confirm: SocialOpponentCopy.withdrawMenu,
+            onConfirm: { Task { _ = await onWithdrawOffer() } }
+        )
+        .sheet(isPresented: $opponentApplicants) {
+            if let search = post.opponent {
+                SocialOpponentApplicantsSheet(
+                    applicants: search.applicants,
+                    onClose: { opponentApplicants = false },
+                    onProfile: { author in
+                        opponentApplicants = false
+                        onProfile(author)
+                    },
+                    onAccept: onAcceptApplicant
+                )
+            }
+        }
         .sheet(isPresented: $challengeBoard) {
             if let challenge = post.challenge {
                 SocialChallengeBoardSheet(
@@ -254,6 +294,17 @@ struct SocialPostCard: View {
                         Button(SocialChallengeCopy.leave, systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLeave = true }
                     }
                 }
+                if let search = post.opponent, post.kind == .findOpponent {
+                    if post.mine, search.status == .open {
+                        Section(SocialOpponentCopy.title) {
+                            Button(SocialOpponentCopy.closeMenu, systemImage: "xmark.circle", role: .destructive) { confirmCloseOffer = true }
+                        }
+                    } else if !post.mine, search.status == .open, search.myStatus == "offered" {
+                        Section(SocialOpponentCopy.title) {
+                            Button(SocialOpponentCopy.withdrawMenu, systemImage: "arrow.uturn.backward", role: .destructive) { confirmWithdrawOffer = true }
+                        }
+                    }
+                }
                 if !post.body.isEmpty {
                     Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
                 }
@@ -329,7 +380,11 @@ struct SocialPostCard: View {
             pollChanging: $pollChanging,
             pollVoters: $pollVoters,
             onJoin: onJoin,
-            onShowBoard: { challengeBoard = true }
+            onShowBoard: { challengeBoard = true },
+            opponent: SocialOpponentHandlers(
+                onOffer: onOffer, onWithdraw: onWithdrawOffer, onShowApplicants: { opponentApplicants = true },
+                onPlay: onPlayOpponent, onJoinLobby: onJoinOpponentLobby, onProfile: onProfile
+            )
         )
     }
 

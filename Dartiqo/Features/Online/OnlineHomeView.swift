@@ -1,6 +1,21 @@
 import SwiftUI
 import Combine
 
+/// Kam má online obrazovka skočit hned po otevření zvenku (třeba ze Social). Bez vstupu se otevře seznam jako dřív.
+enum OnlineStart: Hashable, Identifiable {
+    /// Rovnou do už existující místnosti.
+    case room(String)
+    /// Připojit se kódem lobby a pak do místnosti.
+    case join(String)
+
+    var id: String {
+        switch self {
+        case .room(let id): "room-\(id)"
+        case .join(let code): "join-\(code)"
+        }
+    }
+}
+
 enum OnlineRoute: Hashable {
     case create
     case join
@@ -298,6 +313,12 @@ struct OnlineHomeView: View {
     /// Rozehraný zápas se otevře sám jen jednou, ať jde z něj odejít zpátky do seznamu.
     @State private var autoOpened: String?
     @State private var showCompletion = false
+    private let start: OnlineStart?
+
+    init(start: OnlineStart? = nil) {
+        self.start = start
+        if case .room(let id) = start { _path = State(initialValue: [.room(id)]) }
+    }
 
     private var mine: OnlineMatch? {
         guard let current = session.current, current.isOpen else { return nil }
@@ -341,6 +362,12 @@ struct OnlineHomeView: View {
         }
         .preferredColorScheme(.dark)
         .task(id: path.isEmpty) { await watchHall() }
+        .task {
+            // Vstup zvenku: připojení kódem. Místnost (`.room`) je už v `path`.
+            guard case .join(let code) = start, account.user != nil else { return }
+            // Chybu ukáže seznam sám (`session.notice`).
+            if let id = await session.join(code: code) { path = [.room(id)] }
+        }
         .confirmationDialog(
             "Tvoje lobby se zruší",
             isPresented: Binding(get: { pendingJoin != nil }, set: { if !$0 { pendingJoin = nil } }),

@@ -11,6 +11,16 @@ struct SocialPostTypeInfo: Identifiable {
     var id: String { kind.rawValue }
 }
 
+/// Akce karty „Hledám soupeře“ v jednom balíčku, ať `content(for:)` nemá desítku parametrů.
+struct SocialOpponentHandlers {
+    var onOffer: () async -> Bool = { true }
+    var onWithdraw: () async -> Bool = { true }
+    var onShowApplicants: () -> Void = {}
+    var onPlay: () async -> Bool = { true }
+    var onJoinLobby: (String) async -> Bool = { _ in true }
+    var onProfile: (SocialAuthor) -> Void = { _ in }
+}
+
 /// Registr druhů příspěvků: co jde vytvořit a jak vypadá obsah karty.
 enum SocialPostTypes {
     /// Typy, které jdou teď vytvořit, v pořadí na panelu.
@@ -42,7 +52,8 @@ enum SocialPostTypes {
         pollChanging: Binding<Bool>,
         pollVoters: Binding<Bool>,
         onJoin: @escaping () async -> Bool = { true },
-        onShowBoard: @escaping () -> Void = {}
+        onShowBoard: @escaping () -> Void = {},
+        opponent: SocialOpponentHandlers = SocialOpponentHandlers()
     ) -> some View {
         switch post.kind {
         case .text:
@@ -62,8 +73,13 @@ enum SocialPostTypes {
                 SocialChallengeCard(post: post, challenge: challenge, onJoin: onJoin, onShowBoard: onShowBoard)
             }
         case .findOpponent:
-            // Karta hledání soupeře přijde v dalším úkolu; do té doby zástupná karta.
-            SocialUnknownCard()
+            if let search = post.opponent {
+                SocialOpponentCard(
+                    post: post, search: search, onOffer: opponent.onOffer, onWithdraw: opponent.onWithdraw,
+                    onShowApplicants: opponent.onShowApplicants, onPlay: opponent.onPlay,
+                    onJoinLobby: opponent.onJoinLobby, onProfile: opponent.onProfile
+                )
+            }
         case .photo:
             SocialPhotoView(postID: post.id, size: post.photo, onDoubleTap: onDoubleTap)
         case .moment:

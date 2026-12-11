@@ -479,6 +479,8 @@ struct SocialPostTile: View {
             SocialThisOrThatTile(poll: poll)
         } else if let challenge = post.challenge, post.kind == .challenge {
             challengeTile(challenge)
+        } else if let search = post.opponent, post.kind == .findOpponent {
+            opponentTile(search)
         } else if let achievement = post.achievement, post.kind == .achievement {
             SocialAchievementTile(achievement: achievement)
         } else if let moment = post.moment {
@@ -630,6 +632,37 @@ struct SocialPostTile: View {
                     .foregroundStyle(.white)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 34)
+        }
+    }
+
+    /// Hledám soupeře: režim, termín a odznak Online/Offline. Zájemce dlaždice neukazuje.
+    private func opponentTile(_ search: SocialOpponentSearch) -> some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Theme.opponent.opacity(0.3), Theme.cardInk], startPoint: .top, endPoint: .bottom)
+            Image(systemName: SocialOpponentCopy.icon)
+                .font(.system(size: 64, weight: .bold))
+                .foregroundStyle(Theme.opponent.opacity(0.22))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 8)
+                .padding(.bottom, 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(search.online ? SocialOpponentCopy.online : SocialOpponentCopy.offline)
+                    .font(.system(size: 10, weight: .heavy))
+                    .textCase(.uppercase)
+                    .foregroundStyle(Theme.opponent)
+                    .lineLimit(1)
+                Text(post.body.isEmpty ? SocialOpponentCopy.title : post.body)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                Text(search.date.formatted(.dateTime.day().month().hour().minute().locale(Locale(identifier: "cs_CZ"))))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
             }
             .padding(.horizontal, 10)
             .padding(.top, 34)
