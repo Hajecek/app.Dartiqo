@@ -22,7 +22,8 @@ struct SocialMatchCardView: View {
             if isDuel {
                 duelResult
                 info
-                duelStats
+                // Bez statistik (jiný režim než X01, starší karta) sekci vynecháme.
+                if !columns.isEmpty { duelStats }
             } else {
                 info
                 table
@@ -130,7 +131,7 @@ struct SocialMatchCardView: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(LinearGradient(colors: [Theme.brand, Theme.gold], startPoint: .top, endPoint: .bottom))
                 .shadow(color: Theme.brand.opacity(0.5), radius: 6)
-                .symbolEffect(.bounce, value: shown && player.winner)
+                .symbolEffect(.bounce, value: !reduceMotion && shown && player.winner)
                 .opacity(player.winner ? 1 : 0)
             Text(player.name)
                 .font(.system(size: 16, weight: player.winner ? .heavy : .semibold))
@@ -209,7 +210,8 @@ struct SocialMatchCardView: View {
 
     /// Dvě srovnané řady dlaždic, vítěz nahoře.
     private var duelStats: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let cols = columns
+        return VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(ordered.enumerated()), id: \.offset) { position, player in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(player.name)
@@ -217,8 +219,8 @@ struct SocialMatchCardView: View {
                         .foregroundStyle(player.winner ? Theme.brand : .white.opacity(0.5))
                         .lineLimit(1)
                     HStack(spacing: 6) {
-                        ForEach(Self.stats.indices, id: \.self) { index in
-                            tile(Self.stats[index], player: player)
+                        ForEach(cols.indices, id: \.self) { index in
+                            tile(cols[index], player: player)
                         }
                     }
                 }
@@ -252,12 +254,13 @@ struct SocialMatchCardView: View {
         }
     }
 
-    // MARK: Tabulka (tři a víc hráčů)
-
-    /// Jen sloupce, které má aspoň jeden hráč (starší karty mají jen průměr).
+    /// Jen statistiky, které má aspoň jeden hráč (starší karty mají jen průměr,
+    /// jiné režimy než X01 žádnou). Platí pro dvojici dlaždic i tabulku.
     private var columns: [Stat] {
         Self.stats.filter { stat in match.players.contains { stat.value($0) != nil } }
     }
+
+    // MARK: Tabulka (tři a víc hráčů)
 
     private var table: some View {
         let cols = columns
@@ -289,7 +292,7 @@ struct SocialMatchCardView: View {
                 Image(systemName: player.winner ? "trophy.fill" : "circle.fill")
                     .font(.system(size: player.winner ? 12 : 5))
                     .foregroundStyle(player.winner ? Theme.brand : .white.opacity(0.25))
-                    .symbolEffect(.bounce, value: shown && player.winner)
+                    .symbolEffect(.bounce, value: !reduceMotion && shown && player.winner)
                     .frame(width: 16)
                 Text(player.name)
                     .font(.system(size: 15, weight: player.winner ? .bold : .medium))
@@ -335,10 +338,10 @@ struct SocialMatchCardView: View {
 
     // MARK: Formátování (česky, desetinná čárka)
 
-    private static let czech = Locale(identifier: "cs_CZ")
+    nonisolated private static let czech = Locale(identifier: "cs_CZ")
 
     nonisolated static func decimal(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "cs_CZ")))
+        value.formatted(.number.precision(.fractionLength(1)).locale(czech))
     }
 
     /// Úspěšnost zavírání („38 %“).
