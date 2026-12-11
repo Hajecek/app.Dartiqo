@@ -222,7 +222,7 @@ struct SocialPoll: Codable, Equatable {
 }
 
 /// Nová anketa z editoru.
-struct SocialPollDraft: Equatable {
+struct SocialPollDraft: Equatable, Codable {
     /// Nabídka délky hlasování (hodiny) a jak se jmenuje.
     static let durations: [(hours: Int, title: String)] = [(1, "1 h"), (6, "6 h"), (24, "1 den"), (72, "3 dny"), (168, "7 dní")]
     static let maxOptions = 6

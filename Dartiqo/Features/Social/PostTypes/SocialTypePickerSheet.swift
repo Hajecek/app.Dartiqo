@@ -3,10 +3,9 @@ import SwiftUI
 /// Panel zespodu „Co přidáš?“: dlaždice s druhy příspěvků ve dvou sloupcích.
 /// Otevírá ho Přidat ve spodní liště a + v hlavičce feedu.
 struct SocialTypePickerSheet: View {
-    /// Počet rozepsaných konceptů. Řádek „Koncepty (N)“ se ukáže jen když je > 0.
-    /// Hook pro Task 11: až bude `SocialDraftStore`, předá se sem `SocialDraftStore.shared.drafts.count`.
+    /// Počet uložených konceptů (`SocialDraftStore`). Řádek „Koncepty (N)“ se ukáže jen když je > 0.
     var drafts: Int = 0
-    /// Klepnutí na řádek konceptů (Task 11).
+    /// Klepnutí na řádek konceptů: otevře jejich seznam.
     var onDrafts: () -> Void = {}
     var onPick: (SocialPostKind) -> Void
 

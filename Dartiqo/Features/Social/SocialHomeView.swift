@@ -44,8 +44,6 @@ struct SocialRootView: View {
     @State private var request: SocialComposeRequest?
     /// Otevřený panel s výběrem druhu příspěvku.
     @State private var pickingType = false
-    /// Druh vybraný na panelu; composer se otevře až po zavření panelu.
-    @State private var pickedType: SocialPostKind?
 
     var body: some View {
         TabView(selection: Binding(
@@ -72,8 +70,10 @@ struct SocialRootView: View {
         .tint(Theme.brand)
         .preferredColorScheme(.dark)
         .sensoryFeedback(.impact(weight: .light), trigger: pickingType) { _, open in open }
-        .sheet(isPresented: $pickingType, onDismiss: composePicked) {
-            SocialTypePickerSheet { kind in pickedType = kind }
+        .socialComposeEntry(isPresented: $pickingType) { kind, draft in
+            // Composer otevře feed (přepne se na Social).
+            tab = .feed
+            request = SocialComposeRequest(start: kind, draft: draft)
         }
     }
 
@@ -84,14 +84,6 @@ struct SocialRootView: View {
     /// Otevře panel s výběrem druhu příspěvku.
     private func compose() {
         pickingType = true
-    }
-
-    /// Po zavření panelu přepne na Social a řekne feedu, ať otevře composer s vybraným druhem.
-    private func composePicked() {
-        guard let kind = pickedType else { return }
-        pickedType = nil
-        tab = .feed
-        request = SocialComposeRequest(start: kind)
     }
 }
 
@@ -127,9 +119,8 @@ struct SocialHomeView: View {
     @State private var showPrivacy = false
     /// Otevřený composer i s tím, s čím začíná (jedna hodnota, ať se start neztratí).
     @State private var composing: Composing?
-    /// Panel s výběrem druhu z + v hlavičce feedu a druh vybraný na něm.
+    /// Panel s výběrem druhu z + v hlavičce feedu.
     @State private var pickingType = false
-    @State private var pickedType: SocialPostKind?
     @State private var commentsFor: SocialPost?
     @State private var reactionsFor: SocialPost?
     /// Při tahu dolů a obnově nápis nahoře zmizí, ať se netluče s kapkou z Dynamic Islandu.
@@ -211,6 +202,11 @@ struct SocialHomeView: View {
     struct Composing: Hashable {
         let id = UUID()
         var kind: SocialPostKind
+        /// Uložený koncept, ve kterém se pokračuje.
+        var draft: SocialSavedDraft?
+
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
 
     /// Převezme žádost z + ve spodním menu a otevře composer (jen ve feedu a přihlášený).
@@ -218,15 +214,7 @@ struct SocialHomeView: View {
         guard tab == .feed, let request else { return }
         self.request = nil
         guard account.user != nil, composing == nil else { return }
-        composing = Composing(kind: request.start ?? .post)
-    }
-
-    /// Po zavření panelu typů otevře composer s vybraným druhem.
-    private func composePicked() {
-        guard let kind = pickedType else { return }
-        pickedType = nil
-        guard composing == nil else { return }
-        composing = Composing(kind: kind)
+        composing = Composing(kind: request.start ?? .post, draft: request.draft)
     }
 
     /// Záložky, které ukazují příspěvky. Ostatní mají zatím jen úvodní text.
@@ -401,7 +389,7 @@ struct SocialHomeView: View {
         .onChange(of: request) { _, _ in takeRequest() }
         .onAppear { takeRequest() }
         .navigationDestination(item: $composing) { item in
-            SocialComposerView(kind: item.kind) { post in
+            SocialComposerView(kind: item.kind, draft: item.draft) { post in
                 withAnimation(.snappy) { feed.insert(post) }
             }
         }
@@ -410,8 +398,9 @@ struct SocialHomeView: View {
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
-        .sheet(isPresented: $pickingType, onDismiss: composePicked) {
-            SocialTypePickerSheet { kind in pickedType = kind }
+        .socialComposeEntry(isPresented: $pickingType) { kind, draft in
+            guard composing == nil else { return }
+            composing = Composing(kind: kind, draft: draft)
         }
         .sheet(isPresented: $editingBio) {
             SocialBioEditor(initial: profile.profile?.bio ?? "") { bio in await profile.saveBio(bio) }

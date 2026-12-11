@@ -5,4 +5,6 @@ struct SocialComposeRequest: Equatable {
     let id = UUID()
     /// Druh vybraný na panelu (nil = Příspěvek).
     var start: SocialPostKind?
+    /// Uložený koncept, ve kterém se pokračuje (druh je pak `draft.kind`).
+    var draft: SocialSavedDraft?
 }

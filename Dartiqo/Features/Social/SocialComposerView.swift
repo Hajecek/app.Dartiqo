@@ -4,9 +4,15 @@ import SwiftUI
 /// a Přidat, pod ní tvůj avatar, publikum a text jako ve vlákně, pod textem formulář
 /// druhu (Příspěvek, Anketa, Zápas). Dole nad klávesnicí plovoucí dok s počtem znaků.
 struct SocialComposerView: View {
-    // Task 11: `draft: SocialSavedDraft? = nil` (pokračování v uloženém konceptu).
-    // Task 13: `editing: SocialPost? = nil` (úprava vlastního příspěvku).
+    // Task 13: `editing: SocialPost? = nil` (úprava vlastního příspěvku). Úprava koncepty
+    // nenabízí: nastaví `offersDrafts = false` a zavření se zeptá jen na zahození.
     var onPosted: (SocialPost) -> Void
+
+    /// Uložený koncept, ve kterém se pokračuje: jeho id se použije při novém uložení
+    /// a po zveřejnění se koncept smaže. Média se načtou při příchodu (videa jako dočasné kopie).
+    private let saved: SocialSavedDraft?
+    /// Při zavření rozepsaného příspěvku nabídnout „Uložit koncept“.
+    private let offersDrafts = true
 
     /// Druh, jehož formulář composer ukazuje (.post, .poll nebo .match).
     private let kind: SocialPostKind
@@ -35,6 +41,8 @@ struct SocialComposerView: View {
     @State private var previewing = false
     @State private var posted = 0
     @State private var confirmDiscard = false
+    /// Zavření rozepsaného příspěvku: Uložit koncept, Zahodit, Pokračovat.
+    @State private var confirmClose = false
     /// Stejné id i při opakovaném pokusu, server pak příspěvek nezdvojí.
     @State private var postID = UUID()
     @FocusState private var editing: Bool
@@ -49,29 +57,55 @@ struct SocialComposerView: View {
 
     private static let limit = 2000
 
-    init(kind: SocialPostKind, onPosted: @escaping (SocialPost) -> Void) {
+    init(kind: SocialPostKind, draft saved: SocialSavedDraft? = nil, onPosted: @escaping (SocialPost) -> Void) {
         // Starší druhy fotka a Moment jsou teď Příspěvek s médiem; neznámý druh je Příspěvek.
         let formKind: SocialPostKind
+        let start: SocialComposerAction?
         switch kind {
         case .poll:
             formKind = .poll
-            startAction = .poll
+            start = .poll
         case .match:
             formKind = .match
-            startAction = .match
+            start = .match
         case .photo:
             formKind = .post
-            startAction = .photo
+            start = .photo
         case .moment:
             formKind = .post
-            startAction = .moment
+            start = .moment
         case .post, .text, .unknown:
             formKind = .post
-            startAction = nil
+            start = nil
         }
         self.kind = formKind
         self.onPosted = onPosted
-        _draft = State(initialValue: SocialDraft(kind: formKind, body: ""))
+        self.saved = saved
+        guard let saved else {
+            startAction = start
+            _draft = State(initialValue: SocialDraft(kind: formKind, body: ""))
+            return
+        }
+        // Pokračování v konceptu: nic se samo neotvírá, publikum z konceptu nepřepíše výchozí.
+        var draft = SocialDraft(kind: formKind, body: saved.body)
+        draft.audience = saved.audience
+        draft.comments = saved.comments
+        draft.location = saved.location
+        // Neznámý nebo poškozený formulář: otevře se prázdný.
+        if let data = saved.formData {
+            switch formKind {
+            case .poll: draft.poll = try? JSONDecoder().decode(SocialPollDraft.self, from: data)
+            case .match: draft.match = try? JSONDecoder().decode(SocialMatchCard.self, from: data)
+            default: break
+            }
+        }
+        var text = AttributedString(saved.body)
+        SocialComposeText.highlight(&text)
+        startAction = nil
+        _draft = State(initialValue: draft)
+        _text = State(initialValue: text)
+        _selection = State(initialValue: AttributedTextSelection(insertionPoint: text.endIndex))
+        _audienceTouched = State(initialValue: true)
     }
 
     private var info: SocialPostTypeInfo? { SocialPostTypes.info(kind) }
@@ -205,7 +239,14 @@ struct SocialComposerView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Zavřít", systemImage: "xmark") {
-                    if dirty { confirmDiscard = true } else { dismiss() }
+                    if !dirty {
+                        dismiss()
+                    } else if offersDrafts {
+                        editing = false
+                        confirmClose = true
+                    } else {
+                        confirmDiscard = true
+                    }
                 }
             }
             ToolbarItem(placement: .principal) { header }
@@ -244,6 +285,12 @@ struct SocialComposerView: View {
             confirm: "Zahodit",
             cancel: "Psát dál"
         ) { dismiss() }
+        // Zahodit u konceptu zahodí jen změny, uložený koncept zůstane.
+        .confirmationDialog("Uložit rozepsaný příspěvek?", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("Uložit koncept") { saveDraft() }
+            Button("Zahodit", role: .destructive) { dismiss() }
+            Button("Pokračovat", role: .cancel) {}
+        }
         .sensoryFeedback(.selection, trigger: activeItem)
         .sensoryFeedback(.success, trigger: posted)
     }
@@ -275,6 +322,9 @@ struct SocialComposerView: View {
         started = true
         withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.7)) {
             headerShown = true
+        }
+        if let saved {
+            draft.media = SocialDraftStore.shared.composerItems(for: saved)
         }
         guard let startAction else { editing = true; return }
         // Až dojede přechod na stránku, otevře se rovnou to, s čím composer začíná.
@@ -578,11 +628,31 @@ struct SocialComposerView: View {
                 }
             }
             posted += 1
+            if let saved { SocialDraftStore.shared.delete(saved.id) }
             onPosted(post)
             dismiss()
         } catch {
             failure = error.localizedDescription
             sendFailed = true
+        }
+    }
+
+    /// Uloží rozepsaný příspěvek jako koncept (koncept, ze kterého composer vznikl, přepíše) a zavře.
+    private func saveDraft() {
+        let formData: Data? = switch kind {
+        case .poll: draft.poll.flatMap { try? JSONEncoder().encode($0) }
+        case .match: draft.match.flatMap { try? JSONEncoder().encode($0) }
+        default: nil
+        }
+        let record = SocialSavedDraft(
+            id: saved?.id ?? UUID(), kind: kind, body: draft.body, location: draft.location,
+            audience: draft.audience, comments: draft.comments, media: [], formData: formData, updatedAt: .now
+        )
+        do {
+            try SocialDraftStore.shared.save(record, items: draft.media)
+            dismiss()
+        } catch {
+            failure = "Koncept se nepodařilo uložit."
         }
     }
 
