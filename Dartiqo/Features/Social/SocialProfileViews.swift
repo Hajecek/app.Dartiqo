@@ -473,6 +473,8 @@ struct SocialPostTile: View {
             matchTile(match)
         } else if let poll = post.poll, post.kind == .poll {
             pollTile(poll)
+        } else if post.kind == .quiz {
+            quizTile
         } else if let achievement = post.achievement, post.kind == .achievement {
             SocialAchievementTile(achievement: achievement)
         } else if let moment = post.moment {
@@ -580,6 +582,26 @@ struct SocialPostTile: View {
             .padding(.horizontal, 10)
             .padding(.top, 34)
             .padding(.bottom, 32)
+        }
+    }
+
+    /// Kvíz: otázka a velký otazník. Odpovědi ani výsledky dlaždice neukazuje.
+    private var quizTile: some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Theme.quiz.opacity(0.28), Theme.cardInk], startPoint: .top, endPoint: .bottom)
+            Image(systemName: SocialQuizCopy.icon)
+                .font(.system(size: 64, weight: .bold))
+                .foregroundStyle(Theme.quiz.opacity(0.22))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 8)
+                .padding(.bottom, 30)
+            Text(post.body.isEmpty ? SocialQuizCopy.title : post.body)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(4)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 10)
+                .padding(.top, 34)
         }
     }
 

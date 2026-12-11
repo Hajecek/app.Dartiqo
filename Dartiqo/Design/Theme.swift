@@ -41,6 +41,12 @@ enum Theme {
             ? UIColor(red: 0.30, green: 0.85, blue: 0.52, alpha: 1)   // #4DD984
             : UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1)   // #0D7A47
     })
+    /// Chyba, špatná odpověď. Protějšek `positive`.
+    static let negative = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 1.00, green: 0.42, blue: 0.42, alpha: 1)   // #FF6B6B
+            : UIColor(red: 0.76, green: 0.13, blue: 0.16, alpha: 1)   // #C22129
+    })
 
     static let background = Color(uiColor: .systemGroupedBackground)
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
@@ -65,6 +71,8 @@ enum Theme {
     static let gold = Color(red: 1, green: 0.66, blue: 0.12)
     /// Odstín typu „Úspěch“ (karta, dlaždice, panel „Co přidáš?“).
     static let achievement = gold
+    /// Odstín typu „Kvíz“ (karta, dlaždice). Fialová, aby se nepletla se správně/špatně.
+    static let quiz = Color(red: 0.66, green: 0.55, blue: 1)
     /// Tmavý spodek prémiových karet ve feedu, do kterého se přelévá barva zdroje.
     static let cardInk = Color(red: 0.06, green: 0.06, blue: 0.07)
 

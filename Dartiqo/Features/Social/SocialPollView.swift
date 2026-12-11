@@ -314,8 +314,8 @@ extension View {
     }
 }
 
-/// Kdo hlasoval pro kterou odpověď (jen u ankety, která není anonymní).
-private struct SocialPollVotersSheet: View {
+/// Kdo hlasoval pro kterou odpověď (anketa, která není anonymní, a kvíz).
+struct SocialPollVotersSheet: View {
     var postID: String
     var poll: SocialPoll
 
