@@ -21,7 +21,7 @@ struct SocialComposerView: View {
     /// Při zavření rozepsaného příspěvku nabídnout „Uložit koncept“. Úprava koncepty nenabízí.
     private var offersDrafts: Bool { editingPost == nil }
 
-    /// Druh, jehož formulář composer ukazuje (.post, .poll, .quiz, .thisOrThat, .challenge, .match nebo .achievement).
+    /// Druh, jehož formulář composer ukazuje (.post, .poll, .quiz, .thisOrThat, .challenge, .findOpponent, .match nebo .achievement).
     /// Drží ho `draft.kind`, u nového příspěvku ho mění pruh druhů dole.
     private var kind: SocialPostKind { draft.kind }
     /// Pruh druhů nad dokem: jen u nového příspěvku. Úprava, koncept a sdílený zápas mají druh pevný.
@@ -103,11 +103,11 @@ struct SocialComposerView: View {
         case .moment:
             formKind = .post
             start = .moment
-        case .quiz, .thisOrThat, .challenge:
-            // Formulář kvízu, This or That i výzvy je přímo pod textem, začíná se psaním otázky (názvu).
+        case .quiz, .thisOrThat, .challenge, .findOpponent:
+            // Formulář kvízu, This or That, výzvy i hledání soupeře je přímo pod textem, začíná se psaním (otázky, názvu).
             formKind = kind
             start = nil
-        case .post, .text, .findOpponent, .unknown:
+        case .post, .text, .unknown:
             formKind = .post
             start = nil
         }
@@ -142,8 +142,8 @@ struct SocialComposerView: View {
     /// Druh formuláře pro uložený nebo upravovaný druh: fotka a Moment jsou Příspěvek s médiem, neznámý je Příspěvek.
     private static func formKind(_ kind: SocialPostKind) -> SocialPostKind {
         switch kind {
-        case .poll, .quiz, .thisOrThat, .challenge, .match, .achievement: kind
-        case .post, .text, .photo, .moment, .findOpponent, .unknown: .post
+        case .poll, .quiz, .thisOrThat, .challenge, .findOpponent, .match, .achievement: kind
+        case .post, .text, .photo, .moment, .unknown: .post
         }
     }
 
@@ -226,6 +226,7 @@ struct SocialComposerView: View {
         case .quiz: SocialQuizForm.hasContent(draft)
         case .thisOrThat: SocialThisOrThatForm.hasContent(draft)
         case .challenge: SocialChallengeForm.hasContent(draft)
+        case .findOpponent: SocialOpponentForm.hasContent(draft)
         case .match: SocialMatchForm.hasContent(draft)
         case .achievement: SocialAchievementForm.hasContent(draft)
         default: SocialPostForm.hasContent(draft)
@@ -257,6 +258,7 @@ struct SocialComposerView: View {
         case .quiz: SocialQuizForm.isValid(draft)
         case .thisOrThat: SocialThisOrThatForm.isValid(draft)
         case .challenge: SocialChallengeForm.isValid(draft)
+        case .findOpponent: SocialOpponentForm.isValid(draft)
         case .match: SocialMatchForm.isValid(draft)
         case .achievement: SocialAchievementForm.isValid(draft)
         default: SocialPostForm.isValid(draft)
@@ -269,6 +271,7 @@ struct SocialComposerView: View {
         case .quiz: SocialQuizForm.questionLimit
         case .thisOrThat: SocialThisOrThatForm.questionLimit
         case .challenge: SocialChallengeForm.titleLimit
+        case .findOpponent: SocialOpponentForm.bodyLimit
         default: Self.limit
         }
     }
@@ -294,6 +297,7 @@ struct SocialComposerView: View {
         case .quiz: SocialQuizForm.placeholder(draft)
         case .thisOrThat: SocialThisOrThatForm.placeholder(draft)
         case .challenge: SocialChallengeForm.placeholder(draft)
+        case .findOpponent: SocialOpponentForm.placeholder(draft)
         case .match: SocialMatchForm.placeholder(draft)
         case .achievement: SocialAchievementForm.placeholder(draft)
         default: SocialPostForm.placeholder(draft)
@@ -308,6 +312,7 @@ struct SocialComposerView: View {
         case .quiz: SocialQuizForm.dockItems
         case .thisOrThat: SocialThisOrThatForm.dockItems
         case .challenge: SocialChallengeForm.dockItems
+        case .findOpponent: SocialOpponentForm.dockItems
         case .match: SocialMatchForm.dockItems
         case .achievement: SocialAchievementForm.dockItems
         default: SocialPostForm.dockItems
@@ -339,6 +344,7 @@ struct SocialComposerView: View {
         case .quiz: SocialQuizFormCopy.composerTitle
         case .thisOrThat: SocialThisOrThatFormCopy.composerTitle
         case .challenge: SocialChallengeFormCopy.composerTitle
+        case .findOpponent: SocialOpponentFormCopy.composerTitle
         case .match: "Sdílet zápas"
         case .achievement: "Sdílet úspěch"
         default: "Nový příspěvek"
@@ -485,6 +491,8 @@ struct SocialComposerView: View {
         .animation(spring, value: draft.quiz)
         .animation(spring, value: draft.thisOrThat)
         .animation(spring, value: draft.challenge)
+        .animation(spring, value: draft.opponent?.mode)
+        .animation(spring, value: draft.opponent?.online)
         .animation(spring, value: draft.match)
         .animation(spring, value: draft.achievement)
         .animation(spring, value: typeSelectable)
@@ -655,7 +663,7 @@ struct SocialComposerView: View {
         case .preview:
             editing = false
             previewing = true
-        case .photo, .moment, .match, .poll, .achievement, .quiz, .thisOrThat, .challenge:
+        case .photo, .moment, .match, .poll, .achievement, .quiz, .thisOrThat, .challenge, .opponent:
             editing = false
             action = new
         }
@@ -853,6 +861,11 @@ struct SocialComposerView: View {
         if kind == .quiz { post.poll = draft.quiz?.previewPoll }
         if kind == .thisOrThat { post.poll = draft.thisOrThat?.previewPoll }
         if kind == .challenge { post.challenge = (draft.challenge ?? SocialChallengeDraft()).previewChallenge() }
+        if kind == .findOpponent {
+            post.opponent = (draft.opponent ?? SocialOpponentDraft()).previewSearch()
+            // Náhled ukáže nabídku očima cizího hráče (s tlačítkem Beru).
+            post.mine = false
+        }
         return post
     }
 
@@ -893,6 +906,8 @@ struct SocialComposerView: View {
             SocialThisOrThatForm(draft: $draft, action: $action)
         case .challenge:
             SocialChallengeForm(draft: $draft, action: $action)
+        case .findOpponent:
+            SocialOpponentForm(draft: $draft, action: $action)
         case .match:
             SocialMatchForm(draft: $draft, action: $action)
         case .achievement:
