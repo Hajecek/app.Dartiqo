@@ -19,6 +19,14 @@ struct SocialReactionsView: View {
     @State private var flying: String?
     @State private var throwTick = 0
     @State private var stripWidth: CGFloat = 0
+    /// Kde drží prst horní kartu, -1…1 v obou osách (pro náklon a odlesk).
+    @State private var touch: CGPoint?
+    @State private var pressing = false
+    /// Horní karta je otočená rubem nahoru.
+    @State private var flipped = false
+    /// Karta je dost daleko na to, aby po puštění odletěla.
+    @State private var armed = false
+    @State private var bursts: [SocialReactionBurst] = []
 
     /// Kolik karet je v balíčku vidět pod sebou.
     private static let visible = 4
@@ -54,25 +62,31 @@ struct SocialReactionsView: View {
         .preferredColorScheme(.dark)
         .task { await load() }
         .sensoryFeedback(.impact(weight: .medium), trigger: throwTick)
+        .sensoryFeedback(.selection, trigger: armed)
+        .sensoryFeedback(.impact(weight: .light), trigger: flipped)
+        .onChange(of: deck.first) { _, _ in flipped = false }
     }
 
     // MARK: Pozadí
 
-    /// Rozmazaná fotka horní karty, ať obrazovka hraje její barvou.
+    /// Živý gradient v barvě horní reakce, poletující emoji a navrch
+    /// rozmazaná fotka horní karty, ať obrazovka hraje její barvou.
     private var backdrop: some View {
         ZStack {
-            Color.black
+            SocialReactionsAmbient(
+                tint: SocialReactionTint.color(for: top?.emoji),
+                emojis: Array(Set(entries.map { $0.emoji ?? "❤️" })).sorted(),
+                bursts: bursts,
+                still: reduceMotion
+            )
             if let top, top.hasPhoto {
                 SocialReactionPhoto(postID: post.id, reaction: reaction(top))
                     .blur(radius: 70)
-                    .opacity(0.45)
+                    .opacity(0.3)
+                    .scaleEffect(1.15)
                     .id(top.id)
                     .transition(.opacity)
-            } else {
-                Circle()
-                    .fill(Theme.brand.opacity(0.16))
-                    .frame(width: 360, height: 360)
-                    .blur(radius: 110)
+                    .allowsHitTesting(false)
             }
             LinearGradient(colors: [.black.opacity(0.5), .clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
         }
@@ -93,14 +107,24 @@ struct SocialReactionsView: View {
     private func card(_ entry: SocialReactionEntry, width: CGFloat, depth: Int) -> some View {
         let isTop = depth == 0
         let moving = isTop ? drag : .zero
-        let rotation = tilt(entry.id) * (isTop ? 0.6 : 1) + Double(moving.width / 16)
+        // Čím dál je horní karta tažená, tím víc se karty pod ní posunou nahoru.
+        let pull = min(abs(drag.width) / (width * 0.32), 1)
+        let level = isTop ? 0 : max(CGFloat(depth) - pull, 0)
+        let rotation = tilt(entry.id) * (isTop ? 0.6 : 1) * (isTop ? 1 : Double(level) / Double(depth)) + Double(moving.width / 16)
+        let lean = isTop ? (touch ?? .zero) : .zero
         return SocialReactionCard(postID: post.id, entry: entry, reaction: reaction(entry))
+            .modifier(SocialCardFlip(angle: isTop && flipped ? 180 : 0, back: SocialReactionCardBack(entry: entry)))
+            .overlay { if isTop { sheen(lean) } }
             .frame(width: width)
-            .scaleEffect(1 - CGFloat(depth) * 0.045)
-            .offset(x: moving.width + CGFloat(depth) * tilt(entry.id) * 1.2, y: moving.height * 0.6 + CGFloat(depth) * -14)
+            // Karta se nakloní k prstu, jako by se pod ním prohnula.
+            .rotation3DEffect(.degrees(Double(lean.y) * -9), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
+            .rotation3DEffect(.degrees(Double(lean.x) * 11), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+            .scaleEffect((1 - level * 0.045) * (isTop && pressing ? 1.035 : 1))
+            .offset(x: moving.width + level * tilt(entry.id) * 1.2, y: moving.height * 0.6 + level * -14)
             .rotationEffect(.degrees(rotation), anchor: .bottom)
-            .opacity(depth >= Self.visible - 1 ? 0.6 : 1)
-            .shadow(color: .black.opacity(isTop ? 0.55 : 0.35), radius: isTop ? 28 : 14, y: isTop ? 16 : 8)
+            .modifier(SocialIdleFloat(active: isTop && !pressing && flying == nil && !reduceMotion))
+            .opacity(depth >= Self.visible - 1 ? 0.6 + 0.4 * Double(pull) : 1)
+            .shadow(color: .black.opacity(isTop ? 0.55 : 0.35), radius: isTop ? (pressing ? 40 : 28) : 14, y: isTop ? (pressing ? 26 : 16) : 8)
             .overlay(alignment: .top) {
                 if isTop { throwHint.offset(y: -42) }
             }
@@ -113,6 +137,27 @@ struct SocialReactionsView: View {
             ))
             .accessibilityElement(children: .combine)
             .accessibilityAction(named: "Odhodit") { throwCard(entry.id, direction: 1) }
+            .accessibilityAction(named: "Otočit") { flip() }
+    }
+
+    /// Odlesk, který přejíždí po kartě podle prstu.
+    private func sheen(_ lean: CGPoint) -> some View {
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .white.opacity(touch == nil ? 0 : 0.22), location: 0.5),
+                .init(color: .clear, location: 1),
+            ],
+            startPoint: UnitPoint(x: -0.2 - lean.x * 0.5, y: -0.2 - lean.y * 0.5),
+            endPoint: UnitPoint(x: 1.0 - lean.x * 0.5, y: 1.0 - lean.y * 0.5)
+        )
+        .blendMode(.plusLighter)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .allowsHitTesting(false)
+    }
+
+    private func flip() {
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.72)) { flipped.toggle() }
     }
 
     /// Šipky nad horní kartou podle směru tahu.
@@ -130,10 +175,36 @@ struct SocialReactionsView: View {
         }
     }
 
+    /// Dotyk kartu nadzvedne a nakloní k prstu, klepnutí ji otočí,
+    /// tah do strany ji odhodí.
     private func throwGesture(_ id: String, width: CGFloat) -> some Gesture {
-        DragGesture()
-            .onChanged { value in drag = value.translation }
+        let height = width * 1.42
+        return DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if !pressing {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { pressing = true }
+                }
+                let lean = CGPoint(
+                    x: min(max(value.location.x / width * 2 - 1, -1), 1),
+                    y: min(max(value.location.y / height * 2 - 1, -1), 1)
+                )
+                withAnimation(.interactiveSpring(response: 0.22, dampingFraction: 0.8)) { touch = lean }
+                drag = value.translation
+                let far = abs(value.translation.width) > width * 0.32
+                if far != armed { armed = far }
+            }
             .onEnded { value in
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) {
+                    pressing = false
+                    touch = nil
+                }
+                armed = false
+                let moved = hypot(value.translation.width, value.translation.height)
+                if moved < 8 {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { drag = .zero }
+                    flip()
+                    return
+                }
                 let far = abs(value.translation.width) > width * 0.32
                 let fast = abs(value.predictedEndTranslation.width) > width * 0.9
                 if far || fast {
@@ -149,6 +220,11 @@ struct SocialReactionsView: View {
         guard deck.first == id, flying == nil else { return }
         flying = id
         throwTick += 1
+        if !reduceMotion {
+            let now = Date.now
+            bursts.removeAll { now.timeIntervalSince($0.start) > SocialReactionBurst.duration }
+            bursts.append(SocialReactionBurst(start: now, emoji: entry(id)?.emoji ?? "❤️", direction: direction))
+        }
         if reduceMotion {
             finishThrow(id)
             return
@@ -435,5 +511,20 @@ struct SocialReactionPhoto: View {
                 data = SocialMediaCache.shared.cachedReaction(postID, reaction)
                 if data == nil { data = await SocialMediaCache.shared.reaction(postID, reaction) }
             }
+    }
+}
+
+/// Horní karta v klidu jemně dýchá: trochu se zvedne a pootočí.
+struct SocialIdleFloat: ViewModifier {
+    var active: Bool
+
+    func body(content: Content) -> some View {
+        content.phaseAnimator([false, true]) { view, up in
+            view
+                .offset(y: active && up ? -6 : 0)
+                .rotationEffect(.degrees(active && up ? 0.8 : 0))
+        } animation: { _ in
+            .easeInOut(duration: 2.2)
+        }
     }
 }
