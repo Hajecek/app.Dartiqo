@@ -196,28 +196,41 @@ struct SocialAchievementPicker: View {
     private func row(_ achievement: SocialAchievement, selected: Bool) -> some View {
         let accent = achievement.tints[0]
         let careerName = achievement.careerId.flatMap { careerNames[$0] }
-        let subtitle = [careerName, achievement.value, achievement.formattedDate].compactMap { $0 }.joined(separator: " · ")
-        return HStack(spacing: 12) {
+        let meta = [careerName, achievement.formattedDate].compactMap { $0 }.joined(separator: " · ")
+        return HStack(alignment: .top, spacing: 14) {
             Image(systemName: achievement.symbol)
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(selected ? .black : accent)
-                .frame(width: 40, height: 40)
-                .background(selected ? accent : accent.opacity(0.14), in: Circle())
-            VStack(alignment: .leading, spacing: 3) {
+                .frame(width: 50, height: 50)
+                .background(selected ? accent : accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
                 Text(achievement.title)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
-                    .lineLimit(1)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
+                    .lineLimit(2)
+                if let detail = achievement.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(3)
+                }
+                if !meta.isEmpty {
+                    Text(meta)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(.white.opacity(0.45))
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
+            if let value = achievement.value, !value.isEmpty {
+                Text(value)
+                    .font(.system(size: 17, weight: .heavy).monospacedDigit())
+                    .foregroundStyle(accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
         }
-        .padding(12)
+        .padding(16)
         .background(SocialCardBackground())
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)

@@ -184,6 +184,9 @@ struct SocialComposerView: View {
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.86)) {
             draft.kind = new
         }
+        // Zápas a Úspěch bez výběru nemají co ukázat: výběr se otevře hned.
+        if new == .match, draft.match == nil { action = .match }
+        if new == .achievement, draft.achievement == nil { action = .achievement }
     }
 
     /// Koncept z Konceptů: rozepsaný obsah se nejdřív potvrdí k zahození.
@@ -618,7 +621,7 @@ struct SocialComposerView: View {
             plainText: $draft.body,
             placeholder: placeholder,
             font: .system(size: 20, weight: question ? .semibold : .regular),
-            minHeight: hasContent ? 34 : 130,
+            minHeight: hasContent || kind != .post ? 34 : 130,
             focus: $editing
         )
         .disabled(locked(.body))

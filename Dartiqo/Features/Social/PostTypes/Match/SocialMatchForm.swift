@@ -57,7 +57,7 @@ struct SocialMatchForm: SocialPostTypeForm {
         .onChange(of: action) { _, new in handle(new) }
         .onAppear { handle(action) }
         .sheet(isPresented: $picking) {
-            SocialComposerPickerSheet(title: "Dohrané zápasy", onClose: { picking = false }) {
+            SocialComposerPickerSheet(title: "Dohrané zápasy", onClose: { picking = false }, detents: [.large]) {
                 matchList
             }
         }
@@ -102,34 +102,72 @@ struct SocialMatchForm: SocialPostTypeForm {
 
     private func matchRow(_ match: Match, selected: Bool) -> some View {
         let card = SocialMatchCard(match: match)
-        let winner = card.players.first(where: \.winner)?.name
-        return HStack(spacing: 12) {
-            Image(systemName: "target")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(selected ? .black : Theme.brand)
-                .frame(width: 40, height: 40)
-                .background(selected ? Theme.brand : Theme.brand.opacity(0.14), in: Circle())
-            VStack(alignment: .leading, spacing: 3) {
-                Text(card.title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text([card.mode, card.scoreLabel, winner.map { "vyhrál \($0)" }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1)
+        let stats = [
+            card.oneEighties > 0 ? "\(card.oneEighties)× 180" : nil,
+            card.highestCheckout.flatMap { $0 > 0 ? "zavření \($0)" : nil },
+            card.players.compactMap(\.bestLeg).min().map { "leg na \($0) šipek" }
+        ].compactMap { $0 }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(card.title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(card.mode)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text((match.completedAt ?? match.createdAt).formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.45))
             }
-            Spacer(minLength: 8)
-            Text((match.completedAt ?? match.createdAt).formatted(.dateTime.day().month(.abbreviated)))
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
+            VStack(spacing: 8) {
+                ForEach(Array(card.players.enumerated()), id: \.offset) { _, player in
+                    HStack(spacing: 10) {
+                        Image(systemName: player.winner ? "crown.fill" : "circle.fill")
+                            .font(.system(size: player.winner ? 12 : 5, weight: .bold))
+                            .foregroundStyle(player.winner ? Theme.brand : .white.opacity(0.3))
+                            .frame(width: 16)
+                        Text(player.name)
+                            .font(.system(size: 15, weight: player.winner ? .bold : .semibold))
+                            .foregroundStyle(.white.opacity(player.winner ? 1 : 0.75))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let average = player.average {
+                            Text("Ø \(average.formatted(.number.precision(.fractionLength(1))))")
+                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.55))
+                        }
+                        Text("\(player.score)")
+                            .font(.system(size: 20, weight: .heavy).monospacedDigit())
+                            .foregroundStyle(player.winner ? Theme.brand : .white)
+                            .frame(minWidth: 26, alignment: .trailing)
+                    }
+                }
+            }
+            if !stats.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(stats, id: \.self) { stat in
+                        Text(stat)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(.white.opacity(0.08), in: Capsule())
+                    }
+                }
+            }
         }
-        .padding(12)
+        .padding(16)
         .background(SocialCardBackground())
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(Theme.brand, lineWidth: selected ? 1.5 : 0)
         }
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

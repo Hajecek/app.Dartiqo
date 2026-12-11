@@ -22,6 +22,8 @@ struct SocialComposerRemoveButton: View {
 struct SocialComposerPickerSheet<Content: View>: View {
     let title: String
     let onClose: () -> Void
+    /// Výběr s bohatým detailem (zápas, úspěch) se otevírá rovnou přes celou výšku.
+    var detents: Set<PresentationDetent> = [.medium, .large]
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -41,7 +43,7 @@ struct SocialComposerPickerSheet<Content: View>: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(detents)
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(white: 0.06))
     }

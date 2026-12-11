@@ -43,7 +43,7 @@ struct SocialAchievementForm: SocialPostTypeForm {
         .onAppear { handle(action) }
         .sensoryFeedback(.selection, trigger: picks)
         .sheet(isPresented: $picking) {
-            SocialComposerPickerSheet(title: "Tvoje úspěchy", onClose: { picking = false }) {
+            SocialComposerPickerSheet(title: "Tvoje úspěchy", onClose: { picking = false }, detents: [.large]) {
                 SocialAchievementPicker(selected: draft.achievement) { achievement in
                     draft.achievement = achievement
                     picks += 1
