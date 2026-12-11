@@ -176,10 +176,7 @@ struct SocialProfileHeader: View {
                     if let profile {
                         stats(profile)
                         if !profile.mine {
-                            HStack(spacing: 10) {
-                                SocialFollowPill(model: model)
-                                relation(profile)
-                            }
+                            SocialFollowPill(model: model)
                         }
                     } else {
                         ProgressView().tint(.white)
@@ -214,6 +211,20 @@ struct SocialProfileHeader: View {
                 } else {
                     Circle().fill(.white.opacity(0.08)).frame(width: 82, height: 82)
                 }
+            }
+        }
+        // Kamarád: malý žlutý odznak nahoře vpravo na fotce.
+        .overlay(alignment: .topTrailing) {
+            if profile?.friend == true, profile?.mine == false {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 11, weight: .black))
+                    .foregroundStyle(.black)
+                    .frame(width: 28, height: 28)
+                    .background(Theme.brand, in: Circle())
+                    .overlay(Circle().strokeBorder(Color(red: 0.055, green: 0.06, blue: 0.07), lineWidth: 3))
+                    .offset(x: 2, y: -2)
+                    .accessibilityLabel("Kamarád")
+                    .transition(.scale.combined(with: .opacity))
             }
         }
         // Lajky jako žlutá kapsle přes spodní okraj fotky.
@@ -300,17 +311,6 @@ struct SocialProfileHeader: View {
                 }
                 .buttonStyle(.plain)
             }
-        }
-    }
-
-    /// Drobný řádek pod počty: kamarád a jestli tě hráč sleduje.
-    @ViewBuilder
-    private func relation(_ profile: SocialProfile) -> some View {
-        let parts = [profile.friend ? "Kamarád" : nil, profile.followsMe ? "Sleduje tě" : nil].compactMap { $0 }
-        if !parts.isEmpty {
-            Text(parts.joined(separator: " · "))
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.brand)
         }
     }
 
@@ -1054,40 +1054,59 @@ struct SocialBioEditor: View {
     }
 }
 
-/// Sledování cizího hráče jako malá kapsle v hlavičce pod počty.
+/// Sledování cizího hráče: tlačítko přes šířku počtů. Nesledovaný je žlutý
+/// s přechodem a září, sledovaný skleněný s fajfkou. Když tě hráč sleduje, nabízí „Sledovat zpět“.
 struct SocialFollowPill: View {
     var model: SocialProfileModel
     @State private var pulse = 0
 
     var body: some View {
         if let profile = model.profile, !profile.mine {
+            let on = profile.isFollowing
             Button {
                 pulse += 1
                 Task { await model.toggleFollow() }
             } label: {
-                // Krátce; „Sleduje tě“ je hned vedle.
-                Label(profile.isFollowing ? "Sleduješ" : "Sledovat",
-                      systemImage: profile.isFollowing ? "checkmark" : "plus")
-                    .font(.system(size: 13, weight: .bold))
-                    .labelStyle(SocialTightLabelStyle(tint: profile.isFollowing ? .white : .black))
-                    .contentTransition(.symbolEffect(.replace))
-                    .foregroundStyle(profile.isFollowing ? .white : .black)
-                    .padding(.horizontal, 12)
-                    .frame(height: 34)
-                    .background {
-                        if profile.isFollowing {
-                            Capsule().fill(.white.opacity(0.08)).glassEffect(.regular, in: .capsule)
-                        } else {
-                            Capsule().fill(Theme.brand)
-                        }
+                HStack(spacing: 7) {
+                    Image(systemName: on ? "checkmark" : "person.fill.badge.plus")
+                        .font(.system(size: 14, weight: .bold))
+                        .contentTransition(.symbolEffect(.replace))
+                    Text(on ? "Sleduješ" : (profile.followsMe ? "Sledovat zpět" : "Sledovat"))
+                        .font(.system(size: 15, weight: .bold))
+                        .contentTransition(.interpolate)
+                }
+                .foregroundStyle(on ? .white : .black)
+                .frame(maxWidth: .infinity)
+                .frame(height: 38)
+                .background {
+                    if on {
+                        Capsule()
+                            .fill(.white.opacity(0.06))
+                            .glassEffect(.regular, in: .capsule)
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.14)))
+                    } else {
+                        Capsule()
+                            .fill(LinearGradient(colors: [Theme.brand, Color(red: 1, green: 0.78, blue: 0)], startPoint: .top, endPoint: .bottom))
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1).blendMode(.overlay))
+                            .shadow(color: Theme.brand.opacity(0.45), radius: 12, y: 4)
                     }
-                    .fixedSize()
+                }
+                .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SocialPressStyle())
             .disabled(model.followBusy)
-            .accessibilityHint(profile.followsMe && !profile.isFollowing ? "Hráč tě sleduje." : "")
             .sensoryFeedback(.impact(weight: .medium), trigger: pulse)
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: profile.isFollowing)
+            .animation(.spring(response: 0.4, dampingFraction: 0.75), value: on)
+            .padding(.top, 2)
         }
+    }
+}
+
+/// Tlačítko se při stisku lehce zmáčkne.
+private struct SocialPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
