@@ -17,6 +17,18 @@ struct SocialStoryPlayerView: View {
     @State private var dragY: CGFloat = 0
     /// Přehrávač se už zavírá: další tiky a gesta se ignorují.
     @State private var closed = false
+    /// Další důvody pauzy: prst na emoji, sheet diváků, nabídka a potvrzení smazání, běžící smazání.
+    @State private var pickingEmoji = false
+    @State private var viewersFor: SocialStory?
+    @State private var showMenu = false
+    @State private var confirmDelete = false
+    @State private var deleting = false
+    /// Krátký text přes Story (chyba reakce nebo smazání).
+    @State private var notice: String?
+    @State private var noticeTask: Task<Void, Never>?
+    /// Emoji, které právě vylétá nahoru.
+    @State private var flying: FlyingReaction?
+    @State private var reactTick = 0
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -60,6 +72,30 @@ struct SocialStoryPlayerView: View {
                     .padding(.top, 8)
                     .opacity(holding ? 0 : 1)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: holding)
+
+                    actions(story: story)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .opacity(holding ? 0 : 1)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: holding)
+
+                    if let flying {
+                        FlyingEmoji(reaction: flying, reduceMotion: reduceMotion)
+                            .id(flying.id)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                            .allowsHitTesting(false)
+                    }
+                    if let notice {
+                        Text(notice)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(.black.opacity(0.7), in: Capsule())
+                            .frame(maxHeight: .infinity, alignment: .center)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                            .accessibilityAddTraits(.isStaticText)
+                    }
                 }
             }
             .contentShape(Rectangle())
@@ -71,11 +107,33 @@ struct SocialStoryPlayerView: View {
         .statusBarHidden()
         .task(id: paused) { await runClock() }
         .onChange(of: currentStory?.id, initial: true) { _, _ in storyShown() }
+        .sensoryFeedback(.impact, trigger: reactTick)
+        .sheet(item: $viewersFor) { story in
+            SocialStoryViewersView(storyID: story.id) { link in
+                viewersFor = nil
+                open(link)
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .confirmationDialog("Story", isPresented: $showMenu, titleVisibility: .hidden) {
+            Button("Smazat Story", role: .destructive) { confirmDelete = true }
+        }
+        .socialConfirm(
+            isPresented: $confirmDelete,
+            icon: "trash",
+            title: "Smazat Story?",
+            message: "Story zmizí hned i všem, kdo ji ještě neviděli.",
+            confirm: "Smazat",
+            onConfirm: { Task { await deleteCurrent() } }
+        )
     }
 
     // MARK: - Stav
 
-    private var paused: Bool { holding || dragY > 0 || scenePhase != .active }
+    private var paused: Bool {
+        holding || dragY > 0 || scenePhase != .active
+            || pickingEmoji || viewersFor != nil || showMenu || confirmDelete || deleting
+    }
 
     /// Autoři s počty bez živého filtru času (Story, která vyprší během hraní, se dohraje).
     private var authors: [SocialStoryTrayAuthor] { model.authors(now: openedAt) }
@@ -153,6 +211,41 @@ struct SocialStoryPlayerView: View {
         }
         guard let path else { return }
         Task { _ = await SocialMediaCache.shared.image(path: path) }
+    }
+
+    // MARK: - Akce
+
+    private func react(_ emoji: String, to story: SocialStory) {
+        reactTick += 1
+        flying = FlyingReaction(emoji: emoji)
+        Task {
+            if await !model.react(story.id, emoji: emoji) {
+                show("Reakci se nepodařilo poslat.")
+            }
+        }
+    }
+
+    private func deleteCurrent() async {
+        guard !closed, !deleting, let story = currentStory else { return }
+        deleting = true
+        defer { deleting = false }
+        if await model.delete(story.id) {
+            // `storyCounts` už neobsahuje smazanou Story (čas je zmrazený na `openedAt`).
+            handle(playback.storyRemoved(storyCounts: storyCounts))
+        } else {
+            show("Story se nepodařilo smazat.")
+        }
+    }
+
+    /// Text přes Story na 2 s; nový text nahradí starý.
+    private func show(_ text: String) {
+        noticeTask?.cancel()
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { notice = text }
+        noticeTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { notice = nil }
+        }
     }
 
     // MARK: - Navigace ven
@@ -237,6 +330,62 @@ struct SocialStoryPlayerView: View {
         }
     }
 
+    /// Dole: u cizí Story řada emoji, u mojí „Viděno N“ a nabídka smazání.
+    @ViewBuilder
+    private func actions(story: SocialStory) -> some View {
+        if story.mine {
+            HStack {
+                Button {
+                    viewersFor = story
+                } label: {
+                    Label("Viděno \(story.viewCount ?? 0)", systemImage: "eye")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(.black.opacity(0.45), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+                Button {
+                    showMenu = true
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(.black.opacity(0.45), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Další akce")
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+        } else {
+            HStack(spacing: 10) {
+                ForEach(SocialAPI.emojis, id: \.self) { emoji in
+                    let selected = story.myReaction == emoji
+                    Button {
+                        react(emoji, to: story)
+                    } label: {
+                        Text(emoji)
+                            .font(.system(size: 26))
+                            .frame(width: 46, height: 46)
+                            .background(.black.opacity(0.45), in: Circle())
+                            .overlay { Circle().strokeBorder(Theme.brand, lineWidth: selected ? 2.5 : 0) }
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(PressReportingStyle(pressing: $pickingEmoji))
+                    .accessibilityLabel("Reagovat \(emoji)")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.bottom, 12)
+        }
+    }
+
     private func header(author: SocialAuthor, story: SocialStory) -> some View {
         HStack(spacing: 10) {
             Button {
@@ -268,6 +417,40 @@ struct SocialStoryPlayerView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Zavřít")
         }
+    }
+}
+
+/// Tlačítko, které hlásí stisk ven (během výběru emoji stojí čas).
+private struct PressReportingStyle: ButtonStyle {
+    @Binding var pressing: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, now in pressing = now }
+    }
+}
+
+private struct FlyingReaction: Equatable {
+    let id = UUID()
+    let emoji: String
+}
+
+/// Emoji, které po klepnutí vyletí nahoru a zmizí. Bez animace při `reduceMotion`.
+private struct FlyingEmoji: View {
+    let reaction: FlyingReaction
+    let reduceMotion: Bool
+    @State private var risen = false
+
+    var body: some View {
+        Text(reaction.emoji)
+            .font(.system(size: 54))
+            .offset(y: risen ? -260 : -40)
+            .opacity(risen ? 0 : 1)
+            .opacity(reduceMotion ? 0 : 1)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeOut(duration: 0.9)) { risen = true }
+            }
     }
 }
 
