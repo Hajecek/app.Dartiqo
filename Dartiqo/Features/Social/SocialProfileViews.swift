@@ -482,11 +482,15 @@ struct SocialPostTile: View {
         }
     }
 
-    /// Zápas: terčové kroužky, skóre a kdo proti komu.
+    /// Zápas: terčové kroužky, trofej vítěze, skóre, kdo proti komu a průměr vítěze.
+    /// Vzhled ladí s kartou zápasu ve feedu (`SocialMatchCardView`).
     private func matchTile(_ match: SocialMatchCard) -> some View {
         let players = match.players.sorted { $0.winner && !$1.winner }
+        let winner = match.players.first(where: \.winner)
+        let caption = match.title.uppercased().contains("VS") ? (match.detail ?? match.mode) : match.title
         return ZStack {
-            LinearGradient(colors: [Color(red: 0.2, green: 0.17, blue: 0.03), Color(red: 0.06, green: 0.06, blue: 0.07)], startPoint: .top, endPoint: .bottom)
+            Theme.cardInk
+            LinearGradient(colors: [Theme.brand.opacity(0.18), Theme.cardInk], startPoint: .top, endPoint: .bottom)
             // Terč v pozadí.
             ZStack {
                 ForEach(0..<4) { ring in
@@ -498,6 +502,12 @@ struct SocialPostTile: View {
             }
             .offset(x: 34, y: -6)
             VStack(spacing: 4) {
+                if winner != nil {
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(LinearGradient(colors: [Theme.brand, Theme.gold], startPoint: .top, endPoint: .bottom))
+                        .shadow(color: Theme.brand.opacity(0.5), radius: 6)
+                }
                 HStack(spacing: 5) {
                     ForEach(Array(players.prefix(2).enumerated()), id: \.offset) { index, player in
                         if index > 0 {
@@ -516,7 +526,12 @@ struct SocialPostTile: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                Text(match.title.uppercased().contains("VS") ? (match.detail ?? "") : match.title)
+                if let average = winner?.average {
+                    Text("Ø " + SocialMatchCardView.decimal(average))
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                Text(caption)
                     .font(.system(size: 10, weight: .heavy))
                     .kerning(0.6)
                     .foregroundStyle(Theme.brand.opacity(0.85))
