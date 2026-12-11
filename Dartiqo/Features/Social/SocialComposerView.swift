@@ -386,7 +386,11 @@ struct SocialComposerView: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
+        // Změna ovládacího prvku ve formuláři (výzva, hledání soupeře) pustí editor textu: kurzor pak nestahuje
+        // posunutý obsah zpátky nahoru a klávesnice nezůstane viset. Příchod a odchod formuláře (nil) se nepočítá.
+        .onChange(of: draft.opponent) { old, new in if old != nil, new != nil { editing = false } }
+        .onChange(of: draft.challenge) { old, new in if old != nil, new != nil { editing = false } }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
                 if sending, let uploadProgress {
