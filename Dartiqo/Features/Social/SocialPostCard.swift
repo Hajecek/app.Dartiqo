@@ -12,8 +12,8 @@ struct SocialPostCard: View {
     var onReact: (Data) -> Void
     var onRepost: () -> Void
     var onBookmark: () -> Void
-    /// Hlas v anketě (id odpovědí, prázdné = stáhnout hlas).
-    var onVote: ([Int]) -> Void = { _ in }
+    /// Hlas v anketě (id odpovědí, prázdné = stáhnout hlas). Skončí, až odpoví server.
+    var onVote: ([Int]) async -> Void = { _ in }
     var onComments: () -> Void
     var onReactions: () -> Void
     var onDelete: () -> Void
@@ -251,7 +251,7 @@ struct SocialPostCard: View {
         Section("Anketa") {
             if poll.voted && poll.changeable && !over {
                 Button("Změnit hlas", systemImage: "arrow.triangle.2.circlepath") { pollChanging = true }
-                Button("Stáhnout hlas", systemImage: "arrow.uturn.backward") { onVote([]) }
+                Button("Stáhnout hlas", systemImage: "arrow.uturn.backward") { Task { await onVote([]) } }
             }
             if !poll.anonymous && poll.voters > 0 && (poll.voted || over) {
                 Button("Kdo hlasoval", systemImage: "person.2") { pollVoters = true }
@@ -277,9 +277,9 @@ struct SocialPostCard: View {
         let over = poll.isOver()
         Section(SocialThisOrThatCopy.title) {
             if poll.voted && poll.changeable && !over {
-                Button("Stáhnout hlas", systemImage: "arrow.uturn.backward") { onVote([]) }
+                Button("Stáhnout hlas", systemImage: "arrow.uturn.backward") { Task { await onVote([]) } }
             }
-            if !poll.anonymous && poll.voters > 0 && (poll.voted || over) {
+            if !poll.anonymous && poll.voters > 0 && (post.mine || poll.voted || over) {
                 Button("Kdo hlasoval", systemImage: "person.2") { pollVoters = true }
             }
         }

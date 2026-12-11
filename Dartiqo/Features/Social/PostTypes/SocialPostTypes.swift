@@ -36,7 +36,7 @@ enum SocialPostTypes {
     @MainActor @ViewBuilder static func content(
         for post: SocialPost,
         onDoubleTap: (() -> Void)?,
-        onVote: @escaping ([Int]) -> Void,
+        onVote: @escaping ([Int]) async -> Void,
         pollChanging: Binding<Bool>,
         pollVoters: Binding<Bool>
     ) -> some View {

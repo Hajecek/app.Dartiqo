@@ -6,7 +6,7 @@ import SwiftUI
 struct SocialPollView: View {
     var postID: String
     var poll: SocialPoll
-    var onVote: ([Int]) -> Void
+    var onVote: ([Int]) async -> Void
     /// Měním hlas: odpovědi jsou zase k výběru (zapíná se z menu ⋯ v kartě).
     @Binding var changing: Bool
     /// Seznam, kdo hlasoval (otevírá se z menu ⋯ v kartě).
@@ -201,7 +201,7 @@ struct SocialPollView: View {
         changing = false
         picked = []
         voted += 1
-        onVote(options)
+        Task { await onVote(options) }
     }
 
     // MARK: Texty

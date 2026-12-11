@@ -65,15 +65,16 @@ struct SocialQuizCard: View {
     let poll: SocialPoll
     /// Vlastní kvíz: autor nehlasuje, jen vidí správnou odpověď a rozložení.
     let isMine: Bool
-    let onVote: ([Int]) -> Void
+    /// Hlas; skončí, až server odpoví (nebo feed po chybě vrátí zálohu).
+    let onVote: ([Int]) async -> Void
     /// Pro seznam hlasujících (otevírá se z menu ⋯ v kartě).
     var postID: String = ""
     var showVoters: Binding<Bool> = .constant(false)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tapped = 0
-    /// Hlas už je odeslaný: `onVote` volá server v Tasku a optimistický hlas přijde
-    /// až potom, takže rychlé druhé klepnutí by poslalo druhý hlas.
+    /// Hlas právě letí na server: druhé klepnutí nic nepošle. Po chybě feed vrátí
+    /// zálohu bez hlasu a dlaždice jdou zase vybrat.
     @State private var sent = false
     /// Pruhy rozložení vyrostou z nuly, až se ukážou.
     @State private var grown = false
@@ -132,8 +133,6 @@ struct SocialQuizCard: View {
             grown = false
             withAnimation(.spring(response: 0.7, dampingFraction: 0.85).delay(0.05)) { grown = true }
         }
-        // Po chybě feed vrátí zálohu bez hlasu: jde hlasovat znovu.
-        .onChange(of: poll.myVotes) { _, votes in if votes.isEmpty { sent = false } }
     }
 
     private func showsResults(_ state: QuizState) -> Bool {
@@ -165,7 +164,10 @@ struct SocialQuizCard: View {
             guard !sent, !poll.voted else { return }
             sent = true
             tapped += 1
-            onVote([option.id])
+            Task {
+                await onVote([option.id])
+                sent = false
+            }
         } label: {
             tile(option, index: index, selected: false)
         }

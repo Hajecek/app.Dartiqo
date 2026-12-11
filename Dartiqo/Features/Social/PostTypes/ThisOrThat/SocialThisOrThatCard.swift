@@ -41,19 +41,17 @@ enum SocialThisOrThatCopy {
 struct SocialThisOrThatCard: View {
     let postID: String
     let poll: SocialPoll
-    let onVote: ([Int]) -> Void
+    /// Hlas; skončí, až server odpoví (nebo feed po chybě vrátí zálohu).
+    let onVote: ([Int]) async -> Void
     /// Seznam hlasujících (otevírá se z menu ⋯ v kartě).
     var showVoters: Binding<Bool> = .constant(false)
     /// Náhled v composeru: lokální JPEGy podle pořadí možností místo fotek ze serveru.
     var localPhotos: [Data?]? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Možnost, pro kterou hlas právě letí. `onVote` volá server v Tasku, karta nezná
-    /// jeho konec, takže další klepnutí čeká na optimistický hlas a krátkou pauzu.
-    @State private var sending: Int?
-    @State private var settle = 0
+    /// Hlas právě letí na server: další klepnutí nic nepošle, dokud `onVote` neskončí.
+    @State private var sending = false
     @State private var voted = 0
-    @State private var failed = 0
 
     private static let height: CGFloat = 240
     private static let gap: CGFloat = 4
@@ -63,22 +61,6 @@ struct SocialThisOrThatCard: View {
             content(now: context.date)
         }
         .sensoryFeedback(.success, trigger: voted)
-        .sensoryFeedback(.error, trigger: failed)
-        .onChange(of: poll.myVotes) { _, votes in
-            guard let target = sending else { return }
-            if votes == [target] {
-                settle += 1
-            } else {
-                // Feed po chybě vrátil zálohu: jde hlasovat znovu.
-                sending = nil
-                failed += 1
-            }
-        }
-        .task(id: settle) {
-            guard settle > 0 else { return }
-            try? await Task.sleep(for: .seconds(1))
-            sending = nil
-        }
         .sheet(isPresented: showVoters) {
             SocialPollVotersSheet(postID: postID, poll: poll)
                 .presentationDetents([.medium, .large])
@@ -187,11 +169,14 @@ struct SocialThisOrThatCard: View {
 
     /// Hlas, nebo změna hlasu na druhou polovinu. Moje volba ani letící hlas nic nepošlou.
     private func tap(_ option: SocialPoll.Option) {
-        guard sending == nil, !poll.isOver(), poll.myVotes != [option.id] else { return }
+        guard !sending, !poll.isOver(), poll.myVotes != [option.id] else { return }
         guard !poll.voted || poll.changeable else { return }
-        sending = option.id
+        sending = true
         voted += 1
-        onVote([option.id])
+        Task {
+            await onVote([option.id])
+            sending = false
+        }
     }
 
     private var vsBadge: some View {
@@ -236,6 +221,8 @@ struct SocialThisOrThatSide: View {
     var index: Int
     var local: Data? = nil
     @State private var data: Data?
+    /// Fotku se nepodařilo načíst: zůstane barevná plocha bez kolečka.
+    @State private var failed = false
 
     static func tint(_ index: Int) -> Color { index == 0 ? Theme.thisOrThat : Theme.sky }
 
@@ -251,7 +238,7 @@ struct SocialThisOrThatSide: View {
                         .resizable()
                         .scaledToFill()
                         .transition(.opacity)
-                } else if option.photo != nil {
+                } else if option.photo != nil && !failed {
                     ProgressView().tint(.white.opacity(0.7))
                 }
             }
@@ -261,12 +248,16 @@ struct SocialThisOrThatSide: View {
             .clipped()
             // Klíč i z lokálních dat: composer může fotku vyměnit.
             .task(id: "\(option.photo?.url ?? "")#\(local?.hashValue ?? 0)") {
+                failed = false
                 if let local { data = local; return }
                 guard let path = option.photo?.url else { data = nil; return }
                 data = SocialMediaCache.shared.cachedImage(path: path)
                 if data == nil {
                     let loaded = await SocialMediaCache.shared.image(path: path)
-                    withAnimation(.easeOut(duration: 0.25)) { data = loaded }
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        data = loaded
+                        failed = loaded.flatMap(UIImage.init(data:)) == nil
+                    }
                 }
             }
     }
