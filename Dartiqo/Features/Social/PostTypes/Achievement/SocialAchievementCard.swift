@@ -123,6 +123,8 @@ struct SocialAchievementCard: View {
                 .strokeBorder(LinearGradient(colors: [accent.opacity(0.45), .white.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
         }
         .onAppear(perform: animateIn)
+        // Nekonečné blikání mimo obrazovku zastavíme.
+        .onDisappear { twinkle = false }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(achievement.accessibilitySummary)
     }
@@ -132,6 +134,11 @@ struct SocialAchievementCard: View {
         withAnimation(.easeInOut(duration: 1.3).delay(0.35)) { sweep = true }
         // Blikání má vlastní .animation přímo u částic, aby nerozhýbalo rozložení.
         twinkle = true
+    }
+
+    /// Blikání běží jen při zapnutém `twinkle`; vypnutí po zmizení karty je okamžité.
+    private func twinkleAnimation(delay: Double) -> Animation? {
+        reduceMotion || !twinkle ? nil : .easeInOut(duration: 1.6).repeatForever(autoreverses: true).delay(delay)
     }
 
     // MARK: Části
@@ -168,7 +175,7 @@ struct SocialAchievementCard: View {
                     .opacity(reduceMotion ? 0.6 : (twinkle ? 0.9 : 0.15))
                     .scaleEffect(reduceMotion ? 1 : (twinkle ? 1.2 : 0.7))
                     .offset(x: particle.x, y: particle.y)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.6).repeatForever(autoreverses: true).delay(particle.delay), value: twinkle)
+                    .animation(twinkleAnimation(delay: particle.delay), value: twinkle)
             }
         }
         .frame(width: 84, height: 96)
