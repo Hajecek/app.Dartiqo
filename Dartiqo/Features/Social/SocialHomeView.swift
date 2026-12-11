@@ -104,8 +104,12 @@ struct SocialHomeView: View {
     @State private var sectionSwitchedAt = Date.distantPast
     @State private var editingBio = false
     @State private var profileFor: SocialAuthor?
-    /// Příspěvek otevřený z mřížky profilu.
+    /// Příspěvek otevřený v detailu (z feedu nebo z mřížky profilu).
     @State private var openedPost: String?
+    /// Detail se otevřel ikonou komentářů: rovnou s klávesnicí.
+    @State private var openWithKeyboard = false
+    /// Ikona komentářů v kartě detailu přesune kurzor do pole.
+    @State private var detailFocus = 0
     @State private var showPrivacy = false
     /// Otevřený composer i s tím, s čím začíná (jedna hodnota, ať se start neztratí).
     @State private var composing: Composing?
@@ -481,8 +485,9 @@ struct SocialHomeView: View {
         }
     }
 
-    /// Karta příspěvku se všemi akcemi (feed i detail z mřížky profilu).
-    private func card(_ post: SocialPost) -> some View {
+    /// Karta příspěvku se všemi akcemi. Ve feedu ji klepnutí otevře v detailu,
+    /// v detailu ikona komentářů jen přesune kurzor do pole pod ní.
+    private func card(_ post: SocialPost, inDetail: Bool = false) -> some View {
         SocialPostCard(
             post: post,
             onLike: { emoji in Task { await feed.like(post, emoji: emoji) } },
@@ -494,13 +499,25 @@ struct SocialHomeView: View {
             onRepost: { Task { await feed.toggleRepost(post) } },
             onBookmark: { Task { await feed.toggleBookmark(post) } },
             onVote: { options in Task { await feed.vote(post, options: options) } },
-            onComments: { commentsFor = post },
+            onComments: {
+                if inDetail {
+                    detailFocus += 1
+                } else {
+                    open(post, keyboard: true)
+                }
+            },
             onReactions: { reactionsFor = post },
             onDelete: { Task { await feed.delete(post) } },
             onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } },
             onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
-            onAuthor: { openProfile(post.author) }
+            onAuthor: { openProfile(post.author) },
+            onOpen: inDetail ? nil : { open(post, keyboard: false) }
         )
+    }
+
+    private func open(_ post: SocialPost, keyboard: Bool) {
+        openWithKeyboard = keyboard
+        openedPost = post.id
     }
 
     // MARK: Profil
@@ -616,16 +633,25 @@ struct SocialHomeView: View {
         .padding(.vertical, 36)
     }
 
-    /// Příspěvky z mřížky jako karty, posunuté na ten, na který hráč klepl.
-    /// Detail z mřížky: jen ten jeden příspěvek a pod ním jeho komentáře.
+    /// Detail příspěvku (z feedu i z mřížky profilu): karta, souhrn reakcí
+    /// a pod ním komentáře s odpověďmi.
     @ViewBuilder
     private func postDetail(_ id: String) -> some View {
         Group {
             if let post = feed.posts.first(where: { $0.id == id }) {
-                SocialCommentsView(post: post, onCount: { count in
-                    feed.setCommentCount(post.id, count)
-                    profile.setCommentCount(post.id, count)
-                }, header: AnyView(card(post)))
+                SocialCommentsView(
+                    post: post,
+                    onCount: { count in
+                        feed.setCommentCount(post.id, count)
+                        profile.setCommentCount(post.id, count)
+                    },
+                    header: AnyView(VStack(alignment: .leading, spacing: 14) {
+                        card(post, inDetail: true)
+                        detailStats(post)
+                    }),
+                    autoFocus: openWithKeyboard,
+                    focusRequest: detailFocus
+                )
             } else {
                 ContentUnavailableView("Příspěvek už tu není", systemImage: "square.slash")
             }
@@ -634,6 +660,37 @@ struct SocialHomeView: View {
         .navigationTitle("Příspěvek")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
+    }
+
+    /// Pod kartou v detailu: kdy příspěvek vyšel a počty lajků, komentářů a sdílení.
+    private func detailStats(_ post: SocialPost) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(post.date.formatted(.dateTime.day().month(.wide).year().hour().minute()))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.45))
+            HStack(spacing: 18) {
+                Button { reactionsFor = post } label: {
+                    detailStat(post.likes, "lajk", "lajky", "lajků")
+                }
+                .buttonStyle(.plain)
+                .disabled(post.likes == 0)
+                .accessibilityHint("Ukáže, kdo reagoval")
+                detailStat(post.comments, "komentář", "komentáře", "komentářů")
+                detailStat(post.reposts ?? 0, "sdílení", "sdílení", "sdílení")
+                Spacer(minLength: 0)
+            }
+            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+        }
+        .padding(.horizontal, 6)
+        .animation(.snappy, value: post.likes)
+        .animation(.snappy, value: post.comments)
+    }
+
+    private func detailStat(_ count: Int, _ one: String, _ few: String, _ many: String) -> some View {
+        let word = count == 1 ? one : (2...4).contains(count) ? few : many
+        return Text("\(Text("\(count)").fontWeight(.heavy).foregroundStyle(.white)) \(Text(word).foregroundStyle(.white.opacity(0.55)))")
+            .font(.system(size: 14, weight: .medium).monospacedDigit())
+            .contentTransition(.numericText())
     }
 
     /// Záložka Odpovědi: komentáře hráče i s příspěvky.

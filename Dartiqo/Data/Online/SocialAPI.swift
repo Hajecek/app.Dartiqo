@@ -360,6 +360,10 @@ struct SocialComment: Codable, Identifiable, Equatable {
     var mine: Bool
     var canDelete: Bool
     var hidden: Bool
+    /// Odpověď nese id hlavního komentáře vlákna. Starší server klíč neposílá.
+    var parentId: String?
+    var likes: Int?
+    var liked: Bool?
 
     var date: Date { SocialDate.parse(createdAt) }
 }
@@ -610,8 +614,16 @@ struct SocialAPI {
         try await request(CommentsResponse.self, "api/v1/social/posts/\(postID)/comments", method: "GET").comments
     }
 
-    func comment(_ postID: String, id: UUID, body: String) async throws -> SocialComment {
-        try await request(CommentResponse.self, "api/v1/social/posts/\(postID)/comments", body: ["id": id.uuidString.lowercased(), "body": body]).comment
+    /// Nový komentář; s `parentID` odpověď pod komentářem.
+    func comment(_ postID: String, id: UUID, body: String, parentID: String? = nil) async throws -> SocialComment {
+        var payload: [String: Any] = ["id": id.uuidString.lowercased(), "body": body]
+        if let parentID { payload["parentId"] = parentID }
+        return try await request(CommentResponse.self, "api/v1/social/posts/\(postID)/comments", body: payload).comment
+    }
+
+    /// Lajk komentáře, vrátí nový počet.
+    func likeComment(_ commentID: String, _ like: Bool) async throws -> Int {
+        try await request(CommentLikeResponse.self, "api/v1/social/comments/\(commentID)/\(like ? "like" : "unlike")", body: [:]).likes
     }
 
     func deleteComment(_ commentID: String) async throws {
@@ -639,6 +651,7 @@ struct SocialAPI {
     private struct ReactionsResponse: Decodable { var reactions: [SocialReactionEntry] }
     private struct CommentsResponse: Decodable { var comments: [SocialComment] }
     private struct CommentResponse: Decodable { var comment: SocialComment }
+    private struct CommentLikeResponse: Decodable { var likes: Int }
     private struct Failure: Decodable { var message: String? }
 
     // MARK: Přenos

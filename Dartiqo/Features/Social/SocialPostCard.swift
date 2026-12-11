@@ -22,6 +22,8 @@ struct SocialPostCard: View {
     var onPrivacy: (SocialAudience, SocialCommentPolicy) -> Void = { _, _ in }
     /// Klepnutí na fotku nebo jméno autora otevře jeho profil.
     var onAuthor: () -> Void = {}
+    /// Klepnutí na kartu otevře detail příspěvku; nil = karta už je v detailu.
+    var onOpen: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmDelete = false
@@ -62,7 +64,7 @@ struct SocialPostCard: View {
             }
             // U ankety jen hlavička a otázka: rychlá klepnutí na odpovědi nesmí dát lajk.
             .contentShape(Rectangle())
-            .gesture(TapGesture(count: 2).onEnded { doubleTapLike() }, isEnabled: hasControls)
+            .gesture(cardTap, isEnabled: hasControls)
             content
             actions
         }
@@ -70,7 +72,10 @@ struct SocialPostCard: View {
         .background(cardBackground)
         // Dvojklik kamkoli na kartu dá klasický lajk.
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .gesture(TapGesture(count: 2).onEnded { doubleTapLike() }, isEnabled: !hasControls)
+        .gesture(cardTap, isEnabled: !hasControls)
+        // U ankety otevře detail klepnutí kamkoli mimo odpovědi a tlačítka.
+        .gesture(TapGesture().onEnded { open() }, isEnabled: hasControls && onOpen != nil)
+        .accessibilityAction(named: "Otevřít příspěvek") { open() }
         // S omezeným pohybem jen srdce, bez pruhu kolem karty.
         .overlay { if !reduceMotion { likeRing } }
         .overlay { heartBurst }
@@ -325,6 +330,25 @@ struct SocialPostCard: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+
+    /// Dvojklik dá lajk, jedno klepnutí otevře detail (počká, jestli nepřijde druhé).
+    private var cardTap: some Gesture {
+        ExclusiveGesture(TapGesture(count: 2), TapGesture(count: 1)).onEnded { value in
+            switch value {
+            case .first: doubleTapLike()
+            case .second: open()
+            }
+        }
+    }
+
+    private func open() {
+        guard let onOpen else { return }
+        if picking {
+            withAnimation(.snappy) { picking = false }
+            return
+        }
+        onOpen()
     }
 
     private func doubleTapLike() {
