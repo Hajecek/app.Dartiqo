@@ -27,6 +27,8 @@ final class SocialFeedModel {
     var error: String?
     /// Online obrazovka, kterou má Social otevřít přes celou obrazovku (z „Hledám soupeře“).
     var onlineStart: OnlineStart?
+    /// Příspěvek, ze kterého se online obrazovka otevřela: po jejím zavření se obnoví.
+    private(set) var onlinePostID: String?
     private var nextCursor: Int?
     private var generation = 0
     /// Naposledy načtené příspěvky každého zdroje: při přepnutí zpátky se ukážou hned.
@@ -292,13 +294,29 @@ final class SocialFeedModel {
         }
     }
 
-    /// Autor založí soukromou online hru s pravidly nabídky, uloží kód k příspěvku a otevře místnost.
-    /// Když se kód nepovede uložit, lobby se zruší, ať autorovi nezůstane otevřené.
+    /// Autor se vrátí do už založené hry, nebo (když ještě žádná není) založí soukromou online hru s pravidly nabídky,
+    /// uloží kód k příspěvku a otevře místnost. Existující lobby se nikdy nezakládá znovu: server ho nedovolí
+    /// a přepsaný kód by odřízl soupeře, který už je uvnitř. Nové lobby vzniká jen když to staré zaniklo.
     func startOpponentLobby(_ post: SocialPost) async -> Bool {
         begin(post.id)
         defer { end(post.id) }
         guard let api = SocialAPI(), let search = posts.first(where: { $0.id == post.id })?.opponent,
-              search.status == .agreed, search.online else { return false }
+              search.status == .agreed, search.online, let online = DartiqoAccount.shared.api else { return false }
+        let current: OnlineMatch?
+        do {
+            current = try await online.currentOnline()
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+        if let current, current.isOpen {
+            if let code = search.lobbyCode, current.code == code {
+                open(online: .room(current.id), from: post.id)
+                return true
+            }
+            error = "Už máš otevřené jiné lobby. Nejdřív ho opusť."
+            return false
+        }
         let session = OnlineSession()
         guard let roomID = await session.create(OnlineLobbySettings(config: search.config, isPublic: false)) else {
             error = session.notice ?? "Hru se nepodařilo založit."
@@ -307,13 +325,28 @@ final class SocialFeedModel {
         do {
             guard let code = session.match?.code ?? session.current?.code else { throw OpponentLobbyError.noCode }
             replace(try await api.setOpponentLobby(post.id, code: code))
-            onlineStart = .room(roomID)
+            open(online: .room(roomID), from: post.id)
             return true
         } catch {
             _ = await session.abandon()
             self.error = error.localizedDescription
             return false
         }
+    }
+
+    private func open(online start: OnlineStart, from postID: String) {
+        onlinePostID = postID
+        onlineStart = start
+    }
+
+    /// Po zavření online obrazovky: čerstvý stav příspěvku, ze kterého se otevřela (kód lobby, stav domluvy).
+    func refreshAfterOnline() async {
+        guard let id = onlinePostID else { return }
+        onlinePostID = nil
+        guard let api = SocialAPI() else { return }
+        begin(id)
+        defer { end(id) }
+        if let fresh = try? await api.post(id) { replace(fresh) }
     }
 
     /// Soupeř se připojí do lobby autora kódem a otevře místnost.
@@ -325,7 +358,7 @@ final class SocialFeedModel {
             error = session.notice ?? "Do hry se nepodařilo připojit."
             return false
         }
-        onlineStart = .room(roomID)
+        open(online: .room(roomID), from: post.id)
         return true
     }
 

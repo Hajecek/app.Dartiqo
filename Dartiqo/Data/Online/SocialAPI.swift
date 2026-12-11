@@ -1261,6 +1261,11 @@ struct SocialAPI {
 
     // MARK: Výzva a hledání soupeře
 
+    /// Čerstvý stav jednoho příspěvku.
+    func post(_ postID: String) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)", method: "GET").post
+    }
+
     func joinChallenge(_ postID: String) async throws -> SocialPost {
         try await request(PostResponse.self, "api/v1/social/posts/\(postID)/challenge/join", body: [:]).post
     }

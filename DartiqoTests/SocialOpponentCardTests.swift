@@ -28,7 +28,9 @@ struct SocialOpponentCardTests {
 
     @Test func actionsAgreedOnline() {
         #expect(Self.search(status: .agreed).actions(isMine: true) == [.play])
-        #expect(Self.search(status: .agreed, lobbyCode: "ABCD").actions(isMine: true) == [.play])
+        // Hra už založená: autor se vrací, nezakládá novou.
+        #expect(Self.search(status: .agreed, lobbyCode: "ABCD").actions(isMine: true) == [.resume])
+        #expect(Self.search(status: .agreed, lobbyCode: "").actions(isMine: true) == [.play])
         #expect(Self.search(status: .agreed, myStatus: "accepted").actions(isMine: false) == [.waitForLobby])
         #expect(Self.search(status: .agreed, myStatus: "accepted", lobbyCode: "ABCD").actions(isMine: false) == [.joinLobby("ABCD")])
         // Ostatní vidí jen „Domluveno“.

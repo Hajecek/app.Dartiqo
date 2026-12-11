@@ -11,6 +11,8 @@ extension SocialOpponentSearch {
         case withdraw
         /// Domluveno online, autor zakládá hru.
         case play
+        /// Hra už je založená (je kód lobby): autor se do ní vrací, nová se nezakládá.
+        case resume
         /// Domluveno online, soupeř se připojí kódem.
         case joinLobby(String)
         /// Domluveno online, soupeř čeká, až autor hru založí.
@@ -27,7 +29,7 @@ extension SocialOpponentSearch {
             return myStatus == "offered" ? [.withdraw] : [.offer(offers)]
         case .agreed:
             guard online else { return [] }
-            if isMine { return [.play] }
+            if isMine { return [lobbyCode?.isEmpty == false ? .resume : .play] }
             guard myStatus == "accepted" else { return [] }
             if let code = lobbyCode, !code.isEmpty { return [.joinLobby(code)] }
             return [.waitForLobby]
@@ -50,6 +52,7 @@ enum SocialOpponentCopy {
     static let agreed = "Domluveno"
     static let closed = "Nabídka je uzavřená"
     static let play = "Hrát"
+    static let resume = "Zpět do hry"
     static let joinLobby = "Připojit se"
     static let waitForLobby = "Až autor založí hru, objeví se tu Připojit se."
     static let accept = "Přijmout"
@@ -222,6 +225,8 @@ struct SocialOpponentCard: View {
             send { await onWithdraw() } label: { secondaryLabel(SocialOpponentCopy.withdraw) }
         case .play:
             send { await onPlay() } label: { primaryLabel(SocialOpponentCopy.play) }
+        case .resume:
+            send { await onPlay() } label: { primaryLabel(SocialOpponentCopy.resume) }
         case .joinLobby(let code):
             send { await onJoinLobby(code) } label: { primaryLabel(SocialOpponentCopy.joinLobby) }
         case .waitForLobby:
@@ -288,6 +293,7 @@ struct SocialOpponentCard: View {
         (make(offers: 3), true),
         (make(offers: 3, myStatus: "offered"), false),
         (make(.agreed, opponent: petr), true),
+        (make(.agreed, opponent: petr, lobbyCode: "K7QX"), true),
         (make(.agreed, opponent: petr, lobbyCode: "K7QX"), false),
         (make(.agreed, myStatus: "accepted", opponent: me), false),
         (make(.agreed, online: false, opponent: petr), true),

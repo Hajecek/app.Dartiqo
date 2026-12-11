@@ -107,7 +107,9 @@ private struct SocialOnlineCover: ViewModifier {
     @EnvironmentObject private var store: AppStore
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(item: Binding(get: { feed.onlineStart }, set: { feed.onlineStart = $0 })) { start in
+        content.fullScreenCover(item: Binding(get: { feed.onlineStart }, set: { feed.onlineStart = $0 }), onDismiss: {
+            Task { await feed.refreshAfterOnline() }
+        }) { start in
             OnlineHomeView(start: start)
                 .environmentObject(store)
         }
