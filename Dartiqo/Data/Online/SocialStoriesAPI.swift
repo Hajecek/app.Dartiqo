@@ -102,7 +102,7 @@ struct SocialStoryViewer: Decodable, Identifiable, Equatable {
     var id: String { author.publicId }
 }
 
-struct SocialStoryTray: Decodable { var authors: [SocialStoryTrayAuthor] }
+struct SocialStoryTrayResponse: Decodable { var authors: [SocialStoryTrayAuthor] }
 struct SocialStoryViewers: Decodable { var viewers: [SocialStoryViewer] }
 
 // MARK: - Tolerantní dekódování
@@ -218,7 +218,7 @@ extension SocialStory {
 extension SocialAPI {
     /// Řada Stories: já, kamarádi a lidé, které sleduji (pořadí řeší klient).
     func stories() async throws -> [SocialStoryTrayAuthor] {
-        try await request(SocialStoryTray.self, "api/v1/social/stories", method: "GET").authors
+        try await request(SocialStoryTrayResponse.self, "api/v1/social/stories", method: "GET").authors
     }
 
     func viewStory(_ id: String) async throws {

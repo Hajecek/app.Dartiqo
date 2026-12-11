@@ -35,7 +35,7 @@ import Testing
         {"author":{"publicId":"p2","username":"pepa","first":"","last":"","photo":null},"stories":[\(Self.story(id: "s2"))],"allSeen":true,"latestAt":"2026-12-11T09:00:00Z"}
         ]}
         """
-        let authors = try JSONDecoder().decode(SocialStoryTray.self, from: Data(json.utf8)).authors
+        let authors = try JSONDecoder().decode(SocialStoryTrayResponse.self, from: Data(json.utf8)).authors
         #expect(authors.count == 2)
         #expect(authors[0].id == "p1")
         #expect(authors[1].allSeen)
