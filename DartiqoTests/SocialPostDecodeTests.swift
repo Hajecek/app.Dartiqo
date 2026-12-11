@@ -73,6 +73,25 @@ import UIKit
         #expect(post.editable == ["body", "location", "audience", "comments"])
     }
 
+    @Test func unknownMediaKindDoesNotBreakFeed() throws {
+        let extra = """
+        ,"media":[{"position":0,"type":"hologram","url":"/api/v1/social/posts/u/media/0"},
+        {"position":1,"type":"photo","width":800,"height":600,"url":"/api/v1/social/posts/u/media/1"}]
+        """
+        let page = """
+        {"ok":true,"posts":[\(Self.post(id: "u", kind: "post", extra: extra)),\(Self.post(id: "v", kind: "text"))],"nextCursor":null}
+        """
+        let feed = try JSONDecoder().decode(SocialAPI.FeedPage.self, from: Data(page.utf8))
+        #expect(feed.posts.count == 2)
+        let media = try #require(feed.posts[0].media)
+        #expect(media[0].type == .unknown("hologram"))
+        #expect(media[0].type.rawValue == "hologram")
+        #expect(media[1].type == .photo)
+        let roundTrip = try JSONDecoder().decode([SocialMedia.Kind].self, from: JSONEncoder().encode([SocialMedia.Kind.video, .unknown("x")]))
+        #expect(roundTrip == [.video, .unknown("x")])
+        #expect(SocialUnknownMediaTile.message == "Tohle potřebuje novější Dartiqo")
+    }
+
     @Test func editBody() throws {
         let absent = SocialAPI.editBody(body: "Nový", location: nil, audience: nil, comments: nil)
         #expect(absent["body"] as? String == "Nový")

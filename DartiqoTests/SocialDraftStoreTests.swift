@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import Dartiqo
@@ -109,6 +110,36 @@ import Testing
         #expect(store.drafts.first?.id == ids[20])
         #expect(!FileManager.default.fileExists(atPath: dir.appending(path: ids[0].uuidString).path))
         #expect(SocialDraftStore(directory: dir).drafts.count == 20)
+    }
+
+    @Test func draftsBelongToAccount() throws {
+        let root = Self.tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let account = CurrentValueSubject<Int?, Never>(1)
+        let store = SocialDraftStore(root: root, accounts: account.eraseToAnyPublisher())
+        let first = Self.draft(body: "Účet 1")
+        try store.save(first, items: [.photo(Data([1, 2, 3]))])
+        #expect(store.directory == SocialDraftStore.directory(forAccount: 1, in: root))
+        #expect(FileManager.default.fileExists(atPath: root.appending(path: "1/\(first.id.uuidString)/draft.json").path))
+
+        // Jiný účet koncepty prvního nevidí.
+        account.send(2)
+        #expect(store.drafts.isEmpty)
+        let second = Self.draft(body: "Účet 2")
+        try store.save(second, items: [])
+        #expect(store.drafts.map(\.id) == [second.id])
+
+        account.send(1)
+        #expect(store.drafts.map(\.id) == [first.id])
+        let savedFirst = try #require(store.drafts.first)
+        #expect(store.items(for: savedFirst) == [.photo(Data([1, 2, 3]))])
+
+        // Odhlášený: žádné koncepty a uložit nejde.
+        account.send(nil)
+        #expect(store.drafts.isEmpty)
+        #expect(store.items(for: savedFirst).isEmpty)
+        #expect(throws: SocialDraftStore.NoAccount.self) { try store.save(Self.draft(), items: []) }
+        #expect(SocialDraftStore(root: root, accounts: Just<Int?>(2).eraseToAnyPublisher()).drafts.map(\.id) == [second.id])
     }
 
     @Test func formDataRoundTrip() throws {

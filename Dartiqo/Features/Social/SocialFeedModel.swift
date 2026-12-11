@@ -359,12 +359,42 @@ final class SocialFeedModel {
     }
 }
 
-/// Stažené fotky, náhledy a videa příspěvků. Obrázky v paměti, videa v Caches.
+/// Obrázky v paměti s limitem: NSCache je při nedostatku paměti nebo nad limitem sám uvolní.
+/// Cena položky je odhad dekódované velikosti (šířka × výška × 4 B), ne velikost JPEGu.
+final class SocialImageMemory {
+    /// Zhruba 150 MB dekódovaných obrázků.
+    static let costLimit = 150 * 1024 * 1024
+
+    private let cache = NSCache<NSString, NSData>()
+
+    init(costLimit: Int = SocialImageMemory.costLimit) {
+        cache.totalCostLimit = costLimit
+        cache.countLimit = 400
+    }
+
+    static func cost(of data: Data) -> Int {
+        guard let size = SocialAPI.imageSize(data) else { return data.count }
+        return max(data.count, size.width * size.height * 4)
+    }
+
+    subscript(key: String) -> Data? {
+        get { cache.object(forKey: key as NSString) as Data? }
+        set {
+            if let newValue {
+                cache.setObject(newValue as NSData, forKey: key as NSString, cost: Self.cost(of: newValue))
+            } else {
+                cache.removeObject(forKey: key as NSString)
+            }
+        }
+    }
+}
+
+/// Stažené fotky, náhledy a videa příspěvků. Obrázky v paměti (s limitem), videa v Caches.
 @MainActor
 final class SocialMediaCache {
     static let shared = SocialMediaCache()
 
-    private var images: [String: Data] = [:]
+    private let images = SocialImageMemory()
     private var running: [String: Task<Data?, Never>] = [:]
 
     func cachedImage(_ postID: String, _ file: String) -> Data? { images["\(postID)/\(file)"] }

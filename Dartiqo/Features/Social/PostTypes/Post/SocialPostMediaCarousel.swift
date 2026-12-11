@@ -86,7 +86,29 @@ private struct SocialMediaPage: View {
                     .foregroundStyle(.white.opacity(0.6))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        case .unknown:
+            SocialUnknownMediaTile()
         }
+    }
+}
+
+/// Médium, které tahle verze appky neumí ukázat (novější druh ze serveru).
+struct SocialUnknownMediaTile: View {
+    static let message = "Tohle potřebuje novější Dartiqo"
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "sparkles.rectangle.stack")
+                .font(.system(size: 26, weight: .semibold))
+            Text(Self.message)
+                .font(.system(size: 14, weight: .semibold))
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(.white.opacity(0.6))
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.white.opacity(0.04))
+        .accessibilityElement(children: .combine)
     }
 }
 

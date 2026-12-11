@@ -627,6 +627,7 @@ struct SocialPostTile: View {
             case .photo: ("Fotka", "photo.fill")
             case .video: ("Video", "play.fill")
             case .moment: ("Moment", "sparkles")
+            case .unknown: ("Příspěvek", "square.stack")
             case nil: ("Text", "text.quote")
             }
         case .text, .unknown: ("Text", "text.quote")

@@ -29,12 +29,16 @@ struct SocialSavedDraft: Codable, Identifiable, Equatable {
     var updatedAt: Date
 }
 
-/// Koncepty v `Application Support/SocialDrafts/{id}/draft.json` a média vedle.
-/// Nejvýš 20 konceptů, při překročení se nejstarší smaže. Složka se nezálohuje.
+/// Koncepty v `Application Support/SocialDrafts/{účet}/{id}/draft.json` a média vedle.
+/// Každý účet má svou složku (podle id účtu); při přepnutí účtu se načtou jeho koncepty,
+/// bez přihlášení žádné nejsou. Nejvýš 20 konceptů, při překročení se nejstarší smaže. Složka se nezálohuje.
 @MainActor final class SocialDraftStore: ObservableObject {
-    static let shared = SocialDraftStore(
-        directory: URL.applicationSupportDirectory.appending(path: "SocialDrafts", directoryHint: .isDirectory)
-    )
+    static let root = URL.applicationSupportDirectory.appending(path: "SocialDrafts", directoryHint: .isDirectory)
+
+    static let shared = SocialDraftStore(root: root, accounts: DartiqoAccount.shared.$user.map { $0?.id }.eraseToAnyPublisher())
+
+    /// Uložit koncept bez přihlášeného účtu nejde.
+    struct NoAccount: Error {}
 
     static let limit = 20
     private static let manifest = "draft.json"
@@ -42,10 +46,31 @@ struct SocialSavedDraft: Codable, Identifiable, Equatable {
     /// Nejnovější první.
     @Published private(set) var drafts: [SocialSavedDraft] = []
 
-    private let directory: URL
+    /// Složka konceptů aktuálního účtu (nil = nikdo nepřihlášený).
+    private(set) var directory: URL?
     private let files = FileManager.default
+    private var accountWatch: AnyCancellable?
 
+    /// Pevná složka (testy).
     init(directory: URL) {
+        self.directory = directory
+        drafts = loadAll()
+    }
+
+    /// Složka podle přihlášeného účtu: `root/{id účtu}`. Při každé změně účtu se přepne.
+    init(root: URL, accounts: AnyPublisher<Int?, Never>) {
+        accountWatch = accounts
+            .removeDuplicates()
+            .sink { [weak self] account in
+                self?.switchTo(account.map { Self.directory(forAccount: $0, in: root) })
+            }
+    }
+
+    static func directory(forAccount id: Int, in root: URL) -> URL {
+        root.appending(path: "\(id)", directoryHint: .isDirectory)
+    }
+
+    private func switchTo(_ directory: URL?) {
         self.directory = directory
         drafts = loadAll()
     }
@@ -56,8 +81,8 @@ struct SocialSavedDraft: Codable, Identifiable, Equatable {
     /// a `draft.json`, pak se smažou soubory, na které už nic neukazuje.
     /// Videa se do složky konceptu kopírují, takže úklid dočasných souborů composeru koncept nerozbije.
     func save(_ draft: SocialSavedDraft, items: [SocialDraftMedia]) throws {
-        let folder = folder(draft.id)
-        try ensureDirectory()
+        guard let directory, let folder = folder(draft.id) else { throw NoAccount() }
+        try ensureDirectory(directory)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
 
         var written: [URL] = []
@@ -105,7 +130,7 @@ struct SocialSavedDraft: Codable, Identifiable, Equatable {
 
     /// Média konceptu: fotky jako data, videa jako soubory ve složce konceptu. Chybějící soubory vynechá.
     func items(for draft: SocialSavedDraft) -> [SocialDraftMedia] {
-        let folder = folder(draft.id)
+        guard let folder = folder(draft.id) else { return [] }
         return draft.media.compactMap { media in
             switch media.kind {
             case .photo:
@@ -139,18 +164,18 @@ struct SocialSavedDraft: Codable, Identifiable, Equatable {
     }
 
     func delete(_ id: UUID) {
-        try? files.removeItem(at: folder(id))
+        if let folder = folder(id) { try? files.removeItem(at: folder) }
         drafts.removeAll { $0.id == id }
     }
 
     // MARK: Soubory
 
-    private func folder(_ id: UUID) -> URL {
-        directory.appending(path: id.uuidString, directoryHint: .isDirectory)
+    private func folder(_ id: UUID) -> URL? {
+        directory?.appending(path: id.uuidString, directoryHint: .isDirectory)
     }
 
     /// Složka se vytvoří až při prvním uložení a nezálohuje se do iCloudu.
-    private func ensureDirectory() throws {
+    private func ensureDirectory(_ directory: URL) throws {
         guard !files.fileExists(atPath: directory.path) else { return }
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
@@ -160,6 +185,7 @@ struct SocialSavedDraft: Codable, Identifiable, Equatable {
     }
 
     private func loadAll() -> [SocialSavedDraft] {
+        guard let directory else { return [] }
         let decoder = JSONDecoder()
         let folders = (try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return folders

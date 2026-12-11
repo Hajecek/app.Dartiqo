@@ -22,6 +22,25 @@ struct SocialPostForm: SocialPostTypeForm {
 
     /// Server bere nejvýš 10 médií. Moment se počítá taky.
     static let maxMedia = 10
+    /// Fotky, videa a náhledy smí mít dohromady nejvýš 35 MB (server to hlídá taky,
+    /// větší tělo požadavku by navíc přerostlo limit PHP).
+    static let maxTotalBytes = 35 * 1024 * 1024
+    static let tooBigMessage = "Fotky a videa můžou mít dohromady nejvýš 35 MB."
+
+    /// Kolik bajtů média zaberou v nahrávaném příspěvku (JPEG fotky, soubor videa a jeho náhled; Moment nic).
+    static func mediaBytes(_ media: [SocialDraftMedia]) -> Int {
+        media.reduce(0) { total, item in
+            switch item {
+            case .photo(let data): total + data.count
+            case .video(let url, _, let poster): total + fileSize(url) + poster.count
+            case .moment: total
+            }
+        }
+    }
+
+    private static func fileSize(_ url: URL) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber)?.intValue ?? 0
+    }
 
     init(draft: Binding<SocialDraft>, action: Binding<SocialComposerAction?>, failure: Binding<String?>) {
         _draft = draft
@@ -40,6 +59,7 @@ struct SocialPostForm: SocialPostTypeForm {
 
     static func isValid(_ draft: SocialDraft) -> Bool {
         (!draft.trimmedBody.isEmpty || !draft.media.isEmpty) && draft.media.count <= maxMedia
+            && mediaBytes(draft.media) <= maxTotalBytes
     }
 
     static func placeholder(_ draft: SocialDraft) -> String {
@@ -127,13 +147,16 @@ struct SocialPostForm: SocialPostTypeForm {
         }
     }
 
-    private func append(_ media: SocialDraftMedia) {
-        guard draft.media.count < Self.maxMedia else {
+    /// Přidá médium na konec pásu. Vrátí false, když by se nevešlo (počet nebo 35 MB dohromady).
+    @discardableResult
+    private func append(_ media: SocialDraftMedia) -> Bool {
+        guard draft.media.count < Self.maxMedia, Self.mediaBytes(draft.media + [media]) <= Self.maxTotalBytes else {
             SocialMediaPrep.deleteFiles([media])
-            return
+            return false
         }
         ids.append(UUID())
         draft.media.append(media)
+        return true
     }
 
     private func remove(_ id: UUID) {
@@ -167,7 +190,9 @@ struct SocialPostForm: SocialPostTypeForm {
                     continue
                 }
                 do {
-                    append(try await SocialMediaPrep.video(movie.url))
+                    if !append(try await SocialMediaPrep.video(movie.url)) {
+                        problems.append(Self.tooBigMessage)
+                    }
                 } catch .tooLong {
                     problems.append("Video může mít nejvýš 60 sekund.")
                 } catch .tooBig {
@@ -180,7 +205,9 @@ struct SocialPostForm: SocialPostTypeForm {
                     problems.append("Fotku se nepodařilo načíst.")
                     continue
                 }
-                append(.photo(jpeg))
+                if !append(.photo(jpeg)) {
+                    problems.append(Self.tooBigMessage)
+                }
             }
         }
         if let first = problems.first {

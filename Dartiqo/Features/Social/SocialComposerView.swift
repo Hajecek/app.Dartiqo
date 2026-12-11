@@ -166,7 +166,7 @@ struct SocialComposerView: View {
     }
 
     private var canSend: Bool {
-        !sending && trimmed.count <= Self.limit && formIsValid && !(changes?.isEmpty ?? false)
+        !sending && trimmed.unicodeScalars.count <= Self.limit && formIsValid && !(changes?.isEmpty ?? false)
     }
 
     private func locked(_ field: SocialPostEdit.Field) -> Bool { !editable.contains(field) }
@@ -266,7 +266,7 @@ struct SocialComposerView: View {
                         .transition(.opacity)
                 }
                 SocialMentionSuggestions(query: mentionQuery, onPick: insertMention)
-                SocialComposerDock(items: dockItems, draft: draft, count: trimmed.count, limit: Self.limit, locked: lockedActions, onAction: perform)
+                SocialComposerDock(items: dockItems, draft: draft, count: trimmed.unicodeScalars.count, limit: Self.limit, locked: lockedActions, onAction: perform)
             }
         }
         .background { backdrop }

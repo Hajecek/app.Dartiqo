@@ -75,7 +75,38 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
 
 /// Jedno médium v příspěvku druhu `post` (fotka, video nebo Moment).
 struct SocialMedia: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case photo, video, moment }
+    nonisolated enum Kind: Codable, Hashable {
+        case photo, video, moment
+        /// Druh média, který tahle verze appky nezná (novější server); karusel ukáže zástupnou dlaždici.
+        case unknown(String)
+
+        init(rawValue: String) {
+            switch rawValue {
+            case "photo": self = .photo
+            case "video": self = .video
+            case "moment": self = .moment
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(rawValue)
+        }
+
+        var rawValue: String {
+            switch self {
+            case .photo: "photo"
+            case .video: "video"
+            case .moment: "moment"
+            case .unknown(let value): value
+            }
+        }
+    }
 
     var position: Int
     var type: Kind
