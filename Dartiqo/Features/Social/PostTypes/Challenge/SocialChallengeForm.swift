@@ -157,9 +157,14 @@ struct SocialChallengeForm: SocialPostTypeForm {
     private var disciplineSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(SocialChallengeFormCopy.discipline, icon: "list.bullet")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(SocialChallenge.Discipline.allCases) { discipline in
-                    disciplineTile(discipline)
+            // Pevná mřížka (ne líná), ať ScrollView dostane jistou výšku.
+            let all = Array(SocialChallenge.Discipline.allCases)
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(Array(stride(from: 0, to: all.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        disciplineTile(all[start])
+                        if start + 1 < all.count { disciplineTile(all[start + 1]) } else { Color.clear.frame(height: 0) }
+                    }
                 }
             }
         }

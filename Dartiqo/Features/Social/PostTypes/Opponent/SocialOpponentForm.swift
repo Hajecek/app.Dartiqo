@@ -233,8 +233,14 @@ struct SocialOpponentForm: SocialPostTypeForm {
         let modes = value.online ? [GameMode.x01] : GameMode.allCases
         return VStack(alignment: .leading, spacing: 10) {
             sectionTitle(SocialOpponentFormCopy.mode, icon: "list.bullet")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(modes) { mode in modeTile(mode) }
+            // Pevná mřížka (ne líná): výška se při skrytí dlaždic hned přepočítá a ScrollView ji nezastará.
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(Array(stride(from: 0, to: modes.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        modeTile(modes[start])
+                        if start + 1 < modes.count { modeTile(modes[start + 1]) } else { Color.clear.frame(height: 0) }
+                    }
+                }
             }
         }
     }
