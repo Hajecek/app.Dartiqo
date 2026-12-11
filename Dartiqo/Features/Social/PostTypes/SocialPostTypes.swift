@@ -39,7 +39,9 @@ enum SocialPostTypes {
         onDoubleTap: (() -> Void)?,
         onVote: @escaping ([Int]) async -> Void,
         pollChanging: Binding<Bool>,
-        pollVoters: Binding<Bool>
+        pollVoters: Binding<Bool>,
+        onJoin: @escaping () async -> Void = {},
+        onShowBoard: @escaping () -> Void = {}
     ) -> some View {
         switch post.kind {
         case .text:
@@ -54,8 +56,12 @@ enum SocialPostTypes {
             }
         case .unknown:
             SocialUnknownCard()
-        case .challenge, .findOpponent:
-            // Karty výzvy a hledání soupeře přijdou v dalších úkolech; do té doby zástupná karta.
+        case .challenge:
+            if let challenge = post.challenge {
+                SocialChallengeCard(post: post, challenge: challenge, onJoin: onJoin, onShowBoard: onShowBoard)
+            }
+        case .findOpponent:
+            // Karta hledání soupeře přijde v dalším úkolu; do té doby zástupná karta.
             SocialUnknownCard()
         case .photo:
             SocialPhotoView(postID: post.id, size: post.photo, onDoubleTap: onDoubleTap)

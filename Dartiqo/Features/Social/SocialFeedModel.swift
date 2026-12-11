@@ -205,6 +205,37 @@ final class SocialFeedModel {
         }
     }
 
+    /// Zapojení do výzvy: ukáže se hned, server pak vrátí přesný stav.
+    func joinChallenge(_ post: SocialPost) async {
+        await changeChallenge(post, joining: true)
+    }
+
+    /// Odchod z výzvy před jejím koncem.
+    func leaveChallenge(_ post: SocialPost) async {
+        await changeChallenge(post, joining: false)
+    }
+
+    private func changeChallenge(_ post: SocialPost, joining: Bool) async {
+        begin(post.id)
+        defer { end(post.id) }
+        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }), posts[index].challenge != nil else { return }
+        let backup = posts[index]
+        posts[index].challenge?.joined = joining
+        posts[index].challenge?.participants = max(0, (backup.challenge?.participants ?? 0) + (joining ? 1 : -1))
+        if joining {
+            posts[index].challenge?.me = SocialChallenge.Standing(value: nil, rank: nil, completedAt: nil)
+        } else {
+            posts[index].challenge?.me = nil
+        }
+        do {
+            let fresh = joining ? try await api.joinChallenge(post.id) : try await api.leaveChallenge(post.id)
+            replace(fresh)
+        } catch {
+            update(post.id) { $0 = backup }
+            self.error = error.localizedDescription
+        }
+    }
+
     func toggleBookmark(_ post: SocialPost) async {
         begin(post.id)
         defer { end(post.id) }

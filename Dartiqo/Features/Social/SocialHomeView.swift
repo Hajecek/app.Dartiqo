@@ -516,6 +516,9 @@ struct SocialHomeView: View {
             onRepost: { Task { await feed.toggleRepost(post) } },
             onBookmark: { Task { await feed.toggleBookmark(post) } },
             onVote: { options in await feed.vote(post, options: options) },
+            onJoin: { await feed.joinChallenge(post) },
+            onLeave: { await feed.leaveChallenge(post) },
+            onProfile: { openProfile($0) },
             onComments: {
                 if inDetail {
                     detailFocus += 1

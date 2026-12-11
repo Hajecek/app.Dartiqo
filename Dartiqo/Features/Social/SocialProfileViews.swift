@@ -477,6 +477,8 @@ struct SocialPostTile: View {
             quizTile
         } else if let poll = post.poll, post.kind == .thisOrThat {
             SocialThisOrThatTile(poll: poll)
+        } else if let challenge = post.challenge, post.kind == .challenge {
+            challengeTile(challenge)
         } else if let achievement = post.achievement, post.kind == .achievement {
             SocialAchievementTile(achievement: achievement)
         } else if let moment = post.moment {
@@ -604,6 +606,33 @@ struct SocialPostTile: View {
                 .multilineTextAlignment(.leading)
                 .padding(.horizontal, 10)
                 .padding(.top, 34)
+        }
+    }
+
+    /// Výzva: disciplína, název a velký praporek. Výsledky dlaždice neukazuje.
+    private func challengeTile(_ challenge: SocialChallenge) -> some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Theme.challenge.opacity(0.3), Theme.cardInk], startPoint: .top, endPoint: .bottom)
+            Image(systemName: challenge.discipline.symbol)
+                .font(.system(size: 64, weight: .bold))
+                .foregroundStyle(Theme.challenge.opacity(0.22))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 8)
+                .padding(.bottom, 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(challenge.discipline.title)
+                    .font(.system(size: 10, weight: .heavy))
+                    .textCase(.uppercase)
+                    .foregroundStyle(Theme.challenge)
+                    .lineLimit(1)
+                Text(post.body.isEmpty ? SocialChallengeCopy.title : post.body)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 34)
         }
     }
 

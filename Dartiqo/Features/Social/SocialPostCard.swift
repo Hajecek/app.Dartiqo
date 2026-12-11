@@ -14,6 +14,11 @@ struct SocialPostCard: View {
     var onBookmark: () -> Void
     /// Hlas v anketě (id odpovědí, prázdné = stáhnout hlas). Skončí, až odpoví server.
     var onVote: ([Int]) async -> Void = { _ in }
+    /// Zapojení do výzvy a odchod z ní. Skončí, až odpoví server.
+    var onJoin: () async -> Void = {}
+    var onLeave: () async -> Void = {}
+    /// Klepnutí na hráče v žebříčku výzvy otevře jeho profil.
+    var onProfile: (SocialAuthor) -> Void = { _ in }
     var onComments: () -> Void
     var onReactions: () -> Void
     var onDelete: () -> Void
@@ -33,6 +38,9 @@ struct SocialPostCard: View {
     @State private var pollChanging = false
     @State private var pollVoters = false
     @State private var reporting = false
+    /// Výzva: celý žebříček a potvrzení odchodu (z menu ⋯).
+    @State private var challengeBoard = false
+    @State private var confirmLeave = false
     @State private var editingPrivacy = false
     @State private var camera = false
     @State private var likeBounce = 0
@@ -41,9 +49,9 @@ struct SocialPostCard: View {
     @State private var holding = false
     @State private var picking = false
 
-    /// Anketa, kvíz a This or That mají vlastní tlačítka: dvojklepnutí na like je jen na hlavičce a textu,
+    /// Anketa, kvíz, This or That a výzva mají vlastní tlačítka: dvojklepnutí na like je jen na hlavičce a textu,
     /// aby rychlé klepání na odpovědi omylem nelajkovalo.
-    private var hasControls: Bool { post.kind == .poll || post.kind == .quiz || post.kind == .thisOrThat }
+    private var hasControls: Bool { post.kind == .poll || post.kind == .quiz || post.kind == .thisOrThat || post.kind == .challenge }
 
     /// „Upravit“ jen u vlastního příspěvku, u kterého server něco upravit dovolí.
     private var canEdit: Bool { post.mine && !(post.editable ?? []).isEmpty && onEdit != nil }
@@ -128,6 +136,26 @@ struct SocialPostCard: View {
             confirm: "Smazat příspěvek",
             onConfirm: onDelete
         )
+        .socialConfirm(
+            isPresented: $confirmLeave,
+            icon: "rectangle.portrait.and.arrow.right",
+            title: "Odejít z výzvy?",
+            message: "Tvůj výsledek ve výzvě zmizí ze žebříčku. Zapojit se můžeš znovu, počítají se jen zápasy po novém zapojení.",
+            confirm: SocialChallengeCopy.leave,
+            onConfirm: { Task { await onLeave() } }
+        )
+        .sheet(isPresented: $challengeBoard) {
+            if let challenge = post.challenge {
+                SocialChallengeBoardSheet(
+                    postID: post.id, challenge: challenge,
+                    onClose: { challengeBoard = false },
+                    onProfile: { author in
+                        challengeBoard = false
+                        onProfile(author)
+                    }
+                )
+            }
+        }
         .confirmationDialog("Proč příspěvek nahlašuješ?", isPresented: $reporting, titleVisibility: .visible) {
             ForEach(SocialReportReason.allCases) { reason in
                 Button(reason.title) { onReport(reason) }
@@ -221,6 +249,11 @@ struct SocialPostCard: View {
                 if let poll = post.poll, post.kind == .thisOrThat {
                     thisOrThatActions(poll)
                 }
+                if let challenge = post.challenge, post.kind == .challenge, challenge.joined, challenge.phase() != .ended {
+                    Section(SocialChallengeCopy.title) {
+                        Button(SocialChallengeCopy.leave, systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLeave = true }
+                    }
+                }
                 if !post.body.isEmpty {
                     Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
                 }
@@ -294,7 +327,9 @@ struct SocialPostCard: View {
             onDoubleTap: { doubleTapLike() },
             onVote: onVote,
             pollChanging: $pollChanging,
-            pollVoters: $pollVoters
+            pollVoters: $pollVoters,
+            onJoin: onJoin,
+            onShowBoard: { challengeBoard = true }
         )
     }
 
