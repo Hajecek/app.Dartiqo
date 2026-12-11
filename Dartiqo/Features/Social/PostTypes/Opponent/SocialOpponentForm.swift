@@ -94,6 +94,7 @@ struct SocialOpponentForm: SocialPostTypeForm {
     @Binding var action: SocialComposerAction?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Text příspěvku má nejvýš 500 znaků (kostra podle toho hlídá text).
     static let bodyLimit = 500
@@ -174,6 +175,14 @@ struct SocialOpponentForm: SocialPostTypeForm {
         )
         .sensoryFeedback(.selection, trigger: selectionKey)
         .onChange(of: action) { _, new in handle(new) }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { refreshStale() } }
+        .task {
+            // Otevřený composer termín po čase prošvihne: každou minutu se prošlý termín vrátí na výchozí.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                refreshStale()
+            }
+        }
         .onAppear {
             handle(action)
             prepare()
@@ -186,6 +195,13 @@ struct SocialOpponentForm: SocialPostTypeForm {
     /// Prázdný draft dostane výchozí nabídku (aby šla odeslat bez dotyku), prošlý termín se vrátí na výchozí.
     private func prepare() {
         if draft.opponent == nil { draft.opponent = SocialOpponentDraft() }
+        var new = value
+        new.refreshAt()
+        if new != value { draft.opponent = new }
+    }
+
+    private func refreshStale() {
+        guard draft.opponent != nil else { return }
         var new = value
         new.refreshAt()
         if new != value { draft.opponent = new }

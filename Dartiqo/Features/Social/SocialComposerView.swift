@@ -50,6 +50,8 @@ struct SocialComposerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var draft: SocialDraft
+    /// Naměřená výška lišt pod obsahem (typy, dok, návrhy zmínek): obsah o ni doplníme, ať jde vyjet nad ně.
+    @State private var barsHeight: CGFloat = 0
     /// Text v editoru se zvýrazněnými zmínkami a tagy; `draft.body` je jeho čistá podoba.
     @State private var text = AttributedString()
     @State private var selection = AttributedTextSelection()
@@ -384,7 +386,8 @@ struct SocialComposerView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 24)
+            // Poslední prvek nejdelšího formuláře se dá vyjet nad lišty (typy a dok), s klávesnicí i bez ní.
+            .padding(.bottom, 24 + barsHeight)
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
@@ -400,6 +403,7 @@ struct SocialComposerView: View {
                 }
                 SocialComposerDock(items: dockItems, draft: draft.activeOnly, count: trimmed.unicodeScalars.count, limit: limit, locked: lockedActions, onAction: perform)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barsHeight = $0 }
         }
         .background { backdrop }
         .sheet(isPresented: $choosingAudience) {
