@@ -46,6 +46,8 @@ struct SocialAchievementPicker: View {
     }
 
     @State private var career: CareerState = .loading
+    /// Název kariéry podle veřejného id (štítek u kariérního úspěchu).
+    @State private var careerNames: [String: String] = [:]
 
     /// Odemčené úspěchy přihlášeného profilu, nejnovější první.
     private var training: [SocialAchievement] {
@@ -125,23 +127,44 @@ struct SocialAchievementPicker: View {
         }
     }
 
-    /// Úspěchy naposledy hrané (aktivní) kariéry přihlášeného hráče.
+    /// Úspěchy ze všech aktivních kariér přihlášeného hráče, nejnovější první.
+    /// Když některá kariéra selže, ukáže se, co se načetlo; chyba jen když selžou všechny.
     private func loadCareer() async {
         guard account.isSignedIn, let api = CareerAPI() else {
             career = .noCareer
             return
         }
         career = .loading
+        let careers: [CareerSummary]
         do {
-            guard let careerID = try await api.careers().first?.id else {
-                career = .noCareer
-                return
-            }
-            let items = try await api.achievements(careerID)
-            career = .loaded(items.compactMap { SocialAchievement(career: $0, careerID: careerID) })
+            careers = try await api.careers()
         } catch {
             career = .failed("Úspěchy z kariéry se nepodařilo načíst.")
+            return
         }
+        guard !careers.isEmpty else {
+            career = .noCareer
+            return
+        }
+        careerNames = Dictionary(careers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let results = await withTaskGroup(of: [SocialAchievement]?.self) { group in
+            for summary in careers {
+                group.addTask {
+                    guard let items = try? await api.achievements(summary.id) else { return nil }
+                    return items.compactMap { SocialAchievement(career: $0, careerID: summary.id) }
+                }
+            }
+            var all: [[SocialAchievement]?] = []
+            for await result in group { all.append(result) }
+            return all
+        }
+        let loaded = results.compactMap { $0 }
+        guard !loaded.isEmpty else {
+            career = .failed("Úspěchy z kariéry se nepodařilo načíst.")
+            return
+        }
+        // Datum je YYYY-MM-DD, takže stačí porovnat text; bez data na konec.
+        career = .loaded(loaded.flatMap { $0 }.sorted { ($0.date ?? "") > ($1.date ?? "") })
     }
 
     // MARK: Řádky
@@ -171,7 +194,8 @@ struct SocialAchievementPicker: View {
 
     private func row(_ achievement: SocialAchievement, selected: Bool) -> some View {
         let accent = achievement.tints[0]
-        let subtitle = [achievement.value, achievement.formattedDate].compactMap { $0 }.joined(separator: " · ")
+        let careerName = achievement.careerId.flatMap { careerNames[$0] }
+        let subtitle = [careerName, achievement.value, achievement.formattedDate].compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: 12) {
             Image(systemName: achievement.symbol)
                 .font(.system(size: 16, weight: .bold))
