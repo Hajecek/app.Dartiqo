@@ -55,6 +55,12 @@ enum SocialChallengeCopy {
     static let noValue = "zatím bez výsledku"
     static let medals = ["🥇", "🥈", "🥉"]
 
+    /// Medaile podle pořadí (1…3), jinak nic. Bezpečné i pro 0, záporné a chybějící pořadí.
+    static func medal(_ rank: Int?) -> String? {
+        guard let rank, (1...3).contains(rank) else { return nil }
+        return medals[rank - 1]
+    }
+
     /// „2 min“, „5 h“, „3 d“. Pod minutu „méně než minuta“.
     static func span(_ seconds: TimeInterval) -> String {
         if seconds < 60 { return "méně než minuta" }
@@ -98,8 +104,8 @@ enum SocialChallengeCopy {
 struct SocialChallengeCard: View {
     let post: SocialPost
     let challenge: SocialChallenge
-    /// Zapojení; skončí, až server odpoví (nebo feed po chybě vrátí zálohu).
-    let onJoin: () async -> Void
+    /// Zapojení; skončí, až server odpoví. Vrací, jestli se zapojení povedlo.
+    let onJoin: () async -> Bool
     let onShowBoard: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -184,8 +190,8 @@ struct SocialChallengeCard: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
             }
-            ForEach(Array(challenge.top.prefix(3).enumerated()), id: \.element.id) { index, entry in
-                SocialChallengeRow(challenge: challenge, entry: entry, medal: finished ? SocialChallengeCopy.medals[index] : nil)
+            ForEach(challenge.top.prefix(3)) { entry in
+                SocialChallengeRow(challenge: challenge, entry: entry, medal: finished ? SocialChallengeCopy.medal(entry.rank) : nil)
             }
             if challenge.joined {
                 Text(SocialChallengeCopy.mine(challenge))
@@ -251,9 +257,7 @@ struct SocialChallengeCard: View {
                 guard !sending else { return }
                 sending = true
                 Task {
-                    await onJoin()
-                    // Feed po chybě vrátí zálohu: pořád nezapojený = nepovedlo se.
-                    if challenge.joined { success += 1 } else { failure += 1 }
+                    if await onJoin() { success += 1 } else { failure += 1 }
                     sending = false
                 }
             } label: {
@@ -355,7 +359,7 @@ struct SocialChallengeRow: View {
     return ScrollView {
         VStack(spacing: 16) {
             ForEach(Array(cases.enumerated()), id: \.offset) { _, challenge in
-                SocialChallengeCard(post: post(challenge), challenge: challenge, onJoin: {}, onShowBoard: {})
+                SocialChallengeCard(post: post(challenge), challenge: challenge, onJoin: { true }, onShowBoard: {})
             }
         }
         .padding()

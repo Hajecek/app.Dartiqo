@@ -15,7 +15,7 @@ struct SocialPostCard: View {
     /// Hlas v anketě (id odpovědí, prázdné = stáhnout hlas). Skončí, až odpoví server.
     var onVote: ([Int]) async -> Void = { _ in }
     /// Zapojení do výzvy a odchod z ní. Skončí, až odpoví server.
-    var onJoin: () async -> Void = {}
+    var onJoin: () async -> Bool = { true }
     var onLeave: () async -> Void = {}
     /// Klepnutí na hráče v žebříčku výzvy otevře jeho profil.
     var onProfile: (SocialAuthor) -> Void = { _ in }

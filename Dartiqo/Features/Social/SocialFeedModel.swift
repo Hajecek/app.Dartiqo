@@ -206,19 +206,20 @@ final class SocialFeedModel {
     }
 
     /// Zapojení do výzvy: ukáže se hned, server pak vrátí přesný stav.
-    func joinChallenge(_ post: SocialPost) async {
+    @discardableResult
+    func joinChallenge(_ post: SocialPost) async -> Bool {
         await changeChallenge(post, joining: true)
     }
 
     /// Odchod z výzvy před jejím koncem.
     func leaveChallenge(_ post: SocialPost) async {
-        await changeChallenge(post, joining: false)
+        _ = await changeChallenge(post, joining: false)
     }
 
-    private func changeChallenge(_ post: SocialPost, joining: Bool) async {
+    private func changeChallenge(_ post: SocialPost, joining: Bool) async -> Bool {
         begin(post.id)
         defer { end(post.id) }
-        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }), posts[index].challenge != nil else { return }
+        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }), posts[index].challenge != nil else { return false }
         let backup = posts[index]
         posts[index].challenge?.joined = joining
         posts[index].challenge?.participants = max(0, (backup.challenge?.participants ?? 0) + (joining ? 1 : -1))
@@ -230,9 +231,11 @@ final class SocialFeedModel {
         do {
             let fresh = joining ? try await api.joinChallenge(post.id) : try await api.leaveChallenge(post.id)
             replace(fresh)
+            return true
         } catch {
             update(post.id) { $0 = backup }
             self.error = error.localizedDescription
+            return false
         }
     }
 

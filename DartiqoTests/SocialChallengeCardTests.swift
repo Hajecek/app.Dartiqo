@@ -51,4 +51,13 @@ struct SocialChallengeCardTests {
         // Žebříček ukazatel nemá.
         #expect(Self.challenge(.average, format: .leaderboard, value: 50).progress == nil)
     }
+
+    @Test func medalFollowsRankSafely() {
+        #expect(SocialChallengeCopy.medal(1) == "🥇")
+        #expect(SocialChallengeCopy.medal(3) == "🥉")
+        #expect(SocialChallengeCopy.medal(4) == nil)
+        #expect(SocialChallengeCopy.medal(0) == nil)
+        #expect(SocialChallengeCopy.medal(-1) == nil)
+        #expect(SocialChallengeCopy.medal(nil) == nil)
+    }
 }

@@ -56,7 +56,7 @@ struct SocialChallengeBoardSheet: View {
         } else {
             VStack(spacing: 2) {
                 ForEach(board.entries) { entry in
-                    let medal = finished && entry.rank.map { $0 <= 3 } == true ? SocialChallengeCopy.medals[(entry.rank ?? 1) - 1] : nil
+                    let medal = finished ? SocialChallengeCopy.medal(entry.rank) : nil
                     SocialChallengeRow(challenge: challenge, entry: entry, medal: medal, onProfile: onProfile)
                         .padding(.vertical, 8)
                         .padding(.horizontal, 12)

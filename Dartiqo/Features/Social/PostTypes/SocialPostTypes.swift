@@ -40,7 +40,7 @@ enum SocialPostTypes {
         onVote: @escaping ([Int]) async -> Void,
         pollChanging: Binding<Bool>,
         pollVoters: Binding<Bool>,
-        onJoin: @escaping () async -> Void = {},
+        onJoin: @escaping () async -> Bool = { true },
         onShowBoard: @escaping () -> Void = {}
     ) -> some View {
         switch post.kind {
