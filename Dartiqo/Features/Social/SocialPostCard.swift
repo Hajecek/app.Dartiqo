@@ -45,6 +45,9 @@ struct SocialPostCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // Dvojklik a klepnutí jen nad obsahem: lišta s tlačítky (reakce, záložka…)
+            // musí dostat klepnutí sama, jinak by je gesto karty spolklo.
+            VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 if post.hidden {
@@ -66,15 +69,16 @@ struct SocialPostCard: View {
             .contentShape(Rectangle())
             .gesture(cardTap, isEnabled: hasControls)
             content
+            }
+            // Dvojklik kamkoli na obsah dá klasický lajk.
+            .contentShape(Rectangle())
+            .gesture(cardTap, isEnabled: !hasControls)
+            // U ankety otevře detail klepnutí kamkoli mimo odpovědi.
+            .gesture(TapGesture().onEnded { open() }, isEnabled: hasControls && onOpen != nil)
             actions
         }
         .padding(16)
         .background(cardBackground)
-        // Dvojklik kamkoli na kartu dá klasický lajk.
-        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .gesture(cardTap, isEnabled: !hasControls)
-        // U ankety otevře detail klepnutí kamkoli mimo odpovědi a tlačítka.
-        .gesture(TapGesture().onEnded { open() }, isEnabled: hasControls && onOpen != nil)
         .accessibilityAction(named: "Otevřít příspěvek") { open() }
         // S omezeným pohybem jen srdce, bez pruhu kolem karty.
         .overlay { if !reduceMotion { likeRing } }
