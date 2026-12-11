@@ -86,10 +86,16 @@ struct SocialThisOrThatForm: SocialPostTypeForm {
         .task { await restoreThumbnails() }
     }
 
+    /// Poškozenou fotku z konceptu odebere s hláškou, ať kolečko netočí do nekonečna a jde vybrat jiná.
     private func restoreThumbnails() async {
         for (index, photo) in value.photos.enumerated() where index < 2 {
             guard let photo, thumbnails[index] == nil else { continue }
-            thumbnails[index] = await SocialThisOrThatThumbnail.make(photo)
+            if let thumbnail = await SocialThisOrThatThumbnail.make(photo) {
+                thumbnails[index] = thumbnail
+            } else {
+                update { $0.photos[index] = nil }
+                photoError = SocialThisOrThatFormCopy.photoFailed
+            }
         }
     }
 
@@ -113,7 +119,7 @@ struct SocialThisOrThatForm: SocialPostTypeForm {
             if let hint = hint {
                 Label(hint, systemImage: "info.circle.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(hint == photoError ? Theme.negative : .orange)
+                    .foregroundStyle(hint == photoError ? Theme.negative : Theme.warning)
                     .transition(.opacity)
             }
         }

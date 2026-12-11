@@ -73,6 +73,8 @@ enum Theme {
     static let achievement = gold
     /// Odstín typu „Kvíz“ (karta, dlaždice). Fialová, aby se nepletla se správně/špatně.
     static let quiz = Color(red: 0.66, green: 0.55, blue: 1)
+    /// Upozornění ve formuláři (stejná odpověď, chybí správná, blížící se limit).
+    static let warning = Color.orange
     /// Odstín typu „This or That“ (karta, dlaždice). Korálová, první polovina; druhá je `sky`.
     static let thisOrThat = Color(red: 1, green: 0.42, blue: 0.42)
     /// Tmavý spodek prémiových karet ve feedu, do kterého se přelévá barva zdroje.

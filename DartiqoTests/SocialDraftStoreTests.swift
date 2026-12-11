@@ -282,4 +282,12 @@ import Testing
         clean.media = [.photo(Data([1]))]
         #expect(!clean.hasOtherKindData)
     }
+
+    /// Koncept stejného druhu dostane nový formulář (jinak by zůstaly náhledy fotek starého obsahu).
+    @Test func sameKindDraftLoadRecreatesForm() {
+        let before = SocialComposerFormID(kind: .thisOrThat, load: 0)
+        #expect(before != SocialComposerFormID(kind: .thisOrThat, load: 1))
+        #expect(before != SocialComposerFormID(kind: .quiz, load: 0))
+        #expect(before == SocialComposerFormID(kind: .thisOrThat, load: 0))
+    }
 }

@@ -33,6 +33,9 @@ struct SocialComposerView: View {
     @State private var confirmReplace = false
     /// Klepnutí na druh v pruhu (haptika jen od hráče, ne při načtení konceptu).
     @State private var typeTaps = 0
+    /// Kolikrát se do composeru načetl koncept: formulář pak vznikne znovu (i při stejném druhu),
+    /// ať v něm nezůstanou náhledy fotek a jiný stav ze starého obsahu.
+    @State private var loads = 0
     /// Koncepty jen u opravdu nového příspěvku (ne u úpravy a sdíleného zápasu).
     private var showsDrafts: Bool {
         offersDrafts && (typeSelectable || saved != nil) && !drafts.drafts.isEmpty
@@ -164,6 +167,7 @@ struct SocialComposerView: View {
             selection = AttributedTextSelection(insertionPoint: attributed.endIndex)
             saved = record
             typeSelectable = false
+            loads += 1
         }
         audienceTouched = true
         action = nil
@@ -862,7 +866,7 @@ struct SocialComposerView: View {
     /// Formulář aktivního druhu; při přepnutí v pruhu se prolne.
     private var typeForm: some View {
         kindForm
-            .id(kind)
+            .id(SocialComposerFormID(kind: kind, load: loads))
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
     }
 
@@ -1016,4 +1020,10 @@ struct SocialComposerView: View {
             try await api.uploadMomentMedia(id: moment.id, video: moments.videoURL(moment), thumbnail: moments.thumbnailURL(moment))
         }
     }
+}
+
+/// Identita formuláře druhu v composeru: změní se při přepnutí druhu i při načtení konceptu.
+struct SocialComposerFormID: Hashable {
+    var kind: SocialPostKind
+    var load: Int
 }

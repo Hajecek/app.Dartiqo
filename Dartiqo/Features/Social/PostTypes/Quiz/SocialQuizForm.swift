@@ -117,7 +117,7 @@ struct SocialQuizForm: SocialPostTypeForm {
             if let hint = answersHint {
                 Label(hint, systemImage: "info.circle.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.warning)
                     .transition(.opacity)
             }
         }
@@ -168,11 +168,11 @@ struct SocialQuizForm: SocialPostTypeForm {
             if focused && value.count > SocialPollDraft.optionLimit - 20 {
                 Text("\(SocialPollDraft.optionLimit - value.count)")
                     .font(.system(size: 12, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.warning)
             }
             if duplicate {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.warning)
                     .accessibilityLabel(SocialQuizFormCopy.duplicate)
             }
             if options.count > 2 {
@@ -288,7 +288,7 @@ struct SocialQuizForm: SocialPostTypeForm {
 
     private func fieldBackground(focused: Bool, warning: Bool = false, correct: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let stroke: Color = warning ? .orange : correct ? Theme.positive.opacity(0.7) : focused ? Theme.quiz : .white.opacity(0.10)
+        let stroke: Color = warning ? Theme.warning : correct ? Theme.positive.opacity(0.7) : focused ? Theme.quiz : .white.opacity(0.10)
         return shape
             .fill(correct ? Theme.positive.opacity(0.08) : focused ? Theme.quiz.opacity(0.10) : .white.opacity(0.05))
             .overlay { shape.strokeBorder(stroke, lineWidth: focused || warning || correct ? 1.5 : 1) }
