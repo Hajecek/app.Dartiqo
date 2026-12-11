@@ -88,6 +88,13 @@ final class SocialProfileModel {
         repliesCursor = page.nextCursor
     }
 
+    /// Upravený příspěvek i u odpovědí, které ho ukazují.
+    func replace(_ post: SocialPost) {
+        for index in replies.indices where replies[index].post.id == post.id {
+            replies[index].post = post
+        }
+    }
+
     /// Po návratu z vlákna: počet komentářů u příspěvku v odpovědích.
     func setCommentCount(_ postID: String, _ count: Int) {
         for index in replies.indices where replies[index].post.id == postID {
@@ -615,7 +622,15 @@ struct SocialPostTile: View {
         case .poll: ("Anketa", "chart.bar.fill")
         case .moment: post.moment?.hasVideo == true ? ("Video", "play.fill") : ("Moment", "sparkles")
         case .photo: ("Fotka", "photo.fill")
-        case .text: ("Text", "text.quote")
+        case .post:
+            switch firstMedia?.type {
+            case .photo: ("Fotka", "photo.fill")
+            case .video: ("Video", "play.fill")
+            case .moment: ("Moment", "sparkles")
+            case .unknown: ("Příspěvek", "square.stack")
+            case nil: ("Text", "text.quote")
+            }
+        case .text, .unknown: ("Text", "text.quote")
         }
     }
 
@@ -679,7 +694,22 @@ struct SocialPostTile: View {
         return parts.joined(separator: ", ")
     }
 
+    /// První médium příspěvku `post`.
+    private var firstMedia: SocialMedia? {
+        guard post.kind == .post else { return nil }
+        return post.media?.min { $0.position < $1.position }
+    }
+
     private func loadImage() async {
+        // Příspěvek `post`: první fotka, u videa a Momentu jejich náhled. Bez obrázku textová dlaždice.
+        if let first = firstMedia {
+            guard let path = first.type == .photo ? first.url : first.thumbUrl else { return }
+            let cache = SocialMediaCache.shared
+            var data = cache.cachedImage(path: path)
+            if data == nil { data = await cache.image(path: path) }
+            if let data, let loaded = UIImage(data: data) { image = loaded }
+            return
+        }
         let file: String? = switch post.kind {
         case .photo: "photo"
         case .moment: post.moment?.hasThumbnail == true ? "thumbnail" : nil
@@ -789,7 +819,7 @@ struct SocialReplyCard: View {
         case .photo: return "Fotka"
         case .moment: return "Moment"
         case .poll: return "Anketa"
-        case .text: return "Příspěvek"
+        case .text, .post, .unknown: return "Příspěvek"
         }
     }
 
@@ -799,7 +829,7 @@ struct SocialReplyCard: View {
         case .photo: "photo.fill"
         case .moment: "sparkles"
         case .poll: "chart.bar.fill"
-        case .text: "text.bubble.fill"
+        case .text, .post, .unknown: "text.bubble.fill"
         }
     }
 }

@@ -1,93 +1,225 @@
 import SwiftUI
-import PhotosUI
 
-/// Nový příspěvek. Nahoře lišta se Zavřít a Přidat, pod ní tvůj avatar a text
-/// jako ve vlákně, pod textem příloha nebo editor ankety. Dole nad klávesnicí
-/// plovoucí dok s přílohami: fotka, Moment, zápas a anketa.
+/// Nový příspěvek. Kostra společná všem druhům: nahoře lišta se Zavřít, ikonou druhu
+/// a Přidat, pod ní tvůj avatar, publikum a text jako ve vlákně, pod textem formulář
+/// druhu (Příspěvek, Anketa, Zápas). Dole nad klávesnicí plovoucí dok s počtem znaků.
 struct SocialComposerView: View {
-    /// S čím začít: rovnou otevře výběr fotky, Momentu, zápasu nebo panel ankety.
-    enum Start: Hashable {
-        case photo, moment, match, poll
-    }
-
-    var start: Start? = nil
+    /// Po zveřejnění nový příspěvek, při úpravě příspěvek tak, jak ho vrátil server.
     var onPosted: (SocialPost) -> Void
 
-    @EnvironmentObject private var store: AppStore
+    /// Úprava vlastního příspěvku (nil = nový). Média a formulář druhu jsou jen pro čtení,
+    /// pole mimo `editable` zamčená.
+    private let editingPost: SocialPost?
+    /// Co server dovolí změnit (u nového příspěvku všechno).
+    private var editable: Set<SocialPostEdit.Field> {
+        editingPost.map(SocialPostEdit.editable) ?? Set(SocialPostEdit.Field.allCases)
+    }
+
+    /// Uložený koncept, ve kterém se pokračuje: jeho id se použije při novém uložení
+    /// a po zveřejnění se koncept smaže. Média se načtou při příchodu (videa jako dočasné kopie).
+    private let saved: SocialSavedDraft?
+    /// Při zavření rozepsaného příspěvku nabídnout „Uložit koncept“. Úprava koncepty nenabízí.
+    private var offersDrafts: Bool { editingPost == nil }
+
+    /// Druh, jehož formulář composer ukazuje (.post, .poll nebo .match).
+    private let kind: SocialPostKind
+    /// Co otevřít hned po příchodu (výběr fotky, Momentu, zápasu nebo panel ankety).
+    private let startAction: SocialComposerAction?
+
     @ObservedObject private var account = DartiqoAccount.shared
     @ObservedObject private var moments = MomentStore.shared
+    @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Jedna příloha příspěvku. Bez přílohy je příspěvek textový.
-    enum Attachment: Equatable {
-        case photo(Data)
-        case moment(UUID)
-        case match(UUID)
-        case poll
-
-        var kind: SocialPostKind {
-            switch self {
-            case .photo: .photo
-            case .moment: .moment
-            case .match: .match
-            case .poll: .poll
-            }
-        }
-    }
-
-    /// Výběr Momentu nebo zápasu (otevře se zespodu).
-    private enum Picker: String, Identifiable {
-        case moments, matches
-        var id: String { rawValue }
-    }
-
-    private enum Field: Hashable {
-        case text
-    }
-
-    @State private var text = ""
-    @State private var attachment: Attachment?
-    @State private var poll = SocialPollDraft()
-    @State private var picker: Picker?
-    @State private var photoItem: PhotosPickerItem?
-    @State private var loadingPhoto = false
+    @State private var draft: SocialDraft
+    /// Text v editoru se zvýrazněnými zmínkami a tagy; `draft.body` je jeho čistá podoba.
+    @State private var text = AttributedString()
+    @State private var selection = AttributedTextSelection()
+    /// Akce z doku pro formulář druhu.
+    @State private var action: SocialComposerAction?
     @State private var sending = false
+    /// Průběh nahrávání médií (0…1), nil = nic se nenahrává.
+    @State private var uploadProgress: Double?
     @State private var failure: String?
+    /// Odeslání selhalo: u chyby je „Zkusit znovu“ (se stejným `postID`).
+    @State private var sendFailed = false
+    @State private var pickingLocation = false
+    @State private var previewing = false
     @State private var posted = 0
     @State private var confirmDiscard = false
-    @State private var showAllMatches = false
+    /// Zavření rozepsaného příspěvku: Uložit koncept, Zahodit, Pokračovat.
+    @State private var confirmClose = false
     /// Stejné id i při opakovaném pokusu, server pak příspěvek nezdvojí.
     @State private var postID = UUID()
-    @FocusState private var focus: Field?
-    /// Panel Nová anketa (krok za krokem).
-    @State private var buildingPoll = false
-    /// Výběr fotky otevřený bez klepnutí do doku (když composer začíná fotkou).
-    @State private var photoPicking = false
+    @FocusState private var editing: Bool
     @State private var started = false
-    /// Pro koho příspěvek je a kdo smí komentovat. Výchozí hodnoty přijdou z nastavení soukromí.
-    @State private var audience: SocialAudience = .everyone
-    @State private var comments: SocialCommentPolicy = .everyone
+    @State private var headerShown = false
+    /// Publikum a komentáře jsou v `draft`. Výchozí hodnoty přijdou z nastavení soukromí.
     @State private var choosingAudience = false
     /// Hráč publikum změnil ručně, načtené výchozí ho už nepřepíše.
     @State private var audienceTouched = false
+    /// Výchozí publikum se načte jen jednou za composer (`.task` se může spustit znovu).
+    @State private var audienceLoaded = false
 
     private static let limit = 2000
 
-    private var finishedMatches: [Match] {
-        // Jen opravdu dohrané: opuštěný zápas 0 : 0 nemá co ukázat.
-        Array(store.matches.filter { $0.finished && $0.winner != nil && $0.states.contains { $0.legs > 0 || $0.sets > 0 } }.prefix(30))
+    init(kind: SocialPostKind, draft saved: SocialSavedDraft? = nil, editing: SocialPost? = nil, onPosted: @escaping (SocialPost) -> Void) {
+        // Starší druhy fotka a Moment jsou teď Příspěvek s médiem; neznámý druh je Příspěvek.
+        let formKind: SocialPostKind
+        let start: SocialComposerAction?
+        switch kind {
+        case .poll:
+            formKind = .poll
+            start = .poll
+        case .match:
+            formKind = .match
+            start = .match
+        case .photo:
+            formKind = .post
+            start = .photo
+        case .moment:
+            formKind = .post
+            start = .moment
+        case .post, .text, .unknown:
+            formKind = .post
+            start = nil
+        }
+        self.kind = formKind
+        self.onPosted = onPosted
+        self.saved = editing == nil ? saved : nil
+        self.editingPost = editing
+        if let editing {
+            // Úprava: předvyplní text, místo, publikum a komentáře. Druh se nemění, nic se samo neotvírá.
+            var draft = SocialDraft(kind: formKind, body: editing.body)
+            draft.audience = editing.audience ?? .everyone
+            draft.comments = editing.commentPolicy ?? .everyone
+            draft.location = editing.location
+            var text = AttributedString(editing.body)
+            SocialComposeText.highlight(&text)
+            startAction = nil
+            _draft = State(initialValue: draft)
+            _text = State(initialValue: text)
+            _selection = State(initialValue: AttributedTextSelection(insertionPoint: text.endIndex))
+            _audienceTouched = State(initialValue: true)
+            return
+        }
+        guard let saved else {
+            startAction = start
+            _draft = State(initialValue: SocialDraft(kind: formKind, body: ""))
+            return
+        }
+        // Pokračování v konceptu: nic se samo neotvírá, publikum z konceptu nepřepíše výchozí.
+        var draft = SocialDraft(kind: formKind, body: saved.body)
+        draft.audience = saved.audience
+        draft.comments = saved.comments
+        draft.location = saved.location
+        // Neznámý nebo poškozený formulář: otevře se prázdný.
+        if let data = saved.formData {
+            switch formKind {
+            case .poll: draft.poll = try? JSONDecoder().decode(SocialPollDraft.self, from: data)
+            case .match: draft.match = try? JSONDecoder().decode(SocialMatchCard.self, from: data)
+            default: break
+            }
+        }
+        var text = AttributedString(saved.body)
+        SocialComposeText.highlight(&text)
+        startAction = nil
+        _draft = State(initialValue: draft)
+        _text = State(initialValue: text)
+        _selection = State(initialValue: AttributedTextSelection(insertionPoint: text.endIndex))
+        _audienceTouched = State(initialValue: true)
     }
 
-    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var dirty: Bool { !trimmed.isEmpty || attachment != nil }
+    private var info: SocialPostTypeInfo? { SocialPostTypes.info(kind) }
+
+    private var trimmed: String { draft.trimmedBody }
+
+    private var hasContent: Bool {
+        if let editingPost { return editingPost.kind == .poll || SocialPostEdit.allowsEmptyBody(editingPost) }
+        return switch kind {
+        case .poll: SocialPollForm.hasContent(draft)
+        case .match: SocialMatchForm.hasContent(draft)
+        default: SocialPostForm.hasContent(draft)
+        }
+    }
+
+    /// Změny proti upravovanému příspěvku (jen povolená pole), nil u nového.
+    private var changes: SocialPostEdit? {
+        editingPost.map {
+            SocialPostEdit.changes(from: $0, body: draft.body, location: draft.location, audience: draft.audience, comments: draft.comments)
+        }
+    }
+
+    private var dirty: Bool {
+        if let changes { return !changes.isEmpty }
+        return !trimmed.isEmpty || hasContent || draft.location != nil
+    }
+
+    private var formIsValid: Bool {
+        if let editingPost { return !trimmed.isEmpty || SocialPostEdit.allowsEmptyBody(editingPost) }
+        return switch kind {
+        case .poll: SocialPollForm.isValid(draft)
+        case .match: SocialMatchForm.isValid(draft)
+        default: SocialPostForm.isValid(draft)
+        }
+    }
 
     private var canSend: Bool {
-        guard !sending, trimmed.count <= Self.limit else { return false }
-        switch attachment {
-        case .poll: return !trimmed.isEmpty && poll.isValid
-        case nil: return !trimmed.isEmpty
-        default: return true
+        !sending && trimmed.unicodeScalars.count <= Self.limit && formIsValid && !(changes?.isEmpty ?? false)
+    }
+
+    private func locked(_ field: SocialPostEdit.Field) -> Bool { !editable.contains(field) }
+
+    /// Společná tlačítka doku, která při úpravě nejdou použít.
+    private var lockedActions: Set<SocialComposerAction> {
+        var actions: Set<SocialComposerAction> = []
+        if locked(.body) { actions.formUnion([.mention, .hashtag]) }
+        if locked(.location) { actions.insert(.location) }
+        if locked(.comments) { actions.insert(.comments) }
+        return actions
+    }
+
+    private var placeholder: String {
+        switch kind {
+        case .poll: SocialPollForm.placeholder(draft)
+        case .match: SocialMatchForm.placeholder(draft)
+        default: SocialPostForm.placeholder(draft)
+        }
+    }
+
+    private var dockItems: [SocialComposerDockItem] {
+        // Při úpravě se média ani formulář druhu nemění.
+        if editingPost != nil { return [] }
+        return switch kind {
+        case .poll: SocialPollForm.dockItems
+        case .match: SocialMatchForm.dockItems
+        default: SocialPostForm.dockItems
+        }
+    }
+
+    /// Které tlačítko formuláře svítí: při změně cvakne haptika.
+    private var activeItem: SocialComposerAction? {
+        dockItems.first { $0.isActive(draft) }?.action
+    }
+
+    /// Rozepsaná zmínka u kurzoru (`@abc` → „abc“).
+    private var mentionQuery: String? {
+        guard editing else { return nil }
+        return SocialComposeText.mentionToken(in: text, selection: selection)?.query
+    }
+
+    /// Kolik souborů jde na server (fotky a videa; Moment server už má).
+    private var fileCount: Int {
+        draft.media.filter { if case .moment = $0 { false } else { true } }.count
+    }
+
+    private var title: String {
+        if editingPost != nil { return "Upravit příspěvek" }
+        return switch kind {
+        case .poll: "Nová anketa"
+        case .match: "Sdílet zápas"
+        default: "Nový příspěvek"
         }
     }
 
@@ -101,26 +233,23 @@ struct SocialComposerView: View {
                 avatarColumn
                 VStack(alignment: .leading, spacing: 14) {
                     nameRow
+                    if audienceLocked { lockedCaption }
                     // Volné místo mezi jménem a textem, ať pole nelepí na hlavičku.
-                    editor
-                        .padding(.top, 18)
-                    if loadingPhoto {
-                        loadingCard
+                    VStack(alignment: .leading, spacing: 6) {
+                        editor
+                        if locked(.body) { lockedCaption }
                     }
-                    if let attachment {
-                        Group {
-                            if attachment == .poll {
-                                pollPreview
-                            } else {
-                                preview(attachment)
-                            }
-                        }
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .top).combined(with: .opacity))
+                    .padding(.top, 18)
+                    form
+                    if let location = draft.location {
+                        locationChip(location)
+                            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
+                    }
+                    if editingPost != nil, locked(.location), draft.location != nil {
+                        lockedCaption
                     }
                     if let failure {
-                        Label(failure, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.orange)
+                        failureRow(failure)
                             .transition(.opacity)
                     }
                 }
@@ -130,27 +259,54 @@ struct SocialComposerView: View {
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) { dock }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                if sending, let uploadProgress {
+                    uploadBar(uploadProgress)
+                        .transition(.opacity)
+                }
+                SocialMentionSuggestions(query: mentionQuery, onPick: insertMention)
+                SocialComposerDock(items: dockItems, draft: draft, count: trimmed.unicodeScalars.count, limit: Self.limit, locked: lockedActions, onAction: perform)
+            }
+        }
         .background { backdrop }
         .sheet(isPresented: $choosingAudience) {
-            SocialAudienceSheet(audience: audience, comments: comments, offersDefault: true) { newAudience, newComments, remember in
+            SocialAudienceSheet(audience: draft.audience, comments: draft.comments, offersDefault: editingPost == nil) { newAudience, newComments, remember in
                 audienceTouched = true
-                audience = newAudience
-                comments = newComments
+                // Při úpravě se změní jen to, co server dovolí.
+                if !locked(.audience) { draft.audience = newAudience }
+                if !locked(.comments) { draft.comments = newComments }
                 if remember { Task { await rememberAudience() } }
             }
         }
+        .sheet(isPresented: $pickingLocation) {
+            SocialLocationPicker { location in
+                draft.location = location
+                pickingLocation = false
+            } onClose: {
+                pickingLocation = false
+            }
+        }
+        .sheet(isPresented: $previewing) { previewSheet }
         .task { await loadDefaultAudience() }
-        .navigationTitle("Nový příspěvek")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Zavřít", systemImage: "xmark") {
-                    if dirty { confirmDiscard = true } else { dismiss() }
+                    if !dirty {
+                        dismiss()
+                    } else if offersDrafts {
+                        editing = false
+                        confirmClose = true
+                    } else {
+                        confirmDiscard = true
+                    }
                 }
             }
+            ToolbarItem(placement: .principal) { header }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Task { await send() }
@@ -158,7 +314,7 @@ struct SocialComposerView: View {
                     if sending {
                         ProgressView().tint(.black)
                     } else {
-                        Text("Přidat").fontWeight(.bold)
+                        Text(editingPost == nil ? "Přidat" : "Uložit").fontWeight(.bold)
                     }
                 }
                 .buttonStyle(.glassProminent)
@@ -169,44 +325,15 @@ struct SocialComposerView: View {
         }
         .toolbarColorScheme(.dark, for: .navigationBar)
         .preferredColorScheme(.dark)
-        .animation(spring, value: attachment)
-        .animation(spring, value: poll.options.count)
+        .animation(spring, value: draft.media.count)
+        .animation(spring, value: draft.location)
+        .animation(.easeOut(duration: 0.2), value: uploadProgress == nil)
+        .animation(spring, value: draft.poll)
+        .animation(spring, value: draft.match)
         .animation(.easeOut(duration: 0.2), value: failure)
-        .onAppear {
-            guard !started else { return }
-            started = true
-            guard let start else { focus = .text; return }
-            // Až dojede přechod na stránku, otevře se rovnou to, s čím composer začíná.
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(450))
-                switch start {
-                case .photo: photoPicking = true
-                case .moment: picker = .moments
-                case .match: picker = .matches
-                case .poll: buildingPoll = true
-                }
-            }
-        }
-        .photosPicker(isPresented: $photoPicking, selection: $photoItem, matching: .images)
-        .onChange(of: photoItem) { _, item in
-            Task { await loadPhoto(item) }
-        }
-        .sheet(isPresented: $buildingPoll) {
-            SocialPollBuilder(question: trimmed, draft: poll) { question, draft in
-                text = question
-                poll = draft
-                photoItem = nil
-                attachment = .poll
-            }
-            .presentationDragIndicator(.visible)
-            .presentationBackground(Color(white: 0.04))
-        }
-        .sheet(item: $picker) { picker in
-            pickerSheet(picker)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Color(white: 0.06))
-        }
+        .onAppear(perform: start)
+        // Dočasná videa po zavření composeru (odeslaná i zahozená) nejsou potřeba.
+        .onDisappear { SocialMediaPrep.deleteFiles(draft.media) }
         .socialConfirm(
             isPresented: $confirmDiscard,
             icon: "trash.fill",
@@ -215,8 +342,56 @@ struct SocialComposerView: View {
             confirm: "Zahodit",
             cancel: "Psát dál"
         ) { dismiss() }
-        .sensoryFeedback(.selection, trigger: attachment?.kind)
+        // Zahodit u konceptu zahodí jen změny, uložený koncept zůstane.
+        .confirmationDialog("Uložit rozepsaný příspěvek?", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("Uložit koncept") { saveDraft() }
+            Button("Zahodit", role: .destructive) { dismiss() }
+            Button("Pokračovat", role: .cancel) {}
+        }
+        .sensoryFeedback(.selection, trigger: activeItem)
         .sensoryFeedback(.success, trigger: posted)
+    }
+
+    // MARK: Hlavička
+
+    /// Ikona druhu v barevném kruhu a název. Po příchodu naskočí (při Omezit pohyb jen prolne).
+    private var header: some View {
+        HStack(spacing: 8) {
+            if let info {
+                Image(systemName: info.icon)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(info.tint)
+                    .frame(width: 28, height: 28)
+                    .background(info.tint.opacity(0.16), in: Circle())
+                    .scaleEffect(headerShown || reduceMotion ? 1 : 0.4)
+            }
+            Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white)
+        }
+        .opacity(headerShown ? 1 : 0)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func start() {
+        guard !started else { return }
+        started = true
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.7)) {
+            headerShown = true
+        }
+        if let saved {
+            draft.media = SocialDraftStore.shared.composerItems(for: saved)
+        }
+        guard let startAction else {
+            if !locked(.body) { editing = true }
+            return
+        }
+        // Až dojede přechod na stránku, otevře se rovnou to, s čím composer začíná.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            action = startAction
+        }
     }
 
     // MARK: Autor a text
@@ -243,359 +418,282 @@ struct SocialComposerView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
             }
-            SocialAudiencePill(audience: audience, comments: comments) {
-                focus = nil
+            SocialAudiencePill(audience: draft.audience, comments: draft.comments) {
+                editing = false
                 choosingAudience = true
             }
+            .disabled(audienceLocked)
+            .opacity(audienceLocked ? 0.5 : 1)
             Spacer(minLength: 0)
         }
         .frame(minHeight: 22)
     }
 
+    /// Publikum i komentáře jsou při úpravě zamčené.
+    private var audienceLocked: Bool { locked(.audience) && locked(.comments) }
+
+    /// Popisek u pole, které po zveřejnění nejde změnit.
+    private var lockedCaption: some View {
+        Label("Po zveřejnění už nejde změnit", systemImage: "lock.fill")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white.opacity(0.45))
+    }
+
     private var editor: some View {
-        TextField(placeholder, text: $text, axis: .vertical)
-            .font(.system(size: 20, weight: attachment == .poll ? .semibold : .regular))
-            .lineLimit(attachment == nil ? 5... : 1...)
-            .focused($focus, equals: .text)
-            .tint(Theme.brand)
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(attachment == .poll ? "Otázka ankety" : "Text příspěvku")
+        let question = kind == .poll && draft.poll != nil
+        return SocialComposeEditor(
+            text: $text,
+            selection: $selection,
+            plainText: $draft.body,
+            placeholder: placeholder,
+            font: .system(size: 20, weight: question ? .semibold : .regular),
+            minHeight: hasContent ? 34 : 130,
+            focus: $editing
+        )
+        .disabled(locked(.body))
+        .opacity(locked(.body) ? 0.6 : 1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel(kind == .poll ? "Otázka ankety" : "Text příspěvku")
     }
 
-    private var placeholder: String {
-        switch attachment?.kind {
-        case .photo: "Napiš něco k fotce…"
-        case .moment: "Co se v tom kole stalo?"
-        case .match: "Jak se hrálo?"
-        case .poll: "Na co se chceš zeptat?"
-        default: "Co je nového u terče?"
+    // MARK: Dok
+
+    /// Společné akce vyřídí kostra, ostatní pošle formuláři.
+    private func perform(_ new: SocialComposerAction) {
+        guard !lockedActions.contains(new) else { return }
+        switch new {
+        case .mention: insertTrigger("@")
+        case .hashtag: insertTrigger("#")
+        case .location:
+            editing = false
+            pickingLocation = true
+        case .comments:
+            audienceTouched = true
+            draft.comments = draft.comments == .off ? .everyone : .off
+        case .preview:
+            editing = false
+            previewing = true
+        case .photo, .moment, .match, .poll:
+            editing = false
+            action = new
         }
     }
 
-    /// Počet znaků s kroužkem. Číslo se ukáže až těsně před limitem.
-    private var counter: some View {
-        let count = trimmed.count
-        let progress = min(1, Double(count) / Double(Self.limit))
-        let left = Self.limit - count
-        return HStack(spacing: 6) {
-            if left < 200 {
-                Text("\(left)")
-                    .font(.system(size: 12, weight: .bold).monospacedDigit())
-                    .foregroundStyle(left < 0 ? .red : .orange)
-            }
-            ZStack {
-                Circle().stroke(.white.opacity(0.14), lineWidth: 2.5)
-                Circle()
-                    .trim(from: 0, to: progress)
-                    .stroke(left < 0 ? .red : (left < 200 ? .orange : Theme.brand), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-            .frame(width: 22, height: 22)
+    /// Vloží @ nebo # na kurzor (s mezerou, když by se slepilo se slovem) a otevře klávesnici.
+    private func insertTrigger(_ character: Character) {
+        var range = editing ? selection : AttributedTextSelection(insertionPoint: text.endIndex)
+        let start: AttributedString.Index
+        switch range.indices(in: text) {
+        case .insertionPoint(let index): start = index
+        case .ranges(let ranges): start = ranges.ranges.first?.lowerBound ?? text.endIndex
         }
-        .opacity(count == 0 ? 0.35 : 1)
-        .animation(.snappy, value: progress)
-        .accessibilityLabel("Zbývá \(left) znaků")
+        let glued = start > text.startIndex && !text.characters[text.characters.index(before: start)].isWhitespace
+        text.replaceSelection(&range, withCharacters: (glued ? " " : "") + String(character))
+        selection = Self.caretAfter(range, in: text)
+        editing = true
     }
 
-    // MARK: Dok s přílohami
-
-    /// Plovoucí skleněný dok nad klávesnicí. Aktivní příloha svítí žlutě.
-    private var dock: some View {
-        HStack(spacing: 4) {
-            PhotosPicker(selection: $photoItem, matching: .images) {
-                dockIcon("photo.on.rectangle.angled", "Fotka", active: attachment?.kind == .photo)
-            }
-            Button { picker = .moments } label: {
-                dockIcon("video.fill", "Moment", active: attachment?.kind == .moment)
-            }
-            Button { picker = .matches } label: {
-                dockIcon("target", "Zápas", active: attachment?.kind == .match)
-            }
-            Button {
-                focus = nil
-                buildingPoll = true
-            } label: {
-                dockIcon("chart.bar.xaxis", "Anketa", active: attachment == .poll)
-            }
-            Spacer(minLength: 8)
-            counter
-                .padding(.trailing, 10)
+    /// Kurzor za vloženým textem (`replaceSelection` nechá vložený text označený).
+    private static func caretAfter(_ selection: AttributedTextSelection, in text: AttributedString) -> AttributedTextSelection {
+        switch selection.indices(in: text) {
+        case .insertionPoint: selection
+        case .ranges(let ranges): AttributedTextSelection(insertionPoint: ranges.ranges.last?.upperBound ?? text.endIndex)
         }
-        .buttonStyle(SocialTileStyle())
-        .padding(6)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
     }
 
-    private func dockIcon(_ icon: String, _ title: String, active: Bool) -> some View {
-        Image(systemName: icon)
-            .font(.system(size: 17, weight: .bold))
-            .foregroundStyle(active ? .black : .white.opacity(0.85))
-            .frame(width: 46, height: 46)
-            .background(active ? Theme.brand : .clear, in: Circle())
-            .contentShape(Circle())
-            .animation(.snappy, value: active)
-            .accessibilityLabel(title)
-            .accessibilityAddTraits(active ? .isSelected : [])
+    /// Nahradí rozepsané `@abc` u kurzoru za `@handle `.
+    private func insertMention(_ user: SocialAuthor) {
+        guard let token = SocialComposeText.mentionToken(in: text, selection: selection) else { return }
+        var range = AttributedTextSelection(range: token.range)
+        text.replaceSelection(&range, withCharacters: "@\(user.username) ")
+        selection = Self.caretAfter(range, in: text)
     }
 
-    // MARK: Anketa
+    // MARK: Místo, chyba, průběh
 
-    /// Hotová anketa v příspěvku: náhled jako ve feedu, Upravit znovu otevře panel.
-    private var pollPreview: some View {
+    private func locationChip(_ location: SocialLocation) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "mappin.circle.fill")
+                .foregroundStyle(Theme.brand)
+            Text(location.name)
+                .lineLimit(1)
+                .foregroundStyle(.white)
+            if !locked(.location) {
+                Button {
+                    draft.location = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(width: 22, height: 22)
+                        .background(.white.opacity(0.12), in: Circle())
+                }
+                .accessibilityLabel("Odebrat místo")
+            }
+        }
+        .font(.system(size: 14, weight: .semibold))
+        .padding(.leading, 10)
+        .padding(.trailing, locked(.location) ? 10 : 5)
+        .frame(minHeight: 32)
+        .padding(.vertical, 5)
+        .background(.white.opacity(0.08), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Místo \(location.name)")
+    }
+
+    private func failureRow(_ message: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SocialPollDraftPreview(question: nil, draft: poll)
-                .contentShape(Rectangle())
-                .onTapGesture { buildingPoll = true }
-            HStack(spacing: 8) {
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.orange)
+            if sendFailed {
                 Button {
-                    buildingPoll = true
+                    Task { await send() }
                 } label: {
-                    Label("Upravit anketu", systemImage: "pencil")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
-                        .background(SocialPollStyle.fill, in: Capsule())
+                    Label("Zkusit znovu", systemImage: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .bold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.1), in: Capsule())
+                        .foregroundStyle(.white)
                 }
                 .buttonStyle(SocialTileStyle())
-                Button {
-                    attachment = nil
-                } label: {
-                    Label("Odebrat", systemImage: "trash")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
-                        .background(.white.opacity(0.08), in: Capsule())
-                }
-                .buttonStyle(SocialTileStyle())
+                .disabled(!canSend)
             }
         }
     }
 
-    // MARK: Náhled přílohy
-
-    @ViewBuilder
-    private func preview(_ attachment: Attachment) -> some View {
-        switch attachment {
-        case .photo(let data):
-            if let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay(alignment: .topTrailing) { removeButton }
+    /// Nahrávání médií: skutečný průběh odeslaných bajtů jednoho požadavku.
+    private func uploadBar(_ progress: Double) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(fileCount == 1 ? "Nahrávám…" : "Nahrávám \(fileCount) \(fileCount < 5 ? "média" : "médií")…")
+                Spacer()
+                Text(progress, format: .percent.precision(.fractionLength(0)))
+                    .monospacedDigit()
             }
-        case .moment(let id):
-            if let moment = moments.moments.first(where: { $0.id == id }) {
-                momentCard(moment)
-                    .overlay(alignment: .topTrailing) { removeButton }
-            }
-        case .match(let id):
-            if let match = finishedMatches.first(where: { $0.id == id }) {
-                SocialMatchCardView(match: SocialMatchCard(match: match))
-                    .padding(.top, 6)
-                    .overlay(alignment: .topTrailing) {
-                        // Křížek sedí na rohu karty, ať nepřekryje skóre.
-                        removeButton.offset(x: 14, y: -14)
-                    }
-            }
-        case .poll:
-            EmptyView()
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            ProgressView(value: progress)
+                .tint(Theme.brand)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .combine)
     }
 
-    private var removeButton: some View {
-        Button {
-            attachment = nil
-            photoItem = nil
-        } label: {
-            Image(systemName: "xmark")
-                .font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(.white)
-                .frame(width: 30, height: 30)
-                .background(.black.opacity(0.7), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.2)))
-        }
-        .padding(10)
-        .accessibilityLabel("Odebrat přílohu")
-    }
+    // MARK: Náhled
 
-    private var loadingCard: some View {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(.white.opacity(0.06))
-            .frame(height: 220)
-            .overlay { ProgressView().tint(.white) }
-    }
-
-    private func momentCard(_ moment: Moment) -> some View {
-        Color.white.opacity(0.05)
-            .aspectRatio(16 / 10, contentMode: .fit)
-            .overlay {
-                if let image = moments.thumbnail(moment) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                }
-            }
-            .overlay {
-                LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
-            }
-            .overlay(alignment: .topLeading) { MomentBadge(kind: moment.kind, large: true).padding(12) }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(moment.darts.joined(separator: " · "))
-                        .font(.system(size: 15, weight: .bold, design: .monospaced))
-                    Text(moment.matchTitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(.white)
-                .padding(12)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    // MARK: Výběr Momentu a zápasu
-
-    private func pickerSheet(_ picker: Picker) -> some View {
+    /// Karta přesně jako ve feedu nad lokálním příspěvkem z draftu.
+    private var previewSheet: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    switch picker {
-                    case .moments:
-                        if moments.moments.isEmpty {
-                            emptyHint("Zatím nemáš žádný Moment. Vznikají samy při zápase přes kameru.")
-                        } else {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) {
-                                ForEach(moments.moments) { moment in
-                                    Button {
-                                        attachment = .moment(moment.id)
-                                        self.picker = nil
-                                    } label: {
-                                        momentTile(moment, selected: attachment == .moment(moment.id))
-                                    }
-                                    .buttonStyle(SocialTileStyle())
-                                }
-                            }
-                        }
-                    case .matches:
-                        if finishedMatches.isEmpty {
-                            emptyHint("Zatím nemáš dohraný zápas. Po zápase ho tu najdeš.")
-                        } else {
-                            LazyVStack(spacing: 10) {
-                                ForEach(showAllMatches ? finishedMatches : Array(finishedMatches.prefix(8))) { match in
-                                    Button {
-                                        attachment = .match(match.id)
-                                        self.picker = nil
-                                    } label: {
-                                        matchRow(match, selected: attachment == .match(match.id))
-                                    }
-                                    .buttonStyle(SocialTileStyle())
-                                }
-                                if !showAllMatches && finishedMatches.count > 8 {
-                                    Button("Zobrazit další (\(finishedMatches.count - 8))") {
-                                        withAnimation(spring) { showAllMatches = true }
-                                    }
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(Theme.brand)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                }
-                            }
-                        }
-                    }
-                }
+                SocialPostCard(
+                    post: previewPost,
+                    onLike: { _ in }, onUnlike: {}, onReact: { _ in }, onRepost: {}, onBookmark: {},
+                    onComments: {}, onReactions: {}, onDelete: {}, onReport: { _ in }
+                )
+                .allowsHitTesting(false)
+                // Média ještě nejsou na serveru: karusel kreslí fotky a plakáty videí z draftu.
+                .environment(\.socialLocalMedia, previewMedia)
                 .padding(16)
             }
-            .navigationTitle(picker == .moments ? "Tvoje Moments" : "Dohrané zápasy")
+            .navigationTitle("Náhled")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Zavřít", systemImage: "xmark") { self.picker = nil }
+                    Button("Zavřít", systemImage: "xmark") { previewing = false }
                 }
             }
+            .background { backdrop }
         }
         .preferredColorScheme(.dark)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 
-    private func momentTile(_ moment: Moment, selected: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Color.white.opacity(0.06)
-                .frame(height: 120)
-                .frame(maxWidth: .infinity)
-                .overlay {
-                    if let image = moments.thumbnail(moment) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    }
-                }
-                .overlay(alignment: .topLeading) { MomentBadge(kind: moment.kind).padding(8) }
-                .overlay(alignment: .bottomLeading) {
-                    Text("\(moment.credited)")
-                        .font(.system(size: 20, weight: .black))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 4)
-                        .padding(8)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Theme.brand, lineWidth: selected ? 3 : 0)
-                }
-            Text(moment.matchTitle)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
-                .lineLimit(1)
-            Text(moment.createdAt.formatted(date: .abbreviated, time: .shortened))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white.opacity(0.45))
-        }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func matchRow(_ match: Match, selected: Bool) -> some View {
-        let card = SocialMatchCard(match: match)
-        let winner = card.players.first(where: \.winner)?.name
-        return HStack(spacing: 12) {
-            Image(systemName: "target")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(selected ? .black : Theme.brand)
-                .frame(width: 40, height: 40)
-                .background(selected ? Theme.brand : Theme.brand.opacity(0.14), in: Circle())
-            VStack(alignment: .leading, spacing: 3) {
-                Text(card.title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text([card.mode, card.scoreLabel, winner.map { "vyhrál \($0)" }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1)
+    /// Lokální obrázky médií pro náhled podle pozice (fotka, nebo plakát videa).
+    private var previewMedia: [Int: Data] {
+        var images: [Int: Data] = [:]
+        for (index, item) in draft.media.enumerated() {
+            switch item {
+            case .photo(let data): images[index] = data
+            case .video(_, _, let poster): images[index] = poster
+            case .moment: break
             }
-            Spacer(minLength: 8)
-            Text((match.completedAt ?? match.createdAt).formatted(.dateTime.day().month(.abbreviated)))
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
         }
-        .padding(12)
-        .background(SocialCardBackground())
-        .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Theme.brand, lineWidth: selected ? 1.5 : 0)
-        }
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        return images
     }
 
-    private func emptyHint(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(.white.opacity(0.55))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(SocialCardBackground())
+    private var previewPost: SocialPost {
+        // Úprava: původní příspěvek se změnami, média se načtou ze serveru.
+        if var post = editingPost {
+            post.body = trimmed
+            post.location = draft.location
+            post.audience = draft.audience
+            post.commentPolicy = draft.comments
+            return post
+        }
+        let author: SocialAuthor = account.user.map {
+            SocialAuthor(publicId: $0.publicId ?? "", username: $0.username, first: $0.first, last: $0.last, photo: $0.photo)
+        } ?? SocialAuthor(publicId: "", username: "", first: "", last: "", photo: nil)
+        let media: [SocialMedia] = draft.media.enumerated().map { index, item in
+            switch item {
+            case .photo(let data):
+                let size = SocialAPI.imageSize(data)
+                return SocialMedia(position: index, type: .photo, width: size?.width, height: size?.height)
+            case .video(_, let durationMs, let poster):
+                let size = SocialAPI.imageSize(poster)
+                return SocialMedia(position: index, type: .video, width: size?.width, height: size?.height, durationMs: durationMs)
+            case .moment:
+                return SocialMedia(position: index, type: .moment)
+            }
+        }
+        var post = SocialPost(
+            id: postID.uuidString.lowercased(), cursor: 0, kind: kind, body: trimmed,
+            createdAt: ISO8601DateFormatter().string(from: .now), author: author,
+            mine: true, hidden: false, likes: 0, comments: 0, liked: false
+        )
+        post.audience = draft.audience
+        post.commentPolicy = draft.comments
+        post.media = media
+        post.location = draft.location
+        post.match = draft.match
+        return post
+    }
+
+    // MARK: Formulář druhu
+
+    @ViewBuilder
+    private var form: some View {
+        if let editingPost {
+            readOnlyContent(editingPost)
+        } else {
+            typeForm
+        }
+    }
+
+    /// Při úpravě obsah příspěvku tak, jak je na serveru (média z URL), jen pro čtení.
+    /// Karusel jde listovat, anketu ani zápas klepnutím nezměníš.
+    private func readOnlyContent(_ post: SocialPost) -> some View {
+        SocialPostTypes.content(for: post)
+            .allowsHitTesting(post.kind == .post)
+            .accessibilityHint("Po zveřejnění už nejde změnit")
+    }
+
+    @ViewBuilder
+    private var typeForm: some View {
+        switch kind {
+        case .poll:
+            SocialPollForm(draft: $draft, action: $action)
+        case .match:
+            SocialMatchForm(draft: $draft, action: $action)
+        default:
+            SocialPostForm(draft: $draft, action: $action, failure: $failure)
+        }
     }
 
     // MARK: Odeslání
@@ -616,81 +714,108 @@ struct SocialComposerView: View {
         .accessibilityHidden(true)
     }
 
-    /// Fotka zmenšená na nejvýše 2048 px a jako JPEG, ať nahrání netrvá.
-    private func loadPhoto(_ item: PhotosPickerItem?) async {
-        guard let item else { return }
-        loadingPhoto = true
-        defer { loadingPhoto = false }
-        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
-            failure = "Fotku se nepodařilo načíst."
-            return
-        }
-        let longest = max(image.size.width, image.size.height)
-        let scale = min(1, 2048 / max(longest, 1))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        if let jpeg = resized.jpegData(compressionQuality: 0.85) {
-            failure = nil
-            attachment = .photo(jpeg)
-        }
-    }
-
     private func send() async {
         guard canSend, let api = SocialAPI() else {
             failure = "Přihlas se k účtu Dartiqo."
             return
         }
-        focus = nil
+        if let editingPost, let changes {
+            await save(editingPost, changes, api: api)
+            return
+        }
+        editing = false
         sending = true
         failure = nil
-        defer { sending = false }
-        var draft = SocialDraft(kind: attachment?.kind ?? .text, body: trimmed, audience: audience, comments: comments)
+        sendFailed = false
+        uploadProgress = fileCount > 0 ? 0 : nil
+        defer {
+            sending = false
+            uploadProgress = nil
+        }
+        var out = draft
+        out.kind = kind
+        out.body = trimmed
         do {
-            switch attachment {
-            case nil:
-                break
-            case .photo(let data):
-                draft.photo = data
-            case .moment(let id):
-                guard let moment = moments.moments.first(where: { $0.id == id }) else { return }
+            // Server sdílí jen Moment, který má u sebe.
+            for case .moment(let id) in out.media {
+                guard let moment = moments.moments.first(where: { $0.id == id }) else {
+                    failure = "Moment už v telefonu není."
+                    return
+                }
                 try await uploadMoment(moment)
-                draft.momentID = moment.id
-            case .match(let id):
-                guard let match = finishedMatches.first(where: { $0.id == id }) else { return }
-                draft.match = SocialMatchCard(match: match)
-            case .poll:
-                draft.poll = poll
             }
-            let post = try await api.create(id: postID, draft: draft)
+            let post = try await api.create(id: postID, draft: out) { value in
+                Task { @MainActor in
+                    if uploadProgress != nil { uploadProgress = value }
+                }
+            }
             posted += 1
+            if let saved { SocialDraftStore.shared.delete(saved.id) }
             onPosted(post)
             dismiss()
         } catch {
             failure = error.localizedDescription
+            sendFailed = true
+        }
+    }
+
+    /// Uloží úpravu (jen změněná povolená pole). Upravený příspěvek nahradí feed, profil i tagy.
+    private func save(_ post: SocialPost, _ changes: SocialPostEdit, api: SocialAPI) async {
+        editing = false
+        sending = true
+        failure = nil
+        sendFailed = false
+        defer { sending = false }
+        do {
+            let saved = try await api.edit(id: post.id, body: changes.body, location: changes.location, audience: changes.audience, comments: changes.comments)
+            posted += 1
+            NotificationCenter.default.post(name: .socialPostEdited, object: saved)
+            onPosted(saved)
+            dismiss()
+        } catch {
+            failure = error.localizedDescription
+            sendFailed = true
+        }
+    }
+
+    /// Uloží rozepsaný příspěvek jako koncept (koncept, ze kterého composer vznikl, přepíše) a zavře.
+    private func saveDraft() {
+        let formData: Data? = switch kind {
+        case .poll: draft.poll.flatMap { try? JSONEncoder().encode($0) }
+        case .match: draft.match.flatMap { try? JSONEncoder().encode($0) }
+        default: nil
+        }
+        let record = SocialSavedDraft(
+            id: saved?.id ?? UUID(), kind: kind, body: draft.body, location: draft.location,
+            audience: draft.audience, comments: draft.comments, media: [], formData: formData, updatedAt: .now
+        )
+        do {
+            try SocialDraftStore.shared.save(record, items: draft.media)
+            dismiss()
+        } catch {
+            failure = "Koncept se nepodařilo uložit."
         }
     }
 
     /// Výchozí publikum a komentáře z nastavení soukromí.
     private func loadDefaultAudience() async {
+        guard !audienceLoaded, !audienceTouched else { return }
+        audienceLoaded = true
         guard let api = SocialAPI(), let settings = try? await api.privacySettings(), !audienceTouched else { return }
-        audience = settings.audience
-        comments = settings.audience == .me ? .off : settings.comments
+        draft.audience = settings.audience
+        draft.comments = settings.audience == .me ? .off : settings.comments
     }
 
     /// „Použít i pro další příspěvky“: uloží výběr jako výchozí.
     private func rememberAudience() async {
         guard let api = SocialAPI() else { return }
         var settings = (try? await api.privacySettings()) ?? .standard
-        settings.audience = audience
-        settings.comments = comments
+        settings.audience = draft.audience
+        settings.comments = draft.comments
         _ = try? await api.savePrivacySettings(settings)
     }
 
-    /// Server sdílí jen Moment, který má u sebe. Když tam ještě není, pošle se teď.
+    /// Když Moment na serveru ještě není, pošle se teď (záznam i video).
     private func uploadMoment(_ moment: Moment) async throws {
         guard let api = account.api else { throw APIError.unauthorized("Přihlas se k účtu Dartiqo.") }
         if let accountID = account.user?.id, let owner = store.profile?.accountID, owner != accountID {
@@ -705,15 +830,5 @@ struct SocialComposerView: View {
         if remote?.hasVideo != true {
             try await api.uploadMomentMedia(id: moment.id, video: moments.videoURL(moment), thumbnail: moments.thumbnailURL(moment))
         }
-    }
-}
-
-/// Lehké zmáčknutí dlaždice: zmenší se a ztmavne, ať je klepnutí cítit.
-struct SocialTileStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }

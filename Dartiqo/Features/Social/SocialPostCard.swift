@@ -20,6 +20,8 @@ struct SocialPostCard: View {
     var onReport: (SocialReportReason) -> Void
     /// Změna publika a komentářů u vlastního příspěvku.
     var onPrivacy: (SocialAudience, SocialCommentPolicy) -> Void = { _, _ in }
+    /// Úprava vlastního příspěvku (nil = karta úpravu nenabízí, např. v náhledu).
+    var onEdit: (() -> Void)? = nil
     /// Klepnutí na fotku nebo jméno autora otevře jeho profil.
     var onAuthor: () -> Void = {}
     /// Klepnutí na kartu otevře detail příspěvku; nil = karta už je v detailu.
@@ -43,6 +45,15 @@ struct SocialPostCard: View {
     /// aby rychlé klepání na odpovědi omylem nelajkovalo.
     private var hasControls: Bool { post.kind == .poll }
 
+    /// „Upravit“ jen u vlastního příspěvku, u kterého server něco upravit dovolí.
+    private var canEdit: Bool { post.mine && !(post.editable ?? []).isEmpty && onEdit != nil }
+
+    /// Krátký text bez obrázku (text, anketa, příspěvek bez médií) je velkým písmem.
+    private var bigText: Bool {
+        let textOnly = post.kind == .text || post.kind == .poll || (post.kind == .post && (post.media ?? []).isEmpty)
+        return textOnly && post.body.count < 120
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             // Dvojklik a klepnutí jen nad obsahem: lišta s tlačítky (reakce, záložka…)
@@ -56,13 +67,22 @@ struct SocialPostCard: View {
                         .foregroundStyle(.orange)
                 }
                 if !post.body.isEmpty {
-                    Text(post.body)
-                        .font(.system(size: (post.kind == .text || post.kind == .poll) && post.body.count < 120 ? 21 : 16, weight: (post.kind == .text || post.kind == .poll) && post.body.count < 120 ? .semibold : .regular))
+                    // @hráč a #tag jsou odkazy; kam vedou, řeší `.socialLinkRouting()` nad feedem.
+                    Text(SocialComposeText.linked(post.body, mentions: post.mentions ?? []))
+                        .font(.system(size: bigText ? 21 : 16, weight: bigText ? .semibold : .regular))
                         .lineSpacing(3)
                         .foregroundStyle(.white.opacity(0.94))
+                        .tint(Theme.brand)
                         .fixedSize(horizontal: false, vertical: true)
                         // Bez výběru textu: dvojklik na text má dát lajk, ne označit slovo.
                         // Kopírování je v nabídce ⋯.
+                }
+                if let location = post.location {
+                    Label(location.name, systemImage: "mappin")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                        .accessibilityLabel("Místo: \(location.name)")
                 }
             }
             // U ankety jen hlavička a otázka: rychlá klepnutí na odpovědi nesmí dát lajk.
@@ -98,6 +118,8 @@ struct SocialPostCard: View {
             }
         }
         .zIndex(picking ? 1 : 0)
+        // Přezdívky zmínek pro lištu profilu otevřeného z odkazu.
+        .onAppear { if let mentions = post.mentions { SocialLink.remember(mentions) } }
         .socialConfirm(
             isPresented: $confirmDelete,
             icon: "trash.fill",
@@ -143,8 +165,8 @@ struct SocialPostCard: View {
 
     private var accent: Color {
         switch post.kind {
-        case .text: .white
-        case .photo: Color(red: 0.35, green: 0.78, blue: 1)
+        case .text, .post, .unknown: .white
+        case .photo: Theme.sky
         case .moment, .match, .poll: Theme.brand
         }
     }
@@ -172,7 +194,7 @@ struct SocialPostCard: View {
                 // Čas běží sám: „teď“ se po minutě změní na „před 1 min“.
                 HStack(spacing: 5) {
                     TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
-                        Text("@\(post.author.username) · \(SocialDate.relative(post.date, now: context.date))")
+                        Text("@\(post.author.username) · \(SocialDate.relative(post.date, now: context.date))\(post.editedAt != nil ? " · upraveno" : "")")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.white.opacity(0.45))
                             .lineLimit(1)
@@ -195,6 +217,9 @@ struct SocialPostCard: View {
                 }
                 if !post.body.isEmpty {
                     Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
+                }
+                if canEdit, let onEdit {
+                    Button("Upravit", systemImage: "pencil", action: onEdit)
                 }
                 if post.mine {
                     Button("Kdo uvidí a komentuje", systemImage: "lock.shield") { editingPrivacy = true }
@@ -230,26 +255,15 @@ struct SocialPostCard: View {
 
     // MARK: Obsah
 
-    @ViewBuilder
+    /// Obsah podle druhu bere registr typů, ať ho feed, profil i náhled kreslí stejně.
     private var content: some View {
-        switch post.kind {
-        case .text:
-            EmptyView()
-        case .photo:
-            SocialPhotoView(postID: post.id, size: post.photo) { doubleTapLike() }
-        case .moment:
-            if let moment = post.moment {
-                SocialMomentView(postID: post.id, moment: moment) { doubleTapLike() }
-            }
-        case .match:
-            if let match = post.match {
-                SocialMatchCardView(match: match)
-            }
-        case .poll:
-            if let poll = post.poll {
-                SocialPollView(postID: post.id, poll: poll, onVote: onVote, changing: $pollChanging, showVoters: $pollVoters)
-            }
-        }
+        SocialPostTypes.content(
+            for: post,
+            onDoubleTap: { doubleTapLike() },
+            onVote: onVote,
+            pollChanging: $pollChanging,
+            pollVoters: $pollVoters
+        )
     }
 
     /// Srdce uprostřed karty: vyskočí, chvíli drží a rozplyne se (zvětší, rozmaže, zmizí).
@@ -697,7 +711,7 @@ struct SocialPhotoView: View {
 }
 
 /// Fotka přes celý displej.
-private struct SocialPhotoViewer: View {
+struct SocialPhotoViewer: View {
     var data: Data?
     @Environment(\.dismiss) private var dismiss
 
@@ -721,84 +735,108 @@ private struct SocialPhotoViewer: View {
 }
 
 /// Sdílený Moment: náhled se štítkem, po klepnutí se stáhne a přehraje video.
+/// V karuselu standardního příspěvku (`compact`) jen náhled přes celou stránku,
+/// soubory se berou z cest média (`thumbPath`, `videoPath`).
 struct SocialMomentView: View {
     var postID: String
     var moment: SocialMoment
     /// Dvojklik předá kartě (lajk). Jedno klepnutí přehraje video.
     var onDoubleTap: (() -> Void)? = nil
+    var compact = false
+    var thumbPath: String? = nil
+    var videoPath: String? = nil
     @State private var thumbnail: Data?
     @State private var playing = false
+
+    private var canPlay: Bool { moment.hasVideo && (!compact || videoPath != nil) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Group {
-                Color.white.opacity(0.05)
-                    .aspectRatio(16 / 10, contentMode: .fit)
-                    .overlay {
-                        if let thumbnail, let image = UIImage(data: thumbnail) {
-                            Image(uiImage: image).resizable().scaledToFill()
-                        }
-                    }
-                    .overlay {
-                        LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
-                    }
-                    .overlay {
-                        if moment.hasVideo {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 22, weight: .bold))
-                                .foregroundStyle(.black)
-                                .frame(width: 56, height: 56)
-                                .background(Theme.brand, in: Circle())
-                                .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
-                        } else {
-                            Label("Video už není k dispozici", systemImage: "video.slash")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.7))
-                        }
-                    }
-                    .overlay(alignment: .topLeading) {
-                        MomentBadge(kind: moment.kind).padding(10)
-                    }
-                    .overlay(alignment: .bottomLeading) {
-                        Text(moment.darts.joined(separator: " · "))
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.white)
-                            .padding(12)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                if compact {
+                    preview
+                } else {
+                    preview.aspectRatio(16 / 10, contentMode: .fit)
+                }
             }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { onDoubleTap?() }
-            .onTapGesture { if moment.hasVideo { playing = true } }
+            .onTapGesture { if canPlay { playing = true } }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Přehrát Moment \(moment.kind.title)")
-            .accessibilityAction { if moment.hasVideo { playing = true } }
+            .accessibilityAction { if canPlay { playing = true } }
 
-            HStack(spacing: 8) {
-                SocialStatPill(value: "\(moment.credited)", label: "bodů")
-                SocialStatPill(value: moment.score, label: nil)
-                Spacer(minLength: 0)
+            if !compact {
+                HStack(spacing: 8) {
+                    SocialStatPill(value: "\(moment.credited)", label: "bodů")
+                    SocialStatPill(value: moment.score, label: nil)
+                    Spacer(minLength: 0)
+                }
+                Text("\(moment.matchTitle) · Leg \(moment.leg) · \(moment.visitInLeg). kolo")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
             }
-            Text("\(moment.matchTitle) · Leg \(moment.leg) · \(moment.visitInLeg). kolo")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.5))
-                .lineLimit(1)
         }
-        .task(id: postID) {
+        .task(id: thumbPath ?? postID) {
+            if compact {
+                guard let thumbPath else { return }
+                thumbnail = SocialMediaCache.shared.cachedImage(path: thumbPath)
+                if thumbnail == nil { thumbnail = await SocialMediaCache.shared.image(path: thumbPath) }
+                return
+            }
             guard moment.hasThumbnail else { return }
             thumbnail = SocialMediaCache.shared.cachedImage(postID, "thumbnail")
             if thumbnail == nil { thumbnail = await SocialMediaCache.shared.image(postID, "thumbnail") }
         }
         .fullScreenCover(isPresented: $playing) {
-            SocialVideoPlayer(postID: postID)
+            SocialVideoPlayer(postID: postID, videoPath: compact ? videoPath : nil)
         }
+    }
+
+    private var preview: some View {
+        Color.white.opacity(0.05)
+            .overlay {
+                if let thumbnail, let image = UIImage(data: thumbnail) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                }
+            }
+            .overlay {
+                LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+            }
+            .overlay {
+                if canPlay {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 56, height: 56)
+                        .background(Theme.brand, in: Circle())
+                        .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+                } else {
+                    Label("Video už není k dispozici", systemImage: "video.slash")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                MomentBadge(kind: moment.kind).padding(10)
+            }
+            .overlay(alignment: .bottomLeading) {
+                Text(compact ? "\(moment.darts.joined(separator: " · "))  ·  \(moment.credited) bodů" : moment.darts.joined(separator: " · "))
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .padding(12)
+            }
     }
 }
 
 /// Video Momentu přes celý displej, dokola.
 private struct SocialVideoPlayer: View {
     var postID: String
+    /// Moment z karuselu: video podle cesty média.
+    var videoPath: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
@@ -830,7 +868,12 @@ private struct SocialVideoPlayer: View {
         }
         .task {
             do {
-                let url = try await SocialMediaCache.shared.video(postID)
+                let url: URL
+                if let videoPath {
+                    url = try await SocialMediaCache.shared.video(path: videoPath)
+                } else {
+                    url = try await SocialMediaCache.shared.video(postID)
+                }
                 let queue = AVQueuePlayer()
                 looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: url))
                 player = queue

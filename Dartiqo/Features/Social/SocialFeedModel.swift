@@ -13,6 +13,8 @@ final class SocialFeedModel {
         case reposts(String)
         /// Moje uložené příspěvky.
         case bookmarks
+        /// Příspěvky s hashtagem (bez `#`).
+        case tag(String)
     }
 
     var source: Source
@@ -290,6 +292,7 @@ final class SocialFeedModel {
     /// zmizelé příspěvky pryč a nové nahoru do zásobníku (nebo rovnou, když je feed prázdný).
     func liveTick() async {
         guard loaded, !loading, let api = SocialAPI() else { return }
+        if case .tag = source { return }
         let mine = generation
         let ids = Array(posts.prefix(SocialAPI.liveMax).map(\.id))
         let after = (posts + incoming).map(\.cursor).max()
@@ -334,6 +337,11 @@ final class SocialFeedModel {
         update(postID) { $0.comments = count }
     }
 
+    /// Upravený příspěvek ze serveru místo starého (když ho feed má).
+    func replace(_ post: SocialPost) {
+        update(post.id) { $0 = post }
+    }
+
     func update(_ postID: String, _ change: (inout SocialPost) -> Void) {
         guard let index = posts.firstIndex(where: { $0.id == postID }) else { return }
         change(&posts[index])
@@ -346,16 +354,47 @@ final class SocialFeedModel {
         case .author(let publicId): try await api.posts(of: publicId, before: before)
         case .reposts(let publicId): try await api.posts(of: publicId, before: before, reposts: true)
         case .bookmarks: try await api.bookmarks(before: before)
+        case .tag(let tag): try await api.tagFeed(tag, before: before)
         }
     }
 }
 
-/// Stažené fotky, náhledy a videa příspěvků. Obrázky v paměti, videa v Caches.
+/// Obrázky v paměti s limitem: NSCache je při nedostatku paměti nebo nad limitem sám uvolní.
+/// Cena položky je odhad dekódované velikosti (šířka × výška × 4 B), ne velikost JPEGu.
+final class SocialImageMemory {
+    /// Zhruba 150 MB dekódovaných obrázků.
+    static let costLimit = 150 * 1024 * 1024
+
+    private let cache = NSCache<NSString, NSData>()
+
+    init(costLimit: Int = SocialImageMemory.costLimit) {
+        cache.totalCostLimit = costLimit
+        cache.countLimit = 400
+    }
+
+    static func cost(of data: Data) -> Int {
+        guard let size = SocialAPI.imageSize(data) else { return data.count }
+        return max(data.count, size.width * size.height * 4)
+    }
+
+    subscript(key: String) -> Data? {
+        get { cache.object(forKey: key as NSString) as Data? }
+        set {
+            if let newValue {
+                cache.setObject(newValue as NSData, forKey: key as NSString, cost: Self.cost(of: newValue))
+            } else {
+                cache.removeObject(forKey: key as NSString)
+            }
+        }
+    }
+}
+
+/// Stažené fotky, náhledy a videa příspěvků. Obrázky v paměti (s limitem), videa v Caches.
 @MainActor
 final class SocialMediaCache {
     static let shared = SocialMediaCache()
 
-    private var images: [String: Data] = [:]
+    private let images = SocialImageMemory()
     private var running: [String: Task<Data?, Never>] = [:]
 
     func cachedImage(_ postID: String, _ file: String) -> Data? { images["\(postID)/\(file)"] }
@@ -394,6 +433,35 @@ final class SocialMediaCache {
         running[key] = nil
         if let data { images[key] = data }
         return data
+    }
+
+    // MARK: Média standardního příspěvku (podle cesty ze serveru)
+
+    func cachedImage(path: String) -> Data? { images[path] }
+
+    /// Fotka nebo náhled položky karuselu. Klíč je cesta, ta je pro každé médium jiná.
+    func image(path: String) async -> Data? {
+        if let data = images[path] { return data }
+        if let task = running[path] { return await task.value }
+        let task = Task { try? await SocialAPI()?.media(path: path) }
+        running[path] = task
+        let data = await task.value
+        running[path] = nil
+        if let data { images[path] = data }
+        return data
+    }
+
+    /// Video Momentu z karuselu jako soubor (stejný přehrávač jako u příspěvku s Momentem).
+    func video(path: String) async throws -> URL {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("SocialVideos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = path.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : "_" }.joined()
+        let file = folder.appendingPathComponent("\(name).mp4")
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        guard let api = SocialAPI() else { throw APIError.unauthorized("Přihlas se k účtu Dartiqo.") }
+        let data = try await api.media(path: path, timeout: 120)
+        try data.write(to: file, options: .atomic)
+        return file
     }
 
     /// Video Momentu jako soubor, ať ho přehrávač může přehrávat dokola.

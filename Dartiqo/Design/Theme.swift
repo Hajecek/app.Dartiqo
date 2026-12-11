@@ -57,6 +57,8 @@ enum Theme {
         Color(red: 0.95, green: 0.45, blue: 0.85)
     ]
     static func playerColor(_ index: Int) -> Color { playerColors[((index % playerColors.count) + playerColors.count) % playerColors.count] }
+    /// Světle modrá (fotky, ankety). Stejná jako druhá barva hráče.
+    static let sky = playerColors[1]
     static let mint = positive
     static let volt = positive
 

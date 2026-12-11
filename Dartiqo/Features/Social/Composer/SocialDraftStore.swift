@@ -1,0 +1,198 @@
+import Foundation
+import Combine
+
+/// Jedno médium uloženého konceptu: fotka a video jako soubor ve složce konceptu, Moment jen jako id.
+struct SocialSavedMedia: Codable, Equatable {
+    enum Kind: String, Codable { case photo, video, moment }
+
+    var kind: Kind
+    /// Název souboru ve složce konceptu (fotka JPEG, video mp4).
+    var file: String?
+    /// Název souboru s JPEG náhledem videa.
+    var poster: String?
+    var durationMs: Int?
+    var momentId: UUID?
+}
+
+/// Rozepsaný příspěvek uložený v telefonu.
+struct SocialSavedDraft: Codable, Identifiable, Equatable {
+    var id: UUID
+    var kind: SocialPostKind
+    var body: String
+    var location: SocialLocation?
+    var audience: SocialAudience
+    var comments: SocialCommentPolicy
+    /// Média v pořadí z pásu. Vyplní je `SocialDraftStore.save`.
+    var media: [SocialSavedMedia]
+    /// JSON formuláře druhu (`SocialPollDraft`, `SocialMatchCard`).
+    var formData: Data?
+    var updatedAt: Date
+}
+
+/// Koncepty v `Application Support/SocialDrafts/{účet}/{id}/draft.json` a média vedle.
+/// Každý účet má svou složku (podle id účtu); při přepnutí účtu se načtou jeho koncepty,
+/// bez přihlášení žádné nejsou. Nejvýš 20 konceptů, při překročení se nejstarší smaže. Složka se nezálohuje.
+@MainActor final class SocialDraftStore: ObservableObject {
+    static let root = URL.applicationSupportDirectory.appending(path: "SocialDrafts", directoryHint: .isDirectory)
+
+    static let shared = SocialDraftStore(root: root, accounts: DartiqoAccount.shared.$user.map { $0?.id }.eraseToAnyPublisher())
+
+    /// Uložit koncept bez přihlášeného účtu nejde.
+    struct NoAccount: Error {}
+
+    static let limit = 20
+    private static let manifest = "draft.json"
+
+    /// Nejnovější první.
+    @Published private(set) var drafts: [SocialSavedDraft] = []
+
+    /// Složka konceptů aktuálního účtu (nil = nikdo nepřihlášený).
+    private(set) var directory: URL?
+    private let files = FileManager.default
+    private var accountWatch: AnyCancellable?
+
+    /// Pevná složka (testy).
+    init(directory: URL) {
+        self.directory = directory
+        drafts = loadAll()
+    }
+
+    /// Složka podle přihlášeného účtu: `root/{id účtu}`. Při každé změně účtu se přepne.
+    init(root: URL, accounts: AnyPublisher<Int?, Never>) {
+        accountWatch = accounts
+            .removeDuplicates()
+            .sink { [weak self] account in
+                self?.switchTo(account.map { Self.directory(forAccount: $0, in: root) })
+            }
+    }
+
+    static func directory(forAccount id: Int, in root: URL) -> URL {
+        root.appending(path: "\(id)", directoryHint: .isDirectory)
+    }
+
+    private func switchTo(_ directory: URL?) {
+        self.directory = directory
+        drafts = loadAll()
+    }
+
+    // MARK: Ukládání
+
+    /// Uloží koncept i s médii. Stejné id přepíše dřívější verzi: nejdřív se zapíšou nové soubory
+    /// a `draft.json`, pak se smažou soubory, na které už nic neukazuje.
+    /// Videa se do složky konceptu kopírují, takže úklid dočasných souborů composeru koncept nerozbije.
+    func save(_ draft: SocialSavedDraft, items: [SocialDraftMedia]) throws {
+        guard let directory, let folder = folder(draft.id) else { throw NoAccount() }
+        try ensureDirectory(directory)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        var written: [URL] = []
+        do {
+            var saved = draft
+            saved.media = try items.map { item in
+                switch item {
+                case .photo(let data):
+                    let name = "photo-\(UUID().uuidString).jpg"
+                    try data.write(to: folder.appending(path: name), options: .atomic)
+                    written.append(folder.appending(path: name))
+                    return SocialSavedMedia(kind: .photo, file: name)
+                case .video(let url, let durationMs, let poster):
+                    let name = "video-\(UUID().uuidString).mp4"
+                    try files.copyItem(at: url, to: folder.appending(path: name))
+                    written.append(folder.appending(path: name))
+                    let posterName = "poster-\(UUID().uuidString).jpg"
+                    try poster.write(to: folder.appending(path: posterName), options: .atomic)
+                    written.append(folder.appending(path: posterName))
+                    return SocialSavedMedia(kind: .video, file: name, poster: posterName, durationMs: durationMs)
+                case .moment(let id):
+                    return SocialSavedMedia(kind: .moment, momentId: id)
+                }
+            }
+            let encoder = JSONEncoder()
+            try encoder.encode(saved).write(to: folder.appending(path: Self.manifest), options: .atomic)
+
+            // Staré soubory z předchozího uložení stejného konceptu.
+            let keep = Set(saved.media.flatMap { [$0.file, $0.poster].compactMap { $0 } } + [Self.manifest])
+            for name in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] where !keep.contains(name) {
+                try? files.removeItem(at: folder.appending(path: name))
+            }
+
+            drafts.removeAll { $0.id == saved.id }
+            drafts.append(saved)
+            drafts.sort { $0.updatedAt > $1.updatedAt }
+            while drafts.count > Self.limit, let oldest = drafts.last {
+                delete(oldest.id)
+            }
+        } catch {
+            for url in written { try? files.removeItem(at: url) }
+            throw error
+        }
+    }
+
+    /// Média konceptu: fotky jako data, videa jako soubory ve složce konceptu. Chybějící soubory vynechá.
+    func items(for draft: SocialSavedDraft) -> [SocialDraftMedia] {
+        guard let folder = folder(draft.id) else { return [] }
+        return draft.media.compactMap { media in
+            switch media.kind {
+            case .photo:
+                guard let file = media.file, let data = try? Data(contentsOf: folder.appending(path: file)) else { return nil }
+                return .photo(data)
+            case .video:
+                guard let file = media.file, let posterFile = media.poster,
+                      files.fileExists(atPath: folder.appending(path: file).path),
+                      let poster = try? Data(contentsOf: folder.appending(path: posterFile)) else { return nil }
+                return .video(folder.appending(path: file), durationMs: media.durationMs ?? 0, poster: poster)
+            case .moment:
+                return media.momentId.map { .moment($0) }
+            }
+        }
+    }
+
+    /// Jen data fotek konceptu (v pořadí).
+    func media(for draft: SocialSavedDraft) -> [Data] {
+        items(for: draft).compactMap { if case .photo(let data) = $0 { data } else { nil } }
+    }
+
+    /// Média pro composer: videa se zkopírují do dočasné složky. Composer je po zavření
+    /// i při odebrání z pásu maže a uložený koncept tak o své soubory nepřijde.
+    func composerItems(for draft: SocialSavedDraft) -> [SocialDraftMedia] {
+        items(for: draft).compactMap { item in
+            guard case .video(let url, let durationMs, let poster) = item else { return item }
+            let copy = files.temporaryDirectory.appending(path: "social-video-\(UUID().uuidString).mp4")
+            guard (try? files.copyItem(at: url, to: copy)) != nil else { return nil }
+            return .video(copy, durationMs: durationMs, poster: poster)
+        }
+    }
+
+    func delete(_ id: UUID) {
+        if let folder = folder(id) { try? files.removeItem(at: folder) }
+        drafts.removeAll { $0.id == id }
+    }
+
+    // MARK: Soubory
+
+    private func folder(_ id: UUID) -> URL? {
+        directory?.appending(path: id.uuidString, directoryHint: .isDirectory)
+    }
+
+    /// Složka se vytvoří až při prvním uložení a nezálohuje se do iCloudu.
+    private func ensureDirectory(_ directory: URL) throws {
+        guard !files.fileExists(atPath: directory.path) else { return }
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var url = directory
+        try? url.setResourceValues(values)
+    }
+
+    private func loadAll() -> [SocialSavedDraft] {
+        guard let directory else { return [] }
+        let decoder = JSONDecoder()
+        let folders = (try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return folders
+            .compactMap { folder in
+                guard let data = try? Data(contentsOf: folder.appending(path: Self.manifest)) else { return nil }
+                return try? decoder.decode(SocialSavedDraft.self, from: data)
+            }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+}
