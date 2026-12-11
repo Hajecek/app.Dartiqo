@@ -15,6 +15,8 @@ struct SocialStoryPlayerView: View {
     @State private var pressStart: Date?
     @State private var holdTask: Task<Void, Never>?
     @State private var dragY: CGFloat = 0
+    /// Přehrávač se už zavírá: další tiky a gesta se ignorují.
+    @State private var closed = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -102,10 +104,10 @@ struct SocialStoryPlayerView: View {
 
     /// Smyčka po 1/30 s; při pauze (`paused`) se úloha zruší a čas stojí.
     private func runClock() async {
-        guard !paused else { return }
+        guard !paused, !closed else { return }
         let clock = ContinuousClock()
         var last = clock.now
-        while !Task.isCancelled {
+        while !Task.isCancelled, !closed {
             try? await Task.sleep(for: .seconds(1.0 / 30))
             guard !Task.isCancelled else { return }
             let now = clock.now
@@ -117,6 +119,7 @@ struct SocialStoryPlayerView: View {
     }
 
     private func tick(_ dt: Double) {
+        guard !closed else { return }
         guard let story = currentStory else {
             // Autor mezitím zmizel: rovnou dál.
             handle(playback.next(storyCounts: storyCounts))
@@ -126,7 +129,14 @@ struct SocialStoryPlayerView: View {
     }
 
     private func handle(_ step: StoryPlayback.Step) {
-        if step == .close { dismiss() }
+        if step == .close { close() }
+    }
+
+    /// Zavře přehrávač jen jednou; další tiky a klepnutí už nic nedělají.
+    private func close() {
+        guard !closed else { return }
+        closed = true
+        dismiss()
     }
 
     /// Nová Story na obrazovce: označit jako viděnou a přednačíst médium další Story.
@@ -157,7 +167,8 @@ struct SocialStoryPlayerView: View {
     }
 
     private func open(_ link: SocialLink) {
-        dismiss()
+        guard !closed else { return }
+        close()
         onOpen(link)
     }
 
@@ -165,8 +176,10 @@ struct SocialStoryPlayerView: View {
 
     /// Klepnutí (levá třetina zpět, jinde dál), podržení (pauza) a tah dolů (zavřít).
     private func gesture(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+        // Globální souřadnice: obsah se při tahu sám posouvá a zmenšuje, lokální měření by ujíždělo s ním.
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
+                guard !closed else { return }
                 if pressStart == nil {
                     pressStart = .now
                     holdTask = Task {
@@ -176,9 +189,10 @@ struct SocialStoryPlayerView: View {
                     }
                 }
                 let down = max(0, value.translation.height)
-                if down > 10 { dragY = down }
+                dragY = down > 10 ? down : 0
             }
             .onEnded { value in
+                guard !closed else { return }
                 holdTask?.cancel()
                 holdTask = nil
                 let held = pressStart.map { Date.now.timeIntervalSince($0) >= Self.holdDelay } ?? false
@@ -186,7 +200,7 @@ struct SocialStoryPlayerView: View {
                 let moved = abs(value.translation.width) > 10 || abs(value.translation.height) > 10
 
                 if value.translation.height > Self.closeDistance {
-                    dismiss()
+                    close()
                     return
                 }
                 withAnimation(reduceMotion ? nil : .spring(duration: 0.25)) { dragY = 0 }
@@ -243,7 +257,7 @@ struct SocialStoryPlayerView: View {
             .buttonStyle(.plain)
             Spacer(minLength: 0)
             Button {
-                dismiss()
+                close()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 18, weight: .semibold))

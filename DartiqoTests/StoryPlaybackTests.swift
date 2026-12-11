@@ -75,6 +75,21 @@ struct StoryPlaybackTests {
         #expect(first.elapsed == 0)
     }
 
+    @Test func previousAtFirstStoryRestarts() {
+        var p = Self.at(0, 0)
+        p.previous(storyCounts: Self.counts)
+        #expect(p.restarts == 1)
+    }
+
+    @Test func nextFromShrunkenAuthorGoesToNextAuthor() {
+        var p = Self.at(2, 2)
+        #expect(p.next(storyCounts: [2, 1, 1]) == .close)
+        var a = Self.at(0, 1)
+        #expect(a.next(storyCounts: [1, 1, 3]) == .story)
+        #expect(a.authorIndex == 1)
+        #expect(a.storyIndex == 0)
+    }
+
     @Test func advanceRunsTimer() {
         var p = Self.at(0, 0)
         p.mediaReady = true
