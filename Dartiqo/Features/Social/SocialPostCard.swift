@@ -144,7 +144,7 @@ struct SocialPostCard: View {
     private var accent: Color {
         switch post.kind {
         case .text, .post, .unknown: .white
-        case .photo: Color(red: 0.35, green: 0.78, blue: 1)
+        case .photo: Theme.sky
         case .moment, .match, .poll: Theme.brand
         }
     }
@@ -230,29 +230,15 @@ struct SocialPostCard: View {
 
     // MARK: Obsah
 
-    @ViewBuilder
+    /// Obsah podle druhu bere registr typů, ať ho feed, profil i náhled kreslí stejně.
     private var content: some View {
-        switch post.kind {
-        case .text, .post:
-            EmptyView()
-        case .unknown:
-            // Karta „Aktualizuj Dartiqo“ přijde v Tasku 12.
-            EmptyView()
-        case .photo:
-            SocialPhotoView(postID: post.id, size: post.photo) { doubleTapLike() }
-        case .moment:
-            if let moment = post.moment {
-                SocialMomentView(postID: post.id, moment: moment) { doubleTapLike() }
-            }
-        case .match:
-            if let match = post.match {
-                SocialMatchCardView(match: match)
-            }
-        case .poll:
-            if let poll = post.poll {
-                SocialPollView(postID: post.id, poll: poll, onVote: onVote, changing: $pollChanging, showVoters: $pollVoters)
-            }
-        }
+        SocialPostTypes.content(
+            for: post,
+            onDoubleTap: { doubleTapLike() },
+            onVote: onVote,
+            pollChanging: $pollChanging,
+            pollVoters: $pollVoters
+        )
     }
 
     /// Srdce uprostřed karty: vyskočí, chvíli drží a rozplyne se (zvětší, rozmaže, zmizí).
