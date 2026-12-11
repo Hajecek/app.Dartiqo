@@ -1,0 +1,132 @@
+import Foundation
+import Testing
+@testable import Dartiqo
+
+@MainActor struct SocialStoryDecodeTests {
+    private static let author = #"{"publicId":"p1","username":"testik","first":"Test","last":"Ik","photo":null}"#
+
+    private static func story(
+        id: String = "s1", mine: Bool = false, audience: String = "everyone",
+        background: String = #"{"kind":"gradient","gradient":"dusk","hasPoster":false,"mediaUrl":null,"posterUrl":null}"#,
+        layers: String = "[]", expiresAt: String = "2026-12-12T10:00:00Z", extra: String = ""
+    ) -> String {
+        """
+        {"id":"\(id)","author":\(author),"mine":\(mine),"createdAt":"2026-12-11T10:00:00Z","expiresAt":"\(expiresAt)",
+        "audience":"\(audience)","background":\(background),"layers":\(layers),"seen":false\(extra)}
+        """
+    }
+
+    private static func layer(type: String, style: String = "{}", data: String = "{}") -> String {
+        #"{"id":"l-\#(type)","type":"\#(type)","v":1,"x":0.5,"y":0.5,"scale":1,"rotation":0,"z":1,"style":\#(style),"data":\#(data)}"#
+    }
+
+    private static func decode(_ json: String) throws -> SocialStory {
+        try JSONDecoder().decode(SocialStory.self, from: Data(json.utf8))
+    }
+
+    @Test func trayDecodes() throws {
+        let text = Self.layer(type: "text",
+                              style: ##"{"font":"bold","color":"#FFCC00","background":"translucent","align":"left","size":64,"width":800}"##,
+                              data: #"{"text":"Ahoj"}"#)
+        let mention = Self.layer(type: "mention", style: #"{"variant":"dark"}"#, data: #"{"username":"pepa","publicId":"p2"}"#)
+        let json = """
+        {"ok":true,"authors":[
+        {"author":\(Self.author),"stories":[\(Self.story(layers: "[\(text),\(mention)]"))],"allSeen":false,"latestAt":"2026-12-11T10:00:00Z"},
+        {"author":{"publicId":"p2","username":"pepa","first":"","last":"","photo":null},"stories":[\(Self.story(id: "s2"))],"allSeen":true,"latestAt":"2026-12-11T09:00:00Z"}
+        ]}
+        """
+        let authors = try JSONDecoder().decode(SocialStoryTray.self, from: Data(json.utf8)).authors
+        #expect(authors.count == 2)
+        #expect(authors[0].id == "p1")
+        #expect(authors[1].allSeen)
+        let story = authors[0].stories[0]
+        #expect(story.background.kind == .gradient)
+        #expect(story.background.gradient == "dusk")
+        #expect(story.layers[0].content == .text(SocialStoryText(text: "Ahoj", font: .bold, color: "#FFCC00", background: .translucent, align: .left, size: 64, width: 800)))
+        #expect(story.layers[1].content == .mention(username: "pepa", publicId: "p2"))
+        #expect(story.layers[1].variant == .dark)
+    }
+
+    @Test func unknownLayerIsSkipped() throws {
+        let layers = [
+            Self.layer(type: "bingo", style: "[]", data: #"{"a":1}"#),
+            Self.layer(type: "match", style: "[]", data: "[]"),
+            Self.layer(type: "emoji", style: "[]", data: #"{"emoji":"🎯"}"#),
+        ].joined(separator: ",")
+        let story = try Self.decode(Self.story(layers: "[\(layers)]"))
+        #expect(story.layers.count == 3)
+        #expect(story.layers[0].content == .unsupported("bingo"))
+        #expect(story.layers[1].content == .unsupported("match"))
+        #expect(story.layers[2].content == .emoji("🎯"))
+    }
+
+    @Test func brokenLayerKeepsStory() throws {
+        let layers = [
+            Self.layer(type: "text", style: #"{"font":"bold"}"#, data: "{}"),
+            Self.layer(type: "hashtag", data: #"{"tag":"darts"}"#),
+        ].joined(separator: ",")
+        let story = try Self.decode(Self.story(layers: "[\(layers)]"))
+        #expect(story.layers.map(\.content) == [.unsupported("text"), .hashtag("darts")])
+    }
+
+    @Test func layerWithoutObjectsOrWithGarbage() throws {
+        // chybějící style/data, jiný typ než objekt, vrstva bez typu
+        let layers = [
+            #"{"id":"a","type":"playWithMe","x":0.2,"y":0.3,"scale":9,"rotation":0.5,"z":2}"#,
+            #"{"id":"b","type":"location","style":"x","data":{"name":"Klub","lat":50.1,"lng":14.4}}"#,
+            #"{"id":"c","type":"time","data":{"at":"2026-12-11T18:30:00Z"},"style":{"variant":"neon"}}"#,
+            #"{"nonsense":true}"#,
+        ].joined(separator: ",")
+        let story = try Self.decode(Self.story(layers: "[\(layers)]"))
+        #expect(story.layers.count == 3)
+        #expect(story.layers[0].content == .playWithMe)
+        #expect(story.layers[0].scale == 4)
+        #expect(story.layers[1].content == .location(SocialLocation(name: "Klub", lat: 50.1, lng: 14.4)))
+        #expect(story.layers[2].content == .time(SocialDate.parse("2026-12-11T18:30:00Z")))
+        #expect(story.layers[2].variant == .light)
+    }
+
+    @Test func unknownTextStylesFallBack() throws {
+        let layer = Self.layer(type: "text", style: ##"{"font":"comic","color":"#FFFFFF","background":"x","align":"y","size":40,"width":500}"##, data: #"{"text":"Hej"}"#)
+        let story = try Self.decode(Self.story(layers: "[\(layer)]"))
+        #expect(story.layers[0].content == .text(SocialStoryText(text: "Hej", font: .classic, color: "#FFFFFF", background: .none, align: .center, size: 40, width: 500)))
+    }
+
+    @Test func durationAndExpiry() throws {
+        func video(_ ms: String) -> String {
+            #"{"kind":"video","width":1080,"height":1920,"hasPoster":true,"mediaUrl":"m","posterUrl":"p"\#(ms)}"#
+        }
+        let nine = try Self.decode(Self.story(background: video(#","durationMs":9000"#)))
+        let forty = try Self.decode(Self.story(background: video(#","durationMs":40000"#)))
+        let none = try Self.decode(Self.story(background: video("")))
+        let photo = try Self.decode(Self.story(background: #"{"kind":"photo","width":1080,"height":1920,"hasPoster":false,"mediaUrl":"m"}"#))
+        #expect(nine.durationSeconds == 9)
+        #expect(forty.durationSeconds == 15)
+        #expect(none.durationSeconds == 5)
+        #expect(photo.durationSeconds == 5)
+
+        let expires = SocialDate.parse(photo.expiresAt)
+        #expect(photo.isExpired(expires))
+        #expect(!photo.isExpired(expires.addingTimeInterval(-1)))
+        #expect(photo.expires == expires)
+    }
+
+    @Test func mineHasViewCount() throws {
+        let mine = try Self.decode(Self.story(mine: true, audience: "friends", extra: #","viewCount":3,"myReaction":"🔥""#))
+        #expect(mine.mine)
+        #expect(mine.viewCount == 3)
+        #expect(mine.audience == .friends)
+        #expect(mine.myReaction == "🔥")
+        let other = try Self.decode(Self.story())
+        #expect(other.viewCount == nil)
+        #expect(other.myReaction == nil)
+    }
+
+    @Test func viewersDecode() throws {
+        let json = #"{"ok":true,"viewers":[{"author":\#(Self.author),"viewedAt":"2026-12-11T11:00:00Z","reaction":"👍"}]}"#
+        let viewers = try JSONDecoder().decode(SocialStoryViewers.self, from: Data(json.utf8)).viewers
+        #expect(viewers.count == 1)
+        #expect(viewers[0].id == "p1")
+        #expect(viewers[0].reaction == "👍")
+    }
+}

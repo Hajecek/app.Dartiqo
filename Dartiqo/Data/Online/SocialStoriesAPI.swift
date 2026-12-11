@@ -1,0 +1,239 @@
+import Foundation
+
+// MARK: - Modely Stories (stejné tvary jako SocialStoryService na serveru)
+
+/// Pozadí Story: fotka, video, nebo barevný přechod.
+struct SocialStoryBackground: Decodable, Equatable {
+    enum Kind: String, Decodable { case photo, video, gradient }
+
+    var kind: Kind
+    var gradient: String?
+    var width: Int?
+    var height: Int?
+    var durationMs: Int?
+    var hasPoster: Bool
+    var mediaUrl: String?
+    var posterUrl: String?
+}
+
+/// Textová vrstva. Neznámé hodnoty stylu se při dekódování nahradí výchozími.
+struct SocialStoryText: Equatable {
+    enum Font: String { case classic, bold, mono, serif, rounded }
+    enum Background: String { case none, solid, translucent }
+    enum Align: String { case left, center, right }
+
+    var text: String
+    var font: Font
+    /// `#RRGGBB`
+    var color: String
+    var background: Background
+    var align: Align
+    var size: Double
+    var width: Double
+}
+
+/// Vrstva na plátně Story. Souřadnice `x`, `y` jsou 0–1 (střed vrstvy), `rotation` v radiánech.
+struct SocialStoryLayer: Decodable, Identifiable, Equatable {
+    enum Variant: String { case light, dark, translucent }
+
+    enum Content: Equatable {
+        case text(SocialStoryText)
+        case mention(username: String, publicId: String)
+        case hashtag(String)
+        case location(SocialLocation)
+        case time(Date)
+        case emoji(String)
+        case playWithMe
+        /// Neznámý typ nebo poškozená data (match, achievement a record vykreslí až fáze 4).
+        case unsupported(String)
+    }
+
+    var id: String
+    var x: Double
+    var y: Double
+    var scale: Double
+    var rotation: Double
+    var z: Int
+    var variant: Variant
+    var content: Content
+}
+
+struct SocialStory: Decodable, Identifiable, Equatable {
+    var id: String
+    var author: SocialAuthor
+    var mine: Bool
+    var createdAt: String
+    var expiresAt: String
+    var audience: SocialAudience
+    var background: SocialStoryBackground
+    var layers: [SocialStoryLayer]
+    var seen: Bool
+    var myReaction: String?
+    /// Server ho posílá jen u vlastní Story.
+    var viewCount: Int?
+
+    var created: Date { SocialDate.parse(createdAt) }
+    var expires: Date { SocialDate.parse(expiresAt) }
+
+    func isExpired(_ now: Date = .now) -> Bool { expires <= now }
+
+    /// Fotka a přechod 5 s, video jeho délka (nejvýš 15 s; bez délky 5 s).
+    var durationSeconds: Double {
+        guard background.kind == .video, let ms = background.durationMs else { return 5 }
+        return Double(min(ms, 15_000)) / 1000
+    }
+}
+
+/// Jeden autor v řadě Stories.
+struct SocialStoryTrayAuthor: Decodable, Identifiable, Equatable {
+    var author: SocialAuthor
+    var stories: [SocialStory]
+    var allSeen: Bool
+    var latestAt: String
+
+    var id: String { author.publicId }
+}
+
+struct SocialStoryViewer: Decodable, Identifiable, Equatable {
+    var author: SocialAuthor
+    var viewedAt: String
+    var reaction: String?
+
+    var id: String { author.publicId }
+}
+
+struct SocialStoryTray: Decodable { var authors: [SocialStoryTrayAuthor] }
+struct SocialStoryViewers: Decodable { var viewers: [SocialStoryViewer] }
+
+// MARK: - Tolerantní dekódování
+
+/// `style` a `data` vrstvy. `{}`, `[]`, chybějící klíč i jiný typ znamenají prázdný objekt;
+/// každé pole se čte zvlášť, takže jedna špatná hodnota nezahodí ostatní.
+fileprivate struct LayerFields: Decodable {
+    enum Key: String, CodingKey {
+        case text, username, publicId, tag, name, lat, lng, at, emoji
+        case font, color, background, align, size, width, variant
+    }
+
+    private let container: KeyedDecodingContainer<Key>?
+
+    init(from decoder: Decoder) throws {
+        container = try? decoder.container(keyedBy: Key.self)
+    }
+
+    private init() { container = nil }
+    static let empty = LayerFields()
+
+    func string(_ key: Key) -> String? { (try? container?.decodeIfPresent(String.self, forKey: key)) ?? nil }
+    func number(_ key: Key) -> Double? { (try? container?.decodeIfPresent(Double.self, forKey: key)) ?? nil }
+}
+
+/// Obalí prvek pole tak, aby jeho chyba neshodila celé pole.
+fileprivate struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+extension SocialStoryLayer {
+    private enum CodingKeys: String, CodingKey { case id, type, x, y, scale, rotation, z, style, data }
+
+    /// Vrstva bez `id` nebo `type` je poškozená a Story ji přeskočí (viz `SocialStory.init(from:)`).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try c.decode(String.self, forKey: .type)
+        id = try c.decode(String.self, forKey: .id)
+        x = (try? c.decodeIfPresent(Double.self, forKey: .x)) ?? 0.5
+        y = (try? c.decodeIfPresent(Double.self, forKey: .y)) ?? 0.5
+        scale = min(4, max(0.3, (try? c.decodeIfPresent(Double.self, forKey: .scale)) ?? 1))
+        rotation = (try? c.decodeIfPresent(Double.self, forKey: .rotation)) ?? 0
+        z = (try? c.decodeIfPresent(Int.self, forKey: .z)) ?? 0
+
+        let style = (try? c.decode(LayerFields.self, forKey: .style)) ?? .empty
+        let data = (try? c.decode(LayerFields.self, forKey: .data)) ?? .empty
+        variant = style.string(.variant).flatMap(Variant.init(rawValue:)) ?? .light
+        content = Self.content(type: type, style: style, data: data)
+    }
+
+    fileprivate static func content(type: String, style: LayerFields, data: LayerFields) -> Content {
+        let broken = Content.unsupported(type)
+        switch type {
+        case "text":
+            guard let text = data.string(.text) else { return broken }
+            return .text(SocialStoryText(
+                text: text,
+                font: style.string(.font).flatMap(SocialStoryText.Font.init(rawValue:)) ?? .classic,
+                color: style.string(.color) ?? "#FFFFFF",
+                background: style.string(.background).flatMap(SocialStoryText.Background.init(rawValue:)) ?? .none,
+                align: style.string(.align).flatMap(SocialStoryText.Align.init(rawValue:)) ?? .center,
+                size: min(200, max(16, style.number(.size) ?? 64)),
+                width: min(1000, max(200, style.number(.width) ?? 800))
+            ))
+        case "mention":
+            guard let username = data.string(.username), let publicId = data.string(.publicId) else { return broken }
+            return .mention(username: username, publicId: publicId)
+        case "hashtag":
+            guard let tag = data.string(.tag) else { return broken }
+            return .hashtag(tag)
+        case "location":
+            guard let name = data.string(.name) else { return broken }
+            return .location(SocialLocation(name: name, lat: data.number(.lat), lng: data.number(.lng)))
+        case "time":
+            guard let at = data.string(.at) else { return broken }
+            return .time(SocialDate.parse(at))
+        case "emoji":
+            guard let emoji = data.string(.emoji) else { return broken }
+            return .emoji(emoji)
+        case "playWithMe":
+            return .playWithMe
+        default:
+            return broken
+        }
+    }
+}
+
+extension SocialStory {
+    private enum CodingKeys: String, CodingKey {
+        case id, author, mine, createdAt, expiresAt, audience, background, layers, seen, myReaction, viewCount
+    }
+
+    /// Vrstvy se dekódují po jedné: poškozená vrstva se přeskočí, Story zůstane.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        author = try c.decode(SocialAuthor.self, forKey: .author)
+        mine = try c.decode(Bool.self, forKey: .mine)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+        expiresAt = try c.decode(String.self, forKey: .expiresAt)
+        audience = try c.decode(SocialAudience.self, forKey: .audience)
+        background = try c.decode(SocialStoryBackground.self, forKey: .background)
+        layers = ((try? c.decodeIfPresent([Lossy<SocialStoryLayer>].self, forKey: .layers)) ?? nil)?.compactMap(\.value) ?? []
+        seen = (try? c.decodeIfPresent(Bool.self, forKey: .seen)) ?? false
+        myReaction = (try? c.decodeIfPresent(String.self, forKey: .myReaction)) ?? nil
+        viewCount = (try? c.decodeIfPresent(Int.self, forKey: .viewCount)) ?? nil
+    }
+}
+
+// MARK: - API
+
+extension SocialAPI {
+    /// Řada Stories: já, kamarádi a lidé, které sleduji (pořadí řeší klient).
+    func stories() async throws -> [SocialStoryTrayAuthor] {
+        try await request(SocialStoryTray.self, "api/v1/social/stories", method: "GET").authors
+    }
+
+    func viewStory(_ id: String) async throws {
+        _ = try await request(OK.self, "api/v1/social/stories/\(id)/view", body: [:])
+    }
+
+    func reactStory(_ id: String, emoji: String) async throws {
+        _ = try await request(OK.self, "api/v1/social/stories/\(id)/react", body: ["emoji": emoji])
+    }
+
+    func storyViewers(_ id: String) async throws -> [SocialStoryViewer] {
+        try await request(SocialStoryViewers.self, "api/v1/social/stories/\(id)/viewers", method: "GET").viewers
+    }
+
+    func deleteStory(_ id: String) async throws {
+        _ = try await request(OK.self, "api/v1/social/stories/\(id)/delete", body: [:])
+    }
+}

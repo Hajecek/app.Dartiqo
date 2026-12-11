@@ -1090,7 +1090,7 @@ struct SocialAPI {
 
     // MARK: Odpovědi
 
-    private struct OK: Decodable {}
+    struct OK: Decodable {}
     private struct PostResponse: Decodable { var post: SocialPost }
     private struct ReactionsResponse: Decodable { var reactions: [SocialReactionEntry] }
     private struct CommentsResponse: Decodable { var comments: [SocialComment] }
@@ -1100,7 +1100,7 @@ struct SocialAPI {
 
     // MARK: Přenos
 
-    private func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", body: [String: Any]? = nil, query: [URLQueryItem] = []) async throws -> T {
+    func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", body: [String: Any]? = nil, query: [URLQueryItem] = []) async throws -> T {
         guard var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false) else { throw APIError.badServer }
         if !query.isEmpty { components.queryItems = query }
         guard let url = components.url else { throw APIError.badServer }
