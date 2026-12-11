@@ -17,12 +17,12 @@ struct SocialAuthor: Codable, Equatable, Hashable {
 }
 
 nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
-    case text, photo, moment, match, poll, post
+    case text, photo, moment, match, poll, post, achievement
     /// Druh, který tahle verze appky nezná (novější server).
     case unknown(String)
 
     /// Druhy, které appka umí zobrazit. Posílá se serveru v hlavičce `X-Social-Kinds`.
-    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post]
+    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post, .achievement]
 
     init(rawValue: String) {
         self = Self.supported.first { $0.rawValue == rawValue } ?? .unknown(rawValue)
@@ -45,6 +45,7 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .match: "match"
         case .poll: "poll"
         case .post: "post"
+        case .achievement: "achievement"
         case .unknown(let value): value
         }
     }
@@ -58,6 +59,7 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .moment: "Moment"
         case .match: "Zápas"
         case .poll: "Anketa"
+        case .achievement: "Úspěch"
         case .post, .unknown: "Příspěvek"
         }
     }
@@ -68,9 +70,24 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .photo: "photo.fill"
         case .moment: "video.fill"
         case .match: "target"
+        case .achievement: "trophy.fill"
         case .poll: "chart.bar.xaxis"
         }
     }
+}
+
+/// Úspěch sdílený v příspěvku druhu `achievement`.
+struct SocialAchievement: Codable, Equatable, Hashable {
+    enum Source: String, Codable { case training, career, record }
+    var source: Source
+    var key: String
+    var title: String
+    var detail: String?
+    var value: String?
+    /// `YYYY-MM-DD`.
+    var date: String?
+    /// Veřejné id kariéry u kariérního úspěchu.
+    var careerId: String?
 }
 
 /// Jedno médium v příspěvku druhu `post` (fotka, video nebo Moment).
@@ -315,6 +332,7 @@ struct SocialPost: Codable, Identifiable, Equatable {
     var bookmarked: Bool?
     var moment: SocialMoment?
     var match: SocialMatchCard?
+    var achievement: SocialAchievement?
     var photo: SocialPhotoSize?
     var poll: SocialPoll?
     /// Pro koho příspěvek je. Starší server klíč neposílá (= všichni).
@@ -497,6 +515,7 @@ struct SocialDraft {
     var body: String
     var momentID: UUID?
     var match: SocialMatchCard?
+    var achievement: SocialAchievement?
     var poll: SocialPollDraft?
     var audience: SocialAudience = .everyone
     var comments: SocialCommentPolicy = .everyone
@@ -614,9 +633,8 @@ struct SocialAPI {
         try await request(BioResult.self, "api/v1/social/profile", body: ["bio": bio]).bio
     }
 
-    /// Vytvoří příspěvek. Fotka a média jdou jako multipart, ostatní jako JSON.
-    /// `progress` hlásí podíl odeslaného těla multipartu (0…1), volá se mimo hlavní vlákno.
-    func create(id: UUID, draft: SocialDraft, progress: (@Sendable (Double) -> Void)? = nil) async throws -> SocialPost {
+    /// Pole těla pro vytvoření příspěvku (bez fotky, médií a místa).
+    static func createFields(_ draft: SocialDraft) -> [String: Any] {
         var fields: [String: Any] = [
             "kind": draft.kind.rawValue, "body": draft.body,
             "audience": draft.audience.rawValue, "comments": draft.comments.rawValue
@@ -624,6 +642,9 @@ struct SocialAPI {
         if let momentID = draft.momentID { fields["momentId"] = momentID.uuidString.lowercased() }
         if let match = draft.match, let data = try? JSONEncoder().encode(match), let object = try? JSONSerialization.jsonObject(with: data) {
             fields["match"] = object
+        }
+        if let achievement = draft.achievement, let data = try? JSONEncoder().encode(achievement), let object = try? JSONSerialization.jsonObject(with: data) {
+            fields["achievement"] = object
         }
         if let poll = draft.poll {
             fields["poll"] = [
@@ -634,14 +655,29 @@ struct SocialAPI {
                 "changeable": poll.changeable
             ] as [String: Any]
         }
+        return fields
+    }
+
+    /// Úspěch jako JSON řetězec (multipart), nil bez úspěchu.
+    static func achievementJSON(_ draft: SocialDraft) -> String? {
+        guard let achievement = draft.achievement, let data = try? JSONEncoder().encode(achievement) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Vytvoří příspěvek. Fotka a média jdou jako multipart, ostatní jako JSON.
+    /// `progress` hlásí podíl odeslaného těla multipartu (0…1), volá se mimo hlavní vlákno.
+    func create(id: UUID, draft: SocialDraft, progress: (@Sendable (Double) -> Void)? = nil) async throws -> SocialPost {
+        var fields = Self.createFields(draft)
         let path = "api/v1/social/posts/\(id.uuidString.lowercased())"
         if !draft.media.isEmpty {
             var form = Self.stringFields(fields)
+            if let achievement = Self.achievementJSON(draft) { form.append(("achievement", achievement)) }
             if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
             return try await multipart(PostResponse.self, path, fields: form, media: draft.media, progress: progress).post
         }
         if let photo = draft.photo {
             var form = Self.stringFields(fields)
+            if let achievement = Self.achievementJSON(draft) { form.append(("achievement", achievement)) }
             if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
             return try await multipart(PostResponse.self, path, fields: form, files: [MultipartFile(name: "photo", filename: "photo.jpg", mime: "image/jpeg", source: .data(photo))], progress: progress).post
         }

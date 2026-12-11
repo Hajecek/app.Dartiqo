@@ -39,7 +39,7 @@ enum SocialPostTypes {
         pollVoters: Binding<Bool>
     ) -> some View {
         switch post.kind {
-        case .text:
+        case .text, .achievement:
             EmptyView()
         case .post:
             if let media = post.media, !media.isEmpty {

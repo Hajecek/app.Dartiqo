@@ -81,7 +81,8 @@ struct SocialComposerView: View {
         case .moment:
             formKind = .post
             start = .moment
-        case .post, .text, .unknown:
+        case .post, .text, .achievement, .unknown:
+            // Formulář úspěchu přijde později; zatím se otevře jako běžný příspěvek.
             formKind = .post
             start = nil
         }

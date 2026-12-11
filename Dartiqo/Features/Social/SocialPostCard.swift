@@ -167,7 +167,7 @@ struct SocialPostCard: View {
         switch post.kind {
         case .text, .post, .unknown: .white
         case .photo: Theme.sky
-        case .moment, .match, .poll: Theme.brand
+        case .moment, .match, .poll, .achievement: Theme.brand
         }
     }
 

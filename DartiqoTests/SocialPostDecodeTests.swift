@@ -33,7 +33,7 @@ import UIKit
             let data = try JSONEncoder().encode([kind])
             #expect(try JSONDecoder().decode([SocialPostKind].self, from: data) == [kind])
         }
-        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post")
+        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post,achievement")
     }
 
     @Test func legacyPhoto() throws {
@@ -90,6 +90,38 @@ import UIKit
         let roundTrip = try JSONDecoder().decode([SocialMedia.Kind].self, from: JSONEncoder().encode([SocialMedia.Kind.video, .unknown("x")]))
         #expect(roundTrip == [.video, .unknown("x")])
         #expect(SocialUnknownMediaTile.message == "Tohle potřebuje novější Dartiqo")
+    }
+
+    @Test func achievementPostDecodes() throws {
+        let extra = #","achievement":{"source":"career","key":"first-title","title":"První titul","careerId":"0123456789abcdef01234567"}"#
+        let post = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "e", kind: "achievement", extra: extra).utf8))
+        #expect(post.kind == .achievement)
+        #expect(post.kind.title == "Úspěch")
+        #expect(post.achievement?.source == .career)
+        #expect(post.achievement?.key == "first-title")
+        #expect(post.achievement?.careerId == "0123456789abcdef01234567")
+        #expect(post.achievement?.detail == nil)
+    }
+
+    @Test func achievementDraftBody() throws {
+        let achievement = SocialAchievement(source: .record, key: "best-visit", title: "Nejlepší návštěva", detail: nil, value: "180", date: "2026-12-11", careerId: nil)
+        let draft = SocialDraft(kind: .achievement, body: "Hurá", achievement: achievement)
+        let fields = SocialAPI.createFields(draft)
+        #expect(fields["kind"] as? String == "achievement")
+        let object = try #require(fields["achievement"] as? [String: Any])
+        #expect(object["key"] as? String == "best-visit")
+        #expect(object["source"] as? String == "record")
+        #expect(object["value"] as? String == "180")
+        let json = try #require(SocialAPI.achievementJSON(draft))
+        #expect(json.contains("best-visit"))
+        #expect(SocialAPI.createFields(SocialDraft(kind: .text, body: "x"))["achievement"] == nil)
+    }
+
+    @Test func careerAchievementKeyOptional() throws {
+        let with = #"{"type":"title","title":"Titul","detail":null,"date":"2026-12-11","tournamentId":1,"key":"first-title"}"#
+        let without = #"{"type":"title","title":"Titul","detail":null,"date":"2026-12-11","tournamentId":1}"#
+        #expect(try JSONDecoder().decode(CareerAchievement.self, from: Data(with.utf8)).key == "first-title")
+        #expect(try JSONDecoder().decode(CareerAchievement.self, from: Data(without.utf8)).key == nil)
     }
 
     @Test func editBody() throws {

@@ -480,5 +480,7 @@ struct CareerAchievement: Decodable, Identifiable, Hashable {
     var detail: String?
     var date: String
     var tournamentId: Int?
+    /// Klíč úspěchu v kariéře (pro sdílení). Starší server ho neposílá.
+    var key: String?
     var id: String { type + title + date }
 }
