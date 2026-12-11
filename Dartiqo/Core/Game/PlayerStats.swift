@@ -316,8 +316,8 @@ public struct PlayerRecord: Equatable, Identifiable {
     private static let catalog: [String: (title: String, icon: String)] = [
         "match-average": ("Průměr zápasu", "chart.line.uptrend.xyaxis"),
         "best-visit": ("Nejlepší kolo", "flame.fill"),
-        "highest-checkout": ("Nejvyšší zavření", "flag.checkered"),
-        "leg-darts": ("Šipek na leg", "target")
+        "highest-checkout": ("Nejvyšší zavření", "checkmark.seal.fill"),
+        "leg-darts": ("Šipek na leg", "stopwatch.fill")
     ]
 
     public static func title(for key: String) -> String? { catalog[key]?.title }

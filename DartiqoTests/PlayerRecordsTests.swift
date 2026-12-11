@@ -45,7 +45,7 @@ final class PlayerRecordsTests: XCTestCase {
 
     func testLookupsByKey() {
         XCTAssertEqual(PlayerRecord.title(for: "leg-darts"), "Šipek na leg")
-        XCTAssertEqual(PlayerRecord.icon(for: "highest-checkout"), "flag.checkered")
+        XCTAssertEqual(PlayerRecord.icon(for: "highest-checkout"), "checkmark.seal.fill")
         XCTAssertNil(PlayerRecord.title(for: "nope"))
         XCTAssertNil(PlayerRecord.icon(for: "nope"))
     }
