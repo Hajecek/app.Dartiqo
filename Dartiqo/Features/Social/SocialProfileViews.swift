@@ -475,6 +475,8 @@ struct SocialPostTile: View {
             pollTile(poll)
         } else if post.kind == .quiz {
             quizTile
+        } else if let poll = post.poll, post.kind == .thisOrThat {
+            SocialThisOrThatTile(poll: poll)
         } else if let achievement = post.achievement, post.kind == .achievement {
             SocialAchievementTile(achievement: achievement)
         } else if let moment = post.moment {

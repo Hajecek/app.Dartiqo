@@ -41,16 +41,16 @@ struct SocialPostCard: View {
     @State private var holding = false
     @State private var picking = false
 
-    /// Anketa a kvíz mají vlastní tlačítka: dvojklepnutí na like je jen na hlavičce a textu,
+    /// Anketa, kvíz a This or That mají vlastní tlačítka: dvojklepnutí na like je jen na hlavičce a textu,
     /// aby rychlé klepání na odpovědi omylem nelajkovalo.
-    private var hasControls: Bool { post.kind == .poll || post.kind == .quiz }
+    private var hasControls: Bool { post.kind == .poll || post.kind == .quiz || post.kind == .thisOrThat }
 
     /// „Upravit“ jen u vlastního příspěvku, u kterého server něco upravit dovolí.
     private var canEdit: Bool { post.mine && !(post.editable ?? []).isEmpty && onEdit != nil }
 
     /// Krátký text bez obrázku (text, anketa, příspěvek bez médií) je velkým písmem.
     private var bigText: Bool {
-        let textOnly = post.kind == .text || post.kind == .poll || post.kind == .quiz || (post.kind == .post && (post.media ?? []).isEmpty)
+        let textOnly = post.kind == .text || post.kind == .poll || post.kind == .quiz || post.kind == .thisOrThat || (post.kind == .post && (post.media ?? []).isEmpty)
         return textOnly && post.body.count < 120
     }
 
@@ -218,6 +218,9 @@ struct SocialPostCard: View {
                 if let poll = post.poll, post.kind == .quiz {
                     quizActions(poll)
                 }
+                if let poll = post.poll, post.kind == .thisOrThat {
+                    thisOrThatActions(poll)
+                }
                 if !post.body.isEmpty {
                     Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
                 }
@@ -262,6 +265,21 @@ struct SocialPostCard: View {
     private func quizActions(_ poll: SocialPoll) -> some View {
         if !poll.anonymous && poll.voters > 0 && (post.mine || (poll.voted && !poll.quizPending) || poll.isOver()) {
             Section("Kvíz") {
+                Button("Kdo hlasoval", systemImage: "person.2") { pollVoters = true }
+            }
+        }
+    }
+
+    /// This or That v menu ⋯: hlas se mění klepnutím na druhou polovinu,
+    /// tady jen stáhnout a kdo hlasoval.
+    @ViewBuilder
+    private func thisOrThatActions(_ poll: SocialPoll) -> some View {
+        let over = poll.isOver()
+        Section(SocialThisOrThatCopy.title) {
+            if poll.voted && poll.changeable && !over {
+                Button("Stáhnout hlas", systemImage: "arrow.uturn.backward") { onVote([]) }
+            }
+            if !poll.anonymous && poll.voters > 0 && (poll.voted || over) {
                 Button("Kdo hlasoval", systemImage: "person.2") { pollVoters = true }
             }
         }

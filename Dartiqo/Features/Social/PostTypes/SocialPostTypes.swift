@@ -67,8 +67,11 @@ enum SocialPostTypes {
             if let poll = post.poll {
                 SocialQuizCard(poll: poll, isMine: post.mine, onVote: onVote, postID: post.id, showVoters: pollVoters)
             }
-        case .poll, .thisOrThat:
-            // This or That zatím kreslí karta ankety; vlastní karta přijde samostatně.
+        case .thisOrThat:
+            if let poll = post.poll {
+                SocialThisOrThatCard(postID: post.id, poll: poll, onVote: onVote, showVoters: pollVoters)
+            }
+        case .poll:
             if let poll = post.poll {
                 SocialPollView(postID: post.id, poll: poll, onVote: onVote, changing: pollChanging, showVoters: pollVoters)
             }
