@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Dartiqo
 
-struct SocialQuizCardTests {
+@MainActor struct SocialQuizCardTests {
     /// Kvíz se třemi odpověďmi (id 1, 2, 3), jak ho server pošle hráči, který ještě nehlasoval.
     private static func quiz(votes: [Int] = [0, 0, 0], voters: Int = 0, myVotes: [Int] = [], correct: Int? = nil, hidden: Bool = true) -> SocialPoll {
         SocialPoll(
@@ -37,6 +37,17 @@ struct SocialQuizCardTests {
         let poll = Self.quiz(voters: 5)
         #expect(poll.quizState(isMine: false, pending: poll.quizPending) == .answering)
         #expect(poll.communityCorrectShare == nil)
+    }
+
+    @Test func closedQuizNonVoterSeesAnswer() {
+        var poll = Self.quiz(votes: [1, 3, 0], voters: 4, correct: 2, hidden: false)
+        poll.closed = true
+        #expect(poll.quizState(isMine: false, pending: poll.quizPending) == .revealed(correct: 2, mine: nil))
+    }
+
+    @Test func authorWithoutCorrectAnswers() {
+        let poll = Self.quiz(voters: 2)
+        #expect(poll.quizState(isMine: true, pending: poll.quizPending) == .answering)
     }
 
     @Test func communityShare() {

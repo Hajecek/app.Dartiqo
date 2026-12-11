@@ -15,6 +15,9 @@ enum QuizState: Equatable {
 extension SocialPoll {
     /// Hlas odeslaný, ale server ještě nevrátil vyhodnocení. Optimistický `apply`
     /// u skrytých výsledků jen přičte hlasy, správnou odpověď nezná.
+    /// Smlouva se serverem: odpověď na hlas v kvízu vždy odhalí (`resultsHidden false`
+    /// a `correctOptionId`), takže „pending“ trvá jen do návratu hlasování, po chybě
+    /// feed vrátí zálohu bez hlasu.
     var quizPending: Bool { voted && (resultsHidden || correctOptionId == nil) }
 
     /// Stav karty kvízu. `pending` dává karta z `quizPending`.
@@ -42,6 +45,7 @@ enum SocialQuizCopy {
     static let pending = "Vyhodnocuji…"
     static let correct = "správná odpověď"
     static let mine = "tvoje odpověď"
+    static let wrong = "špatná odpověď"
 
     static func answers(_ n: Int) -> String {
         "\(n) " + (n == 1 ? "odpověď" : (2...4).contains(n) ? "odpovědi" : "odpovědí")
@@ -68,6 +72,9 @@ struct SocialQuizCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tapped = 0
+    /// Hlas už je odeslaný: `onVote` volá server v Tasku a optimistický hlas přijde
+    /// až potom, takže rychlé druhé klepnutí by poslalo druhý hlas.
+    @State private var sent = false
     /// Pruhy rozložení vyrostou z nuly, až se ukážou.
     @State private var grown = false
 
@@ -99,7 +106,7 @@ struct SocialQuizCard: View {
                 ForEach(Array(poll.options.enumerated()), id: \.element.id) { index, option in
                     switch state {
                     case .answering:
-                        choiceTile(option, index: index, enabled: !isMine && !over)
+                        choiceTile(option, index: index, enabled: !isMine && !over && !sent)
                     case .pending:
                         pendingTile(option, index: index)
                     case let .revealed(correct, mine):
@@ -116,12 +123,17 @@ struct SocialQuizCard: View {
         }
         .socialAttachmentFrame()
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85), value: state)
-        .onAppear { if showsResults(state) { grown = true } }
-        .onChange(of: showsResults(state)) { _, now in
-            guard now else { grown = false; return }
+        // Karta, která se do feedu vrací už odhalená, má pruhy hned plné.
+        .onAppear { grown = showsResults(state) }
+        .onChange(of: state) { old, new in
+            guard showsResults(new) else { grown = false; return }
+            // Růst pruhů jen při odhalení po vlastním hlasu.
+            guard old == .pending, !reduceMotion else { grown = true; return }
             grown = false
-            withAnimation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.85).delay(0.05)) { grown = true }
+            withAnimation(.spring(response: 0.7, dampingFraction: 0.85).delay(0.05)) { grown = true }
         }
+        // Po chybě feed vrátí zálohu bez hlasu: jde hlasovat znovu.
+        .onChange(of: poll.myVotes) { _, votes in if votes.isEmpty { sent = false } }
     }
 
     private func showsResults(_ state: QuizState) -> Bool {
@@ -150,6 +162,8 @@ struct SocialQuizCard: View {
 
     private func choiceTile(_ option: SocialPoll.Option, index: Int, enabled: Bool) -> some View {
         Button {
+            guard !sent, !poll.voted else { return }
+            sent = true
             tapped += 1
             onVote([option.id])
         } label: {
@@ -242,12 +256,12 @@ struct SocialQuizCard: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder((tint ?? .clear).opacity(0.6), lineWidth: 1)
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.85), value: grown)
         .transition(.opacity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(option.label), \(Int((share * 100).rounded())) procent"
                 + (isCorrect ? ", \(SocialQuizCopy.correct)" : "")
+                + (wrongMine ? ", \(SocialQuizCopy.wrong)" : "")
                 + (option.id == mine ? ", \(SocialQuizCopy.mine)" : "")
         )
     }
