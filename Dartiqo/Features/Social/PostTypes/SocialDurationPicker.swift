@@ -23,6 +23,11 @@ struct SocialDurationPicker: View {
                 }
                 .clipShape(Capsule())
                 .onAppear { proxy.scrollTo(Self.title(hours), anchor: .center) }
+                .onChange(of: hours) { _, new in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                        proxy.scrollTo(Self.title(new), anchor: .center)
+                    }
+                }
             }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: hours)

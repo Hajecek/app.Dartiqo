@@ -31,6 +31,8 @@ struct SocialThisOrThatForm: SocialPostTypeForm {
     @State private var picked: [PhotosPickerItem?] = [nil, nil]
     /// Možnosti, jejichž fotka se právě připravuje.
     @State private var preparing: Set<Int> = []
+    /// Zmenšené fotky možností pro formulář, dekódované jednou při příchodu fotky (ne v body).
+    @State private var thumbnails: [UIImage?] = [nil, nil]
     @State private var photoError: String?
     /// Zvýší se při přidání nebo odebrání fotky (haptika).
     @State private var photoChanges = 0
@@ -80,6 +82,15 @@ struct SocialThisOrThatForm: SocialPostTypeForm {
         }
         .onChange(of: action) { _, new in handle(new) }
         .onAppear { handle(action) }
+        // Obnovený koncept: fotky už v draftu jsou, náhledy se dekódují jednou.
+        .task { await restoreThumbnails() }
+    }
+
+    private func restoreThumbnails() async {
+        for (index, photo) in value.photos.enumerated() where index < 2 {
+            guard let photo, thumbnails[index] == nil else { continue }
+            thumbnails[index] = await SocialThisOrThatThumbnail.make(photo)
+        }
     }
 
     /// Tlačítko This or That v doku skočí na první prázdný popisek.
@@ -165,11 +176,11 @@ struct SocialThisOrThatForm: SocialPostTypeForm {
         let photo = value.photos.indices.contains(index) ? value.photos[index] : nil
         return ZStack {
             LinearGradient(colors: [tint.opacity(0.55), tint.opacity(0.2)], startPoint: .top, endPoint: .bottom)
-            if preparing.contains(index) {
+            if preparing.contains(index) || (photo != nil && thumbnails[index] == nil) {
                 ProgressView()
                     .tint(.white)
                     .accessibilityLabel(SocialThisOrThatFormCopy.preparing)
-            } else if let photo, let image = UIImage(data: photo) {
+            } else if photo != nil, let image = thumbnails[index] {
                 Color.clear
                     .overlay {
                         Image(uiImage: image)
@@ -207,7 +218,7 @@ struct SocialThisOrThatForm: SocialPostTypeForm {
         }
         .frame(height: 150)
         .frame(maxWidth: .infinity)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: photo)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: thumbnails[index] != nil)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: preparing)
     }
 
@@ -216,15 +227,18 @@ struct SocialThisOrThatForm: SocialPostTypeForm {
         photoError = nil
         preparing.insert(index)
         defer { preparing.remove(index) }
-        guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = await SocialMediaPrep.photo(data) else {
+        guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = await SocialMediaPrep.photo(data),
+              let thumbnail = await SocialThisOrThatThumbnail.make(jpeg) else {
             photoError = SocialThisOrThatFormCopy.photoFailed
             return
         }
+        thumbnails[index] = thumbnail
         update { $0.photos[index] = jpeg }
         photoChanges += 1
     }
 
     private func removePhoto(_ index: Int) {
+        thumbnails[index] = nil
         update { $0.photos[index] = nil }
         photoChanges += 1
     }

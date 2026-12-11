@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 extension SocialPoll {
@@ -227,7 +228,8 @@ struct SocialThisOrThatSide: View {
     var option: SocialPoll.Option
     var index: Int
     var local: Data? = nil
-    @State private var data: Data?
+    /// Zmenšená fotka, dekódovaná mimo hlavní vlákno (body ji jen kreslí).
+    @State private var image: UIImage?
     /// Fotku se nepodařilo načíst: zůstane barevná plocha bez kolečka.
     @State private var failed = false
 
@@ -240,12 +242,12 @@ struct SocialThisOrThatSide: View {
                 LinearGradient(colors: [tint.opacity(0.85), tint.opacity(0.45)], startPoint: .top, endPoint: .bottom)
             }
             .overlay {
-                if let data, let image = UIImage(data: data) {
+                if let image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
                         .transition(.opacity)
-                } else if option.photo != nil && !failed {
+                } else if (option.photo != nil || local != nil) && !failed {
                     ProgressView().tint(.white.opacity(0.7))
                 }
             }
@@ -253,20 +255,42 @@ struct SocialThisOrThatSide: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
             }
             .clipped()
-            // Klíč i z lokálních dat: composer může fotku vyměnit.
-            .task(id: "\(option.photo?.url ?? "")#\(local?.hashValue ?? 0)") {
+            // Klíč i z lokálních dat (velikost stačí): composer může fotku vyměnit.
+            .task(id: "\(option.photo?.url ?? "")#\(local?.count ?? 0)") {
                 failed = false
-                if let local { data = local; return }
-                guard let path = option.photo?.url else { data = nil; return }
-                data = SocialMediaCache.shared.cachedImage(path: path)
-                if data == nil {
-                    let loaded = await SocialMediaCache.shared.image(path: path)
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        data = loaded
-                        failed = loaded.flatMap(UIImage.init(data:)) == nil
-                    }
+                if let local {
+                    image = await SocialThisOrThatThumbnail.make(local)
+                    failed = image == nil
+                    return
+                }
+                guard let path = option.photo?.url else { image = nil; return }
+                var data = SocialMediaCache.shared.cachedImage(path: path)
+                if data == nil { data = await SocialMediaCache.shared.image(path: path) }
+                var decoded: UIImage?
+                if let data { decoded = await SocialThisOrThatThumbnail.make(data) }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    image = decoded
+                    failed = decoded == nil
                 }
             }
+    }
+}
+
+/// Zmenšený obrázek strany This or That: ImageIO dekóduje rovnou menší bitmapu mimo hlavní vlákno.
+enum SocialThisOrThatThumbnail {
+    /// Delší strana v pixelech: zhruba dvojnásobek největší zobrazené poloviny karty.
+    static let maxPixels = 720
+
+    @concurrent nonisolated static func make(_ data: Data) async -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cgImage)
     }
 }
 
