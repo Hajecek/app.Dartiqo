@@ -4926,6 +4926,8 @@ private struct MatchShareButton: View {
                         posted += 1
                     }
                 }
+                // Swipe dolů by obešel potvrzení composeru (Zavřít / Uložit koncept).
+                .interactiveDismissDisabled()
                 .environmentObject(store)
             }
         }
