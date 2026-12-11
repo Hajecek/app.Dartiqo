@@ -212,11 +212,19 @@ struct SocialCommentsView: View {
                         .foregroundStyle(.orange)
                 }
                 if post.canComment != false {
-                    Button("Odpovědět") { startReply(to: comment) }
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(replyingTo?.id == comment.id ? Theme.brand : .white.opacity(0.5))
-                        .buttonStyle(.plain)
-                        .padding(.top, 3)
+                    Button {
+                        startReply(to: comment)
+                    } label: {
+                        Text("Odpovědět")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(replyingTo?.id == comment.id ? Theme.brand : .white.opacity(0.5))
+                            // Větší plocha pro prst, text zůstává na svém místě.
+                            .padding(.vertical, 8)
+                            .padding(.trailing, 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -5)
                 }
             }
             Spacer(minLength: 0)
@@ -307,8 +315,12 @@ struct SocialCommentsView: View {
                     .accessibilityLabel("Zrušit odpověď")
                 }
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white.opacity(0.75))
-                .padding(.horizontal, 6)
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.leading, 14)
+                .padding(.trailing, 8)
+                .padding(.vertical, 8)
+                // Vlastní podklad, ať se proužek nepere s komentáři, které pod ním jedou.
+                .glassEffect(.regular, in: Capsule())
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack(alignment: .bottom, spacing: 10) {
