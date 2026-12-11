@@ -50,9 +50,9 @@ nonisolated struct SocialPostEdit: Equatable {
     /// Smí zůstat text prázdný? Jen když příspěvek má jiný obsah (média, zápas, Moment…).
     static func allowsEmptyBody(_ post: SocialPost) -> Bool {
         switch post.kind {
-        case .text, .poll, .quiz, .thisOrThat: false
+        case .text, .poll, .quiz, .thisOrThat, .challenge: false
         case .post: !(post.media ?? []).isEmpty
-        case .photo, .moment, .match, .achievement, .unknown: true
+        case .photo, .moment, .match, .achievement, .findOpponent, .unknown: true
         }
     }
 }

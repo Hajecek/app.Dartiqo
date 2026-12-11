@@ -54,6 +54,9 @@ enum SocialPostTypes {
             }
         case .unknown:
             SocialUnknownCard()
+        case .challenge, .findOpponent:
+            // Karty výzvy a hledání soupeře přijdou v dalších úkolech; do té doby zástupná karta.
+            SocialUnknownCard()
         case .photo:
             SocialPhotoView(postID: post.id, size: post.photo, onDoubleTap: onDoubleTap)
         case .moment:

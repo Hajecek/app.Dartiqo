@@ -107,7 +107,7 @@ struct SocialComposerView: View {
             // Formulář kvízu i This or That je přímo pod otázkou, začíná se psaním otázky.
             formKind = kind
             start = nil
-        case .post, .text, .unknown:
+        case .post, .text, .challenge, .findOpponent, .unknown:
             formKind = .post
             start = nil
         }
@@ -143,7 +143,7 @@ struct SocialComposerView: View {
     private static func formKind(_ kind: SocialPostKind) -> SocialPostKind {
         switch kind {
         case .poll, .quiz, .thisOrThat, .match, .achievement: kind
-        case .post, .text, .photo, .moment, .unknown: .post
+        case .post, .text, .photo, .moment, .challenge, .findOpponent, .unknown: .post
         }
     }
 

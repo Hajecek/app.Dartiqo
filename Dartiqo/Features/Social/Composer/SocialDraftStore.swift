@@ -41,6 +41,8 @@ extension SocialDraft {
         if kind != .poll { out.poll = nil }
         if kind != .quiz { out.quiz = nil }
         if kind != .thisOrThat { out.thisOrThat = nil }
+        if kind != .challenge { out.challenge = nil }
+        if kind != .findOpponent { out.opponent = nil }
         if kind != .match { out.match = nil }
         if kind != .achievement { out.achievement = nil }
         if !Self.mediaKinds.contains(kind) {
@@ -55,7 +57,8 @@ extension SocialDraft {
     var hasOtherKindData: Bool {
         let active = activeOnly
         return (poll != nil && active.poll == nil) || (quiz != nil && active.quiz == nil)
-            || (thisOrThat != nil && active.thisOrThat == nil) || (match != nil && active.match == nil)
+            || (thisOrThat != nil && active.thisOrThat == nil) || (challenge != nil && active.challenge == nil)
+            || (opponent != nil && active.opponent == nil) || (match != nil && active.match == nil)
             || (achievement != nil && active.achievement == nil) || (!media.isEmpty && active.media.isEmpty)
             || (photo != nil && active.photo == nil) || (momentID != nil && active.momentID == nil)
     }
@@ -66,6 +69,8 @@ extension SocialDraft {
         case .poll: poll.flatMap { try? JSONEncoder().encode($0) }
         case .quiz: quiz.flatMap { try? JSONEncoder().encode($0) }
         case .thisOrThat: thisOrThat.flatMap { try? JSONEncoder().encode($0) }
+        case .challenge: challenge.flatMap { try? JSONEncoder().encode($0) }
+        case .findOpponent: opponent.flatMap { try? JSONEncoder().encode($0) }
         case .match: match.flatMap { try? JSONEncoder().encode($0) }
         case .achievement: achievement.flatMap { try? JSONEncoder().encode($0) }
         default: nil
@@ -80,6 +85,8 @@ extension SocialDraft {
         case .poll: poll = try? JSONDecoder().decode(SocialPollDraft.self, from: data)
         case .quiz: quiz = try? JSONDecoder().decode(SocialQuizDraft.self, from: data)
         case .thisOrThat: thisOrThat = try? JSONDecoder().decode(SocialThisOrThatDraft.self, from: data)
+        case .challenge: challenge = try? JSONDecoder().decode(SocialChallengeDraft.self, from: data)
+        case .findOpponent: opponent = try? JSONDecoder().decode(SocialOpponentDraft.self, from: data)
         case .match: match = try? JSONDecoder().decode(SocialMatchCard.self, from: data)
         case .achievement: achievement = try? JSONDecoder().decode(SocialAchievement.self, from: data)
         default: break
