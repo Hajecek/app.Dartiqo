@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Dartiqo
 
 @MainActor struct SocialPostDecodeTests {
@@ -87,47 +88,66 @@ import Testing
         #expect((set["location"] as? [String: Any])?["name"] as? String == "Brno")
     }
 
+    /// Skutečný JPEG daných rozměrů (pixely, scale 1).
+    private static func jpeg(width: Int, height: Int) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return image.jpegData(compressionQuality: 0.8)!
+    }
+
+    @Test func imageSizeFromHeader() {
+        let size = SocialAPI.imageSize(Self.jpeg(width: 64, height: 48))
+        #expect(size?.width == 64)
+        #expect(size?.height == 48)
+        #expect(SocialAPI.imageSize(Data([0x01, 0x02])) == nil)
+    }
+
     @Test func mediaUpload() throws {
         let moment = UUID()
-        let poster = Data([0xFF, 0xD8, 0x01])
+        let photo = Self.jpeg(width: 40, height: 30)
+        let poster = Self.jpeg(width: 18, height: 32)
         let upload = SocialAPI.mediaUpload([
-            .photo(Data([0x01])),
+            .photo(photo),
             .moment(moment),
             .video(URL(fileURLWithPath: "/tmp/clip.mov"), durationMs: 12000, poster: poster),
-            .video(URL(fileURLWithPath: "/tmp/clip2.mp4"), durationMs: 3000, poster: nil)
+            .video(URL(fileURLWithPath: "/tmp/clip2.mp4"), durationMs: 3000, poster: poster)
         ])
         #expect(upload.meta.count == 4)
         #expect(upload.meta[0]["type"] as? String == "photo")
+        #expect(upload.meta[0]["width"] as? Int == 40)
+        #expect(upload.meta[0]["height"] as? Int == 30)
         #expect(upload.meta[1]["type"] as? String == "moment")
         #expect(upload.meta[1]["momentId"] as? String == moment.uuidString.lowercased())
         #expect(upload.meta[2]["durationMs"] as? Int == 12000)
         #expect(upload.meta[2]["poster"] as? Bool == true)
-        #expect(upload.meta[3]["poster"] == nil)
-        #expect(upload.files.map(\.name) == ["media[]", "media[]", "media[]", "posters[]"])
-        #expect(upload.files.map(\.mime) == ["image/jpeg", "video/quicktime", "video/mp4", "image/jpeg"])
+        #expect(upload.meta[2]["width"] as? Int == 18)
+        #expect(upload.meta[2]["height"] as? Int == 32)
+        #expect(upload.meta[3]["poster"] as? Bool == true)
+        #expect(upload.files.map(\.name) == ["media[]", "media[]", "media[]", "posters[]", "posters[]"])
+        #expect(upload.files.map(\.mime) == ["image/jpeg", "video/quicktime", "video/mp4", "image/jpeg", "image/jpeg"])
     }
 
-    @Test func multipartBody() throws {
+    @Test func multipartBody() async throws {
         let video = FileManager.default.temporaryDirectory.appending(path: "social-test-\(UUID().uuidString).mov")
         try Data("VIDEOBYTES".utf8).write(to: video)
         defer { try? FileManager.default.removeItem(at: video) }
-        let upload = SocialAPI.mediaUpload([.photo(Data("PHOTO".utf8)), .video(video, durationMs: 1000, poster: Data("POSTER".utf8))])
-        let url = try SocialAPI.writeMultipart(boundary: "B", fields: [("kind", "post"), ("mediaMeta", "[]")], files: upload.files)
+        let url = try await SocialAPI.prepareMultipart(
+            boundary: "B", fields: [("kind", "post")], files: [],
+            media: [.photo(Data("PHOTO".utf8)), .video(video, durationMs: 1000, poster: Data("POSTER".utf8))]
+        )
         defer { try? FileManager.default.removeItem(at: url) }
         let body = String(decoding: try Data(contentsOf: url), as: UTF8.self)
         #expect(body.hasPrefix("--B\r\nContent-Disposition: form-data; name=\"kind\"\r\n\r\npost\r\n"))
+        #expect(body.contains("name=\"mediaMeta\"\r\n\r\n[{\"type\":\"photo\"}"))
         #expect(body.hasSuffix("\r\n--B--\r\n"))
+        let meta = try #require(body.range(of: "name=\"mediaMeta\""))
         let photo = try #require(body.range(of: "name=\"media[]\"; filename=\"photo-0.jpg\"\r\nContent-Type: image/jpeg\r\n\r\nPHOTO\r\n"))
         let clip = try #require(body.range(of: "name=\"media[]\"; filename=\"video-1.mov\"\r\nContent-Type: video/quicktime\r\n\r\nVIDEOBYTES\r\n"))
         let poster = try #require(body.range(of: "name=\"posters[]\"; filename=\"poster-1.jpg\"\r\nContent-Type: image/jpeg\r\n\r\nPOSTER\r\n"))
-        #expect(photo.lowerBound < clip.lowerBound && clip.lowerBound < poster.lowerBound)
-    }
-
-    @Test func draftPhotoMapsToMedia() {
-        var draft = SocialDraft(kind: .photo, body: "")
-        draft.photo = Data([0x01])
-        #expect(draft.allMedia.count == 1)
-        draft.media = [.photo(Data([0x02]))]
-        #expect(draft.allMedia.count == 1)
+        #expect(meta.lowerBound < photo.lowerBound && photo.lowerBound < clip.lowerBound && clip.lowerBound < poster.lowerBound)
     }
 }

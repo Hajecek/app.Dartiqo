@@ -1,5 +1,5 @@
 import Foundation
-import UIKit
+import ImageIO
 
 // MARK: - Modely Dartiqo Social (stejné tvary jako SocialService na serveru)
 
@@ -469,25 +469,19 @@ struct SocialDraft {
     var poll: SocialPollDraft?
     var audience: SocialAudience = .everyone
     var comments: SocialCommentPolicy = .everyone
-    /// JPEG fotky (u druhu photo). Pro starší volající, mapuje se na `media`.
+    /// JPEG fotky u druhu photo (jde jako pole `photo`). Když jsou `media`, nepoužije se.
     var photo: Data?
     /// Média v pořadí, jak je hráč seřadil.
     var media: [SocialDraftMedia] = []
     var location: SocialLocation?
-
-    /// Média k odeslání: `media`, a bez nich případná `photo`.
-    var allMedia: [SocialDraftMedia] {
-        if !media.isEmpty { return media }
-        return photo.map { [.photo($0)] } ?? []
-    }
 }
 
 /// Médium v rozepsaném příspěvku.
-enum SocialDraftMedia {
+nonisolated enum SocialDraftMedia: Sendable {
     /// JPEG.
     case photo(Data)
-    /// Video v souboru, `poster` je JPEG náhled.
-    case video(URL, durationMs: Int, poster: Data?)
+    /// Video v souboru, `poster` je JPEG náhled (z něj se berou i rozměry videa).
+    case video(URL, durationMs: Int, poster: Data)
     case moment(UUID)
 }
 
@@ -605,11 +599,9 @@ struct SocialAPI {
         }
         let path = "api/v1/social/posts/\(id.uuidString.lowercased())"
         if !draft.media.isEmpty {
-            let upload = Self.mediaUpload(draft.media)
             var form = Self.stringFields(fields)
             if let location = draft.location { form.append(("location", try Self.jsonString(location.json))) }
-            form.append(("mediaMeta", try Self.jsonString(upload.meta)))
-            return try await multipart(PostResponse.self, path, fields: form, files: upload.files).post
+            return try await multipart(PostResponse.self, path, fields: form, media: draft.media).post
         }
         if let photo = draft.photo {
             var form = Self.stringFields(fields)
@@ -651,8 +643,8 @@ struct SocialAPI {
 
     // MARK: Média k nahrání
 
-    struct MultipartFile {
-        enum Source { case data(Data), file(URL) }
+    nonisolated struct MultipartFile: Sendable {
+        enum Source: Sendable { case data(Data), file(URL) }
         var name: String
         var filename: String
         var mime: String
@@ -661,7 +653,7 @@ struct SocialAPI {
 
     /// `mediaMeta` a soubory pro multipart. Fotky a videa jdou do `media[]` ve stejném pořadí
     /// jako jejich položky v `mediaMeta` (Moment soubor nemá), náhledy videí do `posters[]`.
-    static func mediaUpload(_ media: [SocialDraftMedia]) -> (meta: [[String: Any]], files: [MultipartFile]) {
+    nonisolated static func mediaUpload(_ media: [SocialDraftMedia]) -> (meta: [[String: Any]], files: [MultipartFile]) {
         var meta: [[String: Any]] = []
         var files: [MultipartFile] = []
         var posters: [MultipartFile] = []
@@ -673,14 +665,11 @@ struct SocialAPI {
                 meta.append(entry)
                 files.append(MultipartFile(name: "media[]", filename: "photo-\(index).jpg", mime: "image/jpeg", source: .data(data)))
             case .video(let url, let durationMs, let poster):
-                var entry: [String: Any] = ["type": "video", "durationMs": durationMs]
-                // Rozměry videa bereme z náhledu (snímek z videa, stejný poměr stran).
-                if let poster, let size = imageSize(poster) { entry["width"] = size.width; entry["height"] = size.height }
-                if let poster {
-                    entry["poster"] = true
-                    posters.append(MultipartFile(name: "posters[]", filename: "poster-\(index).jpg", mime: "image/jpeg", source: .data(poster)))
-                }
+                var entry: [String: Any] = ["type": "video", "durationMs": durationMs, "poster": true]
+                // Rozměry videa bereme z náhledu (snímek z videa, stejné rozměry).
+                if let size = imageSize(poster) { entry["width"] = size.width; entry["height"] = size.height }
                 meta.append(entry)
+                posters.append(MultipartFile(name: "posters[]", filename: "poster-\(index).jpg", mime: "image/jpeg", source: .data(poster)))
                 let ext = url.pathExtension.lowercased()
                 let mime = ext == "mov" ? "video/quicktime" : "video/mp4"
                 files.append(MultipartFile(name: "media[]", filename: "video-\(index).\(ext.isEmpty ? "mp4" : ext)", mime: mime, source: .file(url)))
@@ -691,18 +680,23 @@ struct SocialAPI {
         return (meta, files + posters)
     }
 
-    private static func imageSize(_ data: Data) -> (width: Int, height: Int)? {
-        guard let image = UIImage(data: data) else { return nil }
-        let width = Int((image.size.width * image.scale).rounded())
-        let height = Int((image.size.height * image.scale).rounded())
-        return width > 0 && height > 0 ? (width, height) : nil
+    /// Rozměry obrázku v pixelech z hlavičky (bez dekódování), otočené podle EXIF orientace.
+    nonisolated static func imageSize(_ data: Data) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              width > 0, height > 0 else { return nil }
+        // Orientace 5–8 znamená otočení o 90°.
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        return (5...8).contains(orientation) ? (height, width) : (width, height)
     }
 
     private static func stringFields(_ fields: [String: Any]) -> [(String, String)] {
         fields.compactMap { key, value in (value as? String).map { (key, $0) } }.sorted { $0.0 < $1.0 }
     }
 
-    private static func jsonString(_ object: Any) throws -> String {
+    nonisolated private static func jsonString(_ object: Any) throws -> String {
         String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
     }
 
@@ -869,9 +863,9 @@ struct SocialAPI {
 
     /// Multipart s víc soubory. Tělo se skládá do dočasného souboru (videa se nečtou celá do paměti)
     /// a posílá přes `upload(fromFile:)`.
-    private func multipart<T: Decodable>(_ type: T.Type, _ path: String, fields: [(String, String)], files: [MultipartFile]) async throws -> T {
+    private func multipart<T: Decodable>(_ type: T.Type, _ path: String, fields: [(String, String)], files: [MultipartFile] = [], media: [SocialDraftMedia] = []) async throws -> T {
         let boundary = "dartiqo-\(UUID().uuidString)"
-        let bodyFile = try Self.writeMultipart(boundary: boundary, fields: fields, files: files)
+        let bodyFile = try await Self.prepareMultipart(boundary: boundary, fields: fields, files: files, media: media)
         defer { try? FileManager.default.removeItem(at: bodyFile) }
 
         var request = URLRequest(url: baseURL.appending(path: path))
@@ -884,8 +878,21 @@ struct SocialAPI {
         return try decode(type, from: try await perform(request, file: bodyFile))
     }
 
+    /// Připraví tělo multipartu mimo hlavní vlákno: z `media` doplní pole `mediaMeta`
+    /// a soubory `media[]` / `posters[]` za `files`, pak vše zapíše do dočasného souboru.
+    @concurrent nonisolated static func prepareMultipart(boundary: String, fields: [(String, String)], files: [MultipartFile], media: [SocialDraftMedia]) async throws -> URL {
+        var fields = fields
+        var files = files
+        if !media.isEmpty {
+            let upload = mediaUpload(media)
+            fields.append(("mediaMeta", try jsonString(upload.meta)))
+            files += upload.files
+        }
+        return try writeMultipart(boundary: boundary, fields: fields, files: files)
+    }
+
     /// Zapíše tělo multipartu do dočasného souboru: nejdřív pole, pak soubory v daném pořadí.
-    static func writeMultipart(boundary: String, fields: [(String, String)], files: [MultipartFile]) throws -> URL {
+    nonisolated static func writeMultipart(boundary: String, fields: [(String, String)], files: [MultipartFile]) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "social-upload-\(UUID().uuidString).multipart")
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw APIError.server("Nepodařilo se připravit nahrávání.") }
         do {
