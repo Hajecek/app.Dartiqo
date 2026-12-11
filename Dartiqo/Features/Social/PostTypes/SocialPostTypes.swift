@@ -39,8 +39,12 @@ enum SocialPostTypes {
         pollVoters: Binding<Bool>
     ) -> some View {
         switch post.kind {
-        case .text, .achievement:
+        case .text:
             EmptyView()
+        case .achievement:
+            if let achievement = post.achievement {
+                SocialAchievementCard(achievement: achievement)
+            }
         case .post:
             if let media = post.media, !media.isEmpty {
                 SocialPostMediaCarousel(postID: post.id, media: media, onDoubleTap: onDoubleTap)

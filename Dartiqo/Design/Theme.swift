@@ -61,6 +61,12 @@ enum Theme {
     static let sky = playerColors[1]
     static let mint = positive
     static let volt = positive
+    /// Teplá zlatá (kariérní úspěchy, trofeje). Přechod ze značkové žluté do ní.
+    static let gold = Color(red: 1, green: 0.66, blue: 0.12)
+    /// Odstín typu „Úspěch“ (karta, dlaždice, panel „Co přidáš?“).
+    static let achievement = gold
+    /// Tmavý spodek prémiových karet ve feedu, do kterého se přelévá barva zdroje.
+    static let cardInk = Color(red: 0.06, green: 0.06, blue: 0.07)
 
     static let heroWash = LinearGradient(
         colors: [Color(white: 0.14), .black],

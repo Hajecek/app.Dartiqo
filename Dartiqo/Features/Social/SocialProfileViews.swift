@@ -473,6 +473,8 @@ struct SocialPostTile: View {
             matchTile(match)
         } else if let poll = post.poll, post.kind == .poll {
             pollTile(poll)
+        } else if let achievement = post.achievement, post.kind == .achievement {
+            SocialAchievementTile(achievement: achievement)
         } else if let moment = post.moment {
             momentTile(moment)
         } else {
@@ -689,6 +691,7 @@ struct SocialPostTile: View {
 
     private var accessibility: String {
         var parts = [kind.title]
+        if let achievement = post.achievement, post.kind == .achievement { parts.append(achievement.title) }
         if !post.body.isEmpty { parts.append(post.body) }
         if showsAuthor { parts.append(post.author.displayName) }
         parts.append("\(post.likes) lajků, \(post.comments) komentářů")
@@ -820,7 +823,7 @@ struct SocialReplyCard: View {
         case .photo: return "Fotka"
         case .moment: return "Moment"
         case .poll: return "Anketa"
-        case .achievement: return "Úspěch"
+        case .achievement: return reply.post.achievement?.title ?? "Úspěch"
         case .text, .post, .unknown: return "Příspěvek"
         }
     }
