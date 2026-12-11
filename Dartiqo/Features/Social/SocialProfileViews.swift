@@ -159,7 +159,6 @@ struct SocialProfileHeader: View {
     var onEditBio: () -> Void
     var onCompose: () -> Void
 
-    @State private var followPulse = 0
 
     private var profile: SocialProfile? { model.profile }
     private var author: SocialAuthor? { profile?.author ?? fallback }
@@ -176,6 +175,12 @@ struct SocialProfileHeader: View {
                         .minimumScaleFactor(0.7)
                     if let profile {
                         stats(profile)
+                        if !profile.mine {
+                            HStack(spacing: 10) {
+                                SocialFollowPill(model: model)
+                                relation(profile)
+                            }
+                        }
                     } else {
                         ProgressView().tint(.white)
                     }
@@ -184,7 +189,6 @@ struct SocialProfileHeader: View {
             }
             if let profile {
                 details(profile)
-                actions(profile)
             } else if let error = model.error {
                 Text(error)
                     .font(.system(size: 13, weight: .medium))
@@ -285,12 +289,6 @@ struct SocialProfileHeader: View {
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if profile.friend || profile.followsMe {
-                HStack(spacing: 8) {
-                    if profile.friend { tag("Kamarád", icon: "person.2.fill") }
-                    if profile.followsMe { tag("Sleduje tě", icon: "arrow.uturn.left") }
-                }
-            }
             if profile.bio.isEmpty && profile.mine {
                 Button(action: onEditBio) {
                     Label("Přidat bio", systemImage: "plus")
@@ -305,29 +303,14 @@ struct SocialProfileHeader: View {
         }
     }
 
-    private func tag(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(Theme.brand)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Theme.brand.opacity(0.12), in: Capsule())
-    }
-
-    /// U cizího profilu žluté Sledovat. Úprava a sdílení jsou v nabídce ⋯ nahoře.
+    /// Drobný řádek pod počty: kamarád a jestli tě hráč sleduje.
     @ViewBuilder
-    private func actions(_ profile: SocialProfile) -> some View {
-        if !profile.mine {
-            Button {
-                followPulse += 1
-                Task { await model.toggleFollow() }
-            } label: {
-                Label(profile.isFollowing ? "Sleduješ" : (profile.followsMe ? "Sledovat zpět" : "Sledovat"),
-                      systemImage: profile.isFollowing ? "checkmark" : "person.badge.plus")
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(SocialProfileButtonStyle(filled: !profile.isFollowing))
-            .sensoryFeedback(.impact(weight: .medium), trigger: followPulse)
+    private func relation(_ profile: SocialProfile) -> some View {
+        let parts = [profile.friend ? "Kamarád" : nil, profile.followsMe ? "Sleduje tě" : nil].compactMap { $0 }
+        if !parts.isEmpty {
+            Text(parts.joined(separator: " · "))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.brand)
         }
     }
 
@@ -865,7 +848,7 @@ struct SocialFollowListView: View {
         .scrollEdgeEffectHidden(true, for: .top)
         // Obnova s kapkou z ostrůvku jako na feedu; nadpis mezitím zmizí a vrátí se.
         .islandRefresh(active: $refreshing, fill: false) { await load() }
-        .background { SocialBackground().ignoresSafeArea() }
+        .background { SocialProfileBackground().ignoresSafeArea() }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1068,5 +1051,43 @@ struct SocialBioEditor: View {
         .presentationDetents([.medium])
         .presentationBackground(.ultraThinMaterial)
         .preferredColorScheme(.dark)
+    }
+}
+
+/// Sledování cizího hráče jako malá kapsle v hlavičce pod počty.
+struct SocialFollowPill: View {
+    var model: SocialProfileModel
+    @State private var pulse = 0
+
+    var body: some View {
+        if let profile = model.profile, !profile.mine {
+            Button {
+                pulse += 1
+                Task { await model.toggleFollow() }
+            } label: {
+                // Krátce; „Sleduje tě“ je hned vedle.
+                Label(profile.isFollowing ? "Sleduješ" : "Sledovat",
+                      systemImage: profile.isFollowing ? "checkmark" : "plus")
+                    .font(.system(size: 13, weight: .bold))
+                    .labelStyle(SocialTightLabelStyle(tint: profile.isFollowing ? .white : .black))
+                    .contentTransition(.symbolEffect(.replace))
+                    .foregroundStyle(profile.isFollowing ? .white : .black)
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background {
+                        if profile.isFollowing {
+                            Capsule().fill(.white.opacity(0.08)).glassEffect(.regular, in: .capsule)
+                        } else {
+                            Capsule().fill(Theme.brand)
+                        }
+                    }
+                    .fixedSize()
+            }
+            .buttonStyle(.plain)
+            .disabled(model.followBusy)
+            .accessibilityHint(profile.followsMe && !profile.isFollowing ? "Hráč tě sleduje." : "")
+            .sensoryFeedback(.impact(weight: .medium), trigger: pulse)
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: profile.isFollowing)
+        }
     }
 }
