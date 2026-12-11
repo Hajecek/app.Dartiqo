@@ -129,7 +129,7 @@ private struct StoryBackgroundView: View {
         case .gradient:
             let colors = Theme.storyGradients[background.gradient ?? ""] ?? Theme.storyGradients["night"] ?? [.black]
             LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
-                .onAppear { onMediaReady(true) }
+                .task(id: background) { onMediaReady(true) }
         case .photo:
             StoryRemoteImage(path: background.mediaUrl, onResult: onMediaReady)
         case .video:
@@ -155,6 +155,8 @@ private struct StoryRemoteImage: View {
             }
             .clipped()
             .task(id: path) {
+                // Nová cesta: starý obrázek pryč a po zrušení úlohy už nic nezapisovat.
+                data = nil
                 guard let path else {
                     onResult?(false)
                     return
@@ -165,6 +167,7 @@ private struct StoryRemoteImage: View {
                     return
                 }
                 let loaded = await SocialMediaCache.shared.image(path: path)
+                guard !Task.isCancelled else { return }
                 data = loaded
                 onResult?(loaded != nil)
             }
@@ -189,7 +192,7 @@ private struct StoryVideoBackground: View {
                     .opacity(ready ? 1 : 0)
             }
         }
-        .task(id: background.mediaUrl) { await load() }
+        .task(id: background) { await load() }
         .onChange(of: playing) { _, _ in sync() }
         .onDisappear {
             player?.pause()
@@ -198,8 +201,12 @@ private struct StoryVideoBackground: View {
     }
 
     private func load() async {
+        // Předchozí přehrávač pryč dřív, než se začne nové video.
+        player?.pause()
+        player = nil
         ready = false
         guard let path = background.mediaUrl, let api = SocialAPI(), let url = api.mediaURL(path) else {
+            guard !Task.isCancelled else { return }
             onMediaReady(false)
             return
         }
@@ -210,6 +217,7 @@ private struct StoryVideoBackground: View {
         player = avPlayer
         sync()
         for await status in item.publisher(for: \.status).values {
+            guard !Task.isCancelled else { return }
             switch status {
             case .readyToPlay:
                 ready = true
