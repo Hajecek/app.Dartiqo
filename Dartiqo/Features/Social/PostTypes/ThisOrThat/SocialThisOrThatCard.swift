@@ -34,6 +34,11 @@ enum SocialThisOrThatCopy {
     static func percent(_ share: Double) -> String { "\(Int((share * 100).rounded())) procent" }
 }
 
+extension EnvironmentValues {
+    /// Lokální JPEGy možností This or That (náhled v composeru), podle pořadí možností.
+    @Entry var socialLocalOptionPhotos: [Data?]? = nil
+}
+
 /// This or That v kartě příspěvku: dvě poloviny vedle sebe a mezi nimi „VS“.
 /// Otázka je text příspěvku. Klepnutí na polovinu hlasuje; po hlasu (nebo po konci)
 /// se šířky přelijí podle procent, vítěz dostane žlutý okraj a moje volba ✓.
@@ -48,6 +53,8 @@ struct SocialThisOrThatCard: View {
     /// Náhled v composeru: lokální JPEGy podle pořadí možností místo fotek ze serveru.
     var localPhotos: [Data?]? = nil
 
+    /// Totéž z prostředí: náhled v composeru kreslí kartu přes `SocialPostCard`.
+    @Environment(\.socialLocalOptionPhotos) private var environmentPhotos
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Hlas právě letí na server: další klepnutí nic nepošle, dokud `onVote` neskončí.
     @State private var sending = false
@@ -163,8 +170,8 @@ struct SocialThisOrThatCard: View {
     }
 
     private func local(_ index: Int) -> Data? {
-        guard let localPhotos, localPhotos.indices.contains(index) else { return nil }
-        return localPhotos[index]
+        guard let photos = localPhotos ?? environmentPhotos, photos.indices.contains(index) else { return nil }
+        return photos[index]
     }
 
     /// Hlas, nebo změna hlasu na druhou polovinu. Moje volba ani letící hlas nic nepošlou.

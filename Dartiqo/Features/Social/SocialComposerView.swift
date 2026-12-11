@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Nový příspěvek. Kostra společná všem druhům: nahoře lišta se Zavřít, ikonou druhu
 /// a Přidat, pod ní tvůj avatar, publikum a text jako ve vlákně, pod textem formulář
-/// druhu (Příspěvek, Anketa, Kvíz, Zápas, Úspěch). Dole nad klávesnicí plovoucí dok s počtem znaků.
+/// druhu (Příspěvek, Anketa, Kvíz, This or That, Zápas, Úspěch). Dole nad klávesnicí plovoucí dok s počtem znaků.
 struct SocialComposerView: View {
     /// Po zveřejnění nový příspěvek, při úpravě příspěvek tak, jak ho vrátil server.
     var onPosted: (SocialPost) -> Void
@@ -21,7 +21,7 @@ struct SocialComposerView: View {
     /// Při zavření rozepsaného příspěvku nabídnout „Uložit koncept“. Úprava koncepty nenabízí.
     private var offersDrafts: Bool { editingPost == nil }
 
-    /// Druh, jehož formulář composer ukazuje (.post, .poll, .quiz, .match nebo .achievement).
+    /// Druh, jehož formulář composer ukazuje (.post, .poll, .quiz, .thisOrThat, .match nebo .achievement).
     private let kind: SocialPostKind
     /// Co otevřít hned po příchodu (výběr fotky, Momentu, zápasu, úspěchu nebo panel ankety).
     private let startAction: SocialComposerAction?
@@ -86,12 +86,8 @@ struct SocialComposerView: View {
         case .moment:
             formKind = .post
             start = .moment
-        case .quiz:
-            // Formulář kvízu je přímo pod otázkou, začíná se psaním otázky.
-            formKind = .quiz
-            start = nil
-        case .thisOrThat:
-            // Formulář přidá další kroky; zatím jen druh (úprava otázky).
+        case .quiz, .thisOrThat:
+            // Formulář kvízu i This or That je přímo pod otázkou, začíná se psaním otázky.
             formKind = kind
             start = nil
         case .post, .text, .unknown:
@@ -154,6 +150,7 @@ struct SocialComposerView: View {
         return switch kind {
         case .poll: SocialPollForm.hasContent(draft)
         case .quiz: SocialQuizForm.hasContent(draft)
+        case .thisOrThat: SocialThisOrThatForm.hasContent(draft)
         case .match: SocialMatchForm.hasContent(draft)
         case .achievement: SocialAchievementForm.hasContent(draft)
         default: SocialPostForm.hasContent(draft)
@@ -177,14 +174,21 @@ struct SocialComposerView: View {
         return switch kind {
         case .poll: SocialPollForm.isValid(draft)
         case .quiz: SocialQuizForm.isValid(draft)
+        case .thisOrThat: SocialThisOrThatForm.isValid(draft)
         case .match: SocialMatchForm.isValid(draft)
         case .achievement: SocialAchievementForm.isValid(draft)
         default: SocialPostForm.isValid(draft)
         }
     }
 
-    /// Limit textu: otázka kvízu je kratší než text příspěvku.
-    private var limit: Int { kind == .quiz ? SocialQuizForm.questionLimit : Self.limit }
+    /// Limit textu: otázka kvízu a This or That je kratší než text příspěvku.
+    private var limit: Int {
+        switch kind {
+        case .quiz: SocialQuizForm.questionLimit
+        case .thisOrThat: SocialThisOrThatForm.questionLimit
+        default: Self.limit
+        }
+    }
 
     private var canSend: Bool {
         !sending && trimmed.unicodeScalars.count <= limit && formIsValid && !(changes?.isEmpty ?? false)
@@ -205,6 +209,7 @@ struct SocialComposerView: View {
         switch kind {
         case .poll: SocialPollForm.placeholder(draft)
         case .quiz: SocialQuizForm.placeholder(draft)
+        case .thisOrThat: SocialThisOrThatForm.placeholder(draft)
         case .match: SocialMatchForm.placeholder(draft)
         case .achievement: SocialAchievementForm.placeholder(draft)
         default: SocialPostForm.placeholder(draft)
@@ -217,6 +222,7 @@ struct SocialComposerView: View {
         return switch kind {
         case .poll: SocialPollForm.dockItems
         case .quiz: SocialQuizForm.dockItems
+        case .thisOrThat: SocialThisOrThatForm.dockItems
         case .match: SocialMatchForm.dockItems
         case .achievement: SocialAchievementForm.dockItems
         default: SocialPostForm.dockItems
@@ -234,9 +240,10 @@ struct SocialComposerView: View {
         return SocialComposeText.mentionToken(in: text, selection: selection)?.query
     }
 
-    /// Kolik souborů jde na server (fotky a videa; Moment server už má).
+    /// Kolik souborů jde na server (fotky a videa, u This or That fotky možností; Moment server už má).
     private var fileCount: Int {
-        draft.media.filter { if case .moment = $0 { false } else { true } }.count
+        if kind == .thisOrThat { return draft.thisOrThat?.photos.compactMap { $0 }.count ?? 0 }
+        return draft.media.filter { if case .moment = $0 { false } else { true } }.count
     }
 
     private var title: String {
@@ -244,6 +251,7 @@ struct SocialComposerView: View {
         return switch kind {
         case .poll: "Nová anketa"
         case .quiz: SocialQuizFormCopy.composerTitle
+        case .thisOrThat: SocialThisOrThatFormCopy.composerTitle
         case .match: "Sdílet zápas"
         case .achievement: "Sdílet úspěch"
         default: "Nový příspěvek"
@@ -357,6 +365,7 @@ struct SocialComposerView: View {
         .animation(.easeOut(duration: 0.2), value: uploadProgress == nil)
         .animation(spring, value: draft.poll)
         .animation(spring, value: draft.quiz)
+        .animation(spring, value: draft.thisOrThat)
         .animation(spring, value: draft.match)
         .animation(spring, value: draft.achievement)
         .animation(.easeOut(duration: 0.2), value: failure)
@@ -468,8 +477,17 @@ struct SocialComposerView: View {
             .foregroundStyle(.white.opacity(0.45))
     }
 
+    private var editorLabel: String {
+        switch kind {
+        case .poll: "Otázka ankety"
+        case .quiz: SocialQuizFormCopy.questionLabel
+        case .thisOrThat: SocialThisOrThatFormCopy.questionLabel
+        default: "Text příspěvku"
+        }
+    }
+
     private var editor: some View {
-        let question = (kind == .poll && draft.poll != nil) || kind == .quiz
+        let question = (kind == .poll && draft.poll != nil) || kind == .quiz || kind == .thisOrThat
         return SocialComposeEditor(
             text: $text,
             selection: $selection,
@@ -482,7 +500,7 @@ struct SocialComposerView: View {
         .disabled(locked(.body))
         .opacity(locked(.body) ? 0.6 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel(kind == .poll ? "Otázka ankety" : kind == .quiz ? SocialQuizFormCopy.questionLabel : "Text příspěvku")
+        .accessibilityLabel(editorLabel)
     }
 
     // MARK: Dok
@@ -502,7 +520,7 @@ struct SocialComposerView: View {
         case .preview:
             editing = false
             previewing = true
-        case .photo, .moment, .match, .poll, .achievement, .quiz:
+        case .photo, .moment, .match, .poll, .achievement, .quiz, .thisOrThat:
             editing = false
             action = new
         }
@@ -628,6 +646,8 @@ struct SocialComposerView: View {
                 .allowsHitTesting(false)
                 // Média ještě nejsou na serveru: karusel kreslí fotky a plakáty videí z draftu.
                 .environment(\.socialLocalMedia, previewMedia)
+                // Fotky možností This or That taky ještě nejsou na serveru.
+                .environment(\.socialLocalOptionPhotos, kind == .thisOrThat ? draft.thisOrThat?.photos : nil)
                 .padding(16)
             }
             .navigationTitle("Náhled")
@@ -694,6 +714,7 @@ struct SocialComposerView: View {
         post.achievement = draft.achievement
         // Kvíz v náhledu jako u autora: správná odpověď a vysvětlení jsou vidět.
         if kind == .quiz { post.poll = draft.quiz?.previewPoll }
+        if kind == .thisOrThat { post.poll = draft.thisOrThat?.previewPoll }
         return post
     }
 
@@ -723,6 +744,8 @@ struct SocialComposerView: View {
             SocialPollForm(draft: $draft, action: $action)
         case .quiz:
             SocialQuizForm(draft: $draft, action: $action)
+        case .thisOrThat:
+            SocialThisOrThatForm(draft: $draft, action: $action)
         case .match:
             SocialMatchForm(draft: $draft, action: $action)
         case .achievement:

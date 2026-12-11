@@ -17,7 +17,6 @@ enum SocialQuizFormCopy {
     static let missingCorrect = "Označ správnou odpověď."
     static let explanation = "Vysvětlení (volitelné)"
     static let duration = "Délka"
-    static let noEnd = "Bez konce"
     static let dockTitle = "Kvíz"
     static let icon = "questionmark.bubble.fill"
 }
@@ -31,7 +30,6 @@ struct SocialQuizForm: SocialPostTypeForm {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focus: Field?
-    @Namespace private var durationSlider
     /// Zvýší se při každém označení správné odpovědi (haptika).
     @State private var marks = 0
 
@@ -264,49 +262,19 @@ struct SocialQuizForm: SocialPostTypeForm {
             .animation(.easeOut(duration: 0.15), value: focused)
             Text("\(count)/\(SocialQuizDraft.explanationLimit)")
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(count > SocialQuizDraft.explanationLimit ? .red : .white.opacity(0.35))
+                .foregroundStyle(count > SocialQuizDraft.explanationLimit ? Theme.negative : .white.opacity(0.35))
         }
     }
 
     // MARK: Délka
 
-    /// Volby délky: nejdřív „Bez konce“ (nil), pak hodnoty ankety.
-    private static let durations: [(hours: Int?, title: String)] =
-        [(nil, SocialQuizFormCopy.noEnd)] + SocialPollDraft.durations.map { (Optional($0.hours), $0.title) }
-
     private var durationSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(SocialQuizFormCopy.duration, icon: "clock.fill")
-            HStack(spacing: 0) {
-                ForEach(Self.durations, id: \.title) { duration in
-                    let selected = quiz.hours == duration.hours
-                    Button {
-                        update { $0.hours = duration.hours }
-                    } label: {
-                        Text(duration.title)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(selected ? .black : .white.opacity(0.75))
-                            .fixedSize()
-                            .padding(.horizontal, 8)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                            .background {
-                                if selected {
-                                    Capsule()
-                                        .fill(SocialPollStyle.fill)
-                                        .matchedGeometryEffect(id: "duration", in: durationSlider)
-                                }
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(3)
-            .background(.white.opacity(0.06), in: Capsule())
-            .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: quiz.hours)
-            .sensoryFeedback(.selection, trigger: quiz.hours)
+            SocialDurationPicker(hours: Binding(
+                get: { quiz.hours },
+                set: { hours in update { $0.hours = hours } }
+            ))
         }
     }
 
