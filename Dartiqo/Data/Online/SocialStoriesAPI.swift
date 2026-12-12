@@ -44,7 +44,12 @@ struct SocialStoryLayer: Decodable, Identifiable, Equatable {
         case time(Date)
         case emoji(String)
         case playWithMe
-        /// Neznámý typ nebo poškozená data (match, achievement a record vykreslí až fáze 4).
+        case match(SocialMatchCard)
+        /// Úspěch ze cvičení nebo kariéry.
+        case achievement(SocialAchievement)
+        /// Rekord (`source == .record`).
+        case record(SocialAchievement)
+        /// Neznámý typ nebo poškozená data.
         case unsupported(String)
     }
 
@@ -56,6 +61,36 @@ struct SocialStoryLayer: Decodable, Identifiable, Equatable {
     var z: Int
     var variant: Variant
     var content: Content
+
+    /// Nálepky Dartiqo: karta zápasu, úspěch, rekord a „Zahraj si se mnou“ (počítají se do limitu 10).
+    var isDartiqo: Bool {
+        switch content {
+        case .match, .achievement, .record, .playWithMe: true
+        default: false
+        }
+    }
+
+    /// Server ukládá variantu všem vrstvám kromě textu a emoji.
+    var hasVariant: Bool {
+        switch content {
+        case .text, .emoji: false
+        default: true
+        }
+    }
+}
+
+/// Pravidla pro #hashtag nálepky (stejná jako na serveru).
+nonisolated enum SocialStoryHashtag {
+    /// Bez úvodního `#`, oříznuté, malými písmeny; nil, když neodpovídá `[\p{L}\p{N}_]{1,40}`.
+    static func normalized(_ raw: String) -> String? {
+        var tag = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if tag.hasPrefix("#") { tag.removeFirst() }
+        tag = tag.lowercased()
+        guard (1...40).contains(tag.count),
+              tag.unicodeScalars.allSatisfy({ $0 == "_" || CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0) })
+        else { return nil }
+        return tag
+    }
 }
 
 struct SocialStory: Decodable, Identifiable, Equatable {
@@ -126,12 +161,18 @@ fileprivate struct LayerFields: Decodable {
     }
 
     private let container: KeyedDecodingContainer<Key>?
+    /// Celý objekt jako karta zápasu nebo úspěch. Čte se hned v `init`: uložený `Decoder` by po
+    /// návratu z `init` už ukazoval jinam.
+    let matchCard: SocialMatchCard?
+    let achievement: SocialAchievement?
 
     init(from decoder: Decoder) throws {
         container = try? decoder.container(keyedBy: Key.self)
+        matchCard = try? SocialMatchCard(from: decoder)
+        achievement = try? SocialAchievement(from: decoder)
     }
 
-    private init() { container = nil }
+    private init() { container = nil; matchCard = nil; achievement = nil }
     static let empty = LayerFields()
 
     func string(_ key: Key) -> String? { (try? container?.decodeIfPresent(String.self, forKey: key)) ?? nil }
@@ -195,6 +236,15 @@ extension SocialStoryLayer {
             return .emoji(emoji)
         case "playWithMe":
             return .playWithMe
+        case "match":
+            guard let card = data.matchCard else { return broken }
+            return .match(card)
+        case "achievement":
+            guard let achievement = data.achievement else { return broken }
+            return .achievement(achievement)
+        case "record":
+            guard let record = data.achievement else { return broken }
+            return .record(record)
         default:
             return broken
         }
@@ -313,10 +363,16 @@ extension SocialStoryLayer {
             type = "emoji"; data = ["emoji": emoji]
         case .playWithMe:
             type = "playWithMe"; data = [:]
+        case .match(let card):
+            type = "match"; data = SocialAPI.jsonObject(card)
+        case .achievement(let achievement):
+            type = "achievement"; data = SocialAPI.jsonObject(achievement)
+        case .record(let record):
+            type = "record"; data = SocialAPI.jsonObject(record)
         case .unsupported:
             return nil
         }
-        if type != "text" { style["variant"] = variant.rawValue }
+        if hasVariant { style["variant"] = variant.rawValue }
         return ["id": id, "type": type, "v": 1, "x": x, "y": y, "scale": scale, "rotation": rotation,
                 "z": z, "style": style, "data": data]
     }

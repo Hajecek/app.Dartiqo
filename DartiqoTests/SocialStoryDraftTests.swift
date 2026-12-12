@@ -113,4 +113,60 @@ struct SocialStoryDraftTests {
                                      layers: [], audience: .friends)
         #expect(throws: APIError.self) { try SocialAPI.storyUpload(draft) }
     }
+
+    private static func layer(_ content: SocialStoryLayer.Content, id: String = "l") -> SocialStoryLayer {
+        SocialStoryLayer(id: id, x: 0.5, y: 0.5, scale: 1, rotation: 0, z: 0, variant: .translucent, content: content)
+    }
+
+    private static let card = SocialMatchCard(
+        id: nil, title: "Finále", mode: "501", playedAt: nil, scoreLabel: "3:1",
+        players: [.init(name: "Anna", score: 3, average: 55.5, winner: true),
+                  .init(name: "Petr", score: 1, average: 48, winner: false)],
+        highestCheckout: 120, oneEighties: 2)
+
+    private static func achievement(_ source: SocialAchievement.Source) -> SocialAchievement {
+        SocialAchievement(source: source, key: "k", title: "Titul", detail: nil, value: "180", date: nil, careerId: nil)
+    }
+
+    @Test func dartiqoUploadShapes() throws {
+        let match = try #require(Self.layer(.match(Self.card)).uploadJSON)
+        #expect(match["type"] as? String == "match")
+        let matchData = try #require(match["data"] as? [String: Any])
+        #expect((matchData["players"] as? [Any])?.count == 2)
+        #expect(matchData["title"] as? String == "Finále")
+        #expect((match["style"] as? [String: Any])?["variant"] as? String == "translucent")
+
+        let record = try #require(Self.layer(.record(Self.achievement(.record))).uploadJSON)
+        #expect(record["type"] as? String == "record")
+        #expect((record["data"] as? [String: Any])?["source"] as? String == "record")
+        #expect((record["style"] as? [String: Any])?["variant"] as? String == "translucent")
+
+        let achievement = try #require(Self.layer(.achievement(Self.achievement(.career))).uploadJSON)
+        #expect(achievement["type"] as? String == "achievement")
+        #expect((achievement["data"] as? [String: Any])?["source"] as? String == "career")
+        #expect((achievement["style"] as? [String: Any])?["variant"] as? String == "translucent")
+    }
+
+    @Test func emojiHasNoVariant() throws {
+        let json = try #require(Self.layer(.emoji("🎯")).uploadJSON)
+        let style = try #require(json["style"] as? [String: Any])
+        #expect(style["variant"] == nil)
+        #expect(style.isEmpty)
+    }
+
+    @Test func isDartiqoFlags() {
+        let dartiqo: [SocialStoryLayer.Content] = [.match(Self.card), .achievement(Self.achievement(.training)),
+                                                    .record(Self.achievement(.record)), .playWithMe]
+        for content in dartiqo { #expect(Self.layer(content).isDartiqo) }
+        let others: [SocialStoryLayer.Content] = [.hashtag("a"), .emoji("🎯"), .mention(username: "u", publicId: "p"),
+                                                   .time(.now), .location(SocialLocation(name: "x", lat: nil, lng: nil)),
+                                                   .unsupported("zzz")]
+        for content in others { #expect(!Self.layer(content).isDartiqo) }
+
+        #expect(!Self.textLayer().hasVariant)
+        #expect(!Self.layer(.emoji("🎯")).hasVariant)
+        #expect(Self.layer(.hashtag("a")).hasVariant)
+        #expect(Self.layer(.match(Self.card)).hasVariant)
+        #expect(Self.layer(.playWithMe).hasVariant)
+    }
 }

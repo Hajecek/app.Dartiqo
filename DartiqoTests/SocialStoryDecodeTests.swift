@@ -163,4 +163,42 @@ import Testing
         #expect(viewers[0].id == "p1")
         #expect(viewers[0].reaction == "👍")
     }
+
+    @Test func decodesDartiqoStickers() throws {
+        let match = Self.layer(type: "match", style: #"{"variant":"dark"}"#, data: """
+        {"title":"Finále","mode":"501","scoreLabel":"3:1","oneEighties":2,"highestCheckout":120,
+        "players":[{"name":"Anna","score":3,"average":55.5,"winner":true},{"name":"Petr","score":1,"average":48.0,"winner":false}]}
+        """)
+        let achievement = Self.layer(type: "achievement", data: #"{"source":"training","key":"k1","title":"Perfektní kolo","value":"180"}"#)
+        let record = Self.layer(type: "record", data: #"{"source":"record","key":"r1","title":"Nový rekord","detail":"Nejvyšší zavření","value":"170"}"#)
+        let story = try Self.decode(Self.story(layers: "[\(match),\(achievement),\(record)]"))
+        #expect(story.layers.count == 3)
+        guard case .match(let card) = story.layers[0].content else { Issue.record("match"); return }
+        #expect(card.title == "Finále")
+        #expect(card.players.count == 2)
+        #expect(card.players[0].name == "Anna")
+        #expect(card.players[0].winner)
+        #expect(card.highestCheckout == 120)
+        #expect(story.layers[0].variant == .dark)
+        guard case .achievement(let a) = story.layers[1].content else { Issue.record("achievement"); return }
+        #expect(a.source == .training)
+        #expect(a.title == "Perfektní kolo")
+        #expect(a.value == "180")
+        guard case .record(let r) = story.layers[2].content else { Issue.record("record"); return }
+        #expect(r.source == .record)
+        #expect(r.detail == "Nejvyšší zavření")
+    }
+
+    @Test func badDartiqoDataIsUnsupported() throws {
+        let match = Self.layer(type: "match", data: #"{"players":5}"#)
+        let achievement = Self.layer(type: "achievement", data: #"{"source":"nope"}"#)
+        let record = Self.layer(type: "record", data: "[]")
+        let hashtag = Self.layer(type: "hashtag", data: #"{"tag":"darts"}"#)
+        let story = try Self.decode(Self.story(layers: "[\(match),\(achievement),\(record),\(hashtag)]"))
+        #expect(story.layers.count == 4)
+        #expect(story.layers[0].content == .unsupported("match"))
+        #expect(story.layers[1].content == .unsupported("achievement"))
+        #expect(story.layers[2].content == .unsupported("record"))
+        #expect(story.layers[3].content == .hashtag("darts"))
+    }
 }

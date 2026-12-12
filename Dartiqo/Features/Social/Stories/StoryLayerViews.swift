@@ -37,7 +37,8 @@ struct StoryLayerView: View {
             StorySticker(variant: layer.variant, k: k) {
                 Label("Zahraj si se mnou", systemImage: "target")
             }
-        case .unsupported:
+        case .unsupported, .match, .achievement, .record:
+            // Karty nálepek vykreslí další úkol fáze 4.
             EmptyView()
         }
     }

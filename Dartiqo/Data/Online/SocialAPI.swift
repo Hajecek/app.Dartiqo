@@ -1017,6 +1017,11 @@ struct SocialAPI {
         try await request(BioResult.self, "api/v1/social/profile", body: ["bio": bio]).bio
     }
 
+    /// Model jako JSON objekt (kódování karet zápasu a úspěchů pro příspěvky i Stories).
+    nonisolated static func jsonObject<T: Encodable>(_ value: T) -> [String: Any] {
+        (try? JSONEncoder().encode(value)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    }
+
     /// Pole těla pro vytvoření příspěvku (bez fotky, médií a místa).
     static func createFields(_ draft: SocialDraft) -> [String: Any] {
         var fields: [String: Any] = [
@@ -1024,10 +1029,10 @@ struct SocialAPI {
             "audience": draft.audience.rawValue, "comments": draft.comments.rawValue
         ]
         if let momentID = draft.momentID { fields["momentId"] = momentID.uuidString.lowercased() }
-        if let match = draft.match, let data = try? JSONEncoder().encode(match), let object = try? JSONSerialization.jsonObject(with: data) {
+        if let match = draft.match, case let object = jsonObject(match) {
             fields["match"] = object
         }
-        if let achievement = draft.achievement, let data = try? JSONEncoder().encode(achievement), let object = try? JSONSerialization.jsonObject(with: data) {
+        if let achievement = draft.achievement, case let object = jsonObject(achievement) {
             fields["achievement"] = object
         }
         if let poll = draft.poll {
