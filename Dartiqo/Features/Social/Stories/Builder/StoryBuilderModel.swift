@@ -4,9 +4,8 @@ import SwiftUI
 @MainActor
 @Observable
 final class StoryBuilderModel {
-    static let defaultGradient = "dusk"
-    /// Pořadí přechodů v pásu builderu (klíče z `Theme.storyGradients`).
-    static let gradientKeys = ["dusk", "ember", "ocean", "forest", "violet", "steel", "sunrise", "night"]
+    /// Klíč výchozího návrhu pozadí (`liquid.signal-green.flow`).
+    static let defaultGradient = StoryBackgroundDesign.default.key
 
     var background: StoryLocalBackground = .gradient(StoryBuilderModel.defaultGradient) {
         didSet {
@@ -50,12 +49,26 @@ final class StoryBuilderModel {
         if !shared, case .video(let url) = background { Self.removeVideo(at: url) }
     }
 
-    /// Je co zahodit: vrstva nebo jiné pozadí než výchozí přechod.
+    /// Je co zahodit: vrstva nebo jiné pozadí než výchozí návrh.
     var hasContent: Bool {
         !layers.isEmpty || background != .gradient(Self.defaultGradient)
     }
 
     var canShare: Bool { !preparing }
+
+    /// Návrh pozadí na plátně; u fotky nebo videa naposledy zvolený návrh (výchozí, dokud žádný nebyl).
+    var design: StoryBackgroundDesign {
+        if case .gradient(let key) = background { return .resolve(key) }
+        return lastDesign
+    }
+
+    @ObservationIgnored private var lastDesign = StoryBackgroundDesign.default
+
+    /// Styl, paleta nebo pohyb z panelu „Pozadí“; pozadí se uloží jako klíč návrhu.
+    func setDesign(_ design: StoryBackgroundDesign) {
+        lastDesign = design
+        setGradient(design.key)
+    }
 
     func setGradient(_ key: String) {
         generation += 1

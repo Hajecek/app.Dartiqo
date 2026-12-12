@@ -8,6 +8,8 @@ struct StoryBuilderView: View {
     @State private var model = StoryBuilderModel()
     @State private var pickerItem: PhotosPickerItem?
     @State private var showCamera = false
+    /// Panel „Pozadí“ (styl, paleta, animace, galerie).
+    @State private var showBackground = false
     @State private var confirmClose = false
     @State private var sharing = false
     @State private var audienceTouched = false
@@ -67,6 +69,14 @@ struct StoryBuilderView: View {
             guard let item else { return }
             pickerItem = nil
             Task { await load(item) }
+        }
+        .sheet(isPresented: $showBackground) {
+            StoryBackgroundPicker(model: model, pickerItem: $pickerItem)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+                // Plátno nad panelem se neztmaví, aby byla změna pozadí hned vidět.
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                .preferredColorScheme(.dark)
         }
         .fullScreenCover(isPresented: $showCamera) {
             StoryCameraPicker { picked in
@@ -362,56 +372,42 @@ struct StoryBuilderView: View {
     // MARK: - Spodní lišta
 
     private var bottomBar: some View {
-        VStack(spacing: 14) {
-            gradientStrip
-            HStack(spacing: 12) {
-                PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
-                    circleIcon("photo.on.rectangle")
+        HStack(spacing: 12) {
+            Button {
+                showBackground = true
+            } label: {
+                HStack(spacing: 8) {
+                    StoryBackgroundDesignView(design: model.design, k: 24 / StoryCanvasGeometry.size.width, animated: false)
+                        .frame(width: 24, height: 24)
+                        .clipShape(Circle())
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                    Text("Pozadí")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
                 }
-                .accessibilityLabel("Galerie")
-                if StoryCameraPicker.isAvailable {
-                    Button {
-                        showCamera = true
-                    } label: {
-                        circleIcon("camera.fill")
-                    }
-                    .accessibilityLabel("Kamera")
-                }
-                Spacer()
-                shareButton
+                .padding(.leading, 10)
+                .padding(.trailing, 14)
+                .frame(height: 44)
+                .background(.black.opacity(0.4), in: Capsule())
             }
-            .padding(.horizontal, 16)
+            .accessibilityLabel("Pozadí")
+            PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
+                circleIcon("photo.on.rectangle")
+            }
+            .accessibilityLabel("Galerie")
+            if StoryCameraPicker.isAvailable {
+                Button {
+                    showCamera = true
+                } label: {
+                    circleIcon("camera.fill")
+                }
+                .accessibilityLabel("Kamera")
+            }
+            Spacer()
+            shareButton
         }
+        .padding(.horizontal, 16)
         .padding(.bottom, 12)
-    }
-
-    private var gradientStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                ForEach(StoryBuilderModel.gradientKeys, id: \.self) { key in
-                    let selected = model.background == .gradient(key)
-                    Button {
-                        if reduceMotion {
-                            model.setGradient(key)
-                        } else {
-                            withAnimation(.easeInOut(duration: 0.2)) { model.setGradient(key) }
-                        }
-                    } label: {
-                        Circle()
-                            .fill(LinearGradient(colors: Theme.storyGradients[key] ?? [.black], startPoint: .top, endPoint: .bottom))
-                            .frame(width: 36, height: 36)
-                            .overlay(Circle().strokeBorder(.white, lineWidth: selected ? 3 : 1.5))
-                    }
-                    .accessibilityLabel("Přechod \(key)")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .sensoryFeedback(.selection, trigger: model.background) { old, new in
-            if case .gradient = new { return old != new }
-            return false
-        }
     }
 
     @ViewBuilder private var shareButton: some View {

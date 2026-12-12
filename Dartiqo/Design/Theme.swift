@@ -80,16 +80,26 @@ enum Theme {
     /// Tmavý spodek prémiových karet ve feedu, do kterého se přelévá barva zdroje.
     static let cardInk = Color(red: 0.06, green: 0.06, blue: 0.07)
 
-    /// Přechody pozadí Stories podle klíče ze serveru. Tmavé, aby pod nimi byl čitelný bílý text.
-    static let storyGradients: [String: [Color]] = [
-        "dusk": [Color(red: 0.16, green: 0.12, blue: 0.36), Color(red: 0.48, green: 0.20, blue: 0.46), Color(red: 0.80, green: 0.36, blue: 0.40)],
-        "ember": [Color(red: 0.32, green: 0.07, blue: 0.10), Color(red: 0.70, green: 0.20, blue: 0.12), Color(red: 0.88, green: 0.42, blue: 0.10)],
-        "ocean": [Color(red: 0.03, green: 0.14, blue: 0.30), Color(red: 0.05, green: 0.38, blue: 0.55), Color(red: 0.10, green: 0.56, blue: 0.62)],
-        "forest": [Color(red: 0.04, green: 0.18, blue: 0.14), Color(red: 0.10, green: 0.38, blue: 0.24), Color(red: 0.30, green: 0.52, blue: 0.22)],
-        "violet": [Color(red: 0.18, green: 0.08, blue: 0.40), Color(red: 0.44, green: 0.18, blue: 0.68), Color(red: 0.66, green: 0.30, blue: 0.72)],
-        "steel": [Color(red: 0.10, green: 0.12, blue: 0.16), Color(red: 0.24, green: 0.28, blue: 0.34), Color(red: 0.38, green: 0.43, blue: 0.50)],
-        "sunrise": [Color(red: 0.50, green: 0.14, blue: 0.30), Color(red: 0.82, green: 0.34, blue: 0.26), Color(red: 0.90, green: 0.56, blue: 0.20)],
-        "night": [Color(red: 0.02, green: 0.03, blue: 0.10), Color(red: 0.07, green: 0.09, blue: 0.22)],
+    /// Palety pozadí Stories ve stylu „wrapped“: 5 barev od okraje k jádru a tmavý základ.
+    /// Id se shodují s `DESIGN_PALETTES` na serveru, pořadí je pořadí v panelu „Pozadí“.
+    nonisolated static let storyPalettes: [StoryBackgroundPalette] = [
+        StoryBackgroundPalette(id: "coral-prism", name: "Korálový hranol", colors: ["#6A782E", "#F8715F", "#989CFB", "#CFF6FC", "#67CFD6"], base: "#262521"),
+        StoryBackgroundPalette(id: "neon-contour", name: "Neonové vrstevnice", colors: ["#643837", "#B16254", "#14D66B", "#48A2DC", "#A4DEF8"], base: "#222121"),
+        StoryBackgroundPalette(id: "lime-ripple", name: "Limetkové vlnky", colors: ["#3E3A6D", "#4C4A97", "#A0A0F4", "#7FA83A", "#CCEC74"], base: "#1F1F1F"),
+        StoryBackgroundPalette(id: "coral-night", name: "Korálová noc", colors: ["#3B2A29", "#714945", "#CC5C4C", "#F4948C", "#52A280"], base: "#1F1F1F"),
+        StoryBackgroundPalette(id: "lavender-haze", name: "Levandulový opar", colors: ["#232239", "#3E3A6D", "#4C4A97", "#7293AB", "#A0A0F4"], base: "#1F1F1F"),
+        StoryBackgroundPalette(id: "olive-glow", name: "Olivová záře", colors: ["#222F1E", "#42452D", "#5A5A3A", "#C7797C", "#CCEC74"], base: "#1F1F1F"),
+        StoryBackgroundPalette(id: "ice-spectrum", name: "Ledové spektrum", colors: ["#B16254", "#14D66B", "#48A2DC", "#A0A0F4", "#CFF6FC"], base: "#141414"),
+        StoryBackgroundPalette(id: "rose-heat", name: "Růžový žár", colors: ["#CC5C4C", "#F8715F", "#D387B0", "#989CFB", "#CFF6FC"], base: "#302020"),
+        StoryBackgroundPalette(id: "iridescent-swirl", name: "Duhový vír", colors: ["#C24A3A", "#22CF6E", "#3C8CF0", "#86A8F6", "#D2D6FF"], base: "#1C1214"),
+        StoryBackgroundPalette(id: "signal-arcs", name: "Signální oblouky", colors: ["#3A2F9E", "#7F8BE6", "#638149", "#A8C8A8", "#CDF1F2"], base: "#161618"),
+        StoryBackgroundPalette(id: "album-crate", name: "Bedna desek", colors: ["#3A35B0", "#6F6AF0", "#3FBF7A", "#C9E46A", "#F2B54A"], base: "#1C1A3A"),
+        StoryBackgroundPalette(id: "party-glow", name: "Párty záře", colors: ["#3E3A8C", "#F4948C", "#78D8F0", "#A0A0F4", "#DCD8FF"], base: "#141320"),
+        StoryBackgroundPalette(id: "signal-green", name: "Signální zelená", colors: ["#4434B0", "#5D82E4", "#8FD8C6", "#5E9C34", "#447E24"], base: "#1E1D25"),
+        StoryBackgroundPalette(id: "coral-sweep", name: "Korálový oblouk", colors: ["#5E7A2E", "#F07264", "#9C9CF8", "#62D3D3", "#E2FBF6"], base: "#1F1F1F"),
+        StoryBackgroundPalette(id: "ember-tide", name: "Žhavý příliv", colors: ["#E2501E", "#F2913A", "#2F6FE0", "#74C9F2", "#EEF7FF"], base: "#1D1D21"),
+        StoryBackgroundPalette(id: "mint-silk", name: "Mátové hedvábí", colors: ["#26C998", "#9CE9D2", "#F2CDE9", "#9CE9D2", "#26C998"], base: "#16C291"),
+        StoryBackgroundPalette(id: "neon-poster", name: "Neonový plakát", colors: ["#8E2C2C", "#E0503C", "#22C86A", "#3C7EEA", "#7FE3EE"], base: "#121012"),
     ]
 
     /// Paleta barev textu ve Story (`#RRGGBB`): bílá, černá, značková žlutá a sedm dalších.

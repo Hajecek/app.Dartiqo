@@ -6,7 +6,7 @@ import Testing
 struct StoryBuilderModelTests {
     @Test func startsWithGradient() {
         let model = StoryBuilderModel()
-        #expect(model.background == .gradient("dusk"))
+        #expect(model.background == .gradient("liquid.signal-green.flow"))
         #expect(model.hasContent == false)
         #expect(model.canShare == true)
     }
@@ -107,7 +107,7 @@ struct StoryBuilderModelTests {
         let tooBig = StoryBuilderModel(videoPrep: { _ throws(StoryMediaPrep.Failure) in throw .tooBig })
         await tooBig.setVideo(URL(filePath: "/nonexistent.mov"))
         #expect(tooBig.problem == "Video je moc velké (max. 30 MB).")
-        #expect(tooBig.background == .gradient("dusk"))
+        #expect(tooBig.background == .gradient("liquid.signal-green.flow"))
         tooBig.setGradient("ember")
         #expect(tooBig.problem == nil)
     }

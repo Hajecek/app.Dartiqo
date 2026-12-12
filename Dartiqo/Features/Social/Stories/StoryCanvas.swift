@@ -128,7 +128,7 @@ struct StoryCanvas: View {
             ZStack {
                 switch background {
                 case .remote(let remote):
-                    StoryBackgroundView(background: remote, playing: playing, onMediaReady: onMediaReady)
+                    StoryBackgroundView(background: remote, k: geometry.k, playing: playing, onMediaReady: onMediaReady)
                 case .local(let local):
                     StoryLocalBackgroundView(background: local, k: geometry.k, playing: playing, onMediaReady: onMediaReady)
                 }
@@ -183,14 +183,15 @@ struct StoryScrims: View {
 
 private struct StoryBackgroundView: View {
     var background: SocialStoryBackground
+    var k: CGFloat
     var playing: Bool
     var onMediaReady: (Bool) -> Void
 
     var body: some View {
         switch background.kind {
         case .gradient:
-            let colors = Theme.storyGradients[background.gradient ?? ""] ?? Theme.storyGradients["night"] ?? [.black]
-            LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+            // Nový klíč návrhu i starý klíč přechodu; neznámý dá výchozí návrh.
+            StoryBackgroundDesignView(design: .resolve(background.gradient ?? ""), k: k, animated: playing)
                 .task(id: background) { onMediaReady(true) }
         case .photo:
             StoryRemoteImage(path: background.mediaUrl, onResult: onMediaReady)
@@ -339,8 +340,7 @@ private struct StoryLocalBackgroundView: View {
     var body: some View {
         switch background {
         case .gradient(let key):
-            let colors = Theme.storyGradients[key] ?? Theme.storyGradients["night"] ?? [.black]
-            LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+            StoryBackgroundDesignView(design: .resolve(key), k: k, animated: playing)
                 .task(id: key) { onMediaReady(true) }
         case .photo(let image, let framing):
             StoryLocalPhoto(image: image, framing: framing, k: k, onMediaReady: onMediaReady)
@@ -472,7 +472,7 @@ private struct StoryPlayerLayer: UIViewRepresentable {
         SocialStoryLayer(id: id, x: 0.5, y: y, scale: 1, rotation: 0, z: z, variant: .light, content: content)
     }
     return StoryCanvas(
-        background: .remote(SocialStoryBackground(kind: .gradient, gradient: "ember", hasPoster: false)),
+        background: .remote(SocialStoryBackground(kind: .gradient, gradient: "rings.coral-prism.flow", hasPoster: false)),
         layers: [
             layer("t", 0.12, .text(SocialStoryText(text: "Dnes padla 180", font: .bold, color: "#FFFFFF", background: .translucent, align: .center, size: 80, width: 800))),
             layer("m", 0.24, .mention(username: "hajecek", publicId: "abc")),
