@@ -86,4 +86,172 @@ import Testing
         #expect(model.authors.map(\.id) == ["C"])
         #expect(model.authors[0].stories.map(\.id) == ["c2"])
     }
+
+    // MARK: - Načítání (pořadí odpovědí, účet, sloučení)
+
+    /// Načtení, která čekají, dokud je test nepustí (v libovolném pořadí).
+    @MainActor final class Server {
+        var account: String? = "A"
+        private(set) var waiting: [CheckedContinuation<[SocialStoryTrayAuthor], Error>] = []
+        var viewed: [String] = []
+        var failViews = false
+
+        func backend() -> SocialStoriesBackend {
+            SocialStoriesBackend(
+                account: { [unowned self] in account },
+                me: { [unowned self] in account },
+                fetch: { [unowned self] in
+                    guard account != nil else { return nil }
+                    return try await withCheckedThrowingContinuation { continuation in
+                        waiting.append(continuation)
+                        let ready = watchers.filter { $0.count <= waiting.count }
+                        watchers.removeAll { $0.count <= waiting.count }
+                        ready.forEach { $0.continuation.resume() }
+                    }
+                },
+                viewer: { [unowned self] in
+                    guard account != nil else { return nil }
+                    return { [unowned self] id in
+                        viewed.append(id)
+                        if failViews { throw URLError(.notConnectedToInternet) }
+                    }
+                }
+            )
+        }
+
+        private var watchers: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+        /// Počká, než na odpověď čeká `count` načtení.
+        func pending(_ count: Int) async {
+            guard waiting.count < count else { return }
+            await withCheckedContinuation { watchers.append((count, $0)) }
+        }
+
+        func answer(_ index: Int, _ authors: [SocialStoryTrayAuthor]) {
+            waiting[index].resume(returning: authors)
+        }
+
+        func fail(_ index: Int) {
+            waiting[index].resume(throwing: URLError(.timedOut))
+        }
+    }
+
+    private static func load(_ model: SocialStoriesModel, _ server: Server, _ authors: [SocialStoryTrayAuthor]) async {
+        let index = server.waiting.count
+        let task = Task { await model.reload() }
+        await server.pending(index + 1)
+        server.answer(index, authors)
+        await task.value
+    }
+
+    @Test func staleReloadIsDiscarded() async {
+        let server = Server()
+        let model = SocialStoriesModel(backend: server.backend())
+        let old = Task { await model.reload() }
+        await server.pending(1)
+        let new = Task { await model.reload() }
+        await server.pending(2)
+        // Novější načtení doběhne první, starší až po něm.
+        server.answer(1, [Self.tray("C", latest: 9, stories: [Self.story(id: "c1", by: "C")])])
+        await new.value
+        server.answer(0, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])])
+        await old.value
+        #expect(model.authors.map(\.id) == ["C"])
+        #expect(model.loaded)
+    }
+
+    @Test func replyForOtherAccountIsDiscarded() async {
+        let server = Server()
+        let model = SocialStoriesModel(backend: server.backend())
+        let task = Task { await model.reload() }
+        await server.pending(1)
+        server.account = "B"
+        model.reset()
+        server.answer(0, [Self.tray("A", latest: 10, stories: [Self.story(id: "a1", by: "A", mine: true)])])
+        await task.value
+        #expect(model.authors.isEmpty)
+    }
+
+    @Test func resetClearsTrayAndLedger() async {
+        let server = Server()
+        let model = SocialStoriesModel(backend: server.backend())
+        await Self.load(model, server, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])])
+        model.markSeen("b1")
+        await Self.settle()
+        #expect(server.viewed == ["b1"])
+        model.reset()
+        #expect(model.authors.isEmpty)
+        #expect(!model.loaded)
+        // Po přepnutí účtu se zobrazení pošle znovu (ledger je prázdný).
+        await Self.load(model, server, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])])
+        model.markSeen("b1")
+        await Self.settle()
+        #expect(server.viewed == ["b1", "b1"])
+    }
+
+    @Test func seenSurvivesReload() async {
+        let server = Server()
+        let model = SocialStoriesModel(backend: server.backend())
+        await Self.load(model, server, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B"), Self.story(id: "b2", by: "B")])])
+        model.markSeen("b1")
+        // Server zobrazení ještě nezapočítal: odpověď nese seen = false.
+        await Self.load(model, server, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B"), Self.story(id: "b2", by: "B")])])
+        #expect(model.authors[0].stories.map(\.seen) == [true, false])
+        #expect(!model.authors[0].allSeen)
+    }
+
+    @Test func insertedMineSurvivesReloadWithoutIt() async {
+        let server = Server()
+        let model = SocialStoriesModel(backend: server.backend())
+        await Self.load(model, server, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])])
+        model.insertMine(Self.story(id: "a1", by: "A", seen: true, mine: true))
+        #expect(model.authors.map(\.id) == ["A", "B"])
+        // Odpověď vznikla dřív, než server novou Story uložil.
+        await Self.load(model, server, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])])
+        #expect(model.authors.map(\.id) == ["A", "B"])
+        #expect(model.myAuthor?.stories.map(\.id) == ["a1"])
+        // Jakmile ji server vrátí, platí jeho verze a dál se nedrží.
+        var fromServer = Self.story(id: "a1", by: "A", seen: true, mine: true)
+        fromServer.viewCount = 3
+        await Self.load(model, server, [Self.tray("A", latest: 11, stories: [fromServer]), Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])])
+        #expect(model.myAuthor?.stories.first?.viewCount == 3)
+        model.remove("a1")
+        await Self.load(model, server, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])])
+        #expect(model.authors.map(\.id) == ["B"])
+    }
+
+    @Test func markSeenLedger() async {
+        let server = Server()
+        let model = SocialStoriesModel(backend: server.backend())
+        await Self.load(model, server, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])])
+        // Neznámé id nic neposílá.
+        model.markSeen("nope")
+        await Self.settle()
+        #expect(server.viewed.isEmpty)
+        // Chyba sítě: id z ledgeru zmizí a další zobrazení se pošle znovu.
+        server.failViews = true
+        model.markSeen("b1")
+        await Self.settle()
+        server.failViews = false
+        model.markSeen("b1")
+        await Self.settle()
+        model.markSeen("b1")
+        await Self.settle()
+        #expect(server.viewed == ["b1", "b1"])
+        // Bez přihlášení se nic neposílá ani nezapisuje.
+        let loggedOut = Server()
+        let other = SocialStoriesModel(backend: loggedOut.backend())
+        await Self.load(other, loggedOut, [Self.tray("B", latest: 10, stories: [Self.story(id: "b1", by: "B")])])
+        loggedOut.account = nil
+        other.markSeen("b1")
+        loggedOut.account = "A"
+        other.markSeen("b1")
+        await Self.settle()
+        #expect(loggedOut.viewed == ["b1"])
+    }
+
+    /// Nechá doběhnout úlohy spuštěné na hlavním vlákně.
+    private static func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
 }

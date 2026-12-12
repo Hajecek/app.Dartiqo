@@ -378,6 +378,9 @@ struct SocialHomeView: View {
             if atTop, !ids.isEmpty { withAnimation(.snappy) { feed.showIncoming() } }
         }
         .onChange(of: account.user?.publicId) { _, publicId in
+            // Jiný účet nebo odhlášení: řada předchozího účtu (jeho Stories, ledger zobrazení)
+            // nesmí zůstat ani při chybě nebo pozdní odpovědi dalšího načtení.
+            stories.reset()
             guard showsPosts, !isPushed else { return }
             Task {
                 if tab == .profile {

@@ -102,7 +102,17 @@ struct SocialStoryViewer: Decodable, Identifiable, Equatable {
     var id: String { author.publicId }
 }
 
-struct SocialStoryTrayResponse: Decodable { var authors: [SocialStoryTrayAuthor] }
+/// Poškozený nebo neznámý záznam autora se zahodí sám, ostatní autoři zůstanou.
+struct SocialStoryTrayResponse: Decodable {
+    var authors: [SocialStoryTrayAuthor]
+
+    private enum CodingKeys: String, CodingKey { case authors }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        authors = try c.decode([Lossy<SocialStoryTrayAuthor>].self, forKey: .authors).compactMap(\.value)
+    }
+}
 struct SocialStoryViewers: Decodable { var viewers: [SocialStoryViewer] }
 
 // MARK: - Tolerantní dekódování
@@ -188,6 +198,24 @@ extension SocialStoryLayer {
         default:
             return broken
         }
+    }
+}
+
+extension SocialStoryTrayAuthor {
+    private enum CodingKeys: String, CodingKey { case author, stories, allSeen, latestAt }
+
+    /// Stories se dekódují po jedné: Story s novým druhem pozadí, novým publikem nebo bez povinného
+    /// pole se přeskočí, ostatní zůstanou. Autor bez jediné čitelné Story je chyba (z řady vypadne).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        author = try c.decode(SocialAuthor.self, forKey: .author)
+        stories = try c.decode([Lossy<SocialStory>].self, forKey: .stories).compactMap(\.value)
+        latestAt = try c.decode(String.self, forKey: .latestAt)
+        guard !stories.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .stories, in: c, debugDescription: "Autor bez čitelné Story.")
+        }
+        // Řada `allSeen` stejně přepočítá ze zbylých Stories (`SocialStoryTray.arrange`).
+        allSeen = (try? c.decodeIfPresent(Bool.self, forKey: .allSeen)) ?? stories.allSatisfy(\.seen)
     }
 }
 

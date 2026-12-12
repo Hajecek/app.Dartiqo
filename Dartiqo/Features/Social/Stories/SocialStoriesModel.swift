@@ -30,45 +30,156 @@ enum SocialStoryTray {
     }
 }
 
+/// Napojení modelu na účet a server; testy dosadí vlastní.
+struct SocialStoriesBackend {
+    /// Klíč přihlášeného účtu (jiný klíč = jiný účet), nil bez přihlášení.
+    var account: @MainActor () -> String?
+    /// Moje `publicId` pro řazení řady.
+    var me: @MainActor () -> String?
+    /// Řada ze serveru; nil = nepřihlášen.
+    var fetch: @MainActor () async throws -> [SocialStoryTrayAuthor]?
+    /// Odeslání zobrazení; nil = nepřihlášen.
+    var viewer: @MainActor () -> ((String) async throws -> Void)?
+
+    static var live: SocialStoriesBackend {
+        SocialStoriesBackend(
+            account: { DartiqoAccount.shared.user.map { String($0.id) } },
+            me: { DartiqoAccount.shared.user?.publicId },
+            fetch: {
+                guard let api = SocialAPI() else { return nil }
+                return try await api.stories()
+            },
+            viewer: {
+                guard let api = SocialAPI() else { return nil }
+                return { try await api.viewStory($0) }
+            }
+        )
+    }
+}
+
 /// Stav řady Stories nad feedem: autoři z `GET /stories` a jejich lokální úpravy
-/// (viděno, reakce, smazání).
+/// (viděno, reakce, smazání, nově nahraná Story).
 @MainActor
 @Observable
 final class SocialStoriesModel {
     private(set) var authors: [SocialStoryTrayAuthor] = []
     private(set) var loaded = false
-    /// Story, u kterých už šlo na server „zobrazeno“.
+    /// Story, u kterých už šlo na server „zobrazeno“ (nebo právě jde).
     private var viewSent: Set<String> = []
+    /// Moje Stories vložené lokálně (`insertMine`), které server v řadě ještě nevrátil.
+    /// Načtení je drží, dokud je server nevrátí, nebo nevyprší.
+    private var pendingMine: Set<String> = []
+    /// Číslo posledního načtení: zapisuje jen nejnovější.
+    private var generation = 0
+    @ObservationIgnored private let backend: SocialStoriesBackend
 
-    init() {}
+    init(backend: SocialStoriesBackend = .live) {
+        self.backend = backend
+    }
 
-    /// Pro testy: hotová řada.
-    init(authors: [SocialStoryTrayAuthor]) {
+    /// Pro testy a náhledy: hotová řada.
+    init(authors: [SocialStoryTrayAuthor], backend: SocialStoriesBackend = .live) {
+        self.backend = backend
         self.authors = authors
         loaded = true
     }
 
+    /// Jiný účet nebo odhlášení: pryč řada, ledger zobrazení i lokálně vložené Stories.
+    /// Běžící načtení už nic nezapíše.
+    func reset() {
+        generation += 1
+        authors = []
+        viewSent = []
+        pendingMine = []
+        loaded = false
+    }
+
     /// Chyba řadu nemění (zůstane naposledy načtený stav) a nic nehází.
+    /// Zapíše jen nejnovější načtení a jen pro účet, pro který se načítalo.
     func reload() async {
-        guard let api = SocialAPI() else {
-            authors = []
-            loaded = true
-            return
-        }
+        generation += 1
+        let current = generation
+        let account = backend.account()
         do {
-            let fetched = try await api.stories()
-            authors = SocialStoryTray.arrange(fetched, me: DartiqoAccount.shared.user?.publicId, now: .now)
+            guard let fetched = try await backend.fetch() else {
+                guard current == generation else { return }
+                authors = []
+                pendingMine = []
+                loaded = true
+                return
+            }
+            guard current == generation, account == backend.account() else { return }
+            apply(fetched, now: .now)
         } catch {
             // Řada se skryje nebo zůstane, jak byla; feed tím nesmí být dotčen.
+            guard current == generation else { return }
         }
         loaded = true
     }
 
-    /// Lokálně označí Story jako viděnou a jednou ji pošle na server. Pořadí autorů nemění.
+    /// Sloučí odpověď s lokálním stavem: viděné zůstanou viděné, moje lokálně vložené
+    /// Stories, které odpověď ještě nemá, zůstanou.
+    private func apply(_ fetched: [SocialStoryTrayAuthor], now: Date) {
+        var merged = fetched
+        let returned = Set(fetched.lazy.flatMap(\.stories).map(\.id))
+        pendingMine.subtract(returned)
+        let kept = pendingMine.compactMap { id in story(id) }.filter { !$0.isExpired(now) }
+        pendingMine = Set(kept.map(\.id))
+        for a in merged.indices {
+            for s in merged[a].stories.indices where viewSent.contains(merged[a].stories[s].id) {
+                merged[a].stories[s].seen = true
+            }
+        }
+        for story in kept.sorted(by: { $0.created < $1.created }) {
+            Self.append(story, to: &merged)
+        }
+        authors = SocialStoryTray.arrange(merged, me: backend.me(), now: now)
+    }
+
+    /// Moje právě nahraná Story: na konec mých Stories (autor vznikne, když chybí), já první.
+    /// Do odpovědi serveru, která ji obsahuje, ji načtení nezahodí.
+    func insertMine(_ story: SocialStory) {
+        pendingMine.insert(story.id)
+        var all = authors
+        Self.append(story, to: &all)
+        guard let index = all.firstIndex(where: { $0.stories.contains { $0.id == story.id } }) else { return }
+        let mine = all.remove(at: index)
+        authors = [mine] + all
+    }
+
+    private static func append(_ story: SocialStory, to authors: inout [SocialStoryTrayAuthor]) {
+        let index = authors.firstIndex { $0.stories.contains(where: \.mine) }
+            ?? authors.firstIndex { $0.id == story.author.publicId }
+        if let index {
+            guard !authors[index].stories.contains(where: { $0.id == story.id }) else { return }
+            authors[index].stories.append(story)
+            authors[index].allSeen = authors[index].stories.allSatisfy(\.seen)
+            if story.created > SocialDate.parse(authors[index].latestAt) {
+                authors[index].latestAt = story.createdAt
+            }
+        } else {
+            authors.append(SocialStoryTrayAuthor(author: story.author, stories: [story],
+                                                 allSeen: story.seen, latestAt: story.createdAt))
+        }
+    }
+
+    /// Lokálně označí Story jako viděnou a pošle ji na server; po úspěchu už podruhé ne,
+    /// po chybě se pošle při dalším zobrazení.
     func markSeen(_ storyID: String) {
+        guard story(storyID) != nil else { return }
         update(storyID) { $0.seen = true }
-        guard viewSent.insert(storyID).inserted, let api = SocialAPI() else { return }
-        Task { try? await api.viewStory(storyID) }
+        guard !viewSent.contains(storyID), let send = backend.viewer() else { return }
+        viewSent.insert(storyID)
+        let current = generation
+        Task {
+            do {
+                try await send(storyID)
+            } catch {
+                // Po přepnutí účtu (reset) se cizí ledger neopravuje.
+                guard current == generation else { return }
+                viewSent.remove(storyID)
+            }
+        }
     }
 
     /// Reakce se ukáže hned; při chybě se vrátí původní a výsledek je `false`.
@@ -98,6 +209,7 @@ final class SocialStoriesModel {
 
     /// Vyndá Story; autor bez Stories z řady zmizí.
     func remove(_ storyID: String) {
+        pendingMine.remove(storyID)
         authors = authors.compactMap { author in
             guard author.stories.contains(where: { $0.id == storyID }) else { return author }
             var copy = author

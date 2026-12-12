@@ -47,6 +47,40 @@ import Testing
         #expect(story.layers[1].variant == .dark)
     }
 
+    /// Jedna Story s novým druhem pozadí, novým publikem nebo bez `hasPoster` nesmí shodit celou řadu.
+    @Test func badStoryKeepsRestOfTray() throws {
+        let newKind = Self.story(id: "bad1", background: #"{"kind":"hologram","hasPoster":false}"#)
+        let newAudience = Self.story(id: "bad2", audience: "galaxy")
+        let noPoster = Self.story(id: "bad3", background: #"{"kind":"video","mediaUrl":"/v.mp4"}"#)
+        let json = """
+        {"ok":true,"authors":[
+        {"author":\(Self.author),"stories":[\(newKind),\(Self.story(id: "ok1")),\(newAudience)],"allSeen":false,"latestAt":"2026-12-11T10:00:00Z"},
+        {"author":{"publicId":"p2","username":"pepa","first":"","last":"","photo":null},"stories":[\(noPoster)],"allSeen":false,"latestAt":"2026-12-11T09:00:00Z"},
+        {"author":{"publicId":"p3","username":"jana","first":"","last":"","photo":null},"stories":[\(Self.story(id: "ok3"))],"allSeen":false,"latestAt":"2026-12-11T08:00:00Z"}
+        ]}
+        """
+        let authors = try JSONDecoder().decode(SocialStoryTrayResponse.self, from: Data(json.utf8)).authors
+        // Autor p2 bez jediné čitelné Story z řady vypadne.
+        #expect(authors.map(\.id) == ["p1", "p3"])
+        #expect(authors[0].stories.map(\.id) == ["ok1"])
+        #expect(authors[1].stories.map(\.id) == ["ok3"])
+    }
+
+    /// Poškozený záznam autora (chybí `author` nebo `latestAt`) zahodí jen jeho.
+    @Test func badAuthorKeepsOtherAuthors() throws {
+        let json = """
+        {"ok":true,"authors":[
+        {"stories":[\(Self.story(id: "x1"))],"allSeen":false,"latestAt":"2026-12-11T10:00:00Z"},
+        {"author":\(Self.author),"stories":[\(Self.story(id: "ok1"))],"allSeen":false,"latestAt":"2026-12-11T10:00:00Z"},
+        {"author":{"publicId":"p2","username":"pepa","first":"","last":"","photo":null},"stories":"nope","allSeen":false},
+        42
+        ]}
+        """
+        let authors = try JSONDecoder().decode(SocialStoryTrayResponse.self, from: Data(json.utf8)).authors
+        #expect(authors.map(\.id) == ["p1"])
+        #expect(authors[0].stories.map(\.id) == ["ok1"])
+    }
+
     @Test func unknownLayerIsSkipped() throws {
         let layers = [
             Self.layer(type: "bingo", style: "[]", data: #"{"a":1}"#),
