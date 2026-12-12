@@ -551,3 +551,155 @@ Rozměry jsou v bodech plátna, takže na každém displeji stejný vzhled.
 - [ ] **Krok 3:** Implementuj shader, pohled, panel, napojení do `StoryCanvas` a builderu. `#Preview` s mřížkou 10 stylů × 3 palety a jedním animovaným.
 - [ ] **Krok 4:** Testy (PASS), všechny Story suity a celý build. Ruční kontrola v simulátoru proti lokálnímu backendu (s Task 8a): každý styl s jednou paletou, animace běží v builderu i v přehrávači, „Animace“ vypnuto = statické, Story se uloží s novým klíčem a přehraje se stejně. Porovnej vizuálně se vzorem https://backgrounds.supply/tools/spotify-wrapped-template (stejný styl a paleta vedle sebe). Screenshoty `/private/tmp/claude-501/s/131297037343/scratchpad/stories-phase3/design-*.png`.
 - [ ] **Krok 5:** Commit `Stories: wrapped-style backgrounds, still and animated`.
+
+## Doplněk 2 (2026-12-12): hotové návrhy, vlastní barvy, parametry
+
+**Požadavek uživatele:** „tady odsud si stáhni další varianty, ať jich je opravdu hodně… zároveň chci, abych si mohl vybrat z té palety barev nebo rovnou vybrat sám všechny barvy“.
+
+**Co vzor ještě má (prošel jsem znovu):**
+- 19 hotových návrhů. Každý je kombinace stylu, palety, základu a 7 parametrů.
+- Parametry jsou Pruhy, Výplň, Zvlnění, Rozmazání, Úhel, Zrno a Pohyb. Všechny mají rozsah 0–1, jen Úhel má −1–1.
+- Pět barev jde měnit jednotlivě.
+- „Obrátit barvy“.
+- Čtyři základy plus vlastní: Uhel #1F1F1F, Skoro černá #141414, Olivově černá #262521, Inkoust #232239.
+- „Náhodně“ (Shuffle).
+- Hodnoty jsou fakta (hex barvy a čísla). Názvy dáváme vlastní české a jejich kód nepřebíráme.
+
+**Rozhodnutí (moje):**
+15. **Klíč pozadí v2 nese celý návrh, takže server nepotřebuje seznam palet.**
+    - Tvar: `<styl>.<pohyb>.<36 hex>.<21 číslic>`, například `rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.095100095080035055050`.
+      - 36 hex je 5 barev od okraje k jádru a za nimi základ, malými písmeny.
+      - 21 číslic je 7 trojic `000`–`100` v pořadí pruhy, výplň, zvlnění, rozmazání, úhel, zrno, pohyb.
+      - Úhel se ukládá jako `(úhel+1)×50`.
+    - Délka je vždy 7 až 72 znaků, sloupec bude `VARCHAR(96)`.
+    - Staré klíče (8 původních a `styl.paleta.pohyb` z Task 8a) zůstávají platné.
+    - Appka posílá vždy v2.
+16. **Panel „Pozadí“ má tyto sekce:**
+    1. **Návrhy:** 19 hotových návrhů a dlaždice „Náhodně“.
+    2. **Styl:** 10 stylů.
+    3. **Barvy:**
+       - 17 palet;
+       - pod nimi 5 koleček s aktuálními barvami, každé otevře `ColorPicker` bez průhlednosti, takže barvy jde vybrat úplně vlastní;
+       - tlačítko „Obrátit“;
+       - řada základů: 4 základy plus vlastní `ColorPicker`.
+    4. **Upravit:** 7 posuvníků (Pruhy, Výplň, Zvlnění, Rozmazání, Úhel, Zrno, Rychlost pohybu) a „Animace“ zap/vyp.
+    5. **Vybrat z galerie** zůstává jako dnes.
+17. **Shader bere parametry jako uniformy.**
+    - Mapování parametrů na shader: Pruhy určují počet pruhů, Výplň jak daleko pole sahá, Zvlnění sílu šumu, Rozmazání šířku přechodu mezi pruhy, Úhel otočení pole, Zrno sílu zrna a Pohyb rychlost animace.
+    - Výchozí hodnoty bez návrhu: 0.5, 0.5, 0.3, 0.95, 0, 0.35, 0.5.
+    - Pruhy mají mezi sebou tmavé mezery základu (vrstevnice), stejně jako ve vzoru.
+
+### Task 9a: Backend: klíč pozadí v2
+
+**Repozitář:** stejný jako v Task 8a.
+
+**Soubory:**
+- Vytvořit: `database/social/migrations/0014_story_design_v2.sql` (`gradient VARCHAR(96) NULL`).
+- Upravit: `StoryLayers::isBackground`, aby přijal i v2.
+- Test: `tests/social/run.php`.
+
+**Pravidlo v2:**
+- Regex `^(liquid|rings|edges|corners|ribbon|arcs|glow|signal|sweep|tide)\.(still|flow)\.[0-9a-f]{36}\.[0-9]{21}$`.
+- Navíc každá trojice číslic je ≤ 100.
+
+- [ ] **Krok 1:** Napiš testy.
+  - Projde a vrátí se beze změny: `rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.095100095080035055050`.
+  - Odmítnou se:
+    - trojice `101`;
+    - velká písmena v hex;
+    - 35 hex znaků;
+    - neznámý styl;
+    - chybějící část.
+  - Staré klíče i klíče z 8a dál projdou.
+- [ ] **Krok 2:** Testy musí nejdřív selhat (RED).
+- [ ] **Krok 3:** Implementuj a spusť migraci na `dartiqo_social`.
+- [ ] **Krok 4:** Celé `run.php` prochází (GREEN).
+- [ ] **Krok 5:** Commit `Social: story background design keys v2`.
+
+### Task 9: Hotové návrhy, vlastní barvy a parametry
+
+**Soubory:**
+- Upravit:
+  - `Background/StoryBackgroundDesign.swift`;
+  - `Background/StoryBackgroundShader.metal`;
+  - `Background/StoryBackgroundPicker.swift`;
+  - `StoryBuilderModel.swift`;
+  - `Theme.swift` (`storyPresets`, `storyBases`).
+- Test: `DartiqoTests/StoryBackgroundDesignTests.swift`.
+
+**Rozhraní:**
+```swift
+nonisolated struct StoryBackgroundParams: Equatable { var bands, fill, warp, blur, angle, grain, motion: Double  // angle −1…1, ostatní 0…1
+    static let `default`: StoryBackgroundParams }
+nonisolated struct StoryBackgroundDesign: Equatable {
+    var style: StoryBackgroundStyle
+    var colors: [String]        // 5 hex okraj→jádro, "#RRGGBB"
+    var base: String            // hex
+    var params: StoryBackgroundParams
+    var motion: StoryBackgroundMotion
+    var key: String { get }                      // v2
+    init?(key: String)                           // v2 striktně
+    static func resolve(_ key: String) -> StoryBackgroundDesign   // v2, klíč z 8a, starý klíč, jinak výchozí
+    func reversed() -> StoryBackgroundDesign     // pořadí 5 barev obrácené
+    static func random<G: RandomNumberGenerator>(using: inout G) -> StoryBackgroundDesign   // náhodný styl a paleta z Theme, parametry z rozsahů hotových návrhů
+}
+```
+- `StoryBackgroundPalette` zůstává jako zdroj barev pro výběr.
+- Hodnoty se před zakódováním zaokrouhlí na setiny a ořežou do rozsahu.
+
+**Hotové návrhy** (`Theme.storyPresets`, v tomto pořadí). Sloupce: styl, paleta (id z Task 8), základ, parametry v pořadí pruhy, výplň, zvlnění, rozmazání, úhel, zrno, pohyb.
+
+| id | název | styl | paleta | základ | parametry |
+|---|---|---|---|---|---|
+| signal-waves | Signální vlny | signal | signal-green | #1E1D25 | .5 .5 .3 .95 0 .35 .5 |
+| signal-arcs | Signální oblouky | arcs | signal-arcs | #161618 | .5 .5 .35 .75 0 .35 .5 |
+| coral-sweep | Korálový vějíř | sweep | coral-sweep | #1F1F1F | .55 .5 .2 .75 0 .3 .5 |
+| ember-tide | Žhavý příliv | tide | ember-tide | #1D1D21 | .4 .45 .6 .9 0 .4 .5 |
+| neon-swirl | Neonový vír | liquid | neon-poster | #121012 | .9 .25 .8 .85 0 .45 .2 |
+| mint-silk | Mátové hedvábí | liquid | mint-silk | #16C291 | 1 .55 .25 .65 0 .15 .2 |
+| iridescent-swirl | Duhový vír | rings | iridescent-swirl | #1C1214 | .95 1 .95 .8 −.15 .55 .5 |
+| party-glow | Párty záře | glow | party-glow | #141320 | .5 .55 .6 .95 0 .5 .2 |
+| album-crate | Bedna desek | liquid | album-crate | #1C1A3A | .55 .75 .6 .95 0 .5 .2 |
+| prism-liquid | Hranolová tekutina | liquid | coral-prism | #262521 | .85 .7 .8 .8 0 .5 .2 |
+| neon-rings | Neonové kruhy | rings | neon-contour | #222121 | .55 .7 .5 .85 −.12 .5 .5 |
+| lime-arcs | Limetkové oblouky | edges | lime-ripple | #1F1F1F | .6 .5 .3 .85 0 .35 .5 |
+| olive-corners | Olivové rohy | corners | olive-glow | #1F1F1F | .4 .6 .6 .95 0 .4 .5 |
+| spectrum-corners | Spektrální rohy | corners | neon-contour | #222121 | .55 .55 .6 .85 0 .4 .5 |
+| coral-arcs | Korálové oblouky | arcs | coral-night | #1F1F1F | .35 .55 .3 .4 0 .35 .5 |
+| lavender-corners | Levandulové rohy | corners | lavender-haze | #1F1F1F | .45 .6 .5 .85 0 .4 .5 |
+| neon-ribbon | Neonová stuha | ribbon | neon-contour | #222121 | .5 .65 .6 .85 .06 .5 .5 |
+| ice-rings | Ledové kruhy | rings | ice-spectrum | #141414 | .7 .85 .4 .7 0 .5 .5 |
+| rose-liquid | Růžová tekutina | liquid | rose-heat | #302020 | .55 .5 .7 .85 0 .5 .2 |
+
+**Základy** (`Theme.storyBases`):
+
+| Název | Barva |
+|---|---|
+| Uhel | #1F1F1F |
+| Skoro černá | #141414 |
+| Olivově černá | #262521 |
+| Inkoust | #232239 |
+
+- [ ] **Krok 1: Testy.**
+  - `v2RoundTrip`: klíč z Task 9a se převede na návrh a zpět na stejný klíč.
+  - `v2Strict`: `init?(key:)` vrátí nil pro trojici 101, velká písmena, 35 hex znaků a chybějící část.
+  - `paramsEncode`: úhel −1 se zakóduje jako `000`, 1 jako `100` a −0.15 jako `042` (zaokrouhleno). Hodnota mimo rozsah se ořízne.
+  - `resolvesOldKeys`: klíč z Task 8a i starý klíč dají návrh s výchozími parametry a barvami palety.
+  - `presets`:
+    - je jich 19;
+    - id jsou unikátní;
+    - `neon-rings` má styl rings, barvy neon-contour, základ #222121 a úhel −0.12.
+  - `reversedSwapsColors`: obrácení prohodí pořadí 5 barev a základ nechá.
+  - `randomIsValid`: 50 náhodných návrhů se seedovaným generátorem projde přes `key` a zpět přes `init?(key:)`.
+  - `draftCarriesV2Key`: `makeDraft()` pošle klíč v2.
+- [ ] **Krok 2:** Testy musí nejdřív selhat (RED).
+- [ ] **Krok 3:** Implementuj.
+  - Shader dostane parametry jako uniformy podle rozhodnutí 17.
+  - Panel má sekce podle rozhodnutí 16.
+  - Náhledy návrhů jsou statické.
+  - Vlastní barva z `ColorPicker` se převede na sRGB hex.
+- [ ] **Krok 4:** Ověř.
+  - Všechny Story suity a build prochází.
+  - V simulátoru udělej screenshoty: všech 19 návrhů, vlastní barvy, obrácení a posuvníky.
+  - Ověř, že se Story uloží s klíčem v2 a přehraje stejně. Proti lokálnímu backendu použij jen vlastní testovací účty.
+- [ ] **Krok 5:** Commit `Stories: background presets, custom colors and tuning`.
