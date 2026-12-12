@@ -115,6 +115,16 @@ struct StoryBackgroundDesignTests {
         #expect(neon.design.base == "#222121")
         #expect(neon.design.params.angle == -0.12)
         #expect(neon.design.params == StoryBackgroundParams(bands: 0.55, fill: 0.7, warp: 0.5, blur: 0.85, angle: -0.12, grain: 0.5, motion: 0.5))
+        // Hotové návrhy z tabulky: styl, paleta.
+        let palettes = [
+            "signal-green", "signal-arcs", "coral-sweep", "ember-tide", "neon-poster", "mint-silk", "iridescent-swirl",
+            "party-glow", "album-crate", "coral-prism", "neon-contour", "lime-ripple", "olive-glow", "neon-contour",
+            "coral-night", "lavender-haze", "neon-contour", "ice-spectrum", "rose-heat",
+        ]
+        for (preset, paletteID) in zip(presets, palettes) {
+            let palette = try #require(Theme.storyPalettes.first { $0.id == paletteID })
+            #expect(preset.design.colors == palette.colors, "\(preset.id)")
+        }
         for preset in presets {
             #expect(!preset.name.isEmpty)
             #expect(StoryBackgroundDesign(key: preset.design.key) != nil, "\(preset.id)")
@@ -148,6 +158,41 @@ struct StoryBackgroundDesignTests {
     @Test func hexFromColor() {
         #expect(Color(red: 1, green: 0, blue: 0).storyHex == "#FF0000")
         #expect(Color(storyHex: "#C24A3A")?.storyHex == "#C24A3A")
+        // Display P3 červená je mimo sRGB: složky se ořežou do platného hexu.
+        let p3 = Color(.displayP3, red: 1, green: 0, blue: 0).storyHex
+        #expect(p3 == "#FF0000")
+        #expect(Color.storyRGB(p3) != nil)
+        // Rozšířený rozsah (> 1) se také ořeže.
+        #expect(Color(.sRGB, red: 1.4, green: -0.2, blue: 0.5).storyHex == "#FF0080")
+    }
+
+    @Test func nonFiniteParamsEncode() {
+        var design = StoryBackgroundDesign.default
+        design.params = StoryBackgroundParams(bands: .nan, fill: .infinity, warp: -.infinity, blur: 0.95, angle: .nan, grain: 0.35, motion: 0.5)
+        #expect(String(design.key.split(separator: ".")[3]) == "000000000095050035050")
+        #expect(StoryBackgroundDesign(key: design.key) != nil)
+    }
+
+    /// Změna rychlosti v t = 120 s nezmění fázi v tom okamžiku, dál běží novou rychlostí.
+    @Test func phaseContinuousOnMotionChange() {
+        var phase = StoryBackgroundPhase(motion: 0.5)
+        let before = phase.phase(at: 120)
+        #expect(abs(before - 0.0) < 1e-9)  // 120 × 0.5 / 10 = 6 celých cyklů
+        let at = phase.phase(at: 121.3)
+        phase.setMotion(0.9, at: 121.3)
+        #expect(abs(phase.phase(at: 121.3) - at) < 1e-9)
+        // Další 2 s rychlostí 0.9: +0.18 cyklu.
+        let later = phase.phase(at: 123.3)
+        #expect(abs(later - (at + 0.18).truncatingRemainder(dividingBy: 1)) < 1e-9)
+
+        var change = StoryBackgroundPhase(motion: 0.2)
+        let still = change.phase(at: 120)
+        change.setMotion(1, at: 120)
+        #expect(abs(change.phase(at: 120) - still) < 1e-9)
+        // Rychlost 0 fázi zastaví.
+        change.setMotion(0, at: 130)
+        #expect(abs(change.phase(at: 500) - change.phase(at: 130)) < 1e-9)
+        #expect((0..<1).contains(change.phase(at: 500)))
     }
 
     @Test func paletteData() throws {

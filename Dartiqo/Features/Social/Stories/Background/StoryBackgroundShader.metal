@@ -34,7 +34,7 @@ float noise2(float2 p) {
     return 0.65 * valueNoise(p) + 0.35 * valueNoise(p * 2.03 + 17.1);
 }
 
-/// Skalární pole podle stylu: 1 = jádro, 0 a méně = základ. `a` je fáze pohybu (0–2π za 20 s).
+/// Skalární pole podle stylu: 1 = jádro, 0 a méně = základ. `a` je fáze pohybu (0–2π za jeden cyklus, tj. 10 / motion s).
 float field(int style, float2 p, float a) {
     switch (style) {
     case 0: { // liquid: roztavené skvrny přes celé plátno
@@ -43,7 +43,7 @@ float field(int style, float2 p, float a) {
     }
     case 1: { // rings: soustředné ovály kolem bodu vlevo pod středem
         float d = length((p - float2(cx * 0.85, 0.66)) * float2(1.0, 1.15));
-        return 1.0 - d / 0.9;
+        return 1.0 - d / 0.78;
     }
     case 2: { // edges: ploché oblouky u horního a dolního okraje, klidný střed
         float top = length(p - float2(cx * 0.7, -2.4)) - 2.4;
@@ -69,7 +69,9 @@ float field(int style, float2 p, float a) {
     case 5: { // arcs: ploché srpky naskládané shora ze středu, dolů se zkracují
         // Ploché elipsy nad horním okrajem; mezery se dolů zmenšují.
         float r = length((p - float2(cx, -0.45)) * float2(0.5, 1.0));
-        return 2.4 * (1.0 - pow(max(r - 0.45, 0.0) / 0.42, 1.3));
+        // Se znaménkem: nad horním okrajem (r < 0.45) pole dál roste, žádná plochá čepice.
+        float x = (r - 0.45) / 0.42;
+        return 1.7 * (1.0 - sign(x) * pow(abs(x), 1.3));
     }
     case 6: { // glow: měkká svislá záře, nahoře tmavší
         return p.y * 1.1 - 0.12 + 0.08 * sin(p.x * 7.0 + a) * p.y;
@@ -82,7 +84,7 @@ float field(int style, float2 p, float a) {
     case 8: { // sweep: srpky vějířem od levého horního rohu doprava dolů
         float2 q = p - float2(aspect * 0.9, -0.1);
         float r = length(q * float2(1.0, 0.85)) + 0.015 * sin(length(q) * 9.0 - a);
-        return 1.8 * (1.0 - (r - 0.3) / 0.55);
+        return 2.3 * (1.0 - (r - 0.3) / 0.55);
     }
     default: { // tide: zvlněné pruhy stoupající od spodního okraje
         float wave = 0.04 * sin(p.x * 10.0 + a) + 0.018 * sin(p.x * 21.0 - 2.0 * a);
@@ -97,16 +99,17 @@ float lens(int style, float2 p) {
     if (style == 5) {
         float2 q = p - float2(cx, -0.45);
         float r = length(q * float2(0.5, 1.0));
-        float span = mix(0.42, 0.07, saturate((r - 0.45) / 0.42));
+        float span = mix(0.5, 0.13, saturate((r - 0.45) / 0.42));
         float x = q.x / span;
-        return sqrt(saturate(1.0 - x * x));
+        // Tlustá čočka: plná šířka dlouho, ke koncům se zúží až na samém kraji.
+        return pow(saturate(1.0 - x * x), 0.6);
     }
     if (style == 8) {
         float2 q = p - float2(aspect * 0.9, -0.1);
         float r = length(q);
         float ang = atan2(q.y, -q.x);                    // 0 = doleva, roste dolů
-        float mid = mix(0.25, 0.9, saturate((r - 0.3) / 0.6));
-        float span = mix(0.22, 0.75, saturate((r - 0.3) / 0.6));
+        float mid = mix(0.55, 1.15, saturate((r - 0.3) / 0.6));
+        float span = mix(0.25, 0.5, saturate((r - 0.3) / 0.6));
         float x = (ang - mid) / span;
         return sqrt(saturate(1.0 - x * x));
     }
@@ -129,7 +132,8 @@ half overlay(half base, half blend) {
 
 } // namespace story_bg
 
-/// `size` = rozměr plátna v bodech (1080 × 1920 × k), `time` v sekundách, `style` = pořadí
+/// `size` = rozměr plátna v bodech (1080 × 1920 × k), `phase` = fáze pohybu v cyklech 0–1
+/// (nastřádá ji Swift, `StoryBackgroundPhase`; cyklus trvá 10 / motion s), `style` = pořadí
 /// v `StoryBackgroundStyle`, `k` = body na bod plátna, `pixel` = velikost pixelu v bodech,
 /// `base` = základ (mezery mezi pruhy a okolí), `c1`–`c5` = barvy pruhu od okraje k jádru.
 ///
@@ -140,10 +144,10 @@ half overlay(half base, half blend) {
 /// - `blur`   → měkkost okraje pruhu do základu: náběh přes mix(0.06, 0.8, blur) poloviny pruhu (0 = ostrá hrana).
 /// - `angle`  → otočení pole kolem středu plátna: angle × 180°.
 /// - `grain`  → síla jemného zrna (overlay): grain × 0.3.
-/// - `motion` → rychlost pohybu: celý cyklus za 10 / motion s (0 = stojí).
+/// Rychlost pohybu (`motion`) shader nedostává: je už ve fázi, aby změna rychlosti neskočila.
 [[ stitchable ]] half4 storyBackground(
-    float2 position, half4 color, float2 size, float time, float style, float k, float pixel,
-    float bands, float fill, float warpAmount, float blur, float angle, float grain, float motion,
+    float2 position, half4 color, float2 size, float phase, float style, float k, float pixel,
+    float bands, float fill, float warpAmount, float blur, float angle, float grain,
     half4 base, half4 c1, half4 c2, half4 c3, half4 c4, half4 c5
 ) {
     using namespace story_bg;
@@ -156,8 +160,8 @@ half overlay(half base, half blend) {
         float2 q = p - center;
         p = center + float2(q.x * cos(r) - q.y * sin(r), q.x * sin(r) + q.y * cos(r));
     }
-    // Fáze pohybu: celý cyklus 0–2π za 10 / motion s, všechny pohyby jsou její celé násobky.
-    float a = time * motion * tau / 10.0;
+    // Fáze pohybu 0–2π; všechny pohyby jsou její celé násobky, takže přechod 1 → 0 je bez skoku.
+    float a = phase * tau;
 
     // Zvlnění pole 2D šumem, šum pomalu krouží.
     float2 orbit = 0.35 * float2(cos(a), sin(a));

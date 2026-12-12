@@ -62,10 +62,12 @@ nonisolated struct StoryBackgroundParams: Equatable {
 
     /// 21 číslic: 7 trojic 000–100 v pořadí pruhy, výplň, zvlnění, rozmazání, úhel, zrno, pohyb.
     /// Hodnoty se zaokrouhlí na setiny a ořežou do rozsahu; úhel se ukládá jako (úhel + 1) × 50.
+    /// Nekonečno a NaN (např. z rozbitého posuvníku) se berou jako 0, `Int(NaN)` by spadl.
     var digits: String {
-        func unit(_ value: Double) -> Int { Int((min(max(value, 0), 1) * 100).rounded()) }
+        func finite(_ value: Double) -> Double { value.isFinite ? value : 0 }
+        func unit(_ value: Double) -> Int { Int((min(max(finite(value), 0), 1) * 100).rounded()) }
         // Úhel v celých setinách, pak polovina dolů: −0.15 → 85 / 2 = 42.
-        let hundredths = Int((min(max(angle, -1), 1) * 100).rounded())
+        let hundredths = Int((min(max(finite(angle), -1), 1) * 100).rounded())
         let triplets = [unit(bands), unit(fill), unit(warp), unit(blur), (hundredths + 100) / 2, unit(grain), unit(motion)]
         return triplets.map { String(format: "%03d", $0) }.joined()
     }
@@ -213,6 +215,33 @@ extension Color {
     }
 }
 
+/// Fáze pohybu v cyklech (0–1). Nastřádá se po úsecích se stálou rychlostí, takže změna
+/// rychlosti (posuvník „Rychlost pohybu“) nepřepočítá celou minulost a animace neskočí.
+/// Celý cyklus trvá 10 / motion s.
+nonisolated struct StoryBackgroundPhase: Equatable {
+    /// Fáze na začátku úseku (v cyklech) a čas začátku úseku v sekundách.
+    private(set) var origin: Double = 0
+    private(set) var since: Double = 0
+    private(set) var motion: Double
+
+    init(motion: Double) {
+        self.motion = motion
+    }
+
+    /// Fáze v čase `time` (0–1).
+    func phase(at time: Double) -> Double {
+        let value = origin + max(0, time - since) * max(motion, 0) / 10
+        return value - value.rounded(.down)
+    }
+
+    /// Nová rychlost od času `time`; fáze v tom okamžiku zůstane stejná.
+    mutating func setMotion(_ motion: Double, at time: Double) {
+        origin = phase(at: time)
+        since = time
+        self.motion = motion
+    }
+}
+
 // MARK: - Pohled
 
 /// Pozadí „wrapped“ z vlastního shaderu. Vyplní dodaný rámec plátna (1080 × 1920 × `k`),
@@ -228,15 +257,19 @@ struct StoryBackgroundDesignView: View {
     /// Čas nastřádaný před poslední pauzou a začátek běžícího úseku; po pauze pokračuje bez skoku.
     @State private var stored: Double = 0
     @State private var runningSince: Date?
+    /// Fáze pohybu nad nastřádaným časem; změna rychlosti ji nepřeskočí.
+    @State private var phase: StoryBackgroundPhase
 
     init(design: StoryBackgroundDesign, k: CGFloat, animated: Bool) {
         self.design = design
         self.k = k
         self.animated = animated
+        _phase = State(initialValue: StoryBackgroundPhase(motion: design.params.motion))
     }
 
+    /// Rychlost ≈ 0 stojí, takže se nepřekresluje 30× za sekundu.
     private var running: Bool {
-        animated && design.motion == .flow && !reduceMotion && visible
+        animated && design.motion == .flow && design.params.motion > 0.001 && !reduceMotion && visible
     }
 
     var body: some View {
@@ -245,15 +278,25 @@ struct StoryBackgroundDesignView: View {
         Group {
             if running {
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                    StoryBackgroundSurface(style: design.style, colors: colors, params: design.params, k: k, time: time(at: context.date))
+                    StoryBackgroundSurface(
+                        style: design.style, colors: colors, params: design.params, k: k,
+                        phase: phase.phase(at: time(at: context.date))
+                    )
                 }
             } else {
-                // `still` je vždy snímek z času 0, aby builder i přehrávač ukázaly totéž.
-                StoryBackgroundSurface(style: design.style, colors: colors, params: design.params, k: k, time: design.motion == .still ? 0 : stored)
+                // `still` je vždy snímek z fáze 0, aby builder i přehrávač ukázaly totéž.
+                StoryBackgroundSurface(
+                    style: design.style, colors: colors, params: design.params, k: k,
+                    phase: design.motion == .still ? 0 : phase.phase(at: stored)
+                )
             }
         }
         .onAppear { visible = true }
         .onDisappear { visible = false }
+        // Nová rychlost platí od teď; dosavadní fáze zůstane.
+        .onChange(of: design.params.motion) { _, motion in
+            phase.setMotion(motion, at: time(at: .now))
+        }
         .onChange(of: running, initial: true) { _, now in
             if now {
                 runningSince = .now
@@ -276,19 +319,13 @@ private struct StoryBackgroundSurface: View {
     var colors: [Color]
     var params: StoryBackgroundParams
     var k: CGFloat
-    var time: Double
+    /// Fáze pohybu v cyklech (0–1).
+    var phase: Double
 
     @Environment(\.displayScale) private var displayScale
 
     static func colors(of design: StoryBackgroundDesign) -> [Color] {
         ([design.base] + design.colors).map { Color(storyHex: $0) ?? .black }
-    }
-
-    /// Čas pro shader. Pohyb v shaderu se opakuje po 10 / motion s, zalomení je tedy bez skoku
-    /// a float neztrácí přesnost. Pohyb 0 je statický snímek.
-    private var shaderTime: Float {
-        guard params.motion > 0.001 else { return 0 }
-        return Float(time.truncatingRemainder(dividingBy: 10 / params.motion))
     }
 
     var body: some View {
@@ -298,13 +335,12 @@ private struct StoryBackgroundSurface: View {
                 .fill(.black)
                 .colorEffect(ShaderLibrary.storyBackground(
                     .float2(size),
-                    .float(shaderTime),
+                    .float(Float(phase)),
                     .float(style.shaderIndex),
                     .float(Float(max(k, 0.001))),
                     .float(Float(1 / max(displayScale, 1))),
                     .float(Float(params.bands)), .float(Float(params.fill)), .float(Float(params.warp)),
                     .float(Float(params.blur)), .float(Float(params.angle)), .float(Float(params.grain)),
-                    .float(Float(params.motion)),
                     .color(colors[0]), .color(colors[1]), .color(colors[2]),
                     .color(colors[3]), .color(colors[4]), .color(colors[5])
                 ))

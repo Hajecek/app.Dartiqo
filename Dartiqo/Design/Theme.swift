@@ -137,7 +137,9 @@ enum Theme {
     private nonisolated static func preset(
         _ id: String, _ name: String, _ style: StoryBackgroundStyle, _ palette: String, _ base: String, _ p: [Double]
     ) -> StoryBackgroundPreset {
-        let colors = storyPalettes.first { $0.id == palette }?.colors ?? storyPalettes[0].colors
+        guard let colors = storyPalettes.first(where: { $0.id == palette })?.colors else {
+            preconditionFailure("Neznámá paleta návrhu \(id): \(palette)")
+        }
         let params = StoryBackgroundParams(bands: p[0], fill: p[1], warp: p[2], blur: p[3], angle: p[4], grain: p[5], motion: p[6])
         return StoryBackgroundPreset(id: id, name: name, design: StoryBackgroundDesign(style: style, colors: colors, base: base, params: params, motion: .flow))
     }
