@@ -16,6 +16,8 @@ struct StoryBuilderView: View {
     @GestureState private var photoPan = PhotoPan()
     /// Poslední hodnoty gesta pro uložení v `onEnded`.
     @State private var lastPan = PhotoPan()
+    /// Měřítko plátna pro editor textu.
+    @State private var canvasK: CGFloat = 1
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -28,10 +30,9 @@ struct StoryBuilderView: View {
             Color.black.ignoresSafeArea()
             canvas
             if let editingID = model.editingID {
-                GeometryReader { proxy in
-                    StoryTextEditor(model: model, id: editingID, k: StoryCanvasGeometry(container: proxy.size).k)
-                }
-                .transition(.opacity)
+                // `k` z plátna: editor sám se klávesnici přizpůsobí, plátno ne.
+                StoryTextEditor(model: model, id: editingID, k: canvasK)
+                    .transition(.opacity)
             } else {
                 chrome
             }
@@ -111,6 +112,9 @@ struct StoryBuilderView: View {
             .contentShape(Rectangle())
             .gesture(photoGesture(k: geometry.k), isEnabled: photoGestureEnabled)
         }
+        // Klávesnice plátno nezmenší, jinak by se pozadí a vrstvy při psaní posunuly.
+        .ignoresSafeArea(.keyboard)
+        .onGeometryChange(for: CGFloat.self) { StoryCanvasGeometry(container: $0.size).k } action: { canvasK = $0 }
     }
 
     /// Klepnutí na hotový text ho otevře k úpravě (vrstvy leží nad gestem fotky, takže ho dostanou dřív).

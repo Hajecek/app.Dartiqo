@@ -19,7 +19,7 @@ final class StoryBuilderModel {
     var layers: [SocialStoryLayer] = []
     var selectedID: String?
     /// Právě upravovaná textová vrstva.
-    var editingID: String?
+    private(set) var editingID: String?
     static let maxLayers = 30
     static let maxText = 500
     var audience: SocialAudience = .everyone
@@ -148,14 +148,12 @@ final class StoryBuilderModel {
         editingID = layer.id
     }
 
-    /// Změna stylu nebo textu vrstvy; text se ořízne na `maxText` znaků.
+    /// Změna stylu nebo textu vrstvy; text se ořízne na `maxText` kódových bodů (viz `cappedText`).
     func updateText(_ id: String, _ change: (inout SocialStoryText) -> Void) {
         guard let index = layers.firstIndex(where: { $0.id == id }),
               case .text(var text) = layers[index].content else { return }
         change(&text)
-        if text.text.count > Self.maxText {
-            text.text = String(text.text.prefix(Self.maxText))
-        }
+        text.text = Self.cappedText(text.text)
         layers[index].content = .text(text)
     }
 
@@ -187,6 +185,21 @@ final class StoryBuilderModel {
         guard let index = layers.firstIndex(where: { $0.id == id }) else { return }
         guard layers.contains(where: { $0.id != id && $0.z >= layers[index].z }) else { return }
         layers[index].z = nextZ
+    }
+
+    /// Server počítá délku jako kódové body (`mb_strlen`), ne jako znaky: emoji se ZWJ má i 7 bodů.
+    /// Bere celé znaky, dokud součet bodů nepřekročí `maxText`, takže se žádný znak nerozdělí.
+    static func cappedText(_ text: String) -> String {
+        guard text.unicodeScalars.count > maxText else { return text }
+        var total = 0
+        var end = text.startIndex
+        for index in text.indices {
+            let scalars = text[index].unicodeScalars.count
+            guard total + scalars <= maxText else { break }
+            total += scalars
+            end = text.index(after: index)
+        }
+        return String(text[..<end])
     }
 
     private var nextZ: Int {

@@ -60,6 +60,16 @@ struct StoryBuilderTextTests {
         model.updateText(id) { $0.text = String(repeating: "a", count: 600) }
         #expect(Self.text(model.layers.first)?.text.count == StoryBuilderModel.maxText)
         #expect(StoryBuilderModel.maxText == 500)
+
+        // Server počítá znaky jako kódové body (mb_strlen): rodina se ZWJ má 7 bodů.
+        let family = "👨‍👩‍👧‍👦"
+        #expect(family.unicodeScalars.count == 7)
+        model.updateText(id) { $0.text = String(repeating: family, count: 200) }
+        let capped = try #require(Self.text(model.layers.first)?.text)
+        #expect(capped.unicodeScalars.count <= StoryBuilderModel.maxText)
+        #expect(capped.unicodeScalars.count == 497)
+        #expect(capped.count == 71)
+        #expect(capped.last.map(String.init) == family)
     }
 
     @Test func layerLimit() throws {
