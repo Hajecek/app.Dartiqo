@@ -102,6 +102,46 @@ enum Theme {
         StoryBackgroundPalette(id: "neon-poster", name: "Neonový plakát", colors: ["#8E2C2C", "#E0503C", "#22C86A", "#3C7EEA", "#7FE3EE"], base: "#121012"),
     ]
 
+    /// Hotové návrhy pozadí Stories (pořadí v panelu „Pozadí“). Parametry: pruhy, výplň, zvlnění,
+    /// rozmazání, úhel, zrno, pohyb.
+    nonisolated static let storyPresets: [StoryBackgroundPreset] = [
+        preset("signal-waves", "Signální vlny", .signal, "signal-green", "#1E1D25", [0.5, 0.5, 0.3, 0.95, 0, 0.35, 0.5]),
+        preset("signal-arcs", "Signální oblouky", .arcs, "signal-arcs", "#161618", [0.5, 0.5, 0.35, 0.75, 0, 0.35, 0.5]),
+        preset("coral-sweep", "Korálový vějíř", .sweep, "coral-sweep", "#1F1F1F", [0.55, 0.5, 0.2, 0.75, 0, 0.3, 0.5]),
+        preset("ember-tide", "Žhavý příliv", .tide, "ember-tide", "#1D1D21", [0.4, 0.45, 0.6, 0.9, 0, 0.4, 0.5]),
+        preset("neon-swirl", "Neonový vír", .liquid, "neon-poster", "#121012", [0.9, 0.25, 0.8, 0.85, 0, 0.45, 0.2]),
+        preset("mint-silk", "Mátové hedvábí", .liquid, "mint-silk", "#16C291", [1, 0.55, 0.25, 0.65, 0, 0.15, 0.2]),
+        preset("iridescent-swirl", "Duhový vír", .rings, "iridescent-swirl", "#1C1214", [0.95, 1, 0.95, 0.8, -0.15, 0.55, 0.5]),
+        preset("party-glow", "Párty záře", .glow, "party-glow", "#141320", [0.5, 0.55, 0.6, 0.95, 0, 0.5, 0.2]),
+        preset("album-crate", "Bedna desek", .liquid, "album-crate", "#1C1A3A", [0.55, 0.75, 0.6, 0.95, 0, 0.5, 0.2]),
+        preset("prism-liquid", "Hranolová tekutina", .liquid, "coral-prism", "#262521", [0.85, 0.7, 0.8, 0.8, 0, 0.5, 0.2]),
+        preset("neon-rings", "Neonové kruhy", .rings, "neon-contour", "#222121", [0.55, 0.7, 0.5, 0.85, -0.12, 0.5, 0.5]),
+        preset("lime-arcs", "Limetkové oblouky", .edges, "lime-ripple", "#1F1F1F", [0.6, 0.5, 0.3, 0.85, 0, 0.35, 0.5]),
+        preset("olive-corners", "Olivové rohy", .corners, "olive-glow", "#1F1F1F", [0.4, 0.6, 0.6, 0.95, 0, 0.4, 0.5]),
+        preset("spectrum-corners", "Spektrální rohy", .corners, "neon-contour", "#222121", [0.55, 0.55, 0.6, 0.85, 0, 0.4, 0.5]),
+        preset("coral-arcs", "Korálové oblouky", .arcs, "coral-night", "#1F1F1F", [0.35, 0.55, 0.3, 0.4, 0, 0.35, 0.5]),
+        preset("lavender-corners", "Levandulové rohy", .corners, "lavender-haze", "#1F1F1F", [0.45, 0.6, 0.5, 0.85, 0, 0.4, 0.5]),
+        preset("neon-ribbon", "Neonová stuha", .ribbon, "neon-contour", "#222121", [0.5, 0.65, 0.6, 0.85, 0.06, 0.5, 0.5]),
+        preset("ice-rings", "Ledové kruhy", .rings, "ice-spectrum", "#141414", [0.7, 0.85, 0.4, 0.7, 0, 0.5, 0.5]),
+        preset("rose-liquid", "Růžová tekutina", .liquid, "rose-heat", "#302020", [0.55, 0.5, 0.7, 0.85, 0, 0.5, 0.2]),
+    ]
+
+    /// Základy pozadí Stories v panelu „Pozadí“ (vedle nich je vlastní barva).
+    nonisolated static let storyBases: [StoryBackgroundBase] = [
+        StoryBackgroundBase(name: "Uhel", hex: "#1F1F1F"),
+        StoryBackgroundBase(name: "Skoro černá", hex: "#141414"),
+        StoryBackgroundBase(name: "Olivově černá", hex: "#262521"),
+        StoryBackgroundBase(name: "Inkoust", hex: "#232239"),
+    ]
+
+    private nonisolated static func preset(
+        _ id: String, _ name: String, _ style: StoryBackgroundStyle, _ palette: String, _ base: String, _ p: [Double]
+    ) -> StoryBackgroundPreset {
+        let colors = storyPalettes.first { $0.id == palette }?.colors ?? storyPalettes[0].colors
+        let params = StoryBackgroundParams(bands: p[0], fill: p[1], warp: p[2], blur: p[3], angle: p[4], grain: p[5], motion: p[6])
+        return StoryBackgroundPreset(id: id, name: name, design: StoryBackgroundDesign(style: style, colors: colors, base: base, params: params, motion: .flow))
+    }
+
     /// Paleta barev textu ve Story (`#RRGGBB`): bílá, černá, značková žlutá a sedm dalších.
     static let storyTextColors = [
         "#FFFFFF", "#000000", "#FEFC03", "#FF3B30", "#FF9500",

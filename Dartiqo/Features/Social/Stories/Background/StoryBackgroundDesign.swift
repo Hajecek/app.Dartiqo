@@ -33,7 +33,7 @@ nonisolated enum StoryBackgroundMotion: String {
     case still, flow
 }
 
-/// Paleta: 5 barev `#RRGGBB` od okraje k jádru a tmavý základ.
+/// Paleta: 5 barev `#RRGGBB` od okraje k jádru a tmavý základ. Zdroj barev pro výběr v panelu.
 nonisolated struct StoryBackgroundPalette: Equatable {
     var id: String
     var name: String
@@ -41,15 +41,75 @@ nonisolated struct StoryBackgroundPalette: Equatable {
     var base: String
 }
 
-/// Návrh pozadí Story. Na serveru je uložený v poli `gradient` jako `styl.paleta.pohyb`.
+/// Tmavý základ z nabídky v panelu.
+nonisolated struct StoryBackgroundBase: Equatable {
+    var name: String
+    var hex: String
+}
+
+/// Hotový návrh v panelu „Pozadí“.
+nonisolated struct StoryBackgroundPreset: Equatable {
+    var id: String
+    var name: String
+    var design: StoryBackgroundDesign
+}
+
+/// Parametry vzhledu. `angle` je −1…1, ostatní 0…1. Význam v shaderu popisuje `storyBackground`.
+nonisolated struct StoryBackgroundParams: Equatable {
+    var bands, fill, warp, blur, angle, grain, motion: Double
+
+    static let `default` = StoryBackgroundParams(bands: 0.5, fill: 0.5, warp: 0.3, blur: 0.95, angle: 0, grain: 0.35, motion: 0.5)
+
+    /// 21 číslic: 7 trojic 000–100 v pořadí pruhy, výplň, zvlnění, rozmazání, úhel, zrno, pohyb.
+    /// Hodnoty se zaokrouhlí na setiny a ořežou do rozsahu; úhel se ukládá jako (úhel + 1) × 50.
+    var digits: String {
+        func unit(_ value: Double) -> Int { Int((min(max(value, 0), 1) * 100).rounded()) }
+        // Úhel v celých setinách, pak polovina dolů: −0.15 → 85 / 2 = 42.
+        let hundredths = Int((min(max(angle, -1), 1) * 100).rounded())
+        let triplets = [unit(bands), unit(fill), unit(warp), unit(blur), (hundredths + 100) / 2, unit(grain), unit(motion)]
+        return triplets.map { String(format: "%03d", $0) }.joined()
+    }
+
+    /// Ze 21 číslic; trojice nad 100 nebo jiný tvar je nil.
+    init?(digits: Substring) {
+        guard digits.count == 21, digits.allSatisfy({ ("0"..."9").contains($0) }) else { return nil }
+        let chars = Array(digits)
+        var values: [Double] = []
+        for index in stride(from: 0, to: 21, by: 3) {
+            guard let value = Int(String(chars[index..<index + 3])), value <= 100 else { return nil }
+            values.append(Double(value))
+        }
+        self.init(
+            bands: values[0] / 100, fill: values[1] / 100, warp: values[2] / 100, blur: values[3] / 100,
+            angle: (values[4] * 2 - 100) / 100, grain: values[5] / 100, motion: values[6] / 100
+        )
+    }
+
+    init(bands: Double, fill: Double, warp: Double, blur: Double, angle: Double, grain: Double, motion: Double) {
+        self.bands = bands
+        self.fill = fill
+        self.warp = warp
+        self.blur = blur
+        self.angle = angle
+        self.grain = grain
+        self.motion = motion
+    }
+}
+
+/// Návrh pozadí Story. Na serveru je v poli `gradient` jako klíč v2
+/// `styl.pohyb.<36 hex>.<21 číslic>` (5 barev okraj → jádro, základ; 7 parametrů).
 nonisolated struct StoryBackgroundDesign: Equatable {
     var style: StoryBackgroundStyle
-    var palette: StoryBackgroundPalette
+    /// 5 barev `#RRGGBB` od okraje k jádru.
+    var colors: [String]
+    /// Základ `#RRGGBB` (mezery mezi pruhy a okolí).
+    var base: String
+    var params: StoryBackgroundParams
     var motion: StoryBackgroundMotion
 
     static let `default` = StoryBackgroundDesign(style: .liquid, palette: palette("signal-green"), motion: .flow)
 
-    /// Staré klíče přechodů z fáze 1 a 2 → návrh.
+    /// Staré klíče přechodů z fáze 1 a 2 → klíč z Task 8a.
     private static let legacy: [String: String] = [
         "dusk": "liquid.lavender-haze.still",
         "ember": "glow.ember-tide.still",
@@ -61,33 +121,95 @@ nonisolated struct StoryBackgroundDesign: Equatable {
         "night": "signal.signal-arcs.still",
     ]
 
-    init(style: StoryBackgroundStyle, palette: StoryBackgroundPalette, motion: StoryBackgroundMotion) {
+    init(style: StoryBackgroundStyle, colors: [String], base: String, params: StoryBackgroundParams, motion: StoryBackgroundMotion) {
         self.style = style
-        self.palette = palette
+        self.colors = colors
+        self.base = base
+        self.params = params
         self.motion = motion
     }
 
-    /// Nový klíč `styl.paleta.pohyb`; cokoli jiného je nil.
+    /// Barvy a základ z palety, výchozí parametry.
+    init(style: StoryBackgroundStyle, palette: StoryBackgroundPalette, params: StoryBackgroundParams = .default, motion: StoryBackgroundMotion) {
+        self.init(style: style, colors: palette.colors, base: palette.base, params: params, motion: motion)
+    }
+
+    /// Klíč v2, striktně: malá hex písmena, přesné délky, trojice nejvýš 100. Cokoli jiného je nil.
     init?(key: String) {
+        let parts = key.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4,
+              let style = StoryBackgroundStyle(rawValue: String(parts[0])),
+              let motion = StoryBackgroundMotion(rawValue: String(parts[1])),
+              parts[2].count == 36,
+              parts[2].allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }),
+              let params = StoryBackgroundParams(digits: parts[3]) else { return nil }
+        let hex = Array(parts[2])
+        let all = stride(from: 0, to: 36, by: 6).map { "#" + String(hex[$0..<$0 + 6]).uppercased() }
+        self.init(style: style, colors: Array(all.prefix(5)), base: all[5], params: params, motion: motion)
+    }
+
+    var key: String {
+        let hex = (colors + [base]).map { $0.dropFirst().lowercased() }.joined()
+        return "\(style.rawValue).\(motion.rawValue).\(hex).\(params.digits)"
+    }
+
+    /// Klíč v2, klíč z Task 8a (`styl.paleta.pohyb`), starý klíč (mapa), jinak výchozí návrh.
+    /// Přehrávač tak nakreslí každou Story.
+    static func resolve(_ key: String) -> StoryBackgroundDesign {
+        if let design = StoryBackgroundDesign(key: key) { return design }
+        if let design = paletteDesign(key) { return design }
+        if let mapped = legacy[key], let design = paletteDesign(mapped) { return design }
+        return .default
+    }
+
+    /// Pořadí 5 barev obrácené (jádro ↔ okraj), základ zůstává.
+    func reversed() -> StoryBackgroundDesign {
+        var next = self
+        next.colors.reverse()
+        return next
+    }
+
+    /// Náhodný styl a paleta z `Theme`, parametry z rozsahů hotových návrhů.
+    static func random<G: RandomNumberGenerator>(using generator: inout G) -> StoryBackgroundDesign {
+        let style = StoryBackgroundStyle.allCases.randomElement(using: &generator) ?? .liquid
+        let palette = Theme.storyPalettes.randomElement(using: &generator) ?? Theme.storyPalettes[0]
+        let ranges = Theme.storyPresets.map(\.design.params)
+        func pick(_ value: KeyPath<StoryBackgroundParams, Double>) -> Double {
+            let values = ranges.map { $0[keyPath: value] }
+            let low = values.min() ?? 0, high = values.max() ?? 1
+            // Na setiny, aby návrh odpovídal svému klíči.
+            return (Double.random(in: low...high, using: &generator) * 100).rounded(.down) / 100
+        }
+        let params = StoryBackgroundParams(
+            bands: pick(\.bands), fill: pick(\.fill), warp: pick(\.warp), blur: pick(\.blur),
+            angle: pick(\.angle), grain: pick(\.grain), motion: pick(\.motion)
+        )
+        return StoryBackgroundDesign(style: style, palette: palette, params: params, motion: .flow)
+    }
+
+    /// Klíč z Task 8a `styl.paleta.pohyb` → návrh s barvami palety a výchozími parametry.
+    private static func paletteDesign(_ key: String) -> StoryBackgroundDesign? {
         let parts = key.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3,
               let style = StoryBackgroundStyle(rawValue: String(parts[0])),
               let palette = Theme.storyPalettes.first(where: { $0.id == parts[1] }),
               let motion = StoryBackgroundMotion(rawValue: String(parts[2])) else { return nil }
-        self.init(style: style, palette: palette, motion: motion)
-    }
-
-    var key: String { "\(style.rawValue).\(palette.id).\(motion.rawValue)" }
-
-    /// Nový klíč, starý klíč (mapa), jinak výchozí návrh. Přehrávač tak nakreslí každou Story.
-    static func resolve(_ key: String) -> StoryBackgroundDesign {
-        if let design = StoryBackgroundDesign(key: key) { return design }
-        if let mapped = legacy[key], let design = StoryBackgroundDesign(key: mapped) { return design }
-        return .default
+        return StoryBackgroundDesign(style: style, palette: palette, motion: motion)
     }
 
     private static func palette(_ id: String) -> StoryBackgroundPalette {
         Theme.storyPalettes.first { $0.id == id } ?? Theme.storyPalettes[0]
+    }
+}
+
+extension Color {
+    /// Barva jako sRGB `#RRGGBB` (velká písmena); složky mimo 0–1 se ořežou.
+    var storyHex: String {
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let cg = UIColor(self).cgColor.converted(to: srgb, intent: .defaultIntent, options: nil)
+        let components = cg?.components ?? [0, 0, 0]
+        let rgb = components.count >= 3 ? Array(components.prefix(3)) : [components[0], components[0], components[0]]
+        return "#" + rgb.map { String(format: "%02X", Int((min(max($0, 0), 1) * 255).rounded())) }.joined()
     }
 }
 
@@ -119,15 +241,15 @@ struct StoryBackgroundDesignView: View {
 
     var body: some View {
         // Barvy se převedou jednou za vykreslení pohledu, ne při každém snímku animace.
-        let colors = StoryBackgroundSurface.colors(of: design.palette)
+        let colors = StoryBackgroundSurface.colors(of: design)
         Group {
             if running {
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                    StoryBackgroundSurface(style: design.style, colors: colors, k: k, time: time(at: context.date))
+                    StoryBackgroundSurface(style: design.style, colors: colors, params: design.params, k: k, time: time(at: context.date))
                 }
             } else {
                 // `still` je vždy snímek z času 0, aby builder i přehrávač ukázaly totéž.
-                StoryBackgroundSurface(style: design.style, colors: colors, k: k, time: design.motion == .still ? 0 : stored)
+                StoryBackgroundSurface(style: design.style, colors: colors, params: design.params, k: k, time: design.motion == .still ? 0 : stored)
             }
         }
         .onAppear { visible = true }
@@ -150,15 +272,23 @@ struct StoryBackgroundDesignView: View {
 /// Jeden snímek shaderu v daném čase.
 private struct StoryBackgroundSurface: View {
     var style: StoryBackgroundStyle
-    /// Základ a 5 barev palety (okraj → jádro).
+    /// Základ a 5 barev (okraj → jádro).
     var colors: [Color]
+    var params: StoryBackgroundParams
     var k: CGFloat
     var time: Double
 
     @Environment(\.displayScale) private var displayScale
 
-    static func colors(of palette: StoryBackgroundPalette) -> [Color] {
-        ([palette.base] + palette.colors).map { Color(storyHex: $0) ?? .black }
+    static func colors(of design: StoryBackgroundDesign) -> [Color] {
+        ([design.base] + design.colors).map { Color(storyHex: $0) ?? .black }
+    }
+
+    /// Čas pro shader. Pohyb v shaderu se opakuje po 10 / motion s, zalomení je tedy bez skoku
+    /// a float neztrácí přesnost. Pohyb 0 je statický snímek.
+    private var shaderTime: Float {
+        guard params.motion > 0.001 else { return 0 }
+        return Float(time.truncatingRemainder(dividingBy: 10 / params.motion))
     }
 
     var body: some View {
@@ -168,11 +298,13 @@ private struct StoryBackgroundSurface: View {
                 .fill(.black)
                 .colorEffect(ShaderLibrary.storyBackground(
                     .float2(size),
-                    // Pohyb shaderu se opakuje po 20 s (motion 0.5 v shaderu), zalomení času je tedy bez skoku a float neztrácí přesnost.
-                    .float(Float(time.truncatingRemainder(dividingBy: 20))),
+                    .float(shaderTime),
                     .float(style.shaderIndex),
                     .float(Float(max(k, 0.001))),
                     .float(Float(1 / max(displayScale, 1))),
+                    .float(Float(params.bands)), .float(Float(params.fill)), .float(Float(params.warp)),
+                    .float(Float(params.blur)), .float(Float(params.angle)), .float(Float(params.grain)),
+                    .float(Float(params.motion)),
                     .color(colors[0]), .color(colors[1]), .color(colors[2]),
                     .color(colors[3]), .color(colors[4]), .color(colors[5])
                 ))
@@ -183,24 +315,17 @@ private struct StoryBackgroundSurface: View {
 
 // MARK: - Náhled
 
-#Preview("Styly × palety") {
-    let palettes = ["coral-prism", "signal-green", "ember-tide"].compactMap { id in Theme.storyPalettes.first { $0.id == id } }
+#Preview("Hotové návrhy") {
     ScrollView {
         VStack(spacing: 12) {
             StoryBackgroundDesignView(design: .default, k: 160.0 / 1080, animated: true)
                 .frame(width: 160, height: 284)
                 .clipShape(.rect(cornerRadius: 12))
-            ForEach(palettes, id: \.id) { palette in
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(60), spacing: 8), count: 5), spacing: 8) {
-                    ForEach(StoryBackgroundStyle.allCases, id: \.self) { style in
-                        StoryBackgroundDesignView(
-                            design: StoryBackgroundDesign(style: style, palette: palette, motion: .still),
-                            k: 60.0 / 1080,
-                            animated: false
-                        )
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(60), spacing: 8), count: 5), spacing: 8) {
+                ForEach(Theme.storyPresets, id: \.id) { preset in
+                    StoryBackgroundDesignView(design: preset.design, k: 60.0 / 1080, animated: false)
                         .frame(width: 60, height: 106)
                         .clipShape(.rect(cornerRadius: 8))
-                    }
                 }
             }
         }

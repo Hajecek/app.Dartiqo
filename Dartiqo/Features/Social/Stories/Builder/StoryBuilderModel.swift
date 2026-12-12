@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class StoryBuilderModel {
-    /// Klíč výchozího návrhu pozadí (`liquid.signal-green.flow`).
+    /// Klíč v2 výchozího návrhu pozadí (tekutina, signální zelená).
     static let defaultGradient = StoryBackgroundDesign.default.key
 
     var background: StoryLocalBackground = .gradient(StoryBuilderModel.defaultGradient) {
@@ -64,7 +64,7 @@ final class StoryBuilderModel {
 
     @ObservationIgnored private var lastDesign = StoryBackgroundDesign.default
 
-    /// Styl, paleta nebo pohyb z panelu „Pozadí“; pozadí se uloží jako klíč návrhu.
+    /// Návrh z panelu „Pozadí“; pozadí se uloží jako klíč v2.
     func setDesign(_ design: StoryBackgroundDesign) {
         lastDesign = design
         setGradient(design.key)

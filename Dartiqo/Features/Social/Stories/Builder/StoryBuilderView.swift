@@ -72,7 +72,7 @@ struct StoryBuilderView: View {
         }
         .sheet(isPresented: $showBackground) {
             StoryBackgroundPicker(model: model, pickerItem: $pickerItem)
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 // Plátno nad panelem se neztmaví, aby byla změna pozadí hned vidět.
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))

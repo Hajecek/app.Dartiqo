@@ -12,18 +12,142 @@ struct StoryBackgroundDesignTests {
     ]
     /// `DESIGN_STYLES` na serveru (Task 8a).
     private static let serverStyles = ["liquid", "rings", "edges", "corners", "ribbon", "arcs", "glow", "signal", "sweep", "tide"]
+    /// Klíč v2 z testů serveru (Task 9a).
+    private static let v2Key = "rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.095100095080035055050"
 
-    @Test func keyRoundTrip() throws {
-        let design = try #require(StoryBackgroundDesign(key: "rings.coral-prism.flow"))
-        #expect(design.key == "rings.coral-prism.flow")
+    @Test func v2RoundTrip() throws {
+        let design = try #require(StoryBackgroundDesign(key: Self.v2Key))
         #expect(design.style == .rings)
-        #expect(design.palette.id == "coral-prism")
         #expect(design.motion == .flow)
-        #expect(StoryBackgroundDesign(key: "rings.coral-prism") == nil)
-        #expect(StoryBackgroundDesign(key: "rings.nope.flow") == nil)
-        #expect(StoryBackgroundDesign(key: "x.signal-green.still") == nil)
-        #expect(StoryBackgroundDesign(key: "rings.coral-prism.fast") == nil)
-        #expect(StoryBackgroundDesign(key: "rings.coral-prism.flow.x") == nil)
+        #expect(design.colors == ["#C24A3A", "#22CF6E", "#3C8CF0", "#86A8F6", "#D2D6FF"])
+        #expect(design.base == "#1C1214")
+        #expect(design.params == StoryBackgroundParams(bands: 0.95, fill: 1, warp: 0.95, blur: 0.8, angle: -0.3, grain: 0.55, motion: 0.5))
+        #expect(design.key == Self.v2Key)
+    }
+
+    @Test func v2Strict() {
+        #expect(StoryBackgroundDesign(key: Self.v2Key) != nil)
+        // Trojice 101.
+        #expect(StoryBackgroundDesign(key: "rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.101100095080035055050") == nil)
+        // Velká písmena.
+        #expect(StoryBackgroundDesign(key: "rings.flow.C24A3A22cf6e3c8cf086a8f6d2d6ff1c1214.095100095080035055050") == nil)
+        // 35 hex znaků.
+        #expect(StoryBackgroundDesign(key: "rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c121.095100095080035055050") == nil)
+        // Chybějící část.
+        #expect(StoryBackgroundDesign(key: "rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214") == nil)
+        #expect(StoryBackgroundDesign(key: "rings.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.095100095080035055050") == nil)
+        // Neznámý styl, pohyb, nečíselné parametry, 20 číslic.
+        #expect(StoryBackgroundDesign(key: "x.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.095100095080035055050") == nil)
+        #expect(StoryBackgroundDesign(key: "rings.fast.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.095100095080035055050") == nil)
+        #expect(StoryBackgroundDesign(key: "rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.0951000950800350550+0") == nil)
+        #expect(StoryBackgroundDesign(key: "rings.flow.c24a3a22cf6e3c8cf086a8f6d2d6ff1c1214.09510009508003505505") == nil)
+        // Klíč z Task 8a není v2.
+        #expect(StoryBackgroundDesign(key: "rings.coral-prism.flow") == nil)
+    }
+
+    @Test func paramsEncode() {
+        func digits(_ params: StoryBackgroundParams) -> String {
+            var design = StoryBackgroundDesign.default
+            design.params = params
+            return String(design.key.split(separator: ".")[3])
+        }
+        var params = StoryBackgroundParams.default
+        params.angle = -1
+        #expect(digits(params).dropFirst(12).prefix(3) == "000")
+        params.angle = 1
+        #expect(digits(params).dropFirst(12).prefix(3) == "100")
+        params.angle = -0.15
+        #expect(digits(params).dropFirst(12).prefix(3) == "042")
+        params.angle = -3
+        #expect(digits(params).dropFirst(12).prefix(3) == "000")
+        // Mimo rozsah se ořízne, setiny se zaokrouhlí.
+        let wild = StoryBackgroundParams(bands: 1.7, fill: -0.4, warp: 0.304, blur: 0.956, angle: 2, grain: 0.35, motion: 0.5)
+        #expect(digits(wild) == "100000030096100035050")
+        #expect(digits(.default) == "050050030095050035050")
+    }
+
+    @Test func resolvesOldKeys() throws {
+        let palette = try #require(Theme.storyPalettes.first { $0.id == "ember-tide" })
+        let fromPhase3 = StoryBackgroundDesign.resolve("tide.ember-tide.still")
+        #expect(fromPhase3.style == .tide)
+        #expect(fromPhase3.motion == .still)
+        #expect(fromPhase3.colors == palette.colors)
+        #expect(fromPhase3.base == palette.base)
+        #expect(fromPhase3.params == .default)
+
+        let lavender = try #require(Theme.storyPalettes.first { $0.id == "lavender-haze" })
+        let old = StoryBackgroundDesign.resolve("dusk")
+        #expect(old.style == .liquid)
+        #expect(old.motion == .still)
+        #expect(old.colors == lavender.colors)
+        #expect(old.base == lavender.base)
+        #expect(old.params == .default)
+
+        let map = [
+            "dusk": "liquid.lavender-haze.still",
+            "ember": "glow.ember-tide.still",
+            "ocean": "sweep.ice-spectrum.still",
+            "forest": "rings.signal-green.still",
+            "violet": "ribbon.party-glow.still",
+            "steel": "edges.lavender-haze.still",
+            "sunrise": "arcs.coral-sweep.still",
+            "night": "signal.signal-arcs.still",
+        ]
+        for (old, new) in map {
+            #expect(StoryBackgroundDesign.resolve(old) == StoryBackgroundDesign.resolve(new), "\(old)")
+        }
+        #expect(StoryBackgroundDesign.resolve(Self.v2Key).key == Self.v2Key)
+        #expect(StoryBackgroundDesign.resolve("liquid.signal-green.flow") == .default)
+        #expect(StoryBackgroundDesign.resolve("nesmysl") == .default)
+        #expect(StoryBackgroundDesign.resolve("") == .default)
+    }
+
+    @Test func presets() throws {
+        let presets = Theme.storyPresets
+        #expect(presets.count == 19)
+        #expect(Set(presets.map(\.id)).count == 19)
+        #expect(presets.first?.id == "signal-waves")
+        #expect(presets.last?.id == "rose-liquid")
+        let neon = try #require(presets.first { $0.id == "neon-rings" })
+        let contour = try #require(Theme.storyPalettes.first { $0.id == "neon-contour" })
+        #expect(neon.design.style == .rings)
+        #expect(neon.design.colors == contour.colors)
+        #expect(neon.design.base == "#222121")
+        #expect(neon.design.params.angle == -0.12)
+        #expect(neon.design.params == StoryBackgroundParams(bands: 0.55, fill: 0.7, warp: 0.5, blur: 0.85, angle: -0.12, grain: 0.5, motion: 0.5))
+        for preset in presets {
+            #expect(!preset.name.isEmpty)
+            #expect(StoryBackgroundDesign(key: preset.design.key) != nil, "\(preset.id)")
+        }
+        #expect(Theme.storyBases.map(\.hex) == ["#1F1F1F", "#141414", "#262521", "#232239"])
+    }
+
+    @Test func reversedSwapsColors() {
+        let design = StoryBackgroundDesign.default
+        let reversed = design.reversed()
+        #expect(reversed.colors == design.colors.reversed())
+        #expect(reversed.base == design.base)
+        #expect(reversed.style == design.style)
+        #expect(reversed.params == design.params)
+        #expect(reversed.reversed() == design)
+    }
+
+    @Test func randomIsValid() throws {
+        var generator = SeededGenerator(seed: 42)
+        let presets = Theme.storyPresets.map(\.design.params)
+        for _ in 0..<50 {
+            let design = StoryBackgroundDesign.random(using: &generator)
+            let decoded = try #require(StoryBackgroundDesign(key: design.key))
+            #expect(decoded.key == design.key)
+            #expect(decoded.colors.count == 5)
+            #expect(design.params.bands >= presets.map(\.bands).min()! && design.params.bands <= presets.map(\.bands).max()!)
+            #expect(design.params.angle >= presets.map(\.angle).min()! && design.params.angle <= presets.map(\.angle).max()!)
+        }
+    }
+
+    @Test func hexFromColor() {
+        #expect(Color(red: 1, green: 0, blue: 0).storyHex == "#FF0000")
+        #expect(Color(storyHex: "#C24A3A")?.storyHex == "#C24A3A")
     }
 
     @Test func paletteData() throws {
@@ -41,43 +165,28 @@ struct StoryBackgroundDesignTests {
         #expect(green.base == "#1E1D25")
     }
 
-    @Test func legacyKeysResolve() {
-        let map = [
-            "dusk": "liquid.lavender-haze.still",
-            "ember": "glow.ember-tide.still",
-            "ocean": "sweep.ice-spectrum.still",
-            "forest": "rings.signal-green.still",
-            "violet": "ribbon.party-glow.still",
-            "steel": "edges.lavender-haze.still",
-            "sunrise": "arcs.coral-sweep.still",
-            "night": "signal.signal-arcs.still",
-        ]
-        for (old, new) in map {
-            #expect(StoryBackgroundDesign.resolve(old).key == new, "\(old)")
-        }
-        #expect(StoryBackgroundDesign.resolve("tide.mint-silk.flow").key == "tide.mint-silk.flow")
-        #expect(StoryBackgroundDesign.resolve("nesmysl") == .default)
-        #expect(StoryBackgroundDesign.resolve("") == .default)
-        #expect(StoryBackgroundDesign.default.key == "liquid.signal-green.flow")
-    }
-
     @Test func stylesMatchServer() {
         #expect(StoryBackgroundStyle.allCases.map(\.rawValue) == Self.serverStyles)
     }
 
-    @Test func draftCarriesDesignKey() async throws {
+    @Test func draftCarriesV2Key() async throws {
         let model = StoryBuilderModel()
-        let design = try #require(StoryBackgroundDesign(key: "tide.ember-tide.still"))
+        let design = try #require(StoryBackgroundDesign(key: Self.v2Key))
         model.setDesign(design)
         #expect(model.design == design)
         let draft = try #require(await model.makeDraft())
-        #expect(draft.background == .gradient("tide.ember-tide.still"))
+        #expect(draft.background == .gradient(Self.v2Key))
+        // Ze starého klíče se posílá v2.
+        model.setDesign(.resolve("tide.ember-tide.still"))
+        let second = try #require(await model.makeDraft())
+        guard case .gradient(let key) = second.background else { Issue.record("není gradient"); return }
+        #expect(key.split(separator: ".").count == 4)
     }
 
     /// Nový builder začíná výchozím návrhem a ten se nepočítá jako obsah.
     @Test func builderStartsWithDefaultDesign() {
         let model = StoryBuilderModel()
-        #expect(model.background == .gradient("liquid.signal-green.flow"))
+        #expect(model.background == .gradient(StoryBackgroundDesign.default.key))
         #expect(model.design == .default)
         #expect(model.hasContent == false)
     }
