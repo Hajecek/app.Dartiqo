@@ -60,9 +60,22 @@ private struct StoryTextView: View {
     var text: SocialStoryText
     var k: CGFloat
 
-    private var font: Font {
-        let size = text.size * k
-        switch text.font {
+    var body: some View {
+        Text(text.text)
+            .font(text.storyFont(k: k))
+            .foregroundStyle(text.storyColor)
+            .multilineTextAlignment(text.storyTextAlignment)
+            .frame(width: text.width * k, alignment: text.storyFrameAlignment)
+            .storyTextBackground(text, k: k)
+            .fixedSize()
+    }
+}
+
+/// Vzhled textové vrstvy; sdílí ho přehrávač i editor textu v builderu, aby vypadaly stejně.
+extension SocialStoryText {
+    func storyFont(k: CGFloat) -> SwiftUI.Font {
+        let size = self.size * k
+        switch font {
         case .classic: return .system(size: size, weight: .semibold)
         case .bold: return .system(size: size, weight: .black)
         case .mono: return .system(size: size, weight: .bold, design: .monospaced)
@@ -71,47 +84,43 @@ private struct StoryTextView: View {
         }
     }
 
-    private var textAlignment: TextAlignment {
-        switch text.align {
+    var storyTextAlignment: TextAlignment {
+        switch align {
         case .left: return .leading
         case .center: return .center
         case .right: return .trailing
         }
     }
 
-    private var frameAlignment: Alignment {
-        switch text.align {
+    var storyFrameAlignment: Alignment {
+        switch align {
         case .left: return .leading
         case .center: return .center
         case .right: return .trailing
         }
     }
 
-    private var color: Color { Color(storyHex: text.color) ?? .white }
+    var storyColor: Color { Color(storyHex: color) ?? .white }
 
     /// Plná barva podle kontrastu: světlý text na černé, tmavý na bílé.
-    private var solidBackground: Color {
-        guard let (r, g, b) = Color.storyRGB(text.color) else { return .black }
+    var storySolidBackground: Color {
+        guard let (r, g, b) = Color.storyRGB(color) else { return .black }
         let luminance = 0.299 * r + 0.587 * g + 0.114 * b
         return luminance > 0.5 ? .black : .white
     }
+}
 
-    var body: some View {
-        let padding = StoryCanvasMetrics.textPadding * k
-        Text(text.text)
-            .font(font)
-            .foregroundStyle(color)
-            .multilineTextAlignment(textAlignment)
-            .frame(width: text.width * k, alignment: frameAlignment)
-            .padding(padding)
+extension View {
+    /// Odsazení a podklad textu (žádný, plný, průsvitný).
+    func storyTextBackground(_ text: SocialStoryText, k: CGFloat) -> some View {
+        padding(StoryCanvasMetrics.textPadding * k)
             .background {
                 switch text.background {
                 case .none: EmptyView()
-                case .solid: RoundedRectangle(cornerRadius: StoryCanvasMetrics.textCornerRadius * k).fill(solidBackground)
+                case .solid: RoundedRectangle(cornerRadius: StoryCanvasMetrics.textCornerRadius * k).fill(text.storySolidBackground)
                 case .translucent: RoundedRectangle(cornerRadius: StoryCanvasMetrics.textCornerRadius * k).fill(Color.black.opacity(0.45))
                 }
             }
-            .fixedSize()
     }
 }
 

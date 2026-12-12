@@ -18,6 +18,10 @@ final class StoryBuilderModel {
     }
     var layers: [SocialStoryLayer] = []
     var selectedID: String?
+    /// Právě upravovaná textová vrstva.
+    var editingID: String?
+    static let maxLayers = 30
+    static let maxText = 500
     var audience: SocialAudience = .everyone
     /// Běží příprava média (video).
     private(set) var preparing = false
@@ -107,6 +111,8 @@ final class StoryBuilderModel {
     /// Koncept k nahrání; fotka se ořízne na 1080 × 1920. nil = nepodařilo se.
     func makeDraft() async -> SocialStoryDraft? {
         guard !discarded else { return nil }
+        // Rozepsaný prázdný text se neposílá (server ho odmítne).
+        finishEditing()
         let draftBackground: SocialStoryDraftBackground
         switch background {
         case .gradient(let key):
@@ -119,6 +125,72 @@ final class StoryBuilderModel {
             draftBackground = .video(url, durationMs: info.durationMs, poster: info.poster)
         }
         return SocialStoryDraft(background: draftBackground, layers: layers, audience: audience == .me ? .friends : audience)
+    }
+
+    // MARK: - Textové vrstvy
+
+    /// Nové vrstvy nad limit serveru nevzniknou.
+    func addText() {
+        finishEditing()
+        guard layers.count < Self.maxLayers else { return }
+        let layer = SocialStoryLayer(
+            id: UUID().uuidString.lowercased(),
+            x: 0.5, y: 0.4, scale: 1, rotation: 0,
+            z: nextZ,
+            variant: .light,
+            content: .text(SocialStoryText(
+                text: "", font: .classic, color: "#FFFFFF", background: .none,
+                align: .center, size: 64, width: 900
+            ))
+        )
+        layers.append(layer)
+        selectedID = layer.id
+        editingID = layer.id
+    }
+
+    /// Změna stylu nebo textu vrstvy; text se ořízne na `maxText` znaků.
+    func updateText(_ id: String, _ change: (inout SocialStoryText) -> Void) {
+        guard let index = layers.firstIndex(where: { $0.id == id }),
+              case .text(var text) = layers[index].content else { return }
+        change(&text)
+        if text.text.count > Self.maxText {
+            text.text = String(text.text.prefix(Self.maxText))
+        }
+        layers[index].content = .text(text)
+    }
+
+    /// Konec úpravy: vrstva s prázdným textem zmizí.
+    func finishEditing() {
+        guard let id = editingID else { return }
+        editingID = nil
+        // Výběr trvá jen během úpravy, jinak by zůstalo vypnuté gesto fotky.
+        if selectedID == id { selectedID = nil }
+        if let index = layers.firstIndex(where: { $0.id == id }),
+           case .text(let text) = layers[index].content,
+           text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            layers.remove(at: index)
+        }
+    }
+
+    /// Klepnutí na hotovou textovou vrstvu.
+    func beginEditing(_ id: String) {
+        guard id != editingID else { return }
+        finishEditing()
+        guard let layer = layers.first(where: { $0.id == id }), case .text = layer.content else { return }
+        selectedID = id
+        editingID = id
+        bringToFront(id)
+    }
+
+    /// Dotknutá vrstva jde nahoru; `z` se přečísluje až při nahrání.
+    func bringToFront(_ id: String) {
+        guard let index = layers.firstIndex(where: { $0.id == id }) else { return }
+        guard layers.contains(where: { $0.id != id && $0.z >= layers[index].z }) else { return }
+        layers[index].z = nextZ
+    }
+
+    private var nextZ: Int {
+        layers.map(\.z).max().map { $0 + 1 } ?? 0
     }
 
     /// Koncept se předal řadě; od teď se video nemaže.

@@ -92,6 +92,12 @@ enum Theme {
         "night": [Color(red: 0.02, green: 0.03, blue: 0.10), Color(red: 0.07, green: 0.09, blue: 0.22)],
     ]
 
+    /// Paleta barev textu ve Story (`#RRGGBB`): bílá, černá, značková žlutá a sedm dalších.
+    static let storyTextColors = [
+        "#FFFFFF", "#000000", "#FEFC03", "#FF3B30", "#FF9500",
+        "#34C759", "#00C7BE", "#0A84FF", "#AF52DE", "#FF2D92",
+    ]
+
     static let heroWash = LinearGradient(
         colors: [Color(white: 0.14), .black],
         startPoint: .topLeading,

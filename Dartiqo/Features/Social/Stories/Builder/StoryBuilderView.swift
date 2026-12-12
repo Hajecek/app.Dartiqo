@@ -27,26 +27,16 @@ struct StoryBuilderView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             canvas
-            VStack(spacing: 0) {
-                topBar
-                if let problem = model.problem {
-                    problemBanner(problem)
+            if let editingID = model.editingID {
+                GeometryReader { proxy in
+                    StoryTextEditor(model: model, id: editingID, k: StoryCanvasGeometry(container: proxy.size).k)
                 }
-                Spacer()
-                if let blocked = uploadBlock {
-                    Text(blocked)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.black.opacity(0.55), in: Capsule())
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 10)
-                }
-                bottomBar
+                .transition(.opacity)
+            } else {
+                chrome
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.editingID)
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .task { await loadDefaultAudience() }
@@ -77,6 +67,29 @@ struct StoryBuilderView: View {
         }
     }
 
+    /// Lišty builderu; při úpravě textu je nahradí editor.
+    private var chrome: some View {
+        VStack(spacing: 0) {
+            topBar
+            if let problem = model.problem {
+                problemBanner(problem)
+            }
+            Spacer()
+            if let blocked = uploadBlock {
+                Text(blocked)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
+            }
+            bottomBar
+        }
+    }
+
     // MARK: - Plátno
 
     private var canvas: some View {
@@ -85,19 +98,25 @@ struct StoryBuilderView: View {
             ZStack {
                 StoryCanvas(background: .local(displayedBackground(k: geometry.k)), layers: [])
                 ZStack {
-                    ForEach(model.layers.sorted { $0.z < $1.z }) { layer in
-                        StoryLayerView(layer: layer, k: geometry.k, onTap: nil)
+                    // Upravovaná vrstva se schová, místo ní je pole editoru.
+                    ForEach(model.layers.sorted { $0.z < $1.z }.filter { $0.id != model.editingID }) { layer in
+                        StoryLayerView(layer: layer, k: geometry.k, onTap: layerTap(layer))
                             .storyPlacement(layer, in: geometry)
                     }
                 }
                 .frame(width: geometry.frame.width, height: geometry.frame.height)
                 .clipped()
                 .position(x: geometry.frame.midX, y: geometry.frame.midY)
-                .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .gesture(photoGesture(k: geometry.k), isEnabled: photoGestureEnabled)
         }
+    }
+
+    /// Klepnutí na hotový text ho otevře k úpravě (vrstvy leží nad gestem fotky, takže ho dostanou dřív).
+    private func layerTap(_ layer: SocialStoryLayer) -> (() -> Void)? {
+        guard case .text = layer.content else { return nil }
+        return { model.beginEditing(layer.id) }
     }
 
     private var photoGestureEnabled: Bool {
@@ -145,15 +164,16 @@ struct StoryBuilderView: View {
             .disabled(sharing)
             .accessibilityLabel("Zavřít")
             Spacer()
-            // Přidání textu doplní Task 4.
-            Button {} label: {
+            Button {
+                model.addText()
+            } label: {
                 Text("Aa")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(.black.opacity(0.4), in: Circle())
             }
-            .disabled(true)
+            .disabled(sharing || model.layers.count >= StoryBuilderModel.maxLayers)
             .accessibilityLabel("Přidat text")
             Menu {
                 Picker("Kdo uvidí", selection: audienceBinding) {
