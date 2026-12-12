@@ -265,3 +265,106 @@ extension SocialAPI {
         _ = try await request(OK.self, "api/v1/social/stories/\(id)/delete", body: [:])
     }
 }
+
+// MARK: - Koncept a nahrání
+
+/// Pozadí rozepsané Story.
+nonisolated enum SocialStoryDraftBackground: Equatable, Sendable {
+    case gradient(String)
+    /// JPEG 1080×1920 (už oříznutý).
+    case photo(Data)
+    /// Video (≤ 15 000 ms) s náhledem.
+    case video(URL, durationMs: Int, poster: Data)
+}
+
+/// Rozepsaná Story před nahráním.
+nonisolated struct SocialStoryDraft: Equatable, Sendable {
+    var background: SocialStoryDraftBackground
+    var layers: [SocialStoryLayer]
+    /// `.everyone` nebo `.friends` (`.me` se nepoužívá).
+    var audience: SocialAudience
+}
+
+extension SocialStoryLayer {
+    /// Tvar pro upload; nil pro `.unsupported` (do uploadu nejde).
+    var uploadJSON: [String: Any]? {
+        var style: [String: Any] = [:]
+        let type: String
+        let data: [String: Any]
+        switch content {
+        case .text(let t):
+            type = "text"
+            style = ["font": t.font.rawValue, "color": t.color, "background": t.background.rawValue,
+                     "align": t.align.rawValue, "size": t.size, "width": t.width]
+            data = ["text": t.text]
+        case .mention(let username, let publicId):
+            type = "mention"; data = ["username": username, "publicId": publicId]
+        case .hashtag(let tag):
+            type = "hashtag"; data = ["tag": tag]
+        case .location(let place):
+            type = "location"
+            var d: [String: Any] = ["name": place.name]
+            if let lat = place.lat { d["lat"] = lat }
+            if let lng = place.lng { d["lng"] = lng }
+            data = d
+        case .time(let date):
+            type = "time"; data = ["at": ISO8601DateFormatter().string(from: date)]
+        case .emoji(let emoji):
+            type = "emoji"; data = ["emoji": emoji]
+        case .playWithMe:
+            type = "playWithMe"; data = [:]
+        case .unsupported:
+            return nil
+        }
+        if type != "text" { style["variant"] = variant.rawValue }
+        return ["id": id, "type": type, "v": 1, "x": x, "y": y, "scale": scale, "rotation": rotation,
+                "z": z, "style": style, "data": data]
+    }
+}
+
+private struct StoryResponse: Decodable { var story: SocialStory }
+
+extension SocialAPI {
+    /// Pole a soubory multipartu, testovatelné bez sítě. `z` se přečísluje na 0…n-1 podle pořadí `z`.
+    nonisolated static func storyUpload(_ draft: SocialStoryDraft) throws -> (fields: [(String, String)], files: [MultipartFile]) {
+        let layers = draft.layers.sorted { $0.z < $1.z }
+            .compactMap { layer -> [String: Any]? in layer.uploadJSON }
+            .enumerated().map { index, json -> [String: Any] in
+                var json = json
+                json["z"] = index
+                return json
+            }
+        var fields: [(String, String)] = [
+            ("audience", draft.audience.rawValue),
+            ("layers", String(decoding: try JSONSerialization.data(withJSONObject: layers), as: UTF8.self)),
+        ]
+        var files: [MultipartFile] = []
+        switch draft.background {
+        case .gradient(let name):
+            fields.append(("background", "gradient"))
+            fields.append(("gradient", name))
+        case .photo(let data):
+            fields.append(("background", "photo"))
+            files.append(MultipartFile(name: "media", filename: "story.jpg", mime: "image/jpeg", source: .data(data)))
+        case .video(let url, let durationMs, let poster):
+            fields.append(("background", "video"))
+            fields.append(("durationMs", String(durationMs)))
+            if let size = imageSize(poster) {
+                fields.append(("width", String(size.width)))
+                fields.append(("height", String(size.height)))
+            }
+            let ext = url.pathExtension.lowercased()
+            files.append(MultipartFile(name: "media", filename: "story.\(ext.isEmpty ? "mp4" : ext)",
+                                       mime: ext == "mov" ? "video/quicktime" : "video/mp4", source: .file(url)))
+            files.append(MultipartFile(name: "poster", filename: "poster.jpg", mime: "image/jpeg", source: .data(poster)))
+        }
+        return (fields, files)
+    }
+
+    /// Nahraje Story pod daným `id` (opakování se stejným `id` je bezpečné).
+    func createStory(id: UUID, draft: SocialStoryDraft, progress: (@Sendable (Double) -> Void)? = nil) async throws -> SocialStory {
+        let upload = try Self.storyUpload(draft)
+        return try await multipart(StoryResponse.self, "api/v1/social/stories/\(id.uuidString.lowercased())",
+                                   fields: upload.fields, files: upload.files, progress: progress).story
+    }
+}

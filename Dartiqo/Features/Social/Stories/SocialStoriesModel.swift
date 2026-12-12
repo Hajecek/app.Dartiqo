@@ -30,6 +30,12 @@ enum SocialStoryTray {
     }
 }
 
+/// Nahraje koncept Story (`id` zůstává stejné při opakování) a hlásí průběh 0…1.
+typealias StoryUploader = @MainActor (UUID, SocialStoryDraft, @escaping @Sendable (Double) -> Void) async throws -> SocialStory
+
+/// Stav nahrávání vlastní Story.
+enum StoryUpload: Equatable { case sending(Double), failed(String) }
+
 /// Napojení modelu na účet a server; testy dosadí vlastní.
 struct SocialStoriesBackend {
     /// Klíč přihlášeného účtu (jiný klíč = jiný účet), nil bez přihlášení.
@@ -40,6 +46,13 @@ struct SocialStoriesBackend {
     var fetch: @MainActor () async throws -> [SocialStoryTrayAuthor]?
     /// Odeslání zobrazení; nil = nepřihlášen.
     var viewer: @MainActor () -> ((String) async throws -> Void)?
+    /// Nahrání nové Story; bez přihlášení vyhodí `APIError.unauthorized`.
+    var uploader: StoryUploader = SocialStoriesBackend.liveUploader
+
+    static let liveUploader: StoryUploader = { id, draft, progress in
+        guard let api = SocialAPI() else { throw APIError.unauthorized("Přihlas se k účtu Dartiqo.") }
+        return try await api.createStory(id: id, draft: draft, progress: progress)
+    }
 
     static var live: SocialStoriesBackend {
         SocialStoriesBackend(
@@ -69,6 +82,10 @@ final class SocialStoriesModel {
     /// Moje Stories vložené lokálně (`insertMine`), které server v řadě ještě nevrátil.
     /// Načtení je drží, dokud je server nevrátí, nebo nevyprší.
     private var pendingMine: Set<String> = []
+    /// Stav nahrávání vlastní Story; nil = nic neběží.
+    private(set) var upload: StoryUpload?
+    /// Koncept a UUID rozeslané Story; drží se i po chybě kvůli opakování.
+    private var pendingUpload: (id: UUID, draft: SocialStoryDraft)?
     /// Číslo posledního načtení: zapisuje jen nejnovější.
     private var generation = 0
     @ObservationIgnored private let backend: SocialStoriesBackend
@@ -82,6 +99,13 @@ final class SocialStoriesModel {
         self.backend = backend
         self.authors = authors
         loaded = true
+    }
+
+    /// Pro testy: hotová řada a vlastní nahrávání.
+    convenience init(authors: [SocialStoryTrayAuthor], uploader: @escaping StoryUploader) {
+        var backend = SocialStoriesBackend.live
+        backend.uploader = uploader
+        self.init(authors: authors, backend: backend)
     }
 
     /// Jiný účet nebo odhlášení: pryč řada, ledger zobrazení i lokálně vložené Stories.
@@ -145,6 +169,53 @@ final class SocialStoriesModel {
         guard let index = all.firstIndex(where: { $0.stories.contains { $0.id == story.id } }) else { return }
         let mine = all.remove(at: index)
         authors = [mine] + all
+    }
+
+    /// Vytvoří UUID a spustí nahrávání. Při běžícím nebo čekajícím (neúspěšném) nahrávání nic.
+    func share(_ draft: SocialStoryDraft) {
+        guard upload == nil, pendingUpload == nil else { return }
+        pendingUpload = (UUID(), draft)
+        startUpload()
+    }
+
+    /// Jen po chybě: znovu se stejným UUID a konceptem.
+    func retryUpload() {
+        guard case .failed = upload, pendingUpload != nil else { return }
+        startUpload()
+    }
+
+    /// Zahodí neúspěšný koncept (i dočasné video na disku).
+    func dismissFailedUpload() {
+        guard case .failed = upload else { return }
+        if let draft = pendingUpload?.draft { Self.discardFiles(of: draft) }
+        pendingUpload = nil
+        upload = nil
+    }
+
+    private func startUpload() {
+        guard let (id, draft) = pendingUpload else { return }
+        upload = .sending(0)
+        let uploader = backend.uploader
+        Task {
+            do {
+                let story = try await uploader(id, draft) { [weak self] value in
+                    Task { @MainActor in
+                        guard let self, case .sending = self.upload else { return }
+                        self.upload = .sending(value)
+                    }
+                }
+                insertMine(story)
+                Self.discardFiles(of: draft)
+                pendingUpload = nil
+                upload = nil
+            } catch {
+                upload = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private static func discardFiles(of draft: SocialStoryDraft) {
+        if case .video(let url, _, _) = draft.background { try? FileManager.default.removeItem(at: url) }
     }
 
     private static func append(_ story: SocialStory, to authors: inout [SocialStoryTrayAuthor]) {

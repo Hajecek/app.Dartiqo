@@ -1,0 +1,92 @@
+import Foundation
+import Testing
+@testable import Dartiqo
+
+@MainActor struct SocialStoriesUploadTests {
+    private static func author(_ id: String) -> SocialAuthor {
+        SocialAuthor(publicId: id, username: id, first: id, last: "", photo: nil)
+    }
+
+    private static func story(id: String, by who: String, mine: Bool) -> SocialStory {
+        SocialStory(
+            id: id, author: author(who), mine: mine, createdAt: ISO8601DateFormatter().string(from: .now),
+            expiresAt: ISO8601DateFormatter().string(from: .now.addingTimeInterval(86_400)), audience: .friends,
+            background: SocialStoryBackground(kind: .gradient, gradient: "ocean", width: nil, height: nil,
+                                              durationMs: nil, hasPoster: false, mediaUrl: nil, posterUrl: nil),
+            layers: [], seen: false, myReaction: nil, viewCount: nil)
+    }
+
+    private static let draft = SocialStoryDraft(background: .gradient("ocean"), layers: [], audience: .friends)
+
+    /// Čeká, až podmínka platí (nahrávání běží v Tasku).
+    private static func wait(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    private struct Failure: LocalizedError { var errorDescription: String? { "Najednou můžeš mít nejvýš 30 Stories." } }
+
+    @Test func uploadSuccessAddsMyStory() async {
+        let other = SocialStoryTrayAuthor(author: Self.author("B"), stories: [Self.story(id: "b1", by: "B", mine: false)],
+                                          allSeen: false, latestAt: ISO8601DateFormatter().string(from: .now))
+        let new = Self.story(id: "new", by: "A", mine: true)
+        var release: CheckedContinuation<Void, Never>?
+        let model = SocialStoriesModel(authors: [other]) { _, _, progress in
+            progress(0.5)
+            await withCheckedContinuation { release = $0 }
+            return new
+        }
+        model.share(Self.draft)
+        await Self.wait { model.upload == .sending(0.5) }
+        #expect(model.upload == .sending(0.5))
+        release?.resume()
+        await Self.wait { model.upload == nil }
+        #expect(model.upload == nil)
+        #expect(model.myAuthor?.stories.last?.id == "new")
+        #expect(model.authors.first?.stories.contains(where: \.mine) == true)
+    }
+
+    @Test func uploadFailsAndRetriesWithSameID() async {
+        var calls: [UUID] = []
+        var drafts: [SocialStoryDraft] = []
+        let model = SocialStoriesModel(authors: []) { id, draft, _ in
+            calls.append(id)
+            drafts.append(draft)
+            if calls.count == 1 { throw Failure() }
+            return Self.story(id: "new", by: "A", mine: true)
+        }
+        model.share(Self.draft)
+        await Self.wait { model.upload == .failed("Najednou můžeš mít nejvýš 30 Stories.") }
+        #expect(model.upload == .failed("Najednou můžeš mít nejvýš 30 Stories."))
+        model.retryUpload()
+        await Self.wait { model.upload == nil }
+        #expect(calls.count == 2)
+        #expect(calls[0] == calls[1])
+        #expect(drafts[0] == drafts[1])
+        #expect(model.myAuthor?.stories.last?.id == "new")
+    }
+
+    @Test func secondShareWhileSendingIgnored() async {
+        var count = 0
+        var release: CheckedContinuation<Void, Never>?
+        let model = SocialStoriesModel(authors: []) { _, _, _ in
+            count += 1
+            await withCheckedContinuation { release = $0 }
+            return Self.story(id: "new", by: "A", mine: true)
+        }
+        model.share(Self.draft)
+        await Self.wait { release != nil }
+        model.share(Self.draft)
+        await Task.yield()
+        #expect(count == 1)
+        release?.resume()
+        await Self.wait { model.upload == nil }
+    }
+
+    @Test func dismissFailedUploadClears() async {
+        let model = SocialStoriesModel(authors: []) { _, _, _ in throw Failure() }
+        model.share(Self.draft)
+        await Self.wait { model.upload != nil && model.upload != .sending(0) }
+        model.dismissFailedUpload()
+        #expect(model.upload == nil)
+    }
+}

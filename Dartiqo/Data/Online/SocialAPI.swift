@@ -1122,7 +1122,7 @@ struct SocialAPI {
 
     /// Multipart s víc soubory. Tělo se skládá do dočasného souboru (videa se nečtou celá do paměti)
     /// a posílá přes `upload(fromFile:)`.
-    private func multipart<T: Decodable>(_ type: T.Type, _ path: String, fields: [(String, String)], files: [MultipartFile] = [], media: [SocialDraftMedia] = [], progress: (@Sendable (Double) -> Void)? = nil) async throws -> T {
+    func multipart<T: Decodable>(_ type: T.Type, _ path: String, fields: [(String, String)], files: [MultipartFile] = [], media: [SocialDraftMedia] = [], progress: (@Sendable (Double) -> Void)? = nil) async throws -> T {
         let boundary = "dartiqo-\(UUID().uuidString)"
         let bodyFile = try await Self.prepareMultipart(boundary: boundary, fields: fields, files: files, media: media)
         defer { try? FileManager.default.removeItem(at: bodyFile) }
