@@ -283,13 +283,12 @@ private struct SocialMediaVideo: View {
     private func watchFailure(of looper: AVPlayerLooper, queue: AVQueuePlayer) {
         watch?.cancel()
         watch = Task { @MainActor in
-            for await status in looper.publisher(for: \.status).values where status == .failed {
-                guard !Task.isCancelled, player === queue else { return }
-                failed = true
-                started = false
-                release()
-                return
-            }
+            // `KVOStream` místo `publisher(for:).values`, který změnu na `.failed` ztrácí.
+            guard await StoryVideoReadiness.failure(of: looper, queue: queue) == true,
+                  !Task.isCancelled, player === queue else { return }
+            failed = true
+            started = false
+            release()
         }
     }
 

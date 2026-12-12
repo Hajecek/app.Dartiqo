@@ -107,4 +107,43 @@ struct StoryVideoReadinessTests {
         waiting.cancel()
         #expect(await waiting.value == nil)
     }
+
+    /// Smyčka builderu: čeká se na první položku looperu a její stav (lokální video v builderu).
+    @Test func looperFirstItemBecomesReady() async throws {
+        let url = try await Self.makeVideo()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let queue = AVQueuePlayer()
+        queue.isMuted = true
+        let looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: url))
+        let outcome = await KVOStream.first(within: .seconds(5), timeout: false) {
+            await StoryVideoReadiness.wait(forFirstItemOf: queue)
+        }
+        #expect(outcome == true)
+        looper.disableLooping()
+        queue.pause()
+    }
+
+    /// Looper, který nikdy nic nezařadí: limit dá false místo věčného čekání.
+    @Test func emptyQueueTimesOut() async {
+        let queue = AVQueuePlayer()
+        let outcome = await KVOStream.first(within: .milliseconds(200), timeout: false) {
+            await StoryVideoReadiness.wait(forFirstItemOf: queue)
+        }
+        #expect(outcome == false)
+    }
+
+    /// Rozbitý soubor v looperu (karusel příspěvku): hlídání selhání to pozná.
+    @Test func looperFailureIsSeen() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "broken-\(UUID().uuidString).mp4")
+        try Data("tohle není video".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let queue = AVQueuePlayer()
+        let looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: url))
+        queue.play()
+        let failed = await KVOStream.first(within: .seconds(5), timeout: false) {
+            await StoryVideoReadiness.failure(of: looper, queue: queue)
+        }
+        #expect(failed == true)
+        queue.pause()
+    }
 }

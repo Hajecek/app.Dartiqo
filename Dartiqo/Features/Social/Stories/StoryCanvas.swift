@@ -41,6 +41,15 @@ struct StoryCanvasGeometry: Equatable {
         )
     }
 
+    /// Nejužší dnešní iPhone (poměr ~19.5:9). Na něm aspect fill ukáže z plátna nejméně do stran.
+    static let narrowestPhone = CGSize(width: 402, height: 874)
+
+    /// Část plátna (body plátna), kterou vidí každý dnešní iPhone; co je mimo, může být jinde oříznuté.
+    static let safeZone = StoryCanvasGeometry(container: narrowestPhone).visibleRect
+
+    /// Nejširší zalomení textu, které se i s podkladem vejde do `safeZone`.
+    static let maxSafeTextWidth = safeZone.width - 2 * StoryCanvasMetrics.textPadding
+
     /// Střed vrstvy v lokálních souřadnicích plátna (počátek v levém horním rohu plátna,
     /// který může ležet mimo obrazovku).
     func point(x: Double, y: Double) -> CGPoint {
@@ -290,19 +299,8 @@ private struct StoryVideoBackground: View {
         player = avPlayer
         sync()
         // Kdo dřív: stav položky, nebo časový limit. nil = úloha zrušena (nová Story, zavření).
-        let result: Bool? = await withTaskGroup(of: Bool?.self) { group in
-            group.addTask { @MainActor in await StoryVideoReadiness.wait(for: item) }
-            group.addTask {
-                do {
-                    try await Task.sleep(for: Self.loadTimeout)
-                    return false
-                } catch {
-                    return nil
-                }
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        let result = await KVOStream.first(within: Self.loadTimeout, timeout: false) {
+            await StoryVideoReadiness.wait(for: item)
         }
         guard !Task.isCancelled, let result else { return }
         if result {
@@ -320,20 +318,12 @@ private struct StoryVideoBackground: View {
     }
 }
 
-/// Čekání na připravenost videa ze serveru.
-/// Pozor: `item.publisher(for: \.status).values` změnu na `.readyToPlay` ztrácí (přijde jen
-/// počáteční `.unknown`), video pak zůstane neviditelné a Story se po limitu přeskočí.
-/// Proto přímé KVO do `AsyncStream`, který si každou změnu podrží, dokud ji smyčka nepřečte.
+/// Čekání na připravenost videa (ze serveru i z telefonu) a hlídání selhání smyčky.
+/// Stav se čte přes `KVOStream`: `publisher(for:).values` změnu na `.readyToPlay` ztrácí.
 enum StoryVideoReadiness {
     /// true = `.readyToPlay`, false = `.failed`, nil = úloha zrušena.
     static func wait(for item: AVPlayerItem) async -> Bool? {
-        let statuses = AsyncStream<AVPlayerItem.Status> { continuation in
-            let observation = item.observe(\.status, options: [.initial, .new]) { item, _ in
-                continuation.yield(item.status)
-            }
-            continuation.onTermination = { _ in observation.invalidate() }
-        }
-        for await status in statuses {
+        for await status in KVOStream.values(item, \.status) {
             switch status {
             case .readyToPlay: return true
             case .failed: return false
@@ -341,6 +331,34 @@ enum StoryVideoReadiness {
             }
         }
         return nil
+    }
+
+    /// První položka, kterou looper zařadí do fronty, a její stav. Bez limitu čeká, dokud položka nepřijde.
+    static func wait(forFirstItemOf queue: AVQueuePlayer) async -> Bool? {
+        for await item in KVOStream.values(queue, \.currentItem) {
+            if let item { return await wait(for: item) }
+        }
+        return nil
+    }
+
+    /// true, jakmile smyčka selže (`AVPlayerLooper.status` nebo první položka `.failed`).
+    /// Video, které hraje, se hlídá dál; nil = úloha zrušena.
+    static func failure(of looper: AVPlayerLooper, queue: AVQueuePlayer) async -> Bool? {
+        await withTaskGroup(of: Bool?.self) { group in
+            group.addTask { @MainActor in
+                for await status in KVOStream.values(looper, \.status) where status == .failed { return true }
+                return nil
+            }
+            group.addTask { @MainActor in
+                // Připravená položka selhání nehlásí; o pozdější chybě rozhodne looper.
+                await wait(forFirstItemOf: queue) == false ? true : nil
+            }
+            for await result in group where result == true {
+                group.cancelAll()
+                return true
+            }
+            return nil
+        }
     }
 }
 
@@ -430,29 +448,16 @@ private struct StoryLocalVideo: View {
         player = queue
         sync()
         // Lokální soubor: čeká se na stav první položky smyčky (rozbitý soubor = chyba).
-        var current: AVPlayerItem?
-        for await item in queue.publisher(for: \.currentItem).values {
-            guard !Task.isCancelled else { return }
-            if let item {
-                current = item
-                break
-            }
+        // Když looper nic nezařadí, limit čekání ukončí jako chybu.
+        let result = await KVOStream.first(within: Self.loadTimeout, timeout: false) {
+            await StoryVideoReadiness.wait(forFirstItemOf: queue)
         }
-        guard let current else { return }
-        for await status in current.publisher(for: \.status).values {
-            guard !Task.isCancelled else { return }
-            switch status {
-            case .readyToPlay:
-                onMediaReady(true)
-                return
-            case .failed:
-                onMediaReady(false)
-                return
-            default:
-                continue
-            }
-        }
+        guard !Task.isCancelled, let result else { return }
+        onMediaReady(result)
     }
+
+    /// Lokální soubor je připravený za zlomek sekundy; delší čekání je chyba.
+    private static let loadTimeout: Duration = .seconds(10)
 
     private func sync() {
         if playing { player?.play() } else { player?.pause() }
