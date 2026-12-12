@@ -440,6 +440,8 @@ struct SocialHomeView: View {
         .fullScreenCover(isPresented: $creatingStory) {
             StoryBuilderView(stories: stories)
         }
+        // Domluvená online hra: místnost se otevře přes celou obrazovku.
+        .socialOnlineCover(feed)
         .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reportThanks) {}
         .alert("Social", isPresented: Binding(get: { feed.error != nil && feed.loaded && !feed.posts.isEmpty }, set: { if !$0 { feed.error = nil } })) {
             Button("OK") { feed.error = nil }
@@ -545,6 +547,15 @@ struct SocialHomeView: View {
             onRepost: { Task { await feed.toggleRepost(post) } },
             onBookmark: { Task { await feed.toggleBookmark(post) } },
             onVote: { options in await feed.vote(post, options: options) },
+            onJoin: { await feed.joinChallenge(post) },
+            onLeave: { await feed.leaveChallenge(post) },
+            onProfile: { openProfile($0) },
+            onOffer: { await feed.offerOpponent(post) },
+            onWithdrawOffer: { await feed.withdrawOpponent(post) },
+            onCloseOffer: { await feed.closeOpponent(post) },
+            onAcceptApplicant: { await feed.acceptOpponent(post, applicant: $0) },
+            onPlayOpponent: { await feed.startOpponentLobby(post) },
+            onJoinOpponentLobby: { await feed.joinOpponentLobby(post, code: $0) },
             onComments: {
                 if inDetail {
                     detailFocus += 1

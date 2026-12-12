@@ -17,12 +17,12 @@ struct SocialAuthor: Codable, Equatable, Hashable {
 }
 
 nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
-    case text, photo, moment, match, poll, post, achievement, thisOrThat, quiz
+    case text, photo, moment, match, poll, post, achievement, thisOrThat, quiz, challenge, findOpponent
     /// Druh, který tahle verze appky nezná (novější server).
     case unknown(String)
 
     /// Druhy, které appka umí zobrazit. Posílá se serveru v hlavičce `X-Social-Kinds`.
-    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post, .achievement, .thisOrThat, .quiz]
+    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post, .achievement, .thisOrThat, .quiz, .challenge, .findOpponent]
 
     init(rawValue: String) {
         self = Self.supported.first { $0.rawValue == rawValue } ?? .unknown(rawValue)
@@ -48,6 +48,8 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .achievement: "achievement"
         case .thisOrThat: "this_or_that"
         case .quiz: "quiz"
+        case .challenge: "challenge"
+        case .findOpponent: "find_opponent"
         case .unknown(let value): value
         }
     }
@@ -64,6 +66,8 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .achievement: "Úspěch"
         case .thisOrThat: "This or That"
         case .quiz: "Kvíz"
+        case .challenge: "Výzva"
+        case .findOpponent: "Hledám soupeře"
         case .post, .unknown: "Příspěvek"
         }
     }
@@ -78,6 +82,8 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .poll: "chart.bar.xaxis"
         case .thisOrThat: "rectangle.split.2x1.fill"
         case .quiz: "questionmark.circle.fill"
+        case .challenge: "flag.checkered"
+        case .findOpponent: "person.2.fill"
         }
     }
 }
@@ -94,6 +100,169 @@ struct SocialAchievement: Codable, Equatable, Hashable {
     var date: String?
     /// Veřejné id kariéry u kariérního úspěchu.
     var careerId: String?
+}
+
+/// Výzva v příspěvku druhu `challenge`. Název výzvy je text příspěvku. Výsledky počítá server ze zápasů.
+struct SocialChallenge: Codable, Equatable {
+    enum Discipline: String, Codable, CaseIterable, Identifiable {
+        case average, oneEighties, checkout, legDarts, wins
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .average: "Nejvyšší průměr"
+            case .oneEighties: "Počet 180"
+            case .checkout: "Nejvyšší zavření"
+            case .legDarts: "Nejméně šipek na leg"
+            case .wins: "Vyhrané zápasy"
+            }
+        }
+
+        /// Jednotka u hodnoty (prázdná, když ji hodnota nepotřebuje).
+        var unit: String {
+            switch self {
+            case .average, .checkout: ""
+            case .oneEighties: "×"
+            case .legDarts: "šipek"
+            case .wins: "výher"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .average: "chart.line.uptrend.xyaxis"
+            case .oneEighties: "flame.fill"
+            case .checkout: "checkmark.seal.fill"
+            case .legDarts: "bolt.fill"
+            case .wins: "trophy.fill"
+            }
+        }
+
+        /// U `legDarts` vyhrává nejnižší hodnota, jinak nejvyšší.
+        var higherIsBetter: Bool { self != .legDarts }
+
+        /// Formát, který se použije, když ho autor nezvolí.
+        var defaultFormat: Format {
+            switch self {
+            case .average, .checkout, .legDarts: .leaderboard
+            case .oneEighties, .wins: .goal
+            }
+        }
+
+        /// Povolený rozsah cíle.
+        var goalRange: ClosedRange<Double> {
+            switch self {
+            case .average: 20...120
+            case .oneEighties: 1...500
+            case .checkout: 2...170
+            case .legDarts: 9...50
+            case .wins: 1...200
+            }
+        }
+
+        /// Průměr má cíl na jedno desetinné místo, ostatní na celé číslo.
+        var goalDecimals: Int { self == .average ? 1 : 0 }
+    }
+
+    enum Format: String, Codable, CaseIterable, Identifiable {
+        case leaderboard, goal
+
+        var id: Self { self }
+        var title: String { self == .leaderboard ? "Žebříček" : "Cíl" }
+    }
+
+    /// Řádek žebříčku. Hráči bez hodnoty nemají pořadí.
+    struct Entry: Codable, Equatable, Identifiable {
+        var rank: Int?
+        var author: SocialAuthor
+        var value: Double?
+        var completedAt: String?
+
+        var id: String { author.publicId }
+    }
+
+    /// Můj stav ve výzvě (bez autora, jsem to já).
+    struct Standing: Codable, Equatable {
+        var value: Double?
+        var rank: Int?
+        var completedAt: String?
+    }
+
+    var discipline: Discipline
+    var format: Format
+    var goal: Double?
+    var description: String?
+    var startsAt: String
+    var endsAt: String
+    var ended: Bool
+    var participants: Int
+    var completed: Int
+    var joined: Bool
+    var me: Standing?
+    var top: [Entry]
+
+    var startDate: Date { SocialDate.parse(startsAt) }
+    var endDate: Date { SocialDate.parse(endsAt) }
+}
+
+/// Celý žebříček výzvy z `challenge/leaderboard`.
+struct SocialChallengeBoard: Decodable, Equatable {
+    var entries: [SocialChallenge.Entry]
+    var me: SocialChallenge.Standing?
+}
+
+/// „Hledám soupeře“ v příspěvku druhu `find_opponent`. Stav domluvy mění jen server.
+struct SocialOpponentSearch: Codable, Equatable {
+    /// Neznámý stav z novějšího serveru se bere jako uzavřeno (žádné akce).
+    enum Status: String, Codable {
+        case open, agreed, closed
+
+        init(from decoder: Decoder) throws {
+            self = Status(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .closed
+        }
+    }
+
+    /// Hráč, který se nabídl (vidí jen autor, a jen u otevřené nabídky).
+    struct Applicant: Codable, Equatable, Identifiable {
+        var author: SocialAuthor
+        /// `offered` nebo `accepted`.
+        var status: String
+
+        var id: String { author.publicId }
+    }
+
+    var mode: GameMode
+    var startingScore: Int?
+    var outRule: OutRule?
+    var legsToWin: Int
+    var setsToWin: Int
+    var format: MatchFormat
+    var online: Bool
+    var levelMin: Int?
+    var levelMax: Int?
+    /// Termín hry, UTC ISO.
+    var at: String
+    var status: Status
+    /// Kolik hráčů se nabízí.
+    var offers: Int
+    /// Moje odpověď (`offered`, `withdrawn`, `accepted`, `declined`), nil = neodpověděl jsem.
+    var myStatus: String?
+    var applicants: [Applicant]
+    /// Přijatý soupeř, vidí ho jen autor a on sám.
+    var opponent: SocialAuthor?
+    /// Kód lobby, vidí ho jen autor a přijatý soupeř (platí 15 minut).
+    var lobbyCode: String?
+
+    var date: Date { SocialDate.parse(at) }
+
+    /// Pravidla zápasu pro `GameConfig.summary`.
+    var config: GameConfig {
+        GameConfig(
+            mode: mode, startingScore: startingScore ?? 501, outRule: outRule ?? .double,
+            legsToWin: legsToWin, setsToWin: setsToWin, format: format
+        )
+    }
 }
 
 /// Obálka, která nečitelnou hodnotu dekóduje jako nil místo chyby (a chybějící klíč také).
@@ -420,6 +589,83 @@ struct SocialThisOrThatDraft: Equatable, Codable {
     }
 }
 
+/// Nová výzva z editoru. Název je text příspěvku.
+struct SocialChallengeDraft: Equatable, Codable {
+    static let days = [1, 3, 7, 14, 30]
+    static let descriptionLimit = 500
+    static let maxStartDays = 30
+
+    var discipline: SocialChallenge.Discipline = .average
+    /// nil = výchozí formát disciplíny.
+    var format: SocialChallenge.Format?
+    var goal: Double?
+    /// nil = začne hned.
+    var startsAt: Date?
+    var days = 7
+    var description = ""
+
+    var effectiveFormat: SocialChallenge.Format { format ?? discipline.defaultFormat }
+
+    /// Cíl zaokrouhlený stejně jako na serveru (průměr na desetiny, ostatní na celé číslo).
+    var roundedGoal: Double? {
+        guard let goal else { return nil }
+        let scale = pow(10, Double(discipline.goalDecimals))
+        return (goal * scale).rounded() / scale
+    }
+
+    var trimmedDescription: String { description.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func isValid(now: Date = .now) -> Bool {
+        if effectiveFormat == .goal {
+            guard let goal = roundedGoal, discipline.goalRange.contains(goal) else { return false }
+        }
+        if let startsAt, startsAt > now.addingTimeInterval(Double(Self.maxStartDays) * 86_400) { return false }
+        return Self.days.contains(days) && trimmedDescription.count <= Self.descriptionLimit
+    }
+
+    var isValid: Bool { isValid() }
+}
+
+/// Nové „Hledám soupeře“ z editoru. Text je text příspěvku (volitelný).
+struct SocialOpponentDraft: Equatable, Codable {
+    static let startingScores = [301, 501, 701]
+    static let levelRange = 0...180
+    static let maxDays = 60
+    /// Termín smí být o kolik minut v minulosti (stejná tolerance jako na serveru).
+    static let pastToleranceMinutes = 5
+
+    var mode: GameMode = .x01
+    var startingScore = 501
+    var outRule: OutRule = .double
+    var legsToWin = 3
+    var setsToWin = 1
+    var format: MatchFormat = .firstTo
+    var online = false
+    var levelMin: Int?
+    var levelMax: Int?
+    var at: Date = Self.defaultAt()
+
+    /// Dnes v 19:00, a pokud už je po 19:00, tak zítra v 19:00.
+    static func defaultAt(now: Date = .now, calendar: Calendar = .current) -> Date {
+        let today = calendar.date(bySettingHour: 19, minute: 0, second: 0, of: now) ?? now
+        return today > now ? today : (calendar.date(byAdding: .day, value: 1, to: today) ?? today)
+    }
+
+    func isValid(now: Date = .now) -> Bool {
+        if online && mode != .x01 { return false }
+        if mode == .x01 && !Self.startingScores.contains(startingScore) { return false }
+        guard (1...15).contains(legsToWin), (1...11).contains(setsToWin) else { return false }
+        for level in [levelMin, levelMax] {
+            if let level, !Self.levelRange.contains(level) { return false }
+        }
+        if let levelMin, let levelMax, levelMin > levelMax { return false }
+        return at >= now.addingTimeInterval(-Double(Self.pastToleranceMinutes) * 60)
+            && at <= now.addingTimeInterval(Double(Self.maxDays) * 86_400)
+    }
+
+    var isValid: Bool { isValid() }
+}
+
 /// Kdo hlasoval pro jednu odpověď.
 struct SocialPollVoters: Decodable, Identifiable {
     var optionId: Int
@@ -461,6 +707,9 @@ struct SocialPost: Codable, Identifiable, Equatable {
     var match: SocialMatchCard?
     /// Nečitelný úspěch (neznámý zdroj, chybějící pole) se dekóduje jako nil, ať nespadne celý feed.
     @LenientDecoded var achievement: SocialAchievement?
+    /// Nečitelná výzva nebo hledání soupeře se dekóduje jako nil.
+    @LenientDecoded var challenge: SocialChallenge?
+    @LenientDecoded var opponent: SocialOpponentSearch?
     var photo: SocialPhotoSize?
     var poll: SocialPoll?
     /// Pro koho příspěvek je. Starší server klíč neposílá (= všichni).
@@ -647,6 +896,8 @@ struct SocialDraft {
     var poll: SocialPollDraft?
     var quiz: SocialQuizDraft?
     var thisOrThat: SocialThisOrThatDraft?
+    var challenge: SocialChallengeDraft?
+    var opponent: SocialOpponentDraft?
     var audience: SocialAudience = .everyone
     var comments: SocialCommentPolicy = .everyone
     /// JPEG fotky u druhu photo (jde jako pole `photo`). Když jsou `media`, nepoužije se.
@@ -669,6 +920,9 @@ enum SocialDate {
     private static let iso = ISO8601DateFormatter()
 
     static func parse(_ value: String) -> Date { iso.date(from: value) ?? .now }
+
+    /// UTC ISO s `Z` na konci a bez zlomků sekund (server zónu bez `Z` čte nespolehlivě).
+    static func iso(_ date: Date) -> String { iso.string(from: date) }
 
     /// „teď“, „před 5 min“, „před 3 h“, „včera“, pak datum.
     /// Jak často se přepočítají časy na obrazovce („před 3 min“, „zbývá 2 h“).
@@ -797,6 +1051,28 @@ struct SocialAPI {
             var object: [String: Any] = ["options": thisOrThat.trimmed.map { ["label": $0] }]
             if let hours = thisOrThat.hours { object["hours"] = hours }
             fields["thisOrThat"] = object
+        }
+        if let challenge = draft.challenge {
+            var object: [String: Any] = [
+                "discipline": challenge.discipline.rawValue, "format": challenge.effectiveFormat.rawValue, "days": challenge.days
+            ]
+            if challenge.effectiveFormat == .goal, let goal = challenge.roundedGoal { object["goal"] = goal }
+            if let startsAt = challenge.startsAt { object["startsAt"] = SocialDate.iso(startsAt) }
+            if !challenge.trimmedDescription.isEmpty { object["description"] = challenge.trimmedDescription }
+            fields["challenge"] = object
+        }
+        if let opponent = draft.opponent {
+            var object: [String: Any] = [
+                "mode": opponent.mode.rawValue, "legsToWin": opponent.legsToWin, "setsToWin": opponent.setsToWin,
+                "format": opponent.format.rawValue, "online": opponent.online, "at": SocialDate.iso(opponent.at)
+            ]
+            if opponent.mode == .x01 {
+                object["startingScore"] = opponent.startingScore
+                object["outRule"] = opponent.outRule.rawValue
+            }
+            if let levelMin = opponent.levelMin { object["levelMin"] = levelMin }
+            if let levelMax = opponent.levelMax { object["levelMax"] = levelMax }
+            fields["opponent"] = object
         }
         return fields
     }
@@ -981,6 +1257,46 @@ struct SocialAPI {
     /// Hlas v anketě. Prázdný seznam hlas stáhne.
     func vote(_ postID: String, options: [Int]) async throws -> SocialPoll {
         try await request(VoteResponse.self, "api/v1/social/posts/\(postID)/vote", body: ["options": options]).poll
+    }
+
+    // MARK: Výzva a hledání soupeře
+
+    /// Čerstvý stav jednoho příspěvku.
+    func post(_ postID: String) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)", method: "GET").post
+    }
+
+    func joinChallenge(_ postID: String) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)/challenge/join", body: [:]).post
+    }
+
+    func leaveChallenge(_ postID: String) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)/challenge/leave", body: [:]).post
+    }
+
+    func challengeLeaderboard(_ postID: String) async throws -> SocialChallengeBoard {
+        try await request(SocialChallengeBoard.self, "api/v1/social/posts/\(postID)/challenge/leaderboard", method: "GET")
+    }
+
+    func offerOpponent(_ postID: String) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)/opponent/offer", body: [:]).post
+    }
+
+    func withdrawOpponent(_ postID: String) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)/opponent/withdraw", body: [:]).post
+    }
+
+    func acceptOpponent(_ postID: String, publicId: String) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)/opponent/accept/\(publicId)", body: [:]).post
+    }
+
+    func closeOpponent(_ postID: String) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)/opponent/close", body: [:]).post
+    }
+
+    /// Autor uloží kód online lobby k domluvenému zápasu.
+    func setOpponentLobby(_ postID: String, code: String) async throws -> SocialPost {
+        try await request(PostResponse.self, "api/v1/social/posts/\(postID)/opponent/lobby", body: ["code": code]).post
     }
 
     func pollVoters(_ postID: String) async throws -> [SocialPollVoters] {

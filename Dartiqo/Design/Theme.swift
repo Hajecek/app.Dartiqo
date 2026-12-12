@@ -77,6 +77,10 @@ enum Theme {
     static let warning = Color.orange
     /// Odstín typu „This or That“ (karta, dlaždice). Korálová, první polovina; druhá je `sky`.
     static let thisOrThat = Color(red: 1, green: 0.42, blue: 0.42)
+    /// Odstín typu „Výzva“ (karta, dlaždice). Purpurová do růžova, jiná než kvíz, This or That i žlutá značky.
+    static let challenge = Color(red: 0.96, green: 0.38, blue: 0.74)
+    /// Odstín typu „Hledám soupeře“ (karta, dlaždice). Tyrkysová, jiná než výzva, kvíz i žlutá značky.
+    static let opponent = Color(red: 0.2, green: 0.8, blue: 0.78)
     /// Tmavý spodek prémiových karet ve feedu, do kterého se přelévá barva zdroje.
     static let cardInk = Color(red: 0.06, green: 0.06, blue: 0.07)
 

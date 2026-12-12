@@ -290,4 +290,149 @@ import Testing
         #expect(before != SocialComposerFormID(kind: .quiz, load: 0))
         #expect(before == SocialComposerFormID(kind: .thisOrThat, load: 0))
     }
+
+    // MARK: Výzva a hledání soupeře
+
+    @Test func challengeDraftDefaults() {
+        var draft = SocialChallengeDraft()
+        #expect(draft.discipline == .average && draft.days == 7 && draft.startsAt == nil && draft.description.isEmpty)
+        #expect(draft.effectiveFormat == .leaderboard && draft.isValid)
+        let expected: [(SocialChallenge.Discipline, SocialChallenge.Format)] = [
+            (.average, .leaderboard), (.checkout, .leaderboard), (.legDarts, .leaderboard), (.oneEighties, .goal), (.wins, .goal)
+        ]
+        for (discipline, format) in expected {
+            draft.discipline = discipline
+            #expect(draft.effectiveFormat == format)
+        }
+        // Cíl bez hodnoty a mimo rozsah neprojde.
+        draft.discipline = .oneEighties
+        #expect(!draft.isValid)
+        draft.goal = 501
+        #expect(!draft.isValid)
+        draft.goal = 25
+        #expect(draft.isValid)
+        draft.discipline = .legDarts
+        draft.format = .goal
+        draft.goal = 8
+        #expect(!draft.isValid)
+        draft.goal = 9
+        #expect(draft.isValid)
+        draft.discipline = .average
+        draft.goal = 19.96
+        #expect(draft.isValid)
+        draft.goal = 19.9
+        #expect(!draft.isValid)
+        // Délka, začátek a popis.
+        draft.format = nil
+        draft.days = 5
+        #expect(!draft.isValid)
+        draft.days = 30
+        draft.startsAt = Date.now.addingTimeInterval(31 * 86_400)
+        #expect(!draft.isValid)
+        draft.startsAt = Date.now.addingTimeInterval(29 * 86_400)
+        #expect(draft.isValid)
+        draft.description = String(repeating: "a", count: 501)
+        #expect(!draft.isValid)
+    }
+
+    @Test func opponentDraftOnlineNeedsX01() {
+        var draft = SocialOpponentDraft()
+        #expect(draft.mode == .x01 && draft.startingScore == 501 && draft.outRule == .double)
+        #expect(draft.legsToWin == 3 && draft.setsToWin == 1 && draft.format == .firstTo && !draft.online)
+        #expect(draft.isValid)
+        draft.online = true
+        #expect(draft.isValid)
+        draft.mode = .cricket
+        #expect(!draft.isValid)
+        draft.online = false
+        #expect(draft.isValid)
+        draft.mode = .x01
+        draft.startingScore = 401
+        #expect(!draft.isValid)
+        draft.startingScore = 701
+        draft.levelMin = 80
+        draft.levelMax = 60
+        #expect(!draft.isValid)
+        draft.levelMax = 181
+        #expect(!draft.isValid)
+        draft.levelMax = 100
+        #expect(draft.isValid)
+        draft.legsToWin = 16
+        #expect(!draft.isValid)
+        draft.legsToWin = 3
+        draft.at = Date.now.addingTimeInterval(-10 * 60)
+        #expect(!draft.isValid)
+        draft.at = Date.now.addingTimeInterval(-2 * 60)
+        #expect(draft.isValid)
+        draft.at = Date.now.addingTimeInterval(61 * 86_400)
+        #expect(!draft.isValid)
+    }
+
+    @Test func opponentDraftDefaultTime() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Prague")!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 9))!
+        let evening = calendar.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 20))!
+        #expect(calendar.dateComponents([.day, .hour, .minute], from: SocialOpponentDraft.defaultAt(now: morning, calendar: calendar)) == DateComponents(day: 11, hour: 19, minute: 0))
+        #expect(calendar.dateComponents([.day, .hour, .minute], from: SocialOpponentDraft.defaultAt(now: evening, calendar: calendar)) == DateComponents(day: 12, hour: 19, minute: 0))
+    }
+
+    @Test func challengeDraftRoundTrip() throws {
+        var challenge = SocialChallengeDraft()
+        challenge.discipline = .wins
+        challenge.format = .goal
+        challenge.goal = 10
+        challenge.startsAt = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        challenge.days = 14
+        challenge.description = "Popis"
+        let draft = SocialDraft(kind: .challenge, body: "Deset výher", challenge: challenge)
+        var restored = SocialDraft(kind: .challenge, body: "")
+        restored.restoreForm(draft.formData)
+        #expect(restored.challenge == challenge)
+        #expect(restored.opponent == nil)
+    }
+
+    @Test func opponentDraftRoundTrip() throws {
+        let dir = Self.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var opponent = SocialOpponentDraft()
+        opponent.mode = .x01
+        opponent.startingScore = 301
+        opponent.outRule = .master
+        opponent.legsToWin = 5
+        opponent.setsToWin = 2
+        opponent.format = .bestOf
+        opponent.online = true
+        opponent.levelMin = 20
+        opponent.levelMax = 90
+        opponent.at = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let draft = SocialDraft(kind: .findOpponent, body: "Kdo si zahraje?", opponent: opponent)
+        let record = SocialSavedDraft(
+            id: UUID(), kind: .findOpponent, body: draft.body, location: nil,
+            audience: .everyone, comments: .everyone, media: [], formData: draft.formData, updatedAt: .now
+        )
+        try SocialDraftStore(directory: dir).save(record, items: [])
+        let saved = try #require(SocialDraftStore(directory: dir).drafts.first)
+        var restored = SocialDraft(kind: saved.kind, body: saved.body)
+        restored.restoreForm(saved.formData)
+        #expect(restored.opponent == opponent)
+    }
+
+    @Test func activeOnlyDropsChallengeAndOpponent() {
+        var draft = SocialDraft(kind: .challenge, body: "Výzva")
+        draft.challenge = SocialChallengeDraft()
+        draft.opponent = SocialOpponentDraft()
+        let challenge = draft.activeOnly
+        #expect(challenge.challenge != nil && challenge.opponent == nil)
+        #expect(draft.hasOtherKindData)
+        draft.kind = .findOpponent
+        let opponent = draft.activeOnly
+        #expect(opponent.opponent != nil && opponent.challenge == nil)
+        #expect(SocialAPI.createFields(opponent)["challenge"] == nil)
+        #expect(SocialAPI.createFields(opponent)["opponent"] != nil)
+        draft.kind = .text
+        let text = draft.activeOnly
+        #expect(text.challenge == nil && text.opponent == nil)
+        #expect(SocialAPI.createFields(text)["challenge"] == nil && SocialAPI.createFields(text)["opponent"] == nil)
+    }
 }

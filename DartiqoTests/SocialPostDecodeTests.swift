@@ -33,7 +33,7 @@ import UIKit
             let data = try JSONEncoder().encode([kind])
             #expect(try JSONDecoder().decode([SocialPostKind].self, from: data) == [kind])
         }
-        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post,achievement,this_or_that,quiz")
+        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post,achievement,this_or_that,quiz,challenge,find_opponent")
         #expect(SocialPostKind(rawValue: "quiz") == .quiz)
         #expect(SocialPostKind(rawValue: "this_or_that") == .thisOrThat)
     }
@@ -389,5 +389,148 @@ import UIKit
         let api = SocialAPI(baseURL: URL(string: "http://127.0.0.1:8099/dartiqo")!, token: "t")
         #expect(api.mediaURL("/api/v1/social/posts/d/media/0?thumb=1")?.absoluteString == "http://127.0.0.1:8099/dartiqo/api/v1/social/posts/d/media/0?thumb=1")
         #expect(api.mediaURL("/api/v1/social/posts/d/media/1")?.absoluteString == "http://127.0.0.1:8099/dartiqo/api/v1/social/posts/d/media/1")
+    }
+
+    // MARK: Výzva a hledání soupeře
+
+    private static let board = """
+    ,"challenge":{"discipline":"average","format":"leaderboard","goal":null,"description":"Kdo hodí nejvíc","startsAt":"2026-12-11T10:00:00Z","endsAt":"2026-12-18T10:00:00Z","ended":false,"participants":3,"completed":0,"joined":true,
+    "me":{"value":61.5,"rank":2,"completedAt":null},
+    "top":[{"rank":1,"author":\(author),"value":72.3},{"rank":2,"author":\(author),"value":61.5},{"rank":null,"author":\(author),"value":null}]}
+    """
+
+    @Test func challengeDecodes() throws {
+        let post = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "c1", kind: "challenge", extra: Self.board).utf8))
+        #expect(post.kind == .challenge)
+        #expect(post.kind.title == "Výzva")
+        #expect(post.kind.rawValue == "challenge")
+        let challenge = try #require(post.challenge)
+        #expect(challenge.discipline == .average)
+        #expect(challenge.format == .leaderboard)
+        #expect(challenge.goal == nil)
+        #expect(challenge.participants == 3 && challenge.joined && !challenge.ended)
+        #expect(challenge.me == SocialChallenge.Standing(value: 61.5, rank: 2, completedAt: nil))
+        #expect(challenge.top.count == 3)
+        #expect(challenge.top[0].rank == 1 && challenge.top[0].value == 72.3)
+        #expect(challenge.top[2].rank == nil && challenge.top[2].value == nil)
+        #expect(challenge.endDate.timeIntervalSince(challenge.startDate) == 7 * 86_400)
+        #expect(!SocialChallenge.Discipline.legDarts.higherIsBetter)
+        #expect(SocialChallenge.Discipline.average.title == "Nejvyšší průměr")
+    }
+
+    @Test func challengeGoalDecodes() throws {
+        let extra = """
+        ,"challenge":{"discipline":"oneEighties","format":"goal","goal":25,"description":null,"startsAt":"2026-12-11T10:00:00Z","endsAt":"2026-12-12T10:00:00Z","ended":true,"participants":2,"completed":1,"joined":false,
+        "me":null,"top":[{"rank":1,"author":\(Self.author),"value":30.0}]}
+        """
+        let post = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "c2", kind: "challenge", extra: extra).utf8))
+        let challenge = try #require(post.challenge)
+        #expect(challenge.discipline == .oneEighties && challenge.format == .goal)
+        #expect(challenge.goal == 25)
+        #expect(challenge.description == nil && challenge.me == nil)
+        #expect(challenge.ended && challenge.completed == 1)
+
+        let json = #"{"ok":true,"entries":[{"rank":1,"author":\#(Self.author),"value":30,"completedAt":"2026-12-11T12:00:00Z"}],"me":{"rank":null,"value":null,"completedAt":null}}"#
+        let board = try JSONDecoder().decode(SocialChallengeBoard.self, from: Data(json.utf8))
+        #expect(board.entries.first?.completedAt == "2026-12-11T12:00:00Z")
+        #expect(board.me?.rank == nil)
+    }
+
+    private static let opponentBase = #""mode":"x01","startingScore":501,"outRule":"double","legsToWin":3,"setsToWin":1,"format":"firstTo","online":true,"levelMin":40,"levelMax":null,"at":"2026-12-12T18:00:00Z""#
+
+    @Test func opponentDecodesAuthorView() throws {
+        let extra = """
+        ,"opponent":{\(Self.opponentBase),"status":"open","offers":2,"myStatus":null,
+        "applicants":[{"author":\(Self.author),"status":"offered"},{"author":\(Self.author),"status":"accepted"}],"opponent":null,"lobbyCode":null}
+        """
+        let post = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "o1", kind: "find_opponent", extra: extra).utf8))
+        #expect(post.kind == .findOpponent)
+        #expect(post.kind.title == "Hledám soupeře")
+        #expect(post.kind.rawValue == "find_opponent")
+        let search = try #require(post.opponent)
+        #expect(search.status == .open && search.offers == 2 && search.myStatus == nil)
+        #expect(search.applicants.count == 2 && search.applicants[0].status == "offered")
+        #expect(search.levelMin == 40 && search.levelMax == nil)
+        #expect(search.online && search.opponent == nil && search.lobbyCode == nil)
+        #expect(search.date == SocialDate.parse("2026-12-12T18:00:00Z"))
+        #expect(search.config.summary == GameConfig(mode: .x01, startingScore: 501, outRule: .double, legsToWin: 3, setsToWin: 1, format: .firstTo).summary)
+    }
+
+    @Test func opponentDecodesAgreed() throws {
+        let extra = """
+        ,"opponent":{"mode":"cricket","startingScore":null,"outRule":null,"legsToWin":2,"setsToWin":1,"format":"bestOf","online":false,"levelMin":null,"levelMax":null,"at":"2026-12-12T18:00:00Z",
+        "status":"agreed","offers":1,"myStatus":"accepted","applicants":[],"opponent":\(Self.author),"lobbyCode":"ABC123"}
+        """
+        let post = try JSONDecoder().decode(SocialPost.self, from: Data(Self.post(id: "o2", kind: "find_opponent", extra: extra).utf8))
+        let search = try #require(post.opponent)
+        #expect(search.status == .agreed && search.myStatus == "accepted")
+        #expect(search.opponent?.publicId == "p1" && search.lobbyCode == "ABC123")
+        #expect(search.mode == .cricket && search.startingScore == nil && search.outRule == nil)
+        #expect(search.config.mode == .cricket)
+    }
+
+    @Test func badChallengeDoesNotBreakFeed() throws {
+        let badDiscipline = Self.post(id: "b1", kind: "challenge", extra: #","challenge":{"discipline":"swim","format":"goal"}"#)
+        let badOpponent = Self.post(id: "b2", kind: "find_opponent", extra: #","opponent":{"mode":"darts-of-doom"}"#)
+        let none = Self.post(id: "b3", kind: "challenge", extra: #","challenge":null"#)
+        let page = #"{"ok":true,"posts":[\#(badDiscipline),\#(badOpponent),\#(none),\#(Self.post(id: "b4", kind: "text"))],"nextCursor":null}"#
+        let feed = try JSONDecoder().decode(SocialAPI.FeedPage.self, from: Data(page.utf8))
+        #expect(feed.posts.count == 4)
+        #expect(feed.posts[0].challenge == nil && feed.posts[1].opponent == nil && feed.posts[2].challenge == nil)
+        #expect(feed.posts[0].kind == .challenge && feed.posts[1].kind == .findOpponent)
+    }
+
+    @Test func kindsAreSupported() {
+        #expect(SocialPostKind.supported.contains(.challenge) && SocialPostKind.supported.contains(.findOpponent))
+        #expect(SocialPostKind(rawValue: "find_opponent") == .findOpponent)
+        #expect(SocialPostKind(rawValue: "challenge") == .challenge)
+    }
+
+    @Test func createFieldsChallenge() throws {
+        var challenge = SocialChallengeDraft()
+        challenge.discipline = .oneEighties
+        challenge.goal = 25
+        challenge.days = 14
+        challenge.startsAt = Date(timeIntervalSince1970: 1_800_000_000)
+        challenge.description = "  Kdo první  "
+        let fields = SocialAPI.createFields(SocialDraft(kind: .challenge, body: "Sto osmdesátek", challenge: challenge))
+        #expect(fields["kind"] as? String == "challenge")
+        let object = try #require(fields["challenge"] as? [String: Any])
+        #expect(object["discipline"] as? String == "oneEighties")
+        #expect(object["format"] as? String == "goal")
+        #expect(object["goal"] as? Double == 25)
+        #expect(object["days"] as? Int == 14)
+        #expect(object["description"] as? String == "Kdo první")
+        let startsAt = try #require(object["startsAt"] as? String)
+        #expect(startsAt.hasSuffix("Z") && !startsAt.contains("."))
+        #expect(SocialDate.parse(startsAt) == challenge.startsAt)
+        let json = try #require(Dictionary(uniqueKeysWithValues: SocialAPI.formFields(fields))["challenge"])
+        #expect(json.contains("oneEighties"))
+
+        // Žebříček cíl neposílá, začátek nil znamená teď.
+        let plain = SocialAPI.createFields(SocialDraft(kind: .challenge, body: "Průměr", challenge: SocialChallengeDraft()))
+        let plainObject = try #require(plain["challenge"] as? [String: Any])
+        #expect(plainObject["goal"] == nil && plainObject["startsAt"] == nil && plainObject["description"] == nil)
+        #expect(plainObject["format"] as? String == "leaderboard")
+        #expect(SocialAPI.createFields(SocialDraft(kind: .text, body: "x"))["challenge"] == nil)
+    }
+
+    @Test func createFieldsOpponent() throws {
+        var opponent = SocialOpponentDraft()
+        opponent.levelMin = 30
+        opponent.at = Date(timeIntervalSince1970: 1_800_000_000)
+        opponent.online = true
+        let fields = SocialAPI.createFields(SocialDraft(kind: .findOpponent, body: "", opponent: opponent))
+        let object = try #require(fields["opponent"] as? [String: Any])
+        #expect(object["mode"] as? String == "x01" && object["startingScore"] as? Int == 501 && object["outRule"] as? String == "double")
+        #expect(object["legsToWin"] as? Int == 3 && object["setsToWin"] as? Int == 1 && object["format"] as? String == "firstTo")
+        #expect(object["online"] as? Bool == true)
+        #expect(object["levelMin"] as? Int == 30 && object["levelMax"] == nil)
+        #expect((object["at"] as? String)?.hasSuffix("Z") == true)
+
+        var cricket = SocialOpponentDraft()
+        cricket.mode = .cricket
+        let other = try #require(SocialAPI.createFields(SocialDraft(kind: .findOpponent, body: "", opponent: cricket))["opponent"] as? [String: Any])
+        #expect(other["startingScore"] == nil && other["outRule"] == nil)
     }
 }

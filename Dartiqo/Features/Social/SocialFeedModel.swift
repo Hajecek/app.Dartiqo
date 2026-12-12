@@ -25,6 +25,10 @@ final class SocialFeedModel {
     /// Hráč má soukromý profil a nejste kamarádi.
     private(set) var isPrivate = false
     var error: String?
+    /// Online obrazovka, kterou má Social otevřít přes celou obrazovku (z „Hledám soupeře“).
+    var onlineStart: OnlineStart?
+    /// Příspěvek, ze kterého se online obrazovka otevřela: po jejím zavření se obnoví.
+    private(set) var onlinePostID: String?
     private var nextCursor: Int?
     private var generation = 0
     /// Naposledy načtené příspěvky každého zdroje: při přepnutí zpátky se ukážou hned.
@@ -203,6 +207,164 @@ final class SocialFeedModel {
             update(post.id) { $0 = backup }
             self.error = error.localizedDescription
         }
+    }
+
+    /// Zapojení do výzvy: ukáže se hned, server pak vrátí přesný stav.
+    @discardableResult
+    func joinChallenge(_ post: SocialPost) async -> Bool {
+        await changeChallenge(post, joining: true)
+    }
+
+    /// Odchod z výzvy před jejím koncem.
+    func leaveChallenge(_ post: SocialPost) async {
+        _ = await changeChallenge(post, joining: false)
+    }
+
+    private func changeChallenge(_ post: SocialPost, joining: Bool) async -> Bool {
+        begin(post.id)
+        defer { end(post.id) }
+        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }), posts[index].challenge != nil else { return false }
+        let backup = posts[index]
+        posts[index].challenge?.joined = joining
+        posts[index].challenge?.participants = max(0, (backup.challenge?.participants ?? 0) + (joining ? 1 : -1))
+        if joining {
+            posts[index].challenge?.me = SocialChallenge.Standing(value: nil, rank: nil, completedAt: nil)
+        } else {
+            posts[index].challenge?.me = nil
+        }
+        do {
+            let fresh = joining ? try await api.joinChallenge(post.id) : try await api.leaveChallenge(post.id)
+            replace(fresh)
+            return true
+        } catch {
+            update(post.id) { $0 = backup }
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    // MARK: Hledám soupeře
+
+    /// Nabídnu se jako soupeř: ukáže se hned, server pak vrátí přesný stav.
+    func offerOpponent(_ post: SocialPost) async -> Bool {
+        await changeOpponent(post, guardOpen: true, optimistic: {
+            $0.myStatus = "offered"
+            $0.offers += 1
+        }, call: { try await $0.offerOpponent(post.id) })
+    }
+
+    /// Stáhnu svou nabídku.
+    func withdrawOpponent(_ post: SocialPost) async -> Bool {
+        await changeOpponent(post, guardOpen: true, optimistic: {
+            $0.myStatus = "withdrawn"
+            $0.offers = max(0, $0.offers - 1)
+        }, call: { try await $0.withdrawOpponent(post.id) })
+    }
+
+    /// Autor uzavře nabídku.
+    func closeOpponent(_ post: SocialPost) async -> Bool {
+        await changeOpponent(post, guardOpen: false, optimistic: { $0.status = .closed }, call: { try await $0.closeOpponent(post.id) })
+    }
+
+    /// Autor přijme zájemce. Bez odhadu předem: server rozhodne, jestli se zájemce mezitím nestáhl.
+    func acceptOpponent(_ post: SocialPost, applicant: SocialAuthor) async -> Bool {
+        await changeOpponent(post, guardOpen: true, optimistic: { _ in }, call: { try await $0.acceptOpponent(post.id, publicId: applicant.publicId) })
+    }
+
+    private func changeOpponent(
+        _ post: SocialPost, guardOpen: Bool, optimistic: (inout SocialOpponentSearch) -> Void,
+        call: (SocialAPI) async throws -> SocialPost
+    ) async -> Bool {
+        begin(post.id)
+        defer { end(post.id) }
+        guard let api = SocialAPI(), let index = posts.firstIndex(where: { $0.id == post.id }), posts[index].opponent != nil else { return false }
+        let backup = posts[index]
+        if guardOpen, backup.opponent?.status != .open { return false }
+        if var search = posts[index].opponent {
+            optimistic(&search)
+            posts[index].opponent = search
+        }
+        do {
+            replace(try await call(api))
+            return true
+        } catch {
+            update(post.id) { $0 = backup }
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Autor se vrátí do už založené hry, nebo (když ještě žádná není) založí soukromou online hru s pravidly nabídky,
+    /// uloží kód k příspěvku a otevře místnost. Existující lobby se nikdy nezakládá znovu: server ho nedovolí
+    /// a přepsaný kód by odřízl soupeře, který už je uvnitř. Nové lobby vzniká jen když to staré zaniklo.
+    func startOpponentLobby(_ post: SocialPost) async -> Bool {
+        begin(post.id)
+        defer { end(post.id) }
+        guard let api = SocialAPI(), let search = posts.first(where: { $0.id == post.id })?.opponent,
+              search.status == .agreed, search.online, let online = DartiqoAccount.shared.api else { return false }
+        let current: OnlineMatch?
+        do {
+            current = try await online.currentOnline()
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+        if let current, current.isOpen {
+            if let code = search.lobbyCode, current.code == code {
+                open(online: .room(current.id), from: post.id)
+                return true
+            }
+            error = "Už máš otevřené jiné lobby. Nejdřív ho opusť."
+            return false
+        }
+        let session = OnlineSession()
+        guard let roomID = await session.create(OnlineLobbySettings(config: search.config, isPublic: false)) else {
+            error = session.notice ?? "Hru se nepodařilo založit."
+            return false
+        }
+        do {
+            guard let code = session.match?.code ?? session.current?.code else { throw OpponentLobbyError.noCode }
+            replace(try await api.setOpponentLobby(post.id, code: code))
+            open(online: .room(roomID), from: post.id)
+            return true
+        } catch {
+            _ = await session.abandon()
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    private func open(online start: OnlineStart, from postID: String) {
+        onlinePostID = postID
+        onlineStart = start
+    }
+
+    /// Po zavření online obrazovky: čerstvý stav příspěvku, ze kterého se otevřela (kód lobby, stav domluvy).
+    func refreshAfterOnline() async {
+        guard let id = onlinePostID else { return }
+        onlinePostID = nil
+        guard let api = SocialAPI() else { return }
+        begin(id)
+        defer { end(id) }
+        if let fresh = try? await api.post(id) { replace(fresh) }
+    }
+
+    /// Soupeř se připojí do lobby autora kódem a otevře místnost.
+    func joinOpponentLobby(_ post: SocialPost, code: String) async -> Bool {
+        begin(post.id)
+        defer { end(post.id) }
+        let session = OnlineSession()
+        guard let roomID = await session.join(code: code) else {
+            error = session.notice ?? "Do hry se nepodařilo připojit."
+            return false
+        }
+        open(online: .room(roomID), from: post.id)
+        return true
+    }
+
+    private enum OpponentLobbyError: LocalizedError {
+        case noCode
+        var errorDescription: String? { "Server nevrátil kód hry." }
     }
 
     func toggleBookmark(_ post: SocialPost) async {
