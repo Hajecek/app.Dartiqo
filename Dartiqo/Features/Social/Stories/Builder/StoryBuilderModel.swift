@@ -187,6 +187,19 @@ final class StoryBuilderModel {
         layers[index].z = nextZ
     }
 
+    /// Posun, zvětšení nebo otočení vrstvy po gestu.
+    func transform(_ id: String, _ change: (inout SocialStoryLayer) -> Void) {
+        guard let index = layers.firstIndex(where: { $0.id == id }) else { return }
+        change(&layers[index])
+    }
+
+    /// Vrstva puštěná nad košem.
+    func remove(_ id: String) {
+        layers.removeAll { $0.id == id }
+        if selectedID == id { selectedID = nil }
+        if editingID == id { editingID = nil }
+    }
+
     /// Server počítá délku jako kódové body (`mb_strlen`), ne jako znaky: emoji se ZWJ má i 7 bodů.
     /// Bere celé znaky, dokud součet bodů nepřekročí `maxText`, takže se žádný znak nerozdělí.
     static func cappedText(_ text: String) -> String {

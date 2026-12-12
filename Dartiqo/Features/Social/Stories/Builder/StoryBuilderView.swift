@@ -16,6 +16,12 @@ struct StoryBuilderView: View {
     @GestureState private var photoPan = PhotoPan()
     /// Poslední hodnoty gesta pro uložení v `onEnded`.
     @State private var lastPan = PhotoPan()
+    /// Posun, zvětšení a otočení vrstvy v běžícím gestu; po puštění nebo zrušení se samo vynuluje.
+    @GestureState private var layerPan = LayerPan()
+    /// Poslední hodnoty gesta vrstvy pro uložení v `onEnded`.
+    @State private var lastLayerPan = LayerPan()
+    /// Střed koše v souřadnicích builderu.
+    @State private var trashCenter: CGPoint = .zero
     /// Měřítko plátna pro editor textu.
     @State private var canvasK: CGFloat = 1
     @Environment(\.dismiss) private var dismiss
@@ -34,10 +40,23 @@ struct StoryBuilderView: View {
                 StoryTextEditor(model: model, id: editingID, k: canvasK)
                     .transition(.opacity)
             } else {
+                // Během gesta vrstvy lišty zmizí, aby nepřekážely.
                 chrome
+                    .opacity(layerPan.active ? 0 : 1)
+                    .allowsHitTesting(!layerPan.active)
+                    .accessibilityHidden(layerPan.active)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: layerPan.active)
+                trash
             }
         }
+        .coordinateSpace(.named(Self.space))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.editingID)
+        .onChange(of: layerPan.active) { _, active in
+            guard !active else { return }
+            // Konec i zrušení gesta: výběr se zruší, jinak by zůstalo vypnuté gesto fotky.
+            lastLayerPan = LayerPan()
+            if let id = model.selectedID, id != model.editingID { model.selectedID = nil }
+        }
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .task { await loadDefaultAudience() }
@@ -101,9 +120,13 @@ struct StoryBuilderView: View {
                 ZStack {
                     // Upravovaná vrstva se schová, místo ní je pole editoru.
                     ForEach(model.layers.sorted { $0.z < $1.z }.filter { $0.id != model.editingID }) { layer in
-                        StoryLayerView(layer: layer, k: geometry.k, onTap: layerTap(layer))
-                            .storyPlacement(layer, in: geometry)
+                        let shown = liveLayer(layer, canvas: geometry.frame.size)
+                        StoryLayerView(layer: shown, k: geometry.k, onTap: layerTap(layer))
+                            // Gesto před umístěním, aby chytalo jen vrstvu, ne celé plátno.
+                            .gesture(layerGesture(layer.id, canvas: geometry.frame.size))
+                            .storyPlacement(shown, in: geometry)
                     }
+                    centerGuides(liveSnap(canvas: geometry.frame.size))
                 }
                 .frame(width: geometry.frame.width, height: geometry.frame.height)
                 .clipped()
@@ -111,6 +134,9 @@ struct StoryBuilderView: View {
             }
             .contentShape(Rectangle())
             .gesture(photoGesture(k: geometry.k), isEnabled: photoGestureEnabled)
+            .sensoryFeedback(.impact(weight: .light), trigger: liveSnap(canvas: geometry.frame.size)) { old, new in
+                (new.x && !old.x) || (new.y && !old.y)
+            }
         }
         // Klávesnice plátno nezmenší, jinak by se pozadí a vrstvy při psaní posunuly.
         .ignoresSafeArea(.keyboard)
@@ -118,9 +144,108 @@ struct StoryBuilderView: View {
     }
 
     /// Klepnutí na hotový text ho otevře k úpravě (vrstvy leží nad gestem fotky, takže ho dostanou dřív).
+    /// Obsluha je u každé vrstvy, jinak by vrstva nechytala dotyky ani pro gesta.
     private func layerTap(_ layer: SocialStoryLayer) -> (() -> Void)? {
-        guard case .text = layer.content else { return nil }
-        return { model.beginEditing(layer.id) }
+        { model.beginEditing(layer.id) }
+    }
+
+    // MARK: - Gesta vrstev
+
+    private static let space = "storyBuilder"
+
+    /// Vrstva na plátně: během gesta s živou úpravou, do modelu se uloží až po puštění.
+    private func liveLayer(_ layer: SocialStoryLayer, canvas: CGSize) -> SocialStoryLayer {
+        guard layerPan.id == layer.id else { return layer }
+        return layerPan.applied(to: layer, canvas: canvas).layer
+    }
+
+    /// Přitažení ke středu u právě tažené vrstvy.
+    private func liveSnap(canvas: CGSize) -> CenterSnap {
+        guard let id = layerPan.id, let layer = model.layers.first(where: { $0.id == id }) else { return CenterSnap() }
+        return layerPan.applied(to: layer, canvas: canvas).snap
+    }
+
+    private var overTrash: Bool {
+        guard layerPan.active, let location = layerPan.location else { return false }
+        return StoryLayerTransform.isOverTrash(location, trashCenter: trashCenter)
+    }
+
+    /// Posun, zvětšení a otočení vrstvy najednou z jednoho stavu, vždy od stavu na začátku gesta.
+    private func layerGesture(_ id: String, canvas: CGSize) -> some Gesture {
+        SimultaneousGesture(
+            DragGesture(coordinateSpace: .named(Self.space)),
+            SimultaneousGesture(MagnifyGesture(), RotateGesture())
+        )
+        .updating($layerPan) { value, state, _ in
+            state = state.merged(value, id: id)
+        }
+        .onChanged { value in
+            if lastLayerPan.id != id {
+                // Začátek gesta: vrstva nahoru a vybraná (vypne gesto fotky).
+                model.selectedID = id
+                model.bringToFront(id)
+            }
+            lastLayerPan = lastLayerPan.merged(value, id: id)
+        }
+        .onEnded { value in
+            let pan = lastLayerPan.merged(value, id: id)
+            lastLayerPan = LayerPan()
+            if let location = pan.location, StoryLayerTransform.isOverTrash(location, trashCenter: trashCenter) {
+                model.remove(id)
+                return
+            }
+            guard let layer = model.layers.first(where: { $0.id == id }) else { return }
+            let moved = pan.applied(to: layer, canvas: canvas).layer
+            model.transform(id) {
+                $0.x = moved.x
+                $0.y = moved.y
+                $0.scale = moved.scale
+                $0.rotation = moved.rotation
+            }
+        }
+    }
+
+    /// Svislé a vodorovné vodítko středu plátna při přitažení.
+    @ViewBuilder private func centerGuides(_ snap: CenterSnap) -> some View {
+        if snap.x {
+            Rectangle()
+                .fill(.white.opacity(0.6))
+                .frame(width: 1)
+                .allowsHitTesting(false)
+        }
+        if snap.y {
+            Rectangle()
+                .fill(.white.opacity(0.6))
+                .frame(height: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// Koš dole uprostřed, viditelný jen během gesta vrstvy.
+    private var trash: some View {
+        let over = overTrash
+        return VStack {
+            Spacer()
+            Image(systemName: "trash")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 64, height: 64)
+                .onGeometryChange(for: CGPoint.self) { proxy in
+                    let frame = proxy.frame(in: .named(Self.space))
+                    return CGPoint(x: frame.midX, y: frame.midY)
+                } action: { trashCenter = $0 }
+                .background(over ? AnyShapeStyle(Theme.negative) : AnyShapeStyle(.black.opacity(0.5)), in: Circle())
+                .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                .scaleEffect(over ? 1.2 : 1)
+                .padding(.bottom, 32)
+        }
+        .frame(maxWidth: .infinity)
+        .opacity(layerPan.active ? 1 : 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: over)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: layerPan.active)
+        .sensoryFeedback(.impact(weight: .medium), trigger: over) { old, new in new && !old }
     }
 
     private var photoGestureEnabled: Bool {
@@ -381,6 +506,50 @@ private struct PhotoPan: Equatable {
     func framing(from start: StoryPhotoFraming, k: CGFloat, imageSize: CGSize) -> StoryPhotoFraming {
         .gestured(from: start, translation: translation, magnification: magnification, k: k, imageSize: imageSize)
     }
+}
+
+/// Posun (body obrazovky), zvětšení a otočení vrstvy v jednom gestu.
+private struct LayerPan: Equatable {
+    typealias Value = SimultaneousGesture<DragGesture, SimultaneousGesture<MagnifyGesture, RotateGesture>>.Value
+
+    var id: String?
+    var translation: CGSize = .zero
+    /// Poloha prstu v souřadnicích builderu (pro koš).
+    var location: CGPoint?
+    var magnification: Double = 1
+    var rotation: Double = 0
+
+    var active: Bool { id != nil }
+
+    /// Doplní hodnoty z gesta; chybějící část (prst už pustil) si nechá poslední hodnotu.
+    /// Gesto jiné vrstvy začíná od nuly.
+    func merged(_ value: Value, id: String) -> LayerPan {
+        let base = self.id == id ? self : LayerPan()
+        return LayerPan(
+            id: id,
+            translation: value.first?.translation ?? base.translation,
+            location: value.first?.location ?? base.location,
+            magnification: value.second?.first.map { Double($0.magnification) } ?? base.magnification,
+            rotation: value.second?.second.map { $0.rotation.radians } ?? base.rotation
+        )
+    }
+
+    /// Vrstva po gestu, počítaná od jejího stavu na začátku gesta.
+    func applied(to layer: SocialStoryLayer, canvas: CGSize) -> (layer: SocialStoryLayer, snap: CenterSnap) {
+        let moved = StoryLayerTransform.moved(x: layer.x, y: layer.y, by: translation, canvas: canvas)
+        var result = layer
+        result.x = moved.x
+        result.y = moved.y
+        result.scale = StoryLayerTransform.scaled(layer.scale, by: magnification)
+        result.rotation = StoryLayerTransform.rotated(layer.rotation, by: rotation)
+        return (result, CenterSnap(x: moved.snapX, y: moved.snapY))
+    }
+}
+
+/// Vrstva přitažená na svislý (`x`) nebo vodorovný (`y`) střed plátna.
+private struct CenterSnap: Equatable {
+    var x = false
+    var y = false
 }
 
 #Preview {
