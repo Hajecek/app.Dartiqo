@@ -60,4 +60,17 @@ struct StoryLayerActionTests {
         #expect(Self.action(.emoji("🎯")) == StoryLayerAction.none)
         #expect(Self.action(.unsupported("poll")) == StoryLayerAction.none)
     }
+
+    @MainActor @Test func matchStickerStatsSkipMissingValues() {
+        #expect(Self.match.stickerStats == [
+            StoryMatchStat(label: "Průměr", value: "78,4"),
+            StoryMatchStat(label: "Zavření", value: "121"),
+            StoryMatchStat(label: "180", value: "2×"),
+        ])
+        var bare = Self.match
+        bare.players = bare.players.map { var p = $0; p.average = nil; return p }
+        bare.highestCheckout = nil
+        bare.oneEighties = 0
+        #expect(bare.stickerStats.isEmpty)
+    }
 }

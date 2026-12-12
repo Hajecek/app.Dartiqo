@@ -6,13 +6,18 @@ struct StoryLayerView: View {
     var layer: SocialStoryLayer
     var k: CGFloat
     var onTap: (() -> Void)?
+    /// Klepnutí běží souběžně s gestem nad plátnem (přehrávač): podržení a tah dolů
+    /// začaté na vrstvě tak dál pauzují a zavírají. Builder chce klepnutí jen pro sebe.
+    var sharesTouch = false
 
     var body: some View {
         content
             .contentShape(Rectangle())
-            .onTapGesture { onTap?() }
+            .gesture(TapGesture().onEnded { onTap?() }, including: sharesTouch ? .subviews : .all)
+            .simultaneousGesture(TapGesture().onEnded { onTap?() }, including: sharesTouch ? .all : .subviews)
             // Bez obsluhy klepnutí vrstva nic nechytá a klepnutí projde k přehrávači.
             .allowsHitTesting(onTap != nil)
+            .accessibilityAddTraits(onTap != nil ? .isButton : [])
     }
 
     @ViewBuilder private var content: some View {
@@ -149,7 +154,7 @@ private struct StorySticker<Content: View>: View {
         switch variant {
         case .light: Capsule().fill(Color.white)
         case .dark: Capsule().fill(Theme.cardInk)
-        case .translucent: Capsule().fill(.ultraThinMaterial)
+        case .translucent: Capsule().fill(.thinMaterial).environment(\.colorScheme, .dark)
         }
     }
 }
@@ -169,7 +174,7 @@ private struct StoryCardBackground: View {
         switch variant {
         case .light: shape.fill(Color.white)
         case .dark: shape.fill(Theme.cardInk)
-        case .translucent: shape.fill(.ultraThinMaterial)
+        case .translucent: shape.fill(.thinMaterial).environment(\.colorScheme, .dark)
         }
     }
 }
@@ -187,6 +192,25 @@ extension View {
     }
 }
 
+/// Jedna hodnota pod skóre na kartě zápasu ve Story.
+struct StoryMatchStat: Equatable {
+    var label: String
+    var value: String
+}
+
+extension SocialMatchCard {
+    /// Hodnoty nálepky, jen ty, které karta má: průměr vítěze, nejvyšší zavření, počet 180 (nad nulou).
+    var stickerStats: [StoryMatchStat] {
+        var stats: [StoryMatchStat] = []
+        if let average = players.first(where: \.winner)?.average {
+            stats.append(StoryMatchStat(label: "Průměr", value: SocialMatchCardView.decimal(average)))
+        }
+        if let highestCheckout { stats.append(StoryMatchStat(label: "Zavření", value: "\(highestCheckout)")) }
+        if oneEighties > 0 { stats.append(StoryMatchStat(label: "180", value: "\(oneEighties)×")) }
+        return stats
+    }
+}
+
 /// Kompaktní karta zápasu: terč a název, hráči se skóre (vítěz nahoře) a hodnoty,
 /// které karta má (průměr vítěze, nejvyšší zavření, 180).
 private struct StoryMatchSticker: View {
@@ -199,15 +223,7 @@ private struct StoryMatchSticker: View {
         match.players.sorted { a, b in a.winner != b.winner ? a.winner : a.score > b.score }
     }
 
-    private var stats: [(label: String, value: String)] {
-        var stats: [(String, String)] = []
-        if let average = match.players.first(where: \.winner)?.average {
-            stats.append(("Průměr", SocialMatchCardView.decimal(average)))
-        }
-        if let checkout = match.highestCheckout { stats.append(("Zavření", "\(checkout)")) }
-        stats.append(("180", "\(match.oneEighties)×"))
-        return stats
-    }
+    private var stats: [StoryMatchStat] { match.stickerStats }
 
     var body: some View {
         VStack(alignment: .leading, spacing: StoryCanvasMetrics.cardSpacing * k) {
@@ -236,18 +252,20 @@ private struct StoryMatchSticker: View {
                 }
                 .opacity(player.winner || !match.players.contains(where: \.winner) ? 1 : 0.7)
             }
-            HStack(spacing: StoryCanvasMetrics.cardSpacing * 2 * k) {
-                ForEach(stats.indices, id: \.self) { index in
-                    VStack(alignment: .leading, spacing: 2 * k) {
-                        Text(stats[index].label)
-                            .font(.system(size: StoryCanvasMetrics.cardLabelFont * k, weight: .semibold))
-                            .opacity(0.7)
-                        Text(stats[index].value)
-                            .font(.system(size: StoryCanvasMetrics.cardStatFont * k, weight: .heavy).monospacedDigit())
+            if !stats.isEmpty {
+                HStack(spacing: StoryCanvasMetrics.cardSpacing * 2 * k) {
+                    ForEach(stats.indices, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: 2 * k) {
+                            Text(stats[index].label)
+                                .font(.system(size: StoryCanvasMetrics.cardLabelFont * k, weight: .semibold))
+                                .opacity(0.7)
+                            Text(stats[index].value)
+                                .font(.system(size: StoryCanvasMetrics.cardStatFont * k, weight: .heavy).monospacedDigit())
+                        }
                     }
                 }
+                .lineLimit(1)
             }
-            .lineLimit(1)
         }
         .storyCard(width: StoryCanvasMetrics.matchCardWidth, variant: variant, k: k, label: match.accessibilitySummary)
     }

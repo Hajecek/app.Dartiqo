@@ -161,7 +161,7 @@ struct StoryCanvas: View {
                     if case .unsupported = layer.content {
                         EmptyView()
                     } else {
-                        StoryLayerView(layer: layer, k: geometry.k, onTap: tapHandler(for: layer))
+                        StoryLayerView(layer: layer, k: geometry.k, onTap: tapHandler(for: layer), sharesTouch: true)
                             .storyPlacement(layer, in: geometry)
                     }
                 }

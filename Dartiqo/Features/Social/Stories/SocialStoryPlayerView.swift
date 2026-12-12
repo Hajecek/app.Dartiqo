@@ -18,6 +18,11 @@ struct SocialStoryPlayerView: View {
     @State private var pressStart: Date?
     @State private var holdTask: Task<Void, Never>?
     @State private var dragY: CGFloat = 0
+    /// Vrstva klepnutá během právě končícího dotyku: o klepnutí rozhodne gesto plátna,
+    /// které ví, jestli šlo o klepnutí, podržení nebo tah.
+    @State private var tappedLayer: SocialStoryLayer?
+    /// Dotyk skončil, rozhodnutí o klepnutí čeká na další krok hlavní fronty.
+    @State private var touchEnding = false
     /// Přehrávač se už zavírá: další tiky a gesta se ignorují.
     @State private var closed = false
     /// Další důvody pauzy: prst na emoji, sheet diváků nebo karty, nabídka a potvrzení smazání, běžící smazání.
@@ -73,7 +78,7 @@ struct SocialStoryPlayerView: View {
                             onMediaReady: { ok in
                                 state.mutate { if ok { $0.mediaReady = true } else { $0.mediaFailedAt = .now } }
                             },
-                            onTapLayer: { layer in tapped(layer, in: story) }
+                            onTapLayer: { layer in layerTapped(layer, in: story) }
                         )
                         // Nové plátno pro každou Story (i se stejným pozadím) a pro start znovu.
                         .id("\(story.id)#\(playback.restarts)")
@@ -310,6 +315,39 @@ struct SocialStoryPlayerView: View {
 
     // MARK: - Navigace ven
 
+    /// Klepnutí vrstvy běží souběžně s gestem plátna. Při dotyku ho jen zapamatuje a rozhodne
+    /// `finishTap`; bez dotyku (VoiceOver) jedná hned.
+    private func layerTapped(_ layer: SocialStoryLayer, in story: SocialStory) {
+        if pressStart != nil || touchEnding {
+            tappedLayer = layer
+        } else {
+            tapped(layer, in: story)
+        }
+    }
+
+    /// Konec dotyku na plátně. Klepnutí vrstvy a gesto plátna dojdou ve stejném kroku v libovolném
+    /// pořadí, proto se rozhoduje až v dalším kroku: klepnutí na vrstvu s akcí vyhraje nad posunem.
+    private func finishTouch(wasTap: Bool, x: CGFloat, width: CGFloat) {
+        touchEnding = true
+        Task { @MainActor in
+            await Task.yield()
+            touchEnding = false
+            let layer = tappedLayer
+            tappedLayer = nil
+            guard wasTap, !closed else { return }
+            if let layer, let story = currentStory {
+                tapped(layer, in: story)
+                return
+            }
+            let counts = storyCounts
+            if x < width / 3 {
+                state.mutate { $0.previous(storyCounts: counts) }
+            } else {
+                handle(state.mutate { $0.next(storyCounts: counts) })
+            }
+        }
+    }
+
     private func tapped(_ layer: SocialStoryLayer, in story: SocialStory) {
         guard !closed else { return }
         switch StoryLayerAction.of(layer, authorPublicId: story.author.publicId) {
@@ -355,24 +393,19 @@ struct SocialStoryPlayerView: View {
                 if deleting {
                     holding = false
                     dragY = 0
+                    tappedLayer = nil
                     return
                 }
                 let moved = abs(value.translation.width) > 10 || abs(value.translation.height) > 10
 
                 if value.translation.height > Self.closeDistance {
+                    tappedLayer = nil
                     close()
                     return
                 }
                 withAnimation(reduceMotion ? nil : .spring(duration: 0.25)) { dragY = 0 }
                 holding = false
-                guard !held, !moved else { return }
-
-                let counts = storyCounts
-                if value.location.x < width / 3 {
-                    state.mutate { $0.previous(storyCounts: counts) }
-                } else {
-                    handle(state.mutate { $0.next(storyCounts: counts) })
-                }
+                finishTouch(wasTap: !held && !moved, x: value.location.x, width: width)
             }
     }
 
