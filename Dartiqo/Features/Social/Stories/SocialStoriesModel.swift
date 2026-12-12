@@ -119,6 +119,9 @@ final class SocialStoriesModel {
         pendingMine = []
         loaded = false
         // Běžící nahrávání starého účtu už nic nezapíše; koncept se zahodí i s dočasným videem.
+        // Záměrně se neruší: požadavek nese token starého účtu, takže Story (pokud doběhne)
+        // patří starému účtu, kde ji autor po návratu uvidí. Do stavu nového účtu se nic nedostane,
+        // protože výsledek i průběh hlídá `uploadAttempt`.
         uploadAttempt += 1
         if let draft = pendingUpload?.draft { Self.discardFiles(of: draft) }
         pendingUpload = nil

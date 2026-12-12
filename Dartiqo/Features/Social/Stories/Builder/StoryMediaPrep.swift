@@ -1,4 +1,5 @@
 import AVFoundation
+import ImageIO
 import UIKit
 
 /// Umístění fotky na plátně Story 1080×1920.
@@ -47,6 +48,33 @@ nonisolated enum StoryMediaPrep {
     enum Failure: Error, Equatable { case failed, tooBig }
 
     static let maxVideoSeconds: Double = 15
+
+    /// Delší strana fotky v pixelech: dvojnásobek výšky plátna stačí na ořez i přiblížení,
+    /// 24–48 Mpx fotka by v paměti zabrala stovky MB.
+    static let maxPhotoPixels: CGFloat = 3840
+
+    /// Fotka z galerie zmenšená už při dekódování (ImageIO), s otočením podle EXIF. nil = nejde přečíst.
+    @concurrent static func downsampledPhoto(_ data: Data) async -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPhotoPixels
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+
+    /// Fotka z kamery (už dekódovaná) zmenšená na `maxPhotoPixels`; menší zůstane, jak je.
+    @concurrent static func downsampled(_ image: UIImage) async -> UIImage {
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let longest = max(pixels.width, pixels.height)
+        guard longest > maxPhotoPixels else { return image }
+        let factor = maxPhotoPixels / longest
+        let target = CGSize(width: (pixels.width * factor).rounded(), height: (pixels.height * factor).rounded())
+        return await image.byPreparingThumbnail(ofSize: target) ?? image
+    }
 
     /// JPEG 1080×1920 (kvalita 0,85) s fotkou umístěnou podle `framing`.
     @concurrent static func photo(_ image: UIImage, framing: StoryPhotoFraming) async -> Data? {

@@ -13,16 +13,16 @@ struct StoryBackgroundPicker: View {
     @State private var tick = 0
 
     static let thumbnail = CGSize(width: 60, height: 106)
-    private static let thumbnailK = thumbnail.width / StoryCanvasGeometry.size.width
+    fileprivate static let thumbnailK = thumbnail.width / StoryCanvasGeometry.size.width
 
     /// Hotové návrhy s předem spočtenými klíči pro obě nastavení animace (jsou statické).
-    private struct PresetEntry {
+    fileprivate struct PresetEntry {
         var preset: StoryBackgroundPreset
         var flowKey: String
         var stillKey: String
     }
 
-    private static let presetEntries: [PresetEntry] = Theme.storyPresets.map { preset in
+    fileprivate static let presetEntries: [PresetEntry] = Theme.storyPresets.map { preset in
         var still = preset.design
         still.motion = .still
         var flow = preset.design
@@ -42,6 +42,7 @@ struct StoryBackgroundPicker: View {
     var body: some View {
         // Návrh se z klíče rozparsuje jednou za vykreslení a předá se dolů.
         let current = model.design
+        let shown = designShown
         let currentKey = current.key
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -49,9 +50,30 @@ struct StoryBackgroundPicker: View {
                     .font(.system(size: 17, weight: .bold))
                     .frame(maxWidth: .infinity)
                     .padding(.top, 18)
-                section("Návrhy") { presets(current, key: currentKey) }
-                section("Styl") { styles(current) }
-                section("Barvy") { colorsSection(current) }
+                // Řady náhledů závisí jen na svých vstupech (ne na parametrech posuvníků),
+                // takže tažení posuvníku překreslí plátno a posuvník, ne 29 náhledů.
+                section("Návrhy") {
+                    PresetRow(
+                        motion: current.motion,
+                        selectedID: shown ? Self.presetEntries.first { entry in
+                            (current.motion == .flow ? entry.flowKey : entry.stillKey) == currentKey
+                        }?.preset.id : nil,
+                        onRandom: pickRandom,
+                        onPick: pickPreset
+                    )
+                    .equatable()
+                }
+                section("Styl") {
+                    StyleRow(colors: current.colors, base: current.base, selected: shown ? current.style : nil, onPick: pickStyle)
+                        .equatable()
+                }
+                if !shown {
+                    Text("Na plátně je fotka nebo video. Úpravy níž se uloží k návrhu; na plátno ho dáš klepnutím na návrh, styl nebo paletu.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 16)
+                }
+                section("Barvy") { colorsSection(current, shown: shown) }
                 section("Upravit") { tuning(current) }
                 PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
                     Label("Vybrat z galerie", systemImage: "photo.on.rectangle")
@@ -83,111 +105,201 @@ struct StoryBackgroundPicker: View {
         }
     }
 
-    // MARK: - Návrhy
+    // MARK: - Výběr návrhu (přepne pozadí)
 
-    private func presets(_ current: StoryBackgroundDesign, key currentKey: String) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 10) {
-                Button {
-                    var generator = SystemRandomNumberGenerator()
-                    var next = StoryBackgroundDesign.random(using: &generator)
-                    next.motion = current.motion
-                    choose(next)
-                } label: {
-                    VStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(Theme.card)
-                            .frame(width: Self.thumbnail.width, height: Self.thumbnail.height)
-                            .overlay {
-                                Image(systemName: "shuffle")
-                                    .font(.system(size: 20, weight: .semibold))
-                            }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.stroke, lineWidth: 1)
-                            }
-                        Text("Náhodně")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Náhodný návrh")
+    /// Náhodný návrh s aktuálním zapnutím animace.
+    private func pickRandom() {
+        var generator = SystemRandomNumberGenerator()
+        var next = StoryBackgroundDesign.random(using: &generator)
+        next.motion = model.design.motion
+        choose(next)
+    }
 
-                ForEach(Self.presetEntries, id: \.preset.id) { entry in
-                    let key = current.motion == .flow ? entry.flowKey : entry.stillKey
-                    let selected = designShown && key == currentKey
-                    Button {
-                        // Hotový návrh s aktuálním zapnutím animace.
-                        var next = entry.preset.design
-                        next.motion = current.motion
-                        choose(next)
-                    } label: {
-                        thumbnail(entry.preset.design, name: entry.preset.name, selected: selected)
+    /// Hotový návrh s aktuálním zapnutím animace.
+    private func pickPreset(_ preset: StoryBackgroundPreset) {
+        var next = preset.design
+        next.motion = model.design.motion
+        choose(next)
+    }
+
+    private func pickStyle(_ style: StoryBackgroundStyle) {
+        var next = model.design
+        next.style = style
+        choose(next)
+    }
+
+    private func pickPalette(_ palette: StoryBackgroundPalette) {
+        var next = model.design
+        next.colors = palette.colors
+        next.base = palette.base
+        choose(next)
+    }
+
+    // MARK: - Řady náhledů
+
+    /// Hotové návrhy; překreslí se jen při změně animace nebo výběru.
+    private struct PresetRow: View, Equatable {
+        var motion: StoryBackgroundMotion
+        var selectedID: String?
+        var onRandom: () -> Void
+        var onPick: (StoryBackgroundPreset) -> Void
+
+        static func == (a: Self, b: Self) -> Bool { a.motion == b.motion && a.selectedID == b.selectedID }
+
+        var body: some View {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 10) {
+                    Button(action: onRandom) {
+                        VStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(Theme.card)
+                                .frame(width: StoryBackgroundPicker.thumbnail.width, height: StoryBackgroundPicker.thumbnail.height)
+                                .overlay {
+                                    Image(systemName: "shuffle")
+                                        .font(.system(size: 20, weight: .semibold))
+                                }
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.stroke, lineWidth: 1)
+                                }
+                            Text("Náhodně")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Návrh \(entry.preset.name)")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityLabel("Náhodný návrh")
+
+                    ForEach(StoryBackgroundPicker.presetEntries, id: \.preset.id) { entry in
+                        let selected = entry.preset.id == selectedID
+                        Button {
+                            onPick(entry.preset)
+                        } label: {
+                            DesignThumbnail(design: entry.preset.design, name: entry.preset.name, selected: selected)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Návrh \(entry.preset.name)")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
                 }
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 16)
         }
     }
 
-    // MARK: - Styly
-
     /// Náhledy stylů mají aktuální barvy a základ, ale výchozí parametry. Tažení posuvníku je tak
     /// nepřekresluje (mění se jen plátno) a styly jsou vidět v čitelné podobě.
-    private func styles(_ current: StoryBackgroundDesign) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(StoryBackgroundStyle.allCases, id: \.self) { style in
-                    let selected = designShown && current.style == style
-                    Button {
-                        var next = current
-                        next.style = style
-                        choose(next)
-                    } label: {
-                        thumbnail(
-                            StoryBackgroundDesign(style: style, colors: current.colors, base: current.base, params: .default, motion: .still),
-                            name: style.name,
-                            selected: selected
-                        )
+    private struct StyleRow: View, Equatable {
+        var colors: [String]
+        var base: String
+        var selected: StoryBackgroundStyle?
+        var onPick: (StoryBackgroundStyle) -> Void
+
+        static func == (a: Self, b: Self) -> Bool { a.colors == b.colors && a.base == b.base && a.selected == b.selected }
+
+        var body: some View {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(StoryBackgroundStyle.allCases, id: \.self) { style in
+                        let isSelected = selected == style
+                        Button {
+                            onPick(style)
+                        } label: {
+                            DesignThumbnail(
+                                design: StoryBackgroundDesign(style: style, colors: colors, base: base, params: .default, motion: .still),
+                                name: style.name,
+                                selected: isSelected
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Styl \(style.name)")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Styl \(style.name)")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 16)
         }
     }
 
     /// Statický náhled (fáze 0), animuje se jen plátno.
-    private func thumbnail(_ design: StoryBackgroundDesign, name: String, selected: Bool) -> some View {
-        var still = design
-        still.motion = .still
-        return VStack(spacing: 6) {
-            StoryBackgroundDesignView(design: still, k: Self.thumbnailK, animated: false)
-                .frame(width: Self.thumbnail.width, height: Self.thumbnail.height)
-                .clipShape(.rect(cornerRadius: 10))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(selected ? Theme.accent : Theme.stroke, lineWidth: selected ? 2.5 : 1)
+    private struct DesignThumbnail: View {
+        var design: StoryBackgroundDesign
+        var name: String
+        var selected: Bool
+
+        var body: some View {
+            var still = design
+            still.motion = .still
+            return VStack(spacing: 6) {
+                StoryBackgroundDesignView(design: still, k: StoryBackgroundPicker.thumbnailK, animated: false)
+                    .frame(width: StoryBackgroundPicker.thumbnail.width, height: StoryBackgroundPicker.thumbnail.height)
+                    .clipShape(.rect(cornerRadius: 10))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(selected ? Theme.accent : Theme.stroke, lineWidth: selected ? 2.5 : 1)
+                    }
+                Text(name)
+                    .font(.system(size: 11, weight: selected ? .bold : .medium))
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(width: StoryBackgroundPicker.thumbnail.width + 8)
+            }
+        }
+    }
+
+    /// Palety; překreslí se jen při změně výběru.
+    private struct PaletteRow: View, Equatable {
+        var selectedID: String?
+        var onPick: (StoryBackgroundPalette) -> Void
+
+        static func == (a: Self, b: Self) -> Bool { a.selectedID == b.selectedID }
+
+        var body: some View {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(Theme.storyPalettes, id: \.id) { palette in
+                        let selected = palette.id == selectedID
+                        Button {
+                            onPick(palette)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 0) {
+                                    ForEach(Array(palette.colors.enumerated()), id: \.offset) { _, hex in
+                                        Rectangle().fill(Color(storyHex: hex) ?? .black)
+                                    }
+                                }
+                                .frame(width: 96, height: 28)
+                                .clipShape(.rect(cornerRadius: 8))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .strokeBorder(selected ? Theme.accent : Theme.stroke, lineWidth: selected ? 2.5 : 1)
+                                }
+                                Text(palette.name)
+                                    .font(.system(size: 11, weight: selected ? .bold : .medium))
+                                    .foregroundStyle(selected ? .primary : .secondary)
+                                    .lineLimit(1)
+                                    .frame(width: 96, alignment: .leading)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Paleta \(palette.name)")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
                 }
-            Text(name)
-                .font(.system(size: 11, weight: selected ? .bold : .medium))
-                .foregroundStyle(selected ? .primary : .secondary)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-                .frame(width: Self.thumbnail.width + 8)
+                .padding(.horizontal, 16)
+            }
         }
     }
 
     // MARK: - Barvy
 
-    private func colorsSection(_ current: StoryBackgroundDesign) -> some View {
+    private func colorsSection(_ current: StoryBackgroundDesign, shown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            palettes(current)
+            PaletteRow(
+                selectedID: shown ? Theme.storyPalettes.first { $0.colors == current.colors }?.id : nil,
+                onPick: pickPalette
+            )
+            .equatable()
             HStack(spacing: 10) {
                 ForEach(0..<5, id: \.self) { index in
                     ColorPicker(Self.colorTitles[index], selection: colorBinding(index, current), supportsOpacity: false)
@@ -196,7 +308,7 @@ struct StoryBackgroundPicker: View {
                 }
                 Spacer(minLength: 0)
                 Button {
-                    choose(current.reversed())
+                    tune(current.reversed(), haptic: true)
                 } label: {
                     Label("Obrátit", systemImage: "arrow.left.arrow.right")
                         .font(.system(size: 13, weight: .semibold))
@@ -212,45 +324,6 @@ struct StoryBackgroundPicker: View {
         }
     }
 
-    private func palettes(_ current: StoryBackgroundDesign) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                ForEach(Theme.storyPalettes, id: \.id) { palette in
-                    let selected = designShown && current.colors == palette.colors
-                    Button {
-                        var next = current
-                        next.colors = palette.colors
-                        next.base = palette.base
-                        choose(next)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 0) {
-                                ForEach(Array(palette.colors.enumerated()), id: \.offset) { _, hex in
-                                    Rectangle().fill(Color(storyHex: hex) ?? .black)
-                                }
-                            }
-                            .frame(width: 96, height: 28)
-                            .clipShape(.rect(cornerRadius: 8))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .strokeBorder(selected ? Theme.accent : Theme.stroke, lineWidth: selected ? 2.5 : 1)
-                            }
-                            Text(palette.name)
-                                .font(.system(size: 11, weight: selected ? .bold : .medium))
-                                .foregroundStyle(selected ? .primary : .secondary)
-                                .lineLimit(1)
-                                .frame(width: 96, alignment: .leading)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Paleta \(palette.name)")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-    }
-
     private func bases(_ current: StoryBackgroundDesign) -> some View {
         HStack(spacing: 10) {
             Text("Základ")
@@ -260,7 +333,7 @@ struct StoryBackgroundPicker: View {
                 Button {
                     var next = current
                     next.base = base.hex
-                    choose(next)
+                    tune(next, haptic: true)
                 } label: {
                     Circle()
                         .fill(Color(storyHex: base.hex) ?? .black)
@@ -314,7 +387,7 @@ struct StoryBackgroundPicker: View {
                 set: { value in
                     var next = model.design
                     next.params[keyPath: path] = value
-                    model.setDesign(next)
+                    model.tuneDesign(next)
                 }
             ),
             in: range
@@ -341,7 +414,7 @@ struct StoryBackgroundPicker: View {
             set: { on in
                 var next = model.design
                 next.motion = on ? .flow : .still
-                choose(next)
+                tune(next, haptic: true)
             }
         )
     }
@@ -352,7 +425,7 @@ struct StoryBackgroundPicker: View {
             set: { color in
                 var next = model.design
                 next.colors[index] = color.storyHex
-                model.setDesign(next)
+                model.tuneDesign(next)
             }
         )
     }
@@ -363,12 +436,22 @@ struct StoryBackgroundPicker: View {
             set: { color in
                 var next = model.design
                 next.base = color.storyHex
-                model.setDesign(next)
+                model.tuneDesign(next)
             }
         )
     }
 
-    /// Klepnutí na volbu: nový návrh, haptika a krátká animace zvýraznění.
+    /// Úprava klepnutím (Obrátit, základ, animace): nad fotkou nebo videem se jen zapamatuje.
+    private func tune(_ next: StoryBackgroundDesign, haptic: Bool) {
+        if haptic { tick += 1 }
+        if reduceMotion {
+            model.tuneDesign(next)
+        } else {
+            withAnimation(.easeInOut(duration: 0.2)) { model.tuneDesign(next) }
+        }
+    }
+
+    /// Výslovný výběr návrhu: pozadí se přepne na návrh (i místo fotky), haptika a krátká animace zvýraznění.
     private func choose(_ next: StoryBackgroundDesign) {
         tick += 1
         if reduceMotion {

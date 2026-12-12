@@ -1,3 +1,4 @@
+import SwiftUI
 import Testing
 @testable import Dartiqo
 
@@ -19,7 +20,7 @@ struct StoryBuilderTextTests {
         #expect(text.background == .none)
         #expect(text.align == .center)
         #expect(text.size == 64)
-        #expect(text.width == 900)
+        #expect(text.width == 800)
         #expect(layer.x == 0.5)
         #expect(layer.y == 0.4)
         #expect(layer.scale == 1)
@@ -27,6 +28,17 @@ struct StoryBuilderTextTests {
         #expect(layer.z == 0)
         #expect(model.editingID == layer.id)
         #expect(model.selectedID == layer.id)
+    }
+
+    /// Výchozí text i s podkladem se vejde do viditelné části plátna na nejužším iPhonu (402 × 874).
+    @Test func defaultTextFitsNarrowestPhone() throws {
+        let model = StoryBuilderModel()
+        model.addText()
+        let text = try #require(Self.text(model.layers.first))
+        let visible = StoryCanvasGeometry(container: CGSize(width: 402, height: 874)).visibleRect
+        #expect(text.width + 2 * StoryCanvasMetrics.textPadding <= visible.width)
+        #expect(StoryCanvasGeometry.safeZone == visible)
+        #expect(StoryCanvasGeometry.maxSafeTextWidth + 2 * StoryCanvasMetrics.textPadding <= visible.width)
     }
 
     @Test func emptyTextIsDropped() throws {

@@ -21,9 +21,18 @@ final class StoryBuilderModel {
     private(set) var editingID: String?
     static let maxLayers = 30
     static let maxText = 500
-    var audience: SocialAudience = .everyone
+    /// Výchozí šířka zalomení: i s podkladem se vejde do viditelné části plátna na nejužším iPhonu
+    /// (aspect fill tam ukáže jen ~883 z 1080 bodů), viz `StoryCanvasGeometry.safeZone`.
+    static let defaultTextWidth: Double = 800
+    /// Začíná na „Přátelé“: dokud nepřijde nastavení soukromí (nebo když se nenačte),
+    /// nesmí Story omylem odejít všem.
+    var audience: SocialAudience = .friends
+    /// Uživatel publikum zvolil sám: načtené výchozí ho už nepřepíše.
+    @ObservationIgnored private var audienceTouched = false
     /// Běží příprava média (video).
     private(set) var preparing = false
+    /// Běží přenos fotky nebo videa z galerie; sdílet se nedá.
+    var importing = false
     /// Chyba přípravy média k zobrazení.
     var problem: String?
 
@@ -54,7 +63,7 @@ final class StoryBuilderModel {
         !layers.isEmpty || background != .gradient(Self.defaultGradient)
     }
 
-    var canShare: Bool { !preparing }
+    var canShare: Bool { !preparing && !importing }
 
     /// Návrh pozadí na plátně; u fotky nebo videa naposledy zvolený návrh (výchozí, dokud žádný nebyl).
     var design: StoryBackgroundDesign {
@@ -62,12 +71,38 @@ final class StoryBuilderModel {
         return lastDesign
     }
 
-    @ObservationIgnored private var lastDesign = StoryBackgroundDesign.default
+    /// Zapamatovaný návrh; sleduje se, aby panel nad fotkou ukázal i úpravy, které plátno nemění.
+    private var lastDesign = StoryBackgroundDesign.default
 
-    /// Návrh z panelu „Pozadí“; pozadí se uloží jako klíč v2.
+    /// Výslovný výběr návrhu v panelu „Pozadí“ (hotový návrh, styl, paleta, Náhodně):
+    /// pozadí se přepne na návrh i místo fotky nebo videa a uloží se jako klíč v2.
     func setDesign(_ design: StoryBackgroundDesign) {
         lastDesign = design
         setGradient(design.key)
+    }
+
+    /// Úprava v panelu (posuvník, barva, Obrátit, základ, animace). S návrhem na plátně se hned
+    /// projeví; nad fotkou nebo videem se jen zapamatuje, aby ho úprava tiše nenahradila
+    /// (a připravené video se nesmazalo).
+    func tuneDesign(_ design: StoryBackgroundDesign) {
+        guard case .gradient = background else {
+            lastDesign = design
+            return
+        }
+        setDesign(design)
+    }
+
+    /// Publikum zvolené uživatelem.
+    func chooseAudience(_ audience: SocialAudience) {
+        audienceTouched = true
+        self.audience = audience
+    }
+
+    /// Výchozí publikum z nastavení soukromí; `.me` je u Stories `.friends`.
+    /// Chyba nechá „Přátelé“, volbu uživatele načtení nepřepíše.
+    func loadDefaultAudience(_ load: @MainActor () async throws -> SocialAudience) async {
+        guard !audienceTouched, let loaded = try? await load(), !audienceTouched else { return }
+        audience = loaded == .me ? .friends : loaded
     }
 
     func setGradient(_ key: String) {
@@ -92,6 +127,11 @@ final class StoryBuilderModel {
 
     /// Prvních 15 s videa; zdrojový soubor se po přípravě smaže.
     func setVideo(_ source: URL) async {
+        // Přenos z galerie doběhl až po sdílení nebo zavření: soubor už nikdo nepotřebuje.
+        guard !shared, !discarded else {
+            Self.removeVideo(at: source)
+            return
+        }
         generation += 1
         let mine = generation
         preparing = true
@@ -102,8 +142,8 @@ final class StoryBuilderModel {
         } catch {
             result = .failure(error)
         }
-        guard mine == generation else {
-            // Mezitím přišlo jiné pozadí: hotové video už nikdo nepotřebuje.
+        guard mine == generation, !shared, !discarded else {
+            // Mezitím přišlo jiné pozadí nebo Story odešla: hotové video už nikdo nepotřebuje.
             if case .success(.video(let url, _, _)) = result { Self.removeVideo(at: url) }
             return
         }
@@ -153,7 +193,7 @@ final class StoryBuilderModel {
             variant: .light,
             content: .text(SocialStoryText(
                 text: "", font: .classic, color: "#FFFFFF", background: .none,
-                align: .center, size: 64, width: 900
+                align: .center, size: 64, width: Self.defaultTextWidth
             ))
         )
         layers.append(layer)

@@ -145,9 +145,10 @@ enum Theme {
     }
 
     /// Paleta barev textu ve Story (`#RRGGBB`): bílá, černá, značková žlutá a sedm dalších.
-    static let storyTextColors = [
-        "#FFFFFF", "#000000", "#FEFC03", "#FF3B30", "#FF9500",
-        "#34C759", "#00C7BE", "#0A84FF", "#AF52DE", "#FF2D92",
+    /// Název čte VoiceOver místo hex kódu.
+    static let storyTextColors: [(hex: String, name: String)] = [
+        ("#FFFFFF", "Bílá"), ("#000000", "Černá"), ("#FEFC03", "Žlutá"), ("#FF3B30", "Červená"), ("#FF9500", "Oranžová"),
+        ("#34C759", "Zelená"), ("#00C7BE", "Tyrkysová"), ("#0A84FF", "Modrá"), ("#AF52DE", "Fialová"), ("#FF2D92", "Růžová"),
     ]
 
     static let heroWash = LinearGradient(

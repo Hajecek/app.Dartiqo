@@ -59,7 +59,7 @@
 2. **Video:** prvních 15 s (`timeRange`), export 1280×720 jako ve `SocialMediaPrep.video`. Když je výsledek nad 30 MB, přijde na řadu `SocialVideoTranscoder`. Poster je první snímek. Video se v builderu nedá posouvat ani přibližovat, vyplní plátno na střed. V builderu hraje ztlumené ve smyčce.
 3. **Výchozí text:**
    - Font `classic`, barva `#FFFFFF`, podklad `none`, zarovnání `center`.
-   - Velikost 64, šířka zalomení 900 (v bodech plátna).
+   - Velikost 64, šířka zalomení 800 (v bodech plátna; i s podkladem se vejde do viditelné části plátna na nejužším iPhonu).
    - Pozice `x 0.5, y 0.4`, `scale 1`, `rotation 0`.
    - `z` = nejvyšší `z` + 1. Dotknutá vrstva jde nahoru (z = max + 1). Hodnoty se před odesláním přečíslují na 0…n-1, aby zůstaly v rozsahu 0–99.
 4. **Paleta textu:** `Theme.storyTextColors` s 10 hex řetězci. Bílá, černá a `Theme.brand` jako hex jsou povinné, zbytek volí implementer.
@@ -290,7 +290,7 @@ static let maxText = 500
 - [ ] **Krok 1: Napiš padající testy** `StoryBuilderTextTests`:
   - `addTextDefaults`:
     - `addText()` vytvoří vrstvu `.text` s fontem `.classic`, barvou `#FFFFFF`, podkladem `.none` a zarovnáním `.center`.
-    - Velikost 64, šířka 900, `x 0.5`, `y 0.4`.
+    - Velikost 64, šířka 800, `x 0.5`, `y 0.4`.
     - `editingID` je id nové vrstvy.
   - `emptyTextIsDropped`: `addText()`, `updateText` na `"   "` a `finishEditing()` dají `layers.isEmpty` a `editingID == nil`.
   - `textIsCappedAt500`: 600 znaků se uloží jako 500.
@@ -386,7 +386,7 @@ Uživatel v chatu chtěl dvě věci.
 **Rozhodnutí (moje):**
 11. **Plátno vyplní obrazovku (aspect fill), místo aby se do ní vešlo.**
     - `k = max(šířka/1080, výška/1920)` a plátno je vystředěné.
-    - Co přečnívá do stran, se ořízne obrazovkou. Na dnešních iPhonech (poměr ~19.5:9) jde o ~4 % z každé strany.
+    - Co přečnívá do stran, se ořízne obrazovkou. Na dnešních iPhonech (poměr ~19.5:9) jde o ~9 % plátna z každé strany (vidět je asi 883 z 1080 bodů); výchozí šířka textu 800 se proto do viditelné části vejde i s podkladem.
     - Builder i přehrávač používají stejnou geometrii, takže autor a divák na stejném typu telefonu vidí totéž.
     - Lišty builderu a přehrávače leží přes pozadí. Pod horní a dolní lištou je jemný ztmavovací přechod (scrim) kvůli čitelnosti.
     - Tím se ruší pravidlo specu „letterbox, neořízne se“. Spec se upraví.

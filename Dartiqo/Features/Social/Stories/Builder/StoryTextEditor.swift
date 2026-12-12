@@ -55,7 +55,8 @@ struct StoryTextEditor: View {
             .foregroundStyle(text.storyColor)
             .tint(text.storyColor)
             .multilineTextAlignment(text.storyTextAlignment)
-            .frame(width: text.width * k, alignment: text.storyFrameAlignment)
+            // Pole zůstane ve viditelné části plátna i u širšího zalomení, jinak by kurzor ujel z obrazovky.
+            .frame(width: min(text.width, StoryCanvasGeometry.maxSafeTextWidth) * k, alignment: text.storyFrameAlignment)
             .storyTextBackground(text, k: k)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel("Text Story")
@@ -138,7 +139,8 @@ struct StoryTextEditor: View {
     private func colorRow(_ text: SocialStoryText) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                ForEach(Theme.storyTextColors, id: \.self) { hex in
+                ForEach(Theme.storyTextColors, id: \.hex) { swatch in
+                    let hex = swatch.hex
                     let selected = text.color.uppercased() == hex
                     Button {
                         model.updateText(id) { $0.color = hex }
@@ -150,7 +152,7 @@ struct StoryTextEditor: View {
                             .padding(3)
                             .overlay(Circle().strokeBorder(.white, lineWidth: selected ? 2.5 : 0))
                     }
-                    .accessibilityLabel("Barva \(hex)")
+                    .accessibilityLabel("Barva \(swatch.name)")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }

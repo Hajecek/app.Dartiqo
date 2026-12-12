@@ -235,4 +235,19 @@ struct StoryBackgroundDesignTests {
         #expect(model.design == .default)
         #expect(model.hasContent == false)
     }
+
+    /// Nejdelší možný klíč v2 (každý styl × pohyb, nejdelší číslice) se vejde do 72 znaků serveru.
+    @Test func longestKeyFitsServer() {
+        var longest = 0
+        for style in StoryBackgroundStyle.allCases {
+            for motion in [StoryBackgroundMotion.still, .flow] {
+                // Parametry 1 (100) dávají nejdelší triplety; délka hex barev je pevná.
+                let params = StoryBackgroundParams(bands: 1, fill: 1, warp: 1, blur: 1, angle: 1, grain: 1, motion: 1)
+                let design = StoryBackgroundDesign(style: style, colors: StoryBackgroundDesign.default.colors, base: StoryBackgroundDesign.default.base, params: params, motion: motion)
+                longest = max(longest, design.key.count)
+            }
+        }
+        #expect(longest <= 72)
+        #expect(longest == 72)
+    }
 }

@@ -12,7 +12,6 @@ struct StoryBuilderView: View {
     @State private var showBackground = false
     @State private var confirmClose = false
     @State private var sharing = false
-    @State private var audienceTouched = false
     @State private var audienceLoaded = false
     /// Posun a přiblížení fotky v běžícím gestu; po zrušení gesta se samo vynuluje.
     @GestureState private var photoPan = PhotoPan()
@@ -81,7 +80,13 @@ struct StoryBuilderView: View {
         .fullScreenCover(isPresented: $showCamera) {
             StoryCameraPicker { picked in
                 switch picked {
-                case .photo(let image): model.setPhoto(image)
+                case .photo(let image):
+                    Task {
+                        model.importing = true
+                        let smaller = await StoryMediaPrep.downsampled(image)
+                        model.importing = false
+                        if !model.discarded { model.setPhoto(smaller) }
+                    }
                 case .video(let url): Task { await model.setVideo(url) }
                 case .failed: model.problem = "Video se nepodařilo připravit."
                 }
@@ -140,6 +145,7 @@ struct StoryBuilderView: View {
                             .storyPlacement(shown, in: geometry)
                     }
                     centerGuides(liveSnap(canvas: geometry.frame.size))
+                    safeZoneGuides(k: geometry.k)
                 }
                 .frame(width: geometry.frame.width, height: geometry.frame.height)
                 .clipped()
@@ -238,6 +244,26 @@ struct StoryBuilderView: View {
                 .frame(height: 1)
                 .allowsHitTesting(false)
         }
+    }
+
+    /// Během tažení vrstvy jemně ukáže okraje části plátna, kterou vidí i nejužší iPhone:
+    /// co je za nimi, může být na jiném telefonu oříznuté. Na nejužším telefonu leží na okraji obrazovky.
+    private func safeZoneGuides(k: CGFloat) -> some View {
+        let zone = StoryCanvasGeometry.safeZone
+        return ZStack(alignment: .topLeading) {
+            ForEach([zone.minX, zone.maxX], id: \.self) { x in
+                Rectangle()
+                    .fill(.white.opacity(0.35))
+                    .frame(width: 1)
+                    .frame(maxHeight: .infinity)
+                    .offset(x: x * k - 0.5)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .opacity(layerPan.active ? 1 : 0)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: layerPan.active)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     /// Koš dole uprostřed, viditelný jen během gesta vrstvy.
@@ -347,10 +373,7 @@ struct StoryBuilderView: View {
     private var audienceBinding: Binding<SocialAudience> {
         Binding(
             get: { model.audience == .me ? .friends : model.audience },
-            set: {
-                audienceTouched = true
-                model.audience = $0
-            }
+            set: { model.chooseAudience($0) }
         )
     }
 
@@ -377,7 +400,9 @@ struct StoryBuilderView: View {
                 showBackground = true
             } label: {
                 HStack(spacing: 8) {
+                    // Náhled v poměru 9:16 (shader počítá s plátnem), kruh z něj vykrojí střed.
                     StoryBackgroundDesignView(design: model.design, k: 24 / StoryCanvasGeometry.size.width, animated: false)
+                        .frame(width: 24, height: 24 * StoryCanvasGeometry.size.height / StoryCanvasGeometry.size.width)
                         .frame(width: 24, height: 24)
                         .clipShape(Circle())
                         .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
@@ -411,7 +436,7 @@ struct StoryBuilderView: View {
     }
 
     @ViewBuilder private var shareButton: some View {
-        if model.preparing || sharing {
+        if model.preparing || model.importing || sharing {
             ProgressView()
                 .tint(.white)
                 .frame(width: 96, height: 44)
@@ -467,29 +492,41 @@ struct StoryBuilderView: View {
         dismiss()
     }
 
+    /// Přenos z galerie: během něj točí kolečko místo „Sdílet“. Video, které dorazí po sdílení
+    /// nebo zavření, `setVideo` rovnou smaže.
     private func load(_ item: PhotosPickerItem) async {
         model.problem = nil
+        model.importing = true
         if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-            guard let movie = try? await item.loadTransferable(type: SocialPickedMovie.self) else {
-                model.problem = "Video se nepodařilo načíst."
+            let movie = try? await item.loadTransferable(type: SocialPickedMovie.self)
+            model.importing = false
+            guard let movie else {
+                if !model.discarded { model.problem = "Video se nepodařilo načíst." }
                 return
             }
             await model.setVideo(movie.url)
         } else {
-            guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
-                model.problem = "Fotku se nepodařilo načíst."
+            let data = try? await item.loadTransferable(type: Data.self)
+            let image = if let data { await StoryMediaPrep.downsampledPhoto(data) } else { UIImage?.none }
+            model.importing = false
+            guard let image else {
+                if !model.discarded { model.problem = "Fotku se nepodařilo načíst." }
                 return
             }
+            guard !model.discarded else { return }
             model.setPhoto(image)
         }
     }
 
-    /// Výchozí publikum z nastavení soukromí (jako v composeru); `.me` je u Stories `.friends`.
+    /// Výchozí publikum z nastavení soukromí (jako v composeru). Do té doby, a když se nenačte,
+    /// zůstává bezpečné „Přátelé“.
     private func loadDefaultAudience() async {
-        guard !audienceLoaded, !audienceTouched else { return }
+        guard !audienceLoaded else { return }
         audienceLoaded = true
-        guard let api = SocialAPI(), let settings = try? await api.privacySettings(), !audienceTouched else { return }
-        model.audience = settings.audience == .me ? .friends : settings.audience
+        await model.loadDefaultAudience {
+            guard let api = SocialAPI() else { throw APIError.unauthorized("Přihlas se k účtu Dartiqo.") }
+            return try await api.privacySettings().audience
+        }
     }
 }
 
