@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Odkazy v textu příspěvku: `dartiqo-social://user/{publicId}` a `dartiqo-social://tag/{tag}`.
-enum SocialLink: Equatable {
+nonisolated enum SocialLink: Equatable {
     case user(String)
     case tag(String)
 

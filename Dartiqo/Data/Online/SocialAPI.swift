@@ -89,7 +89,7 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
 }
 
 /// Úspěch sdílený v příspěvku druhu `achievement`.
-struct SocialAchievement: Codable, Equatable, Hashable {
+nonisolated struct SocialAchievement: Codable, Equatable, Hashable {
     enum Source: String, Codable { case training, career, record }
     var source: Source
     var key: String
@@ -373,7 +373,7 @@ struct SocialMoment: Codable, Equatable {
 
 /// Karta dohraného zápasu. Ukládá jen to, co karta ukazuje.
 /// Statistiky hráčů a průběh po legech jsou volitelné: starší karty je nemají.
-struct SocialMatchCard: Codable, Equatable {
+nonisolated struct SocialMatchCard: Codable, Equatable {
     struct Player: Codable, Equatable {
         var name: String
         var score: Int

@@ -83,6 +83,22 @@ enum StoryCanvasMetrics {
     static let stickerPadding: CGFloat = 36
     /// Zaoblení podkladu textu.
     static let textCornerRadius: CGFloat = 20
+
+    // Karty nálepek Dartiqo (šířka včetně odsazení, vejde se do `StoryCanvasGeometry.safeZone`).
+    static let matchCardWidth: CGFloat = 760
+    static let achievementCardWidth: CGFloat = 680
+    static let cardPadding: CGFloat = 36
+    static let cardCornerRadius: CGFloat = 44
+    static let cardSpacing: CGFloat = 18
+    /// Ikona terče u zápasu, symbol u úspěchu.
+    static let cardIconSize: CGFloat = 64
+    static let cardEmblemSize: CGFloat = 132
+    static let cardLabelFont: CGFloat = 28
+    static let cardTitleFont: CGFloat = 40
+    static let cardNameFont: CGFloat = 44
+    static let cardScoreFont: CGFloat = 56
+    static let cardStatFont: CGFloat = 30
+    static let cardValueFont: CGFloat = 60
 }
 
 extension Color {
@@ -159,13 +175,11 @@ struct StoryCanvas: View {
         .background(Color.black)
     }
 
-    /// Klepnutí mají jen nálepky mention, hashtag a playWithMe, a to když je hlídač nastaven.
+    /// Klepnutí mají jen vrstvy s akcí (`StoryLayerAction`), a to když je hlídač nastaven.
+    /// Autor tu na rozhodnutí nemá vliv (`playWithMe` má akci vždy), proto prázdné id.
     private func tapHandler(for layer: SocialStoryLayer) -> (() -> Void)? {
-        guard let onTapLayer else { return nil }
-        switch layer.content {
-        case .mention, .hashtag, .playWithMe: return { onTapLayer(layer) }
-        default: return nil
-        }
+        guard let onTapLayer, StoryLayerAction.of(layer, authorPublicId: "") != .none else { return nil }
+        return { onTapLayer(layer) }
     }
 }
 

@@ -40,7 +40,7 @@ struct SocialMatchCardView: View {
         // Nekonečné přelévání záře mimo obrazovku zastavíme.
         .onDisappear { drift = false }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilitySummary)
+        .accessibilityLabel(match.accessibilitySummary)
     }
 
     private func animateIn() {
@@ -328,14 +328,6 @@ struct SocialMatchCardView: View {
     private static let statWidth: CGFloat = 42
     private static let scoreWidth: CGFloat = 32
 
-    private var accessibilitySummary: String {
-        let players = match.players.map { player in
-            "\(player.name) \(player.score)" + (player.average.map { ", průměr " + Self.decimal($0) } ?? "")
-        }
-        let winner = match.players.first(where: \.winner).map { ". Vyhrál \($0.name)" } ?? ""
-        return "Zápas \(match.mode). " + players.joined(separator: "; ") + winner
-    }
-
     // MARK: Formátování (česky, desetinná čárka)
 
     nonisolated private static let czech = Locale(identifier: "cs_CZ")
@@ -418,4 +410,15 @@ struct SocialMatchCardView: View {
         .padding()
     }
     .background(.black)
+}
+
+extension SocialMatchCard {
+    /// Popis pro VoiceOver; sdílí ho plná karta ve feedu i nálepka ve Story.
+    var accessibilitySummary: String {
+        let players = self.players.map { player in
+            "\(player.name) \(player.score)" + (player.average.map { ", průměr " + SocialMatchCardView.decimal($0) } ?? "")
+        }
+        let winner = self.players.first(where: \.winner).map { ". Vyhrál \($0.name)" } ?? ""
+        return "Zápas \(mode). " + players.joined(separator: "; ") + winner
+    }
 }

@@ -37,8 +37,11 @@ struct StoryLayerView: View {
             StorySticker(variant: layer.variant, k: k) {
                 Label("Zahraj si se mnou", systemImage: "target")
             }
-        case .unsupported, .match, .achievement, .record:
-            // Karty nálepek vykreslí další úkol fáze 4.
+        case .match(let match):
+            StoryMatchSticker(match: match, variant: layer.variant, k: k)
+        case .achievement(let achievement), .record(let achievement):
+            StoryAchievementSticker(achievement: achievement, variant: layer.variant, k: k)
+        case .unsupported:
             EmptyView()
         }
     }
@@ -131,12 +134,10 @@ private struct StorySticker<Content: View>: View {
     var k: CGFloat
     @ViewBuilder var content: Content
 
-    private var foreground: Color { variant == .light ? Theme.cardInk : .white }
-
     var body: some View {
         content
             .font(.system(size: StoryCanvasMetrics.stickerFont * k, weight: .bold))
-            .foregroundStyle(foreground)
+            .foregroundStyle(variant.stickerForeground)
             .lineLimit(1)
             .padding(.horizontal, StoryCanvasMetrics.stickerPadding * k)
             .frame(height: StoryCanvasMetrics.stickerHeight * k)
@@ -151,4 +152,174 @@ private struct StorySticker<Content: View>: View {
         case .translucent: Capsule().fill(.ultraThinMaterial)
         }
     }
+}
+
+extension SocialStoryLayer.Variant {
+    /// Barva obsahu nálepky: tmavá na bílé, jinak bílá.
+    var stickerForeground: Color { self == .light ? Theme.cardInk : .white }
+}
+
+/// Podklad karty nálepky Dartiqo ve stejných variantách jako kapsle.
+private struct StoryCardBackground: View {
+    var variant: SocialStoryLayer.Variant
+    var k: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: StoryCanvasMetrics.cardCornerRadius * k, style: .continuous)
+        switch variant {
+        case .light: shape.fill(Color.white)
+        case .dark: shape.fill(Theme.cardInk)
+        case .translucent: shape.fill(.ultraThinMaterial)
+        }
+    }
+}
+
+extension View {
+    /// Pevná šířka, odsazení, podklad a popis pro VoiceOver karty nálepky.
+    fileprivate func storyCard(width: CGFloat, variant: SocialStoryLayer.Variant, k: CGFloat, label: String) -> some View {
+        padding(StoryCanvasMetrics.cardPadding * k)
+            .frame(width: width * k, alignment: .leading)
+            .foregroundStyle(variant.stickerForeground)
+            .background { StoryCardBackground(variant: variant, k: k) }
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+    }
+}
+
+/// Kompaktní karta zápasu: terč a název, hráči se skóre (vítěz nahoře) a hodnoty,
+/// které karta má (průměr vítěze, nejvyšší zavření, 180).
+private struct StoryMatchSticker: View {
+    var match: SocialMatchCard
+    var variant: SocialStoryLayer.Variant
+    var k: CGFloat
+
+    /// Vítěz nahoře, pak podle skóre.
+    private var ordered: [SocialMatchCard.Player] {
+        match.players.sorted { a, b in a.winner != b.winner ? a.winner : a.score > b.score }
+    }
+
+    private var stats: [(label: String, value: String)] {
+        var stats: [(String, String)] = []
+        if let average = match.players.first(where: \.winner)?.average {
+            stats.append(("Průměr", SocialMatchCardView.decimal(average)))
+        }
+        if let checkout = match.highestCheckout { stats.append(("Zavření", "\(checkout)")) }
+        stats.append(("180", "\(match.oneEighties)×"))
+        return stats
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: StoryCanvasMetrics.cardSpacing * k) {
+            HStack(spacing: StoryCanvasMetrics.cardSpacing * k) {
+                Image(systemName: "target")
+                    .font(.system(size: StoryCanvasMetrics.cardIconSize * k, weight: .bold))
+                Text(match.title)
+                    .font(.system(size: StoryCanvasMetrics.cardTitleFont * k, weight: .heavy))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            ForEach(ordered.indices, id: \.self) { index in
+                let player = ordered[index]
+                HStack(spacing: StoryCanvasMetrics.cardSpacing * k) {
+                    Text(player.name)
+                        .font(.system(size: StoryCanvasMetrics.cardNameFont * k, weight: player.winner ? .heavy : .semibold))
+                        .lineLimit(1)
+                    if player.winner {
+                        Image(systemName: "trophy.fill")
+                            .font(.system(size: StoryCanvasMetrics.cardStatFont * k, weight: .bold))
+                            .foregroundStyle(Theme.gold)
+                    }
+                    Spacer(minLength: 0)
+                    Text("\(player.score)")
+                        .font(.system(size: StoryCanvasMetrics.cardScoreFont * k, weight: .black).monospacedDigit())
+                }
+                .opacity(player.winner || !match.players.contains(where: \.winner) ? 1 : 0.7)
+            }
+            HStack(spacing: StoryCanvasMetrics.cardSpacing * 2 * k) {
+                ForEach(stats.indices, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 2 * k) {
+                        Text(stats[index].label)
+                            .font(.system(size: StoryCanvasMetrics.cardLabelFont * k, weight: .semibold))
+                            .opacity(0.7)
+                        Text(stats[index].value)
+                            .font(.system(size: StoryCanvasMetrics.cardStatFont * k, weight: .heavy).monospacedDigit())
+                    }
+                }
+            }
+            .lineLimit(1)
+        }
+        .storyCard(width: StoryCanvasMetrics.matchCardWidth, variant: variant, k: k, label: match.accessibilitySummary)
+    }
+}
+
+/// Kompaktní karta úspěchu nebo rekordu: symbol v barvách zdroje, štítek zdroje, titulek a hodnota.
+private struct StoryAchievementSticker: View {
+    var achievement: SocialAchievement
+    var variant: SocialStoryLayer.Variant
+    var k: CGFloat
+
+    var body: some View {
+        HStack(spacing: StoryCanvasMetrics.cardSpacing * 1.5 * k) {
+            Image(systemName: achievement.symbol)
+                .font(.system(size: StoryCanvasMetrics.cardIconSize * k, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: StoryCanvasMetrics.cardEmblemSize * k, height: StoryCanvasMetrics.cardEmblemSize * k)
+                .background {
+                    Circle().fill(LinearGradient(colors: achievement.tints, startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+            VStack(alignment: .leading, spacing: 4 * k) {
+                Text(achievement.sourceLabel)
+                    .font(.system(size: StoryCanvasMetrics.cardLabelFont * k, weight: .heavy))
+                    .textCase(.uppercase)
+                    .opacity(0.7)
+                    .lineLimit(1)
+                Text(achievement.title)
+                    .font(.system(size: StoryCanvasMetrics.cardTitleFont * k, weight: .heavy))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let value = achievement.value {
+                    Text(value)
+                        .font(.system(size: StoryCanvasMetrics.cardValueFont * k, weight: .black).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .storyCard(width: StoryCanvasMetrics.achievementCardWidth, variant: variant, k: k, label: achievement.accessibilitySummary)
+    }
+}
+
+#Preview("Nálepky Dartiqo") {
+    let match = SocialMatchCard(
+        id: "m1", title: "Páteční liga", mode: "501", playedAt: nil, scoreLabel: "3:1",
+        players: [
+            SocialMatchCard.Player(name: "Jana Nováková", score: 1, average: 65.2, winner: false),
+            SocialMatchCard.Player(name: "Petr Svoboda", score: 3, average: 78.4, winner: true),
+        ],
+        highestCheckout: 121, oneEighties: 2)
+    let career = SocialAchievement(source: .career, key: "first_title", title: "První titul v kariéře",
+                                   detail: nil, value: nil, date: nil, careerId: nil)
+    let record = SocialAchievement(source: .record, key: "highest-checkout",
+                                   title: PlayerRecord.title(for: "highest-checkout") ?? "Nejvyšší zavření",
+                                   detail: nil, value: "121", date: nil, careerId: nil)
+    let training = SocialAchievement(source: .training, key: TrainingAchievements.keys[3],
+                                     title: TrainingAchievements.title(TrainingAchievements.keys[3]),
+                                     detail: nil, value: nil, date: nil, careerId: nil)
+    func layer(_ id: String, y: Double, _ variant: SocialStoryLayer.Variant, _ content: SocialStoryLayer.Content) -> SocialStoryLayer {
+        SocialStoryLayer(id: id, x: 0.5, y: y, scale: 1, rotation: 0, z: 1, variant: variant, content: content)
+    }
+    return StoryCanvas(
+        background: .local(.gradient("dusk")),
+        layers: [
+            layer("m", y: 0.15, .light, .match(match)),
+            layer("a", y: 0.38, .dark, .achievement(career)),
+            layer("r", y: 0.55, .translucent, .record(record)),
+            layer("t", y: 0.71, .light, .achievement(training)),
+            layer("p", y: 0.84, .dark, .playWithMe),
+            layer("h", y: 0.92, .translucent, .hashtag("darts")),
+        ]
+    )
+    .ignoresSafeArea()
 }

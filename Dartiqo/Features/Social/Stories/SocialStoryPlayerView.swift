@@ -20,9 +20,11 @@ struct SocialStoryPlayerView: View {
     @State private var dragY: CGFloat = 0
     /// Přehrávač se už zavírá: další tiky a gesta se ignorují.
     @State private var closed = false
-    /// Další důvody pauzy: prst na emoji, sheet diváků, nabídka a potvrzení smazání, běžící smazání.
+    /// Další důvody pauzy: prst na emoji, sheet diváků nebo karty, nabídka a potvrzení smazání, běžící smazání.
     @State private var pickingEmoji = false
     @State private var viewersFor: SocialStory?
+    /// Plná karta zápasu nebo úspěchu po klepnutí na nálepku Dartiqo.
+    @State private var cardShown: StoryCardSheet.Card?
     /// Odkaz vybraný v sheetu diváků: otevře se až po zavření sheetu (`onDismiss`).
     @State private var pendingLink: SocialLink?
     @State private var showMenu = false
@@ -143,6 +145,9 @@ struct SocialStoryPlayerView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(item: $cardShown) { card in
+            StoryCardSheet(card: card)
+        }
         .confirmationDialog("Story", isPresented: $showMenu, titleVisibility: .hidden) {
             Button("Smazat Story", role: .destructive) { confirmDelete = true }
         }
@@ -165,7 +170,7 @@ struct SocialStoryPlayerView: View {
 
     private var paused: Bool {
         holding || dragY > 0 || scenePhase != .active
-            || pickingEmoji || viewersFor != nil || pendingLink != nil || showMenu || confirmDelete || deleting
+            || pickingEmoji || viewersFor != nil || cardShown != nil || pendingLink != nil || showMenu || confirmDelete || deleting
     }
 
     /// Autoři bez živého filtru času (Story, která vyprší během hraní, se dohraje)
@@ -306,11 +311,12 @@ struct SocialStoryPlayerView: View {
     // MARK: - Navigace ven
 
     private func tapped(_ layer: SocialStoryLayer, in story: SocialStory) {
-        switch layer.content {
-        case .mention(_, let publicId): open(.user(publicId))
-        case .hashtag(let tag): open(.tag(tag))
-        case .playWithMe: open(.user(story.author.publicId))
-        default: break
+        guard !closed else { return }
+        switch StoryLayerAction.of(layer, authorPublicId: story.author.publicId) {
+        case .open(let link): open(link)
+        case .showMatch(let match): cardShown = .match(match)
+        case .showAchievement(let achievement): cardShown = .achievement(achievement)
+        case .none: break
         }
     }
 
@@ -459,6 +465,54 @@ struct SocialStoryPlayerView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Zavřít")
         }
+    }
+}
+
+/// Sheet s plnou kartou nálepky Dartiqo; nahoře křížek „Zavřít“.
+private struct StoryCardSheet: View {
+    enum Card: Identifiable {
+        case match(SocialMatchCard)
+        case achievement(SocialAchievement)
+
+        /// Každé otevření je nový sheet.
+        var id: String {
+            switch self {
+            case .match(let match): "match-\(match.id ?? match.title)"
+            case .achievement(let achievement): "achievement-\(achievement.source.rawValue)-\(achievement.key)"
+            }
+        }
+    }
+
+    let card: Card
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Spacer(minLength: 0)
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Zavřít")
+            }
+            ScrollView {
+                switch card {
+                case .match(let match): SocialMatchCardView(match: match)
+                case .achievement(let achievement): SocialAchievementCard(achievement: achievement)
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .presentationDetents([.medium, .large])
     }
 }
 
