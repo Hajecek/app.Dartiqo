@@ -227,11 +227,23 @@ nonisolated enum SocialMediaPrep {
         // Malá rezerva na zaokrouhlení délky z galerie.
         guard seconds <= maxVideoSeconds + 0.5 else { throw .tooLong }
 
-        // Nejdřív rychlý preset 1280×720. Ten ale datový tok neomezuje (detailní minuta ~56 MB),
-        // takže když je výsledek nad limitem, překóduje se s pevným tokem (~24 MB za minutu).
+        let output = try await export(asset, timeRange: nil)
+        guard let poster = await poster(output) else {
+            try? FileManager.default.removeItem(at: output)
+            throw .failed
+        }
+        return .video(output, durationMs: Int((min(seconds, maxVideoSeconds) * 1000).rounded()), poster: poster)
+    }
+
+    /// Sdílený export videa do mp4 v dočasné složce, volitelně jen z časového úseku (Stories: 0–15 s).
+    /// Nejdřív rychlý preset 1280×720. Ten ale datový tok neomezuje (detailní minuta ~56 MB),
+    /// takže když je výsledek nad limitem, překóduje se s pevným tokem (~24 MB za minutu).
+    /// Při chybě nechá po sobě čisto (zdroj nemaže).
+    static func export(_ asset: AVURLAsset, timeRange: CMTimeRange?) async throws(Failure) -> URL {
         var output = temporaryVideoURL()
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720) else { throw .failed }
         session.shouldOptimizeForNetworkUse = true
+        if let timeRange { session.timeRange = timeRange }
         do {
             try await session.export(to: output, as: .mp4)
         } catch {
@@ -243,7 +255,7 @@ nonisolated enum SocialMediaPrep {
             try? FileManager.default.removeItem(at: output)
             output = temporaryVideoURL()
             do {
-                try await SocialVideoTranscoder.transcode(asset, to: output)
+                try await SocialVideoTranscoder.transcode(asset, to: output, timeRange: timeRange)
             } catch {
                 try? FileManager.default.removeItem(at: output)
                 throw .failed
@@ -258,11 +270,7 @@ nonisolated enum SocialMediaPrep {
             try? FileManager.default.removeItem(at: output)
             throw .tooBig
         }
-        guard let poster = await poster(output) else {
-            try? FileManager.default.removeItem(at: output)
-            throw .failed
-        }
-        return .video(output, durationMs: Int((min(seconds, maxVideoSeconds) * 1000).rounded()), poster: poster)
+        return output
     }
 
     private static func temporaryVideoURL() -> URL {
@@ -273,12 +281,12 @@ nonisolated enum SocialMediaPrep {
         (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
     }
 
-    /// První snímek (0,1 s) jako JPEG, nejvýš 1280 px, otočený podle videa.
-    private static func poster(_ url: URL) async -> Data? {
+    /// Snímek v daném čase (výchozí 0,1 s) jako JPEG, nejvýš 1280 px, otočený podle videa.
+    static func poster(_ url: URL, at seconds: Double = 0.1) async -> Data? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 1280, height: 1280)
-        guard let frame = try? await generator.image(at: CMTime(seconds: 0.1, preferredTimescale: 600)).image else { return nil }
+        guard let frame = try? await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image else { return nil }
         return UIImage(cgImage: frame).jpegData(compressionQuality: 0.8)
     }
 

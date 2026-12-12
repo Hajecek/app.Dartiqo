@@ -10,7 +10,7 @@ nonisolated enum SocialVideoTranscoder {
     static let audioBitrate = 128_000
     static let maxSide: CGFloat = 1280
 
-    static func transcode(_ asset: AVURLAsset, to output: URL) async throws {
+    static func transcode(_ asset: AVURLAsset, to output: URL, timeRange: CMTimeRange? = nil) async throws {
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else { throw Failure.noVideo }
         let (natural, transform, frameRate) = try await videoTrack.load(.naturalSize, .preferredTransform, .nominalFrameRate)
         let audioTrack = try await asset.loadTracks(withMediaType: .audio).first
@@ -21,6 +21,7 @@ nonisolated enum SocialVideoTranscoder {
         let height = max(2, Int((natural.height * scale / 2).rounded()) * 2)
 
         let reader = try AVAssetReader(asset: asset)
+        if let timeRange { reader.timeRange = timeRange }
         let videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         ])
@@ -63,7 +64,7 @@ nonisolated enum SocialVideoTranscoder {
 
         try reader.start()
         try writer.start()
-        writer.startSession(atSourceTime: .zero)
+        writer.startSession(atSourceTime: timeRange?.start ?? .zero)
         do {
             // Video a zvuk běží souběžně, zapisovač je prokládá.
             try await withThrowingTaskGroup(of: Void.self) { group in
