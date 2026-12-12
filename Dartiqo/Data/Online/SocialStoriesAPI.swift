@@ -349,10 +349,9 @@ extension SocialAPI {
         case .video(let url, let durationMs, let poster):
             fields.append(("background", "video"))
             fields.append(("durationMs", String(durationMs)))
-            if let size = imageSize(poster) {
-                fields.append(("width", String(size.width)))
-                fields.append(("height", String(size.height)))
-            }
+            guard let size = imageSize(poster) else { throw APIError.server("Náhled videa se nepodařilo přečíst.") }
+            fields.append(("width", String(size.width)))
+            fields.append(("height", String(size.height)))
             let ext = url.pathExtension.lowercased()
             files.append(MultipartFile(name: "media", filename: "story.\(ext.isEmpty ? "mp4" : ext)",
                                        mime: ext == "mov" ? "video/quicktime" : "video/mp4", source: .file(url)))

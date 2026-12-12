@@ -107,4 +107,10 @@ struct SocialStoryDraftTests {
         let layers = try Self.layersJSON(fields)
         #expect(layers.map { $0["id"] as? String } == ["a"])
     }
+
+    @Test func unreadablePosterThrows() {
+        let draft = SocialStoryDraft(background: .video(URL(fileURLWithPath: "/tmp/x.mp4"), durationMs: 5000, poster: Data([1, 2, 3])),
+                                     layers: [], audience: .friends)
+        #expect(throws: APIError.self) { try SocialAPI.storyUpload(draft) }
+    }
 }

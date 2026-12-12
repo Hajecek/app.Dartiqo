@@ -82,11 +82,70 @@ import Testing
         await Self.wait { model.upload == nil }
     }
 
-    @Test func dismissFailedUploadClears() async {
+    /// Skutečný dočasný soubor a video koncept k němu.
+    private static func videoDraft() throws -> (SocialStoryDraft, URL) {
+        let url = FileManager.default.temporaryDirectory.appending(path: "story-test-\(UUID().uuidString).mp4")
+        try Data([0]).write(to: url)
+        return (SocialStoryDraft(background: .video(url, durationMs: 1000, poster: Data()), layers: [], audience: .friends), url)
+    }
+
+    @Test func dismissFailedUploadClears() async throws {
+        let (draft, url) = try Self.videoDraft()
         let model = SocialStoriesModel(authors: []) { _, _, _ in throw Failure() }
-        model.share(Self.draft)
-        await Self.wait { model.upload != nil && model.upload != .sending(0) }
+        model.share(draft)
+        await Self.wait { if case .failed = model.upload { true } else { false } }
+        #expect(FileManager.default.fileExists(atPath: url.path))
         model.dismissFailedUpload()
         #expect(model.upload == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func successDeletesVideoFile() async throws {
+        let (draft, url) = try Self.videoDraft()
+        let model = SocialStoriesModel(authors: []) { _, _, _ in Self.story(id: "new", by: "A", mine: true) }
+        model.share(draft)
+        await Self.wait { model.myAuthor != nil }
+        #expect(model.upload == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func resetMidUploadDropsResult() async throws {
+        let (draft, url) = try Self.videoDraft()
+        var release: CheckedContinuation<Void, Never>?
+        let model = SocialStoriesModel(authors: []) { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return Self.story(id: "old", by: "A", mine: true)
+        }
+        model.share(draft)
+        await Self.wait { release != nil }
+        model.reset()
+        #expect(model.upload == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        release?.resume()
+        for _ in 0..<10 { await Task.yield() }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(model.authors.isEmpty)
+        #expect(model.upload == nil)
+    }
+
+    @Test func staleProgressFromFirstAttemptIgnored() async {
+        var attempt = 0
+        var firstProgress: (@Sendable (Double) -> Void)?
+        var release: CheckedContinuation<Void, Never>?
+        let model = SocialStoriesModel(authors: []) { _, _, progress in
+            attempt += 1
+            if attempt == 1 { firstProgress = progress; throw Failure() }
+            await withCheckedContinuation { release = $0 }
+            return Self.story(id: "new", by: "A", mine: true)
+        }
+        model.share(Self.draft)
+        await Self.wait { if case .failed = model.upload { true } else { false } }
+        model.retryUpload()
+        await Self.wait { release != nil }
+        firstProgress?(0.9)
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(model.upload == .sending(0))
+        release?.resume()
+        await Self.wait { model.upload == nil }
     }
 }

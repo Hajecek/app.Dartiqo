@@ -86,6 +86,8 @@ final class SocialStoriesModel {
     private(set) var upload: StoryUpload?
     /// Koncept a UUID rozeslané Story; drží se i po chybě kvůli opakování.
     private var pendingUpload: (id: UUID, draft: SocialStoryDraft)?
+    /// Číslo pokusu o nahrání (roste při startu, opakování i `reset`): zapisuje jen nejnovější.
+    private var uploadAttempt = 0
     /// Číslo posledního načtení: zapisuje jen nejnovější.
     private var generation = 0
     @ObservationIgnored private let backend: SocialStoriesBackend
@@ -116,6 +118,11 @@ final class SocialStoriesModel {
         viewSent = []
         pendingMine = []
         loaded = false
+        // Běžící nahrávání starého účtu už nic nezapíše; koncept se zahodí i s dočasným videem.
+        uploadAttempt += 1
+        if let draft = pendingUpload?.draft { Self.discardFiles(of: draft) }
+        pendingUpload = nil
+        upload = nil
     }
 
     /// Chyba řadu nemění (zůstane naposledy načtený stav) a nic nehází.
@@ -194,21 +201,26 @@ final class SocialStoriesModel {
 
     private func startUpload() {
         guard let (id, draft) = pendingUpload else { return }
+        uploadAttempt += 1
+        let attempt = uploadAttempt
         upload = .sending(0)
         let uploader = backend.uploader
         Task {
             do {
                 let story = try await uploader(id, draft) { [weak self] value in
                     Task { @MainActor in
-                        guard let self, case .sending = self.upload else { return }
+                        guard let self, attempt == self.uploadAttempt, case .sending = self.upload else { return }
                         self.upload = .sending(value)
                     }
                 }
+                // Po `reset` nebo novém pokusu výsledek patří jinému stavu.
+                guard attempt == uploadAttempt else { return }
                 insertMine(story)
                 Self.discardFiles(of: draft)
                 pendingUpload = nil
                 upload = nil
             } catch {
+                guard attempt == uploadAttempt else { return }
                 upload = .failed(error.localizedDescription)
             }
         }
