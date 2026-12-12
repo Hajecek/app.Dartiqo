@@ -372,3 +372,182 @@ func remove(_ id: String)
 
   Screenshoty builderu a výsledné Story ulož do `/private/tmp/claude-501/s/131297037343/scratchpad/stories-phase3/` pro uživatele. Testovací data a server ukliď.
 - [ ] **Krok 3:** `graphify update .` a commit `Stories: builder from the row with upload progress`.
+
+---
+
+## Doplněk (2026-12-12): přání uživatele po Task 6
+
+Uživatel v chatu chtěl dvě věci.
+- „aby to pozadí bylo vždy od vrchu až dolů, ne uříznuté“. Dnes má plátno 9:16 nahoře a dole černé pruhy (letterbox).
+- „pozadí chci vybírat z gradients … takové chci návrhy pozadí, nebo vyberu svoje pozadí z galerie“. Jako vzor uvedl https://backgrounds.supply/tools/spotify-wrapped-template.
+  - Ten vzor má tmavý základ a 2–4 velké rozmazané svítivé tvary: tekuté skvrny, kruhy, stuhy, oblouky, záři, pruhy.
+  - Má výraznou paletu a filmové zrno.
+
+**Rozhodnutí (moje):**
+11. **Plátno vyplní obrazovku (aspect fill), místo aby se do ní vešlo.**
+    - `k = max(šířka/1080, výška/1920)` a plátno je vystředěné.
+    - Co přečnívá do stran, se ořízne obrazovkou. Na dnešních iPhonech (poměr ~19.5:9) jde o ~4 % z každé strany.
+    - Builder i přehrávač používají stejnou geometrii, takže autor a divák na stejném typu telefonu vidí totéž.
+    - Lišty builderu a přehrávače leží přes pozadí. Pod horní a dolní lištou je jemný ztmavovací přechod (scrim) kvůli čitelnosti.
+    - Tím se ruší pravidlo specu „letterbox, neořízne se“. Spec se upraví.
+12. **Nová pozadí přesně podle vzoru.** Upřesnění uživatele 2026-12-12: „přesně takové gradienty i s tou animací, nebo čistě jen jako pozadí, obojí varianty“.
+    - **Co vzor nabízí:** 10 stylů, 17 palet po 5 barvách (okraj → jádro) plus tmavý základ, parametry a pohyb „Flow“.
+    - **Jak vzniká vzhled:**
+      - Skalární pole podle stylu, zvlněné šumem.
+      - Pole se rozdělí do pruhů a ty se barví paletou od základu přes okraj k jádru.
+      - Pruhy jsou silně rozmazané a navrch jde zrno.
+      - Animace posouvá fázi pole.
+    - **Jak to postavím:** vlastní Metal shader (SwiftUI `.colorEffect`), z jejich kódu se nic nepřebírá. Builder i přehrávač kreslí totéž.
+    - **Co hráč volí:** styl, paletu a „Animace“ zap/vyp.
+13. **Výběr pozadí v builderu.** Panel „Pozadí“ obsahuje:
+    - náhledy 10 stylů,
+    - 17 palet,
+    - přepínač „Animace“,
+    - tlačítko galerie jako dnes.
+14. **Uložení na serveru:**
+    - `gradient` nese klíč `styl.paleta.pohyb`, např. `rings.coral-prism.flow`.
+    - Staré klíče zůstávají platné a appka je mapuje na návrh.
+    - Backend se upraví v Task 8a.
+
+### Task 7: Pozadí přes celou výšku (aspect fill)
+
+**Soubory:**
+- Upravit: `StoryCanvas.swift` (`StoryCanvasGeometry`), `SocialStoryPlayerView.swift`, `StoryBuilderView.swift`, `StoryMediaPrep.swift` (jen komentáře nebo dokumentace, pokud je potřeba).
+- Upravit: `docs/superpowers/specs/2026-12-11-social-stories-design.md`, odstavec „Plátno je logicky 1080 × 1920 … (letterbox)“, podle rozhodnutí 11.
+- Test: `DartiqoTests/StoryCanvasGeometryTests.swift`.
+
+**Rozhraní:** `StoryCanvasGeometry(container:)` zůstává.
+- `frame` je teď nejmenší 9:16 obdélník, který container **pokryje**, vystředěný. Může mít záporné `x` nebo `y`.
+- `k = frame.width / 1080`.
+- `point(x:y:)` se nemění.
+- `visibleRect: CGRect` je část plátna v bodech plátna 1080×1920, kterou je na obrazovce vidět.
+
+**Pohled:**
+- Přehrávač i builder kreslí plátno přes celou obrazovku (`ignoresSafeArea`) a ořízne ho containerem.
+- Horní a dolní lišty zůstávají v safe area nad plátnem.
+- Scrim nahoře a dole je `LinearGradient` z `Color.black.opacity(0.45)` do průhledné, výška 140 bodů. Při `reduceMotion` se nic neanimuje.
+- Fotka v builderu (`StoryPhotoFraming`, `drawRect`) se nemění: počítá v bodech plátna a ořez do 1080×1920 zůstává. Jen je teď vidět menší část do stran.
+
+- [ ] **Krok 1: Uprav a doplň testy** `StoryCanvasGeometryTests`:
+  - `fillsTallContainer`: container 390×844 dá:
+    - `k == 844/1920` (±0.0001), `frame.height == 844`;
+    - `frame.width == 1080 * 844/1920` a `frame.minX == (390 - frame.width)/2` (záporné);
+    - `visibleRect.minX > 0` a `visibleRect.height == 1920`.
+  - `fillsWideContainer`: container 1000×1000 dá `frame.width == 1000` a `frame.height == 1000*1920/1080`, vystředěné svisle.
+  - `pointScales` se upraví na novou geometrii. Střed `(0.5, 0.5)` je vždy střed containeru.
+  - Staré testy `fitsTallContainer` a `fitsWideContainer` se nahradí.
+- [ ] **Krok 2:** Spusť suitu. Očekávání: FAIL.
+- [ ] **Krok 3:** Implementuj geometrii, celoobrazovkové plátno v přehrávači i builderu, scrimy a úpravu specu.
+- [ ] **Krok 4:** Všechny Story suity (PASS) a celý build.
+  - **Ruční kontrola:** přehrávač i builder mají pozadí od horního do dolního okraje obrazovky a žádné černé pruhy.
+  - **Screenshot:** `/private/tmp/claude-501/s/131297037343/scratchpad/stories-phase3/fill-*.png`.
+- [ ] **Krok 5:** Commit `Stories: background fills the screen top to bottom`.
+
+### Task 8a: Backend: klíče návrhů pozadí
+
+**Repozitář:** backend worktree `/Applications/XAMPP/xamppfiles/htdocs/dartiqo/.claude/worktrees/dartiqo-social` (větev `claude/dartiqo-social`), PHP `/Applications/XAMPP/xamppfiles/bin/php`, DB `dartiqo_social`, testy `tests/social/run.php`.
+
+**Soubory:**
+- Vytvořit: `database/social/migrations/0013_story_design_key.sql` (`gradient VARCHAR(48) NULL`).
+- Upravit: `app/Social/Stories/StoryLayers.php` (`DESIGN_STYLES`, `DESIGN_PALETTES`, `DESIGN_MOTIONS`, `static function isBackground(string $key): bool`), `app/Social/Stories/StoryService.php:64` (validace přes `isBackground`).
+- Test: `tests/social/run.php`.
+
+**Hodnoty:**
+- `DESIGN_STYLES = ['liquid','rings','edges','corners','ribbon','arcs','glow','signal','sweep','tide']`.
+- `DESIGN_PALETTES = ['coral-prism','neon-contour','lime-ripple','coral-night','lavender-haze','olive-glow','ice-spectrum','rose-heat','iridescent-swirl','signal-arcs','album-crate','party-glow','signal-green','coral-sweep','ember-tide','mint-silk','neon-poster']`.
+- `DESIGN_MOTIONS = ['still','flow']`.
+- `isBackground`: starý klíč z `GRADIENTS`, nebo přesně `styl.paleta.pohyb` z těchto seznamů.
+
+- [ ] **Krok 1:** Testy v `run.php`: `rings.coral-prism.flow` projde a vrátí se stejně; `dusk` projde; `rings.coral-prism` (bez pohybu), `rings.unknown.flow`, `RINGS.coral-prism.flow` a 49 znaků se odmítnou.
+- [ ] **Krok 2:** Spusť `php tests/social/run.php`. Očekávání: nové kontroly FAIL.
+- [ ] **Krok 3:** Implementuj, migraci spusť na lokální DB `dartiqo_social`.
+- [ ] **Krok 4:** `php tests/social/run.php` celý PASS.
+- [ ] **Krok 5:** Commit v backend worktree `Social: story background design keys`.
+
+### Task 8: Pozadí „wrapped“: Metal shader, statické i animované
+
+**Soubory:**
+- Vytvořit: `Dartiqo/Features/Social/Stories/Background/StoryBackgroundShader.metal`, `StoryBackgroundDesign.swift` (model + pohled), `StoryBackgroundPicker.swift` (panel v builderu).
+- Upravit: `StoryCanvas.swift` (gradientové pozadí `.remote` i `.local` kreslí `StoryBackgroundDesignView`), `StoryBuilderModel.swift` (pozadí `.gradient(String)` nese klíč návrhu; výchozí `liquid.signal-green.flow`), `StoryBuilderView.swift` (panel místo pásu koleček), `Dartiqo/Design/Theme.swift` (`storyPalettes`; `storyGradients` odstranit, až ho nic nepoužívá).
+- Test: `DartiqoTests/StoryBackgroundDesignTests.swift`.
+
+**Rozhraní:**
+```swift
+nonisolated enum StoryBackgroundStyle: String, CaseIterable { case liquid, rings, edges, corners, ribbon, arcs, glow, signal, sweep, tide }
+nonisolated enum StoryBackgroundMotion: String { case still, flow }
+nonisolated struct StoryBackgroundPalette: Equatable { var id: String; var name: String; var colors: [String]; var base: String }  // 5 hex okraj→jádro + hex základu
+nonisolated struct StoryBackgroundDesign: Equatable {
+    var style: StoryBackgroundStyle
+    var palette: StoryBackgroundPalette
+    var motion: StoryBackgroundMotion
+    var key: String { get }                       // "styl.paleta.pohyb"
+    init?(key: String)                            // nový klíč; nil pro neznámý
+    static func resolve(_ key: String) -> StoryBackgroundDesign   // nový klíč, starý klíč (mapa níže), jinak výchozí
+    static let `default`: StoryBackgroundDesign   // liquid.signal-green.flow
+}
+struct StoryBackgroundDesignView: View {
+    init(design: StoryBackgroundDesign, k: CGFloat, animated: Bool)   // animated = motion == .flow && !reduceMotion && přehrává se/je vidět
+}
+```
+
+**Palety** (`Theme.storyPalettes`, pořadí jako ve vzoru; barvy okraj → jádro, pak základ):
+
+| id | název | barvy | základ |
+|---|---|---|---|
+| coral-prism | Korálový hranol | #6A782E #F8715F #989CFB #CFF6FC #67CFD6 | #262521 |
+| neon-contour | Neonové vrstevnice | #643837 #B16254 #14D66B #48A2DC #A4DEF8 | #222121 |
+| lime-ripple | Limetkové vlnky | #3E3A6D #4C4A97 #A0A0F4 #7FA83A #CCEC74 | #1F1F1F |
+| coral-night | Korálová noc | #3B2A29 #714945 #CC5C4C #F4948C #52A280 | #1F1F1F |
+| lavender-haze | Levandulový opar | #232239 #3E3A6D #4C4A97 #7293AB #A0A0F4 | #1F1F1F |
+| olive-glow | Olivová záře | #222F1E #42452D #5A5A3A #C7797C #CCEC74 | #1F1F1F |
+| ice-spectrum | Ledové spektrum | #B16254 #14D66B #48A2DC #A0A0F4 #CFF6FC | #141414 |
+| rose-heat | Růžový žár | #CC5C4C #F8715F #D387B0 #989CFB #CFF6FC | #302020 |
+| iridescent-swirl | Duhový vír | #C24A3A #22CF6E #3C8CF0 #86A8F6 #D2D6FF | #1C1214 |
+| signal-arcs | Signální oblouky | #3A2F9E #7F8BE6 #638149 #A8C8A8 #CDF1F2 | #161618 |
+| album-crate | Bedna desek | #3A35B0 #6F6AF0 #3FBF7A #C9E46A #F2B54A | #1C1A3A |
+| party-glow | Párty záře | #3E3A8C #F4948C #78D8F0 #A0A0F4 #DCD8FF | #141320 |
+| signal-green | Signální zelená | #4434B0 #5D82E4 #8FD8C6 #5E9C34 #447E24 | #1E1D25 |
+| coral-sweep | Korálový oblouk | #5E7A2E #F07264 #9C9CF8 #62D3D3 #E2FBF6 | #1F1F1F |
+| ember-tide | Žhavý příliv | #E2501E #F2913A #2F6FE0 #74C9F2 #EEF7FF | #1D1D21 |
+| mint-silk | Mátové hedvábí | #26C998 #9CE9D2 #F2CDE9 #9CE9D2 #26C998 | #16C291 |
+| neon-poster | Neonový plakát | #8E2C2C #E0503C #22C86A #3C7EEA #7FE3EE | #121012 |
+
+**Styly** (tvar pole v souřadnicích plátna 0–1; české názvy v panelu):
+- `liquid` „Tekutina“: barva roztavená přes celé plátno (pomalý šum s velkým měřítkem).
+- `rings` „Kruhy“: soustředné vrstevnice kolem bodu (0.5, 0.62).
+- `edges` „Okraje“: oblouky od horního a dolního okraje, klidný střed.
+- `corners` „Rohy“: víry ve dvou protilehlých rozích (vlevo nahoře, vpravo dole).
+- `ribbon` „Stuha“: jeden široký diagonální proud.
+- `arcs` „Oblouky“: naskládané oblouky padající shora ze středu.
+- `glow` „Záře“: měkké světlo stékající shora.
+- `signal` „Signál“: měkké oblouky shora a zdola, tmavý střed.
+- `sweep` „Vějíř“: vějíř srpků z levého horního rohu.
+- `tide` „Příliv“: zvlněné pruhy stoupající od spodního okraje.
+
+**Shader (rozhodnutí 12):** jedna funkce `[[stitchable]] half4 storyBackground(float2 position, half4 color, float2 size, float time, float style, float k, ...barvy jako float4 ×6...)`.
+1. Normalizace pozice na plátno 0–1 (podle `size` = 1080×1920 × k).
+2. Skalární pole podle stylu.
+3. Zvlnění 2D šumem (value/simplex noise, vlastní implementace), síla 0.3.
+4. Při `flow` se fáze pole posouvá `time × 0.5` (cyklus cca 20 s, plynulý, bez skoků).
+5. Pole → pruhy (počet podle „pruhy 0.5“ ≈ 5 pruhů v dosahu), mezi pruhy hladký přechod (rozmazání 0.95 = velmi měkké hrany).
+6. Barva pruhu: základ → okraj → … → jádro podle hloubky pruhu (rampa 5 barev); mimo dosah základ.
+7. Zrno: hash šum podle pixelu (statický), síla 0.35, režim overlay.
+Rozměry jsou v bodech plátna, takže na každém displeji stejný vzhled.
+
+**Animace:**
+- Přehrávač: při `flow` `TimelineView(.animation(minimumInterval: 1/30))` předává čas; při pauze, `reduceMotion` nebo `still` se čas nemění (statický snímek z `time = 0`).
+- Builder: animuje se jen plátno (náhledy v panelu jsou statické).
+- Starý klíč → návrh: `dusk`→`liquid.lavender-haze.still`, `ember`→`glow.ember-tide.still`, `ocean`→`sweep.ice-spectrum.still`, `forest`→`rings.signal-green.still`, `violet`→`ribbon.party-glow.still`, `steel`→`edges.lavender-haze.still`, `sunrise`→`arcs.coral-sweep.still`, `night`→`signal.signal-arcs.still`.
+
+**Panel v builderu (rozhodnutí 13):** tlačítko „Pozadí“ ve spodní liště otevře panel (sheet `.medium`): nahoře náhledy 10 stylů (60×106 bodů, statický shader s vybranou paletou), pod nimi 17 palet jako proužky 5 barev s názvem, přepínač „Animace“ (výchozí zapnuto), a „Vybrat z galerie“ (PhotosPicker jako dnes). Výběr se hned ukáže na plátně.
+
+- [ ] **Krok 1: Napiš padající testy** `StoryBackgroundDesignTests`:
+  - `keyRoundTrip`: `StoryBackgroundDesign(key: "rings.coral-prism.flow")?.key == "rings.coral-prism.flow"`; `init?(key:)` je nil pro `rings.coral-prism`, `rings.nope.flow`, `x.signal-green.still`.
+  - `paletteData`: 17 palet, id přesně ze seznamu Task 8a, každá má 5 platných hex barev a hex základ; `signal-green.colors == ["#4434B0","#5D82E4","#8FD8C6","#5E9C34","#447E24"]`.
+  - `legacyKeysResolve`: všech 8 starých klíčů dá návrh podle mapy; neznámý klíč dá `.default`.
+  - `stylesMatchServer`: `StoryBackgroundStyle.allCases.map(\.rawValue)` je přesně `DESIGN_STYLES` z Task 8a.
+  - `draftCarriesDesignKey`: builder s návrhem `tide.ember-tide.still` dá `makeDraft()` s `.gradient("tide.ember-tide.still")`.
+- [ ] **Krok 2:** Spusť suitu. Očekávání: build selže.
+- [ ] **Krok 3:** Implementuj shader, pohled, panel, napojení do `StoryCanvas` a builderu. `#Preview` s mřížkou 10 stylů × 3 palety a jedním animovaným.
+- [ ] **Krok 4:** Testy (PASS), všechny Story suity a celý build. Ruční kontrola v simulátoru proti lokálnímu backendu (s Task 8a): každý styl s jednou paletou, animace běží v builderu i v přehrávači, „Animace“ vypnuto = statické, Story se uloží s novým klíčem a přehraje se stejně. Porovnej vizuálně se vzorem https://backgrounds.supply/tools/spotify-wrapped-template (stejný styl a paleta vedle sebe). Screenshoty `/private/tmp/claude-501/s/131297037343/scratchpad/stories-phase3/design-*.png`.
+- [ ] **Krok 5:** Commit `Stories: wrapped-style backgrounds, still and animated`.
