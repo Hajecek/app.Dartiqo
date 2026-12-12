@@ -118,14 +118,16 @@ struct StoryBackgroundDesignView: View {
     }
 
     var body: some View {
+        // Barvy se převedou jednou za vykreslení pohledu, ne při každém snímku animace.
+        let colors = StoryBackgroundSurface.colors(of: design.palette)
         Group {
             if running {
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                    StoryBackgroundSurface(design: design, k: k, time: time(at: context.date))
+                    StoryBackgroundSurface(style: design.style, colors: colors, k: k, time: time(at: context.date))
                 }
             } else {
                 // `still` je vždy snímek z času 0, aby builder i přehrávač ukázaly totéž.
-                StoryBackgroundSurface(design: design, k: k, time: design.motion == .still ? 0 : stored)
+                StoryBackgroundSurface(style: design.style, colors: colors, k: k, time: design.motion == .still ? 0 : stored)
             }
         }
         .onAppear { visible = true }
@@ -147,22 +149,30 @@ struct StoryBackgroundDesignView: View {
 
 /// Jeden snímek shaderu v daném čase.
 private struct StoryBackgroundSurface: View {
-    var design: StoryBackgroundDesign
+    var style: StoryBackgroundStyle
+    /// Základ a 5 barev palety (okraj → jádro).
+    var colors: [Color]
     var k: CGFloat
     var time: Double
+
+    @Environment(\.displayScale) private var displayScale
+
+    static func colors(of palette: StoryBackgroundPalette) -> [Color] {
+        ([palette.base] + palette.colors).map { Color(storyHex: $0) ?? .black }
+    }
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let colors = ([design.palette.base] + design.palette.colors).map { Color(storyHex: $0) ?? .black }
             Rectangle()
                 .fill(.black)
                 .colorEffect(ShaderLibrary.storyBackground(
                     .float2(size),
-                    // Pohyb shaderu se opakuje po 20 s, zalomení času je tedy bez skoku a float neztrácí přesnost.
+                    // Pohyb shaderu se opakuje po 20 s (motion 0.5 v shaderu), zalomení času je tedy bez skoku a float neztrácí přesnost.
                     .float(Float(time.truncatingRemainder(dividingBy: 20))),
-                    .float(design.style.shaderIndex),
+                    .float(style.shaderIndex),
                     .float(Float(max(k, 0.001))),
+                    .float(Float(1 / max(displayScale, 1))),
                     .color(colors[0]), .color(colors[1]), .color(colors[2]),
                     .color(colors[3]), .color(colors[4]), .color(colors[5])
                 ))
