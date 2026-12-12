@@ -10,6 +10,8 @@ struct StoryBuilderView: View {
     @State private var showCamera = false
     /// Panel „Pozadí“ (styl, paleta, animace, galerie).
     @State private var showBackground = false
+    /// Nabídka nálepek.
+    @State private var showStickers = false
     @State private var confirmClose = false
     @State private var sharing = false
     @State private var audienceLoaded = false
@@ -75,6 +77,13 @@ struct StoryBuilderView: View {
                 .presentationDragIndicator(.visible)
                 // Plátno nad panelem se neztmaví, aby byla změna pozadí hned vidět.
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $showStickers) {
+            StoryStickerTray(model: model) { showStickers = false }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Color(white: 0.06))
                 .preferredColorScheme(.dark)
         }
         .fullScreenCover(isPresented: $showCamera) {
@@ -349,6 +358,13 @@ struct StoryBuilderView: View {
             }
             .disabled(sharing || model.layers.count >= StoryBuilderModel.maxLayers)
             .accessibilityLabel("Přidat text")
+            Button {
+                showStickers = true
+            } label: {
+                circleIcon("face.smiling")
+            }
+            .disabled(sharing)
+            .accessibilityLabel("Přidat nálepku")
             Menu {
                 Picker("Kdo uvidí", selection: audienceBinding) {
                     Text("Všichni").tag(SocialAudience.everyone)

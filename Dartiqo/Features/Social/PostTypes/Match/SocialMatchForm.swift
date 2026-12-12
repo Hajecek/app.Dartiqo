@@ -27,9 +27,12 @@ struct SocialMatchForm: SocialPostTypeForm {
 
     static func hasContent(_ draft: SocialDraft) -> Bool { draft.match != nil }
 
-    private var finishedMatches: [Match] {
-        // Jen opravdu dohrané: opuštěný zápas 0 : 0 nemá co ukázat.
-        Array(store.matches.filter { $0.finished && $0.winner != nil && $0.states.contains { $0.legs > 0 || $0.sets > 0 } }.prefix(30))
+    private var finishedMatches: [Match] { Self.finishedMatches(store.matches) }
+
+    /// Zápasy, které jde sdílet (příspěvek i nálepka Story), nejvýš 30 v původním pořadí.
+    /// Jen opravdu dohrané: opuštěný zápas 0 : 0 nemá co ukázat.
+    static func finishedMatches(_ matches: [Match]) -> [Match] {
+        Array(matches.filter { $0.finished && $0.winner != nil && $0.states.contains { $0.legs > 0 || $0.sets > 0 } }.prefix(30))
     }
 
     private var spring: Animation? {
@@ -83,7 +86,7 @@ struct SocialMatchForm: SocialPostTypeForm {
                         draft.match = SocialMatchCard(match: match)
                         picking = false
                     } label: {
-                        matchRow(match, selected: selectedID == match.id)
+                        Self.matchRow(match, selected: selectedID == match.id)
                     }
                     .buttonStyle(SocialTileStyle())
                 }
@@ -100,7 +103,8 @@ struct SocialMatchForm: SocialPostTypeForm {
         }
     }
 
-    private func matchRow(_ match: Match, selected: Bool) -> some View {
+    /// Řádek dohraného zápasu ve výběru (sdílí ho i výběr nálepky Story).
+    static func matchRow(_ match: Match, selected: Bool) -> some View {
         let card = SocialMatchCard(match: match)
         let stats = [
             card.oneEighties > 0 ? "\(card.oneEighties)× 180" : nil,
