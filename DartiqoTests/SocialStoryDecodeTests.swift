@@ -201,4 +201,20 @@ import Testing
         #expect(story.layers[2].content == .unsupported("record"))
         #expect(story.layers[3].content == .hashtag("darts"))
     }
+
+    @Test func mismatchedSourcesAreUnsupported() throws {
+        let achievementAsRecord = Self.layer(type: "achievement", data: #"{"source":"record","key":"k","title":"T"}"#)
+        let recordAsTraining = Self.layer(type: "record", data: #"{"source":"training","key":"k","title":"T"}"#)
+        let career = Self.layer(type: "achievement", data: #"{"source":"career","key":"k","title":"T"}"#)
+        let story = try Self.decode(Self.story(layers: "[\(achievementAsRecord),\(recordAsTraining),\(career)]"))
+        #expect(story.layers[0].content == .unsupported("achievement"))
+        #expect(story.layers[1].content == .unsupported("record"))
+        guard case .achievement = story.layers[2].content else { Issue.record("career"); return }
+    }
+
+    @Test func badPlayersWithValidSiblingsIsUnsupported() throws {
+        let match = Self.layer(type: "match", data: #"{"title":"Finále","mode":"501","scoreLabel":"3:1","oneEighties":2,"players":5}"#)
+        let story = try Self.decode(Self.story(layers: "[\(match)]"))
+        #expect(story.layers[0].content == .unsupported("match"))
+    }
 }

@@ -13,4 +13,16 @@ struct SocialStoryHashtagTests {
         #expect(SocialStoryHashtag.normalized(String(repeating: "a", count: 41)) == nil)
         #expect(SocialStoryHashtag.normalized("180!") == nil)
     }
+
+    @Test func codePointRules() {
+        #expect(SocialStoryHashtag.normalized("s\u{030C}ipky") == "šipky")
+        #expect(SocialStoryHashtag.normalized(String(repeating: "a", count: 41)) == nil)
+        #expect(SocialStoryHashtag.normalized(String(repeating: "a\u{0301}", count: 21)) != nil)
+        #expect(SocialStoryHashtag.normalized(String(repeating: "x", count: 40) + "y") == nil)
+        #expect(SocialStoryHashtag.normalized("##a") == nil)
+        #expect(SocialStoryHashtag.normalized("a b") == nil)
+        // Malá písmena „İ“ nesou kombinující značku, kterou server odmítá: neplatné.
+        #expect(SocialStoryHashtag.normalized("İ") == nil)
+        #expect(SocialStoryHashtag.normalized("a\u{0301}") == "á")
+    }
 }

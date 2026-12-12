@@ -79,17 +79,27 @@ struct SocialStoryLayer: Decodable, Identifiable, Equatable {
     }
 }
 
-/// Pravidla pro #hashtag nálepky (stejná jako na serveru).
+/// Pravidla pro #hashtag nálepky (stejná jako na serveru: PCRE `[\p{L}\p{N}_]{1,40}` s `/u`, tedy po bodech Unicode).
 nonisolated enum SocialStoryHashtag {
-    /// Bez úvodního `#`, oříznuté, malými písmeny; nil, když neodpovídá `[\p{L}\p{N}_]{1,40}`.
+    /// Bez úvodního `#`, oříznuté, v NFC a malými písmeny; nil, když neodpovídá `[\p{L}\p{N}_]{1,40}`.
+    /// Značky (kombinující znaky) server nepřijme, proto tag, jehož malá písmena je obsahují
+    /// (např. „İ“ → „i̇“), je neplatný (nil), ne opravovaný.
     static func normalized(_ raw: String) -> String? {
         var tag = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if tag.hasPrefix("#") { tag.removeFirst() }
-        tag = tag.lowercased()
-        guard (1...40).contains(tag.count),
-              tag.unicodeScalars.allSatisfy({ $0 == "_" || CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0) })
-        else { return nil }
+        tag = tag.precomposedStringWithCanonicalMapping.lowercased().precomposedStringWithCanonicalMapping
+        let scalars = tag.unicodeScalars
+        guard (1...40).contains(scalars.count), scalars.allSatisfy(isAllowed) else { return nil }
         return tag
+    }
+
+    private static func isAllowed(_ scalar: Unicode.Scalar) -> Bool {
+        if scalar == "_" { return true }
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .decimalNumber, .letterNumber, .otherNumber: return true
+        default: return false
+        }
     }
 }
 
@@ -240,10 +250,10 @@ extension SocialStoryLayer {
             guard let card = data.matchCard else { return broken }
             return .match(card)
         case "achievement":
-            guard let achievement = data.achievement else { return broken }
+            guard let achievement = data.achievement, achievement.source != .record else { return broken }
             return .achievement(achievement)
         case "record":
-            guard let record = data.achievement else { return broken }
+            guard let record = data.achievement, record.source == .record else { return broken }
             return .record(record)
         default:
             return broken
