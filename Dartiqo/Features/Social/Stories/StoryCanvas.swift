@@ -291,16 +291,7 @@ private struct StoryVideoBackground: View {
         sync()
         // Kdo dřív: stav položky, nebo časový limit. nil = úloha zrušena (nová Story, zavření).
         let result: Bool? = await withTaskGroup(of: Bool?.self) { group in
-            group.addTask { @MainActor in
-                for await status in item.publisher(for: \.status).values {
-                    switch status {
-                    case .readyToPlay: return true
-                    case .failed: return false
-                    default: continue
-                    }
-                }
-                return nil
-            }
+            group.addTask { @MainActor in await StoryVideoReadiness.wait(for: item) }
             group.addTask {
                 do {
                     try await Task.sleep(for: Self.loadTimeout)
@@ -326,6 +317,30 @@ private struct StoryVideoBackground: View {
 
     private func sync() {
         if playing { player?.play() } else { player?.pause() }
+    }
+}
+
+/// Čekání na připravenost videa ze serveru.
+/// Pozor: `item.publisher(for: \.status).values` změnu na `.readyToPlay` ztrácí (přijde jen
+/// počáteční `.unknown`), video pak zůstane neviditelné a Story se po limitu přeskočí.
+/// Proto přímé KVO do `AsyncStream`, který si každou změnu podrží, dokud ji smyčka nepřečte.
+enum StoryVideoReadiness {
+    /// true = `.readyToPlay`, false = `.failed`, nil = úloha zrušena.
+    static func wait(for item: AVPlayerItem) async -> Bool? {
+        let statuses = AsyncStream<AVPlayerItem.Status> { continuation in
+            let observation = item.observe(\.status, options: [.initial, .new]) { item, _ in
+                continuation.yield(item.status)
+            }
+            continuation.onTermination = { _ in observation.invalidate() }
+        }
+        for await status in statuses {
+            switch status {
+            case .readyToPlay: return true
+            case .failed: return false
+            default: continue
+            }
+        }
+        return nil
     }
 }
 
