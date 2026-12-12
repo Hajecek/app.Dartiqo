@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import Dartiqo
 
@@ -49,6 +50,37 @@ struct StoryPlaybackTests {
         let b = StoryPlayback(authors: Self.authors, start: "B")
         #expect(b.authorIndex == 1)
         #expect(b.storyIndex == 0)
+    }
+
+    /// Autor, který mezitím z řady zmizel: nehraje se nikdo jiný, přehrávač se hned zavře.
+    @Test func unknownStartAuthorCloses() {
+        var p = StoryPlayback(authors: Self.authors, start: "Z")
+        #expect(p.authorIDs.isEmpty)
+        #expect(p.advance(by: 0.1, duration: 5, storyCounts: Self.counts) == .close)
+        var q = StoryPlayback(authors: Self.authors, start: "Z")
+        #expect(q.next(storyCounts: Self.counts) == .close)
+        #expect(StoryPlayback(authors: [], start: "A").authorIDs.isEmpty)
+    }
+
+    /// Tik mění jen čas: pozice (a tím tělo přehrávače) se nepřekreslí, dokud se nepřejde dál.
+    @MainActor @Test func tickChangesOnlyElapsed() {
+        let state = StoryPlayerState(StoryPlayback(authors: Self.authors, start: "A"))
+        state.mutate { $0.mediaReady = true }
+        final class Flag: @unchecked Sendable { var fired = false }
+        let position = Flag(), time = Flag()
+        withObservationTracking { _ = state.playback } onChange: { position.fired = true }
+        withObservationTracking { _ = state.elapsed } onChange: { time.fired = true }
+        let step = state.mutate { $0.advance(by: 1, duration: 5, storyCounts: Self.counts) }
+        #expect(step == .story)
+        #expect(state.elapsed == 1)
+        #expect(state.playback.elapsed == 0)
+        #expect(time.fired)
+        #expect(!position.fired)
+        // Konec Story: posun na další a čas od nuly.
+        state.mutate { _ = $0.advance(by: 4, duration: 5, storyCounts: Self.counts) }
+        #expect(position.fired)
+        #expect(state.playback.storyIndex == 1)
+        #expect(state.elapsed == 0)
     }
 
     @Test func nextCrossesAuthorsAndCloses() {

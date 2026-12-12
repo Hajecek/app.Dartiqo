@@ -30,4 +30,10 @@ struct StoryCanvasGeometryTests {
         #expect(Color(storyHex: "FFCC00") == nil)
         #expect(Color(storyHex: "#GGGGGG") == nil)
     }
+
+    /// Rozměry sdílené s builderem (fáze 3) jsou v metrikách, ne jako čísla ve vrstvách.
+    @Test func metrics() {
+        #expect(StoryCanvasMetrics.stickerPadding == 36)
+        #expect(StoryCanvasMetrics.textCornerRadius == 20)
+    }
 }

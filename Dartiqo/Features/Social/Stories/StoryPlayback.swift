@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// Čistý stav přehrávače Stories: kde jsem, co je další a kolik času uběhlo.
 /// `storyCounts[i]` je aktuální počet Stories autora `authorIDs[i]`; autor s 0 se přeskočí.
@@ -22,15 +23,25 @@ nonisolated struct StoryPlayback: Equatable {
     var restarts = 0
 
     /// Start u autora; u autora začne první neviděnou Story (všechny viděné → první).
+    /// Autor, který v řadě už není, dá prázdné přehrávání: nehraje se nikdo jiný a první krok je `.close`.
     init(authors: [SocialStoryTrayAuthor], start authorID: String) {
+        guard let index = authors.firstIndex(where: { $0.id == authorID }) else {
+            authorIDs = []
+            authorIndex = 0
+            storyIndex = 0
+            return
+        }
         authorIDs = authors.map(\.id)
-        authorIndex = authors.firstIndex { $0.id == authorID } ?? 0
-        let stories = authors.indices.contains(authorIndex) ? authors[authorIndex].stories : []
-        storyIndex = stories.firstIndex { !$0.seen } ?? 0
+        authorIndex = index
+        storyIndex = authors[index].stories.firstIndex { !$0.seen } ?? 0
     }
+
+    /// Prázdné přehrávání (start u neznámého autora) se hned zavře.
+    var isEmpty: Bool { authorIDs.isEmpty }
 
     /// Další Story, pak další autor, za posledním `.close`.
     mutating func next(storyCounts: [Int]) -> Step {
+        guard !isEmpty else { return .close }
         if storyIndex + 1 < Self.count(storyCounts, authorIndex) {
             move(author: authorIndex, story: storyIndex + 1)
             return .story
@@ -56,6 +67,7 @@ nonisolated struct StoryPlayback: Equatable {
     /// Posune čas. Bez připraveného média stojí; po chybě média se po 5 s přejde dál.
     /// Po dosažení `duration` zavolá `next`.
     mutating func advance(by dt: Double, duration: Double, storyCounts: [Int], now: Date = .now) -> Step {
+        guard !isEmpty else { return .close }
         guard mediaReady else {
             if let failed = mediaFailedAt, now.timeIntervalSince(failed) >= Self.failureSkip {
                 return next(storyCounts: storyCounts)
@@ -69,6 +81,7 @@ nonisolated struct StoryPlayback: Equatable {
     /// Po smazání aktuální Story: stejný index teď ukazuje na další Story autora;
     /// když autorovi nic nezbylo za indexem, jde se na dalšího autora, nebo se zavře.
     mutating func storyRemoved(storyCounts: [Int]) -> Step {
+        guard !isEmpty else { return .close }
         if storyIndex < Self.count(storyCounts, authorIndex) {
             move(author: authorIndex, story: storyIndex)
             return .story
@@ -100,5 +113,37 @@ nonisolated struct StoryPlayback: Equatable {
 
     private static func count(_ counts: [Int], _ index: Int) -> Int {
         counts.indices.contains(index) ? counts[index] : 0
+    }
+}
+
+/// Stav přehrávače pro pohled. Čas (`elapsed`) je oddělený od pozice (`playback`):
+/// tik 30× za sekundu mění jen `elapsed`, které čtou proužky průběhu, a tělo přehrávače
+/// se překreslí jen při přechodu na jinou Story nebo změně připravenosti média.
+@MainActor
+@Observable
+final class StoryPlayerState {
+    /// Pozice bez času (`elapsed` je tu vždy 0).
+    private(set) var playback: StoryPlayback
+    /// Sekundy aktuální Story.
+    private(set) var elapsed: Double = 0
+
+    init(_ playback: StoryPlayback) {
+        var position = playback
+        elapsed = position.elapsed
+        position.elapsed = 0
+        self.playback = position
+    }
+
+    /// Změna nad úplným stavem; zapíše se jen to, co se opravdu změnilo.
+    @discardableResult
+    func mutate<Result>(_ change: (inout StoryPlayback) -> Result) -> Result {
+        var copy = playback
+        copy.elapsed = elapsed
+        let result = change(&copy)
+        let time = copy.elapsed
+        copy.elapsed = 0
+        if copy != playback { playback = copy }
+        if time != elapsed { elapsed = time }
+        return result
     }
 }

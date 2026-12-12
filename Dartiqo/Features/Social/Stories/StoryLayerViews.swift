@@ -42,12 +42,16 @@ struct StoryLayerView: View {
         }
     }
 
-    /// `HH:mm` v místní časové zóně.
-    private static func time(_ date: Date) -> String {
+    /// `HH:mm` v místní časové zóně (formatter jen jeden, ne při každém vykreslení).
+    private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
-        formatter.timeZone = .current
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private static func time(_ date: Date) -> String {
+        timeFormatter.timeZone = .current
+        return timeFormatter.string(from: date)
     }
 }
 
@@ -103,8 +107,8 @@ private struct StoryTextView: View {
             .background {
                 switch text.background {
                 case .none: EmptyView()
-                case .solid: RoundedRectangle(cornerRadius: 20 * k).fill(solidBackground)
-                case .translucent: RoundedRectangle(cornerRadius: 20 * k).fill(Color.black.opacity(0.45))
+                case .solid: RoundedRectangle(cornerRadius: StoryCanvasMetrics.textCornerRadius * k).fill(solidBackground)
+                case .translucent: RoundedRectangle(cornerRadius: StoryCanvasMetrics.textCornerRadius * k).fill(Color.black.opacity(0.45))
                 }
             }
             .fixedSize()
@@ -124,7 +128,7 @@ private struct StorySticker<Content: View>: View {
             .font(.system(size: StoryCanvasMetrics.stickerFont * k, weight: .bold))
             .foregroundStyle(foreground)
             .lineLimit(1)
-            .padding(.horizontal, 36 * k)
+            .padding(.horizontal, StoryCanvasMetrics.stickerPadding * k)
             .frame(height: StoryCanvasMetrics.stickerHeight * k)
             .background { background }
             .fixedSize()

@@ -44,6 +44,10 @@ enum StoryCanvasMetrics {
     static let emojiSize: CGFloat = 170
     /// Vodorovné i svislé odsazení podkladu textu.
     static let textPadding: CGFloat = 24
+    /// Vodorovné odsazení obsahu nálepky v kapsli.
+    static let stickerPadding: CGFloat = 36
+    /// Zaoblení podkladu textu.
+    static let textCornerRadius: CGFloat = 20
 }
 
 extension Color {
@@ -138,16 +142,16 @@ private struct StoryBackgroundView: View {
     }
 }
 
-/// Obrázek ze serveru vyplní plátno a ořízne se.
+/// Obrázek ze serveru vyplní plátno a ořízne se. Dekóduje se jednou v úloze, ne v `body`.
 private struct StoryRemoteImage: View {
     var path: String?
     var onResult: ((Bool) -> Void)?
-    @State private var data: Data?
+    @State private var image: UIImage?
 
     var body: some View {
         Color.clear
             .overlay {
-                if let data, let image = UIImage(data: data) {
+                if let image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
@@ -156,26 +160,36 @@ private struct StoryRemoteImage: View {
             .clipped()
             .task(id: path) {
                 // Nová cesta: starý obrázek pryč a po zrušení úlohy už nic nezapisovat.
-                data = nil
+                image = nil
                 guard let path else {
                     onResult?(false)
                     return
                 }
+                let data: Data?
                 if let cached = SocialMediaCache.shared.cachedImage(path: path) {
                     data = cached
-                    onResult?(true)
-                    return
+                } else {
+                    data = await SocialMediaCache.shared.image(path: path)
                 }
-                let loaded = await SocialMediaCache.shared.image(path: path)
+                let decoded = await Self.decode(data)
                 guard !Task.isCancelled else { return }
-                data = loaded
-                onResult?(loaded != nil)
+                image = decoded
+                onResult?(decoded != nil)
             }
+    }
+
+    /// JPEG se rozbalí mimo hlavní vlákno a připraví k vykreslení.
+    private static func decode(_ data: Data?) async -> UIImage? {
+        guard let data, let image = UIImage(data: data) else { return nil }
+        return await image.byPreparingForDisplay() ?? image
     }
 }
 
 /// Video: nejdřív poster, po `.readyToPlay` hraje přehrávač přes něj.
+/// Když se video do `loadTimeout` nenačte, hlásí chybu (Story se po chvíli přeskočí).
 private struct StoryVideoBackground: View {
+    static let loadTimeout: Duration = .seconds(10)
+
     var background: SocialStoryBackground
     var playing: Bool
     var onMediaReady: (Bool) -> Void
@@ -216,19 +230,38 @@ private struct StoryVideoBackground: View {
         SocialVideoAudio.prepare(withSound: true)
         player = avPlayer
         sync()
-        for await status in item.publisher(for: \.status).values {
-            guard !Task.isCancelled else { return }
-            switch status {
-            case .readyToPlay:
-                ready = true
-                onMediaReady(true)
-                return
-            case .failed:
-                onMediaReady(false)
-                return
-            default:
-                continue
+        // Kdo dřív: stav položky, nebo časový limit. nil = úloha zrušena (nová Story, zavření).
+        let result: Bool? = await withTaskGroup(of: Bool?.self) { group in
+            group.addTask { @MainActor in
+                for await status in item.publisher(for: \.status).values {
+                    switch status {
+                    case .readyToPlay: return true
+                    case .failed: return false
+                    default: continue
+                    }
+                }
+                return nil
             }
+            group.addTask {
+                do {
+                    try await Task.sleep(for: Self.loadTimeout)
+                    return false
+                } catch {
+                    return nil
+                }
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        guard !Task.isCancelled, let result else { return }
+        if result {
+            ready = true
+            onMediaReady(true)
+        } else {
+            // Uvízlé načítání už dál nestahovat.
+            avPlayer.replaceCurrentItem(with: nil)
+            onMediaReady(false)
         }
     }
 

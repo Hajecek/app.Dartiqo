@@ -1,12 +1,15 @@
 import SwiftUI
 
 /// Celoobrazovkový přehrávač Stories: proužky průběhu, hlavička autora, plátno a gesta.
-/// Stav (kde jsem, co je další) drží čistý `StoryPlayback`.
+/// Stav (kde jsem, co je další) drží čistý `StoryPlayback` ve `StoryPlayerState`;
+/// čas běží mimo tělo pohledu, takže se 30× za sekundu překreslují jen proužky průběhu.
 struct SocialStoryPlayerView: View {
     let model: SocialStoriesModel
     var onOpen: (SocialLink) -> Void
 
-    @State private var playback: StoryPlayback
+    @State private var state: StoryPlayerState
+    /// Autoři a počty Stories k `openedAt`; přepočítají se jen při změně modelu, ne každý snímek.
+    @State private var snapshot: Snapshot
     /// Okamžik otevření: Stories prošlé už při otevření se vynechají, ty, které vyprší
     /// během přehrávání, se dohrají (rozhodnutí 3).
     @State private var openedAt: Date
@@ -20,6 +23,8 @@ struct SocialStoryPlayerView: View {
     /// Další důvody pauzy: prst na emoji, sheet diváků, nabídka a potvrzení smazání, běžící smazání.
     @State private var pickingEmoji = false
     @State private var viewersFor: SocialStory?
+    /// Odkaz vybraný v sheetu diváků: otevře se až po zavření sheetu (`onDismiss`).
+    @State private var pendingLink: SocialLink?
     @State private var showMenu = false
     @State private var confirmDelete = false
     @State private var deleting = false
@@ -43,9 +48,15 @@ struct SocialStoryPlayerView: View {
         self.model = model
         self.onOpen = onOpen
         let now = Date.now
+        let authors = model.authors(now: now)
+        let playback = StoryPlayback(authors: authors, start: startAuthor)
         _openedAt = State(initialValue: now)
-        _playback = State(initialValue: StoryPlayback(authors: model.authors(now: now), start: startAuthor))
+        _state = State(initialValue: StoryPlayerState(playback))
+        _snapshot = State(initialValue: Snapshot(authors: authors, order: playback.authorIDs))
     }
+
+    /// Pozice přehrávání (bez času).
+    private var playback: StoryPlayback { state.playback }
 
     var body: some View {
         GeometryReader { proxy in
@@ -57,7 +68,7 @@ struct SocialStoryPlayerView: View {
                         layers: story.layers,
                         playing: !paused,
                         onMediaReady: { ok in
-                            if ok { playback.mediaReady = true } else { playback.mediaFailedAt = .now }
+                            state.mutate { if ok { $0.mediaReady = true } else { $0.mediaFailedAt = .now } }
                         },
                         onTapLayer: { layer in tapped(layer, in: story) }
                     )
@@ -65,7 +76,7 @@ struct SocialStoryPlayerView: View {
                     .id("\(story.id)#\(playback.restarts)")
 
                     VStack(spacing: 10) {
-                        progressBars(count: author.stories.count, duration: story.durationSeconds)
+                        StoryProgressBars(state: state, count: author.stories.count, duration: story.durationSeconds)
                         header(author: author.author, story: story)
                     }
                     .padding(.horizontal, 12)
@@ -106,12 +117,18 @@ struct SocialStoryPlayerView: View {
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
         .task(id: paused) { await runClock() }
+        .onChange(of: model.authors) { _, _ in refreshSnapshot() }
         .onChange(of: currentStory?.id, initial: true) { _, _ in storyShown() }
         .sensoryFeedback(.impact, trigger: reactTick)
-        .sheet(item: $viewersFor) { story in
+        .sheet(item: $viewersFor, onDismiss: {
+            // Zavřít přehrávač, dokud se sheet ještě zavírá, UIKit může zahodit; proto až teď.
+            guard let link = pendingLink else { return }
+            pendingLink = nil
+            open(link)
+        }) { story in
             SocialStoryViewersView(storyID: story.id) { link in
+                pendingLink = link
                 viewersFor = nil
-                open(link)
             }
             .presentationDetents([.medium, .large])
         }
@@ -137,15 +154,27 @@ struct SocialStoryPlayerView: View {
 
     private var paused: Bool {
         holding || dragY > 0 || scenePhase != .active
-            || pickingEmoji || viewersFor != nil || showMenu || confirmDelete || deleting
+            || pickingEmoji || viewersFor != nil || pendingLink != nil || showMenu || confirmDelete || deleting
     }
 
-    /// Autoři s počty bez živého filtru času (Story, která vyprší během hraní, se dohraje).
-    private var authors: [SocialStoryTrayAuthor] { model.authors(now: openedAt) }
+    /// Autoři bez živého filtru času (Story, která vyprší během hraní, se dohraje)
+    /// a počty jejich Stories v pořadí z otevření.
+    private struct Snapshot {
+        var authors: [String: SocialStoryTrayAuthor]
+        var counts: [Int]
 
-    private var storyCounts: [Int] {
-        let current = authors
-        return playback.authorIDs.map { id in current.first { $0.id == id }?.stories.count ?? 0 }
+        init(authors list: [SocialStoryTrayAuthor], order: [String]) {
+            let byID = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            authors = byID
+            counts = order.map { byID[$0]?.stories.count ?? 0 }
+        }
+    }
+
+    private var storyCounts: [Int] { snapshot.counts }
+
+    /// Přečte model znovu (změna řady, smazání).
+    private func refreshSnapshot() {
+        snapshot = Snapshot(authors: model.authors(now: openedAt), order: playback.authorIDs)
     }
 
     private var currentAuthor: SocialStoryTrayAuthor? { author(at: playback.authorIndex) }
@@ -154,8 +183,7 @@ struct SocialStoryPlayerView: View {
 
     private func author(at index: Int) -> SocialStoryTrayAuthor? {
         guard playback.authorIDs.indices.contains(index) else { return nil }
-        let id = playback.authorIDs[index]
-        return authors.first { $0.id == id }
+        return snapshot.authors[playback.authorIDs[index]]
     }
 
     private func story(for state: StoryPlayback) -> SocialStory? {
@@ -183,12 +211,13 @@ struct SocialStoryPlayerView: View {
 
     private func tick(_ dt: Double) {
         guard !closed else { return }
+        let counts = storyCounts
         guard let story = currentStory else {
-            // Autor mezitím zmizel: rovnou dál.
-            handle(playback.next(storyCounts: storyCounts))
+            // Autor mezitím zmizel (nebo start u neznámého autora): rovnou dál, případně zavřít.
+            handle(state.mutate { $0.next(storyCounts: counts) })
             return
         }
-        handle(playback.advance(by: dt, duration: story.durationSeconds, storyCounts: storyCounts))
+        handle(state.mutate { $0.advance(by: dt, duration: story.durationSeconds, storyCounts: counts) })
     }
 
     private func handle(_ step: StoryPlayback.Step) {
@@ -198,6 +227,12 @@ struct SocialStoryPlayerView: View {
     /// Zavře přehrávač jen jednou; další tiky a klepnutí už nic nedělají.
     private func close() {
         guard !closed else { return }
+        closed = true
+        dismiss()
+    }
+
+    /// Křížek: zavře vždy, i když předchozí zavření UIKit zahodil (např. během zavírání sheetu).
+    private func forceClose() {
         closed = true
         dismiss()
     }
@@ -235,10 +270,12 @@ struct SocialStoryPlayerView: View {
         defer { deleting = false }
         let position = (playback.authorIndex, playback.storyIndex)
         if await model.delete(storyID) {
-            // Posun jen když přehrávač stojí na místě smazané Story (model ji už vyndal;
-            // `storyCounts` ji neobsahuje, čas je zmrazený na `openedAt`).
+            // Model ji už vyndal; počty se přečtou hned, `onChange` by přišel až po tomhle kroku.
+            refreshSnapshot()
+            // Posun jen když přehrávač stojí na místě smazané Story (čas je zmrazený na `openedAt`).
             guard !closed, (playback.authorIndex, playback.storyIndex) == position else { return }
-            handle(playback.storyRemoved(storyCounts: storyCounts))
+            let counts = storyCounts
+            handle(state.mutate { $0.storyRemoved(storyCounts: counts) })
         } else {
             show("Story se nepodařilo smazat.")
         }
@@ -313,35 +350,16 @@ struct SocialStoryPlayerView: View {
                 holding = false
                 guard !held, !moved else { return }
 
+                let counts = storyCounts
                 if value.location.x < width / 3 {
-                    playback.previous(storyCounts: storyCounts)
+                    state.mutate { $0.previous(storyCounts: counts) }
                 } else {
-                    handle(playback.next(storyCounts: storyCounts))
+                    handle(state.mutate { $0.next(storyCounts: counts) })
                 }
             }
     }
 
     // MARK: - Části
-
-    private func progressBars(count: Int, duration: Double) -> some View {
-        HStack(spacing: 4) {
-            ForEach(0..<count, id: \.self) { index in
-                let fill: Double = index < playback.storyIndex ? 1
-                    : index > playback.storyIndex ? 0
-                    : min(1, playback.elapsed / max(duration, 0.1))
-                Capsule()
-                    .fill(.white.opacity(0.3))
-                    .overlay(alignment: .leading) {
-                        GeometryReader { bar in
-                            Capsule()
-                                .fill(.white)
-                                .frame(width: bar.size.width * fill)
-                        }
-                    }
-                    .frame(height: 2.5)
-            }
-        }
-    }
 
     /// Dole: u cizí Story řada emoji, u mojí „Viděno N“ a nabídka smazání.
     @ViewBuilder
@@ -419,7 +437,7 @@ struct SocialStoryPlayerView: View {
             .buttonStyle(.plain)
             Spacer(minLength: 0)
             Button {
-                close()
+                forceClose()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 18, weight: .semibold))
@@ -429,6 +447,33 @@ struct SocialStoryPlayerView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Zavřít")
+        }
+    }
+}
+
+/// Proužky průběhu: jediná část přehrávače, která čte čas, takže tik překreslí jen je.
+private struct StoryProgressBars: View {
+    let state: StoryPlayerState
+    let count: Int
+    let duration: Double
+
+    var body: some View {
+        let current = state.playback.storyIndex
+        let progress = min(1, state.elapsed / max(duration, 0.1))
+        HStack(spacing: 4) {
+            ForEach(0..<count, id: \.self) { index in
+                let fill: Double = index < current ? 1 : index > current ? 0 : progress
+                Capsule()
+                    .fill(.white.opacity(0.3))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { bar in
+                            Capsule()
+                                .fill(.white)
+                                .frame(width: bar.size.width * fill)
+                        }
+                    }
+                    .frame(height: 2.5)
+            }
         }
     }
 }
