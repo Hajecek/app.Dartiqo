@@ -250,6 +250,16 @@ import Testing
         #expect(loggedOut.viewed == ["b1"])
     }
 
+    /// Vlastní kroužek v řadě podle nahrávání: průběh (omezený na 0…1), chyba, nebo chování z fáze 2.
+    @Test func ownRingFollowsUpload() {
+        #expect(SocialStoryRow.OwnRing(upload: .sending(0.4), hasStories: true) == .sending(0.4))
+        #expect(SocialStoryRow.OwnRing(upload: .sending(1.7), hasStories: false) == .sending(1))
+        #expect(SocialStoryRow.OwnRing(upload: .sending(-0.2), hasStories: false) == .sending(0))
+        #expect(SocialStoryRow.OwnRing(upload: .failed("Chyba"), hasStories: true) == .failed("Chyba"))
+        #expect(SocialStoryRow.OwnRing(upload: nil, hasStories: true) == .stories)
+        #expect(SocialStoryRow.OwnRing(upload: nil, hasStories: false) == .empty)
+    }
+
     /// Nechá doběhnout úlohy spuštěné na hlavním vlákně.
     private static func settle() async {
         for _ in 0..<20 { await Task.yield() }

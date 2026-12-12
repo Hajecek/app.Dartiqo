@@ -12,9 +12,12 @@ struct SocialStoryRow: View {
     var onCreate: (() -> Void)?
 
     @State private var playing: Start?
+    /// Dotaz po neúspěšném nahrání: zkusit znovu, nebo zahodit.
+    @State private var failedPrompt = false
     /// Odkaz z přehrávače, který se otevře po zavření coveru.
     @State private var pendingLink: SocialLink?
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Průměr kroužku.
     private static let size: CGFloat = 68
@@ -29,6 +32,28 @@ struct SocialStoryRow: View {
 
     private struct Start: Identifiable {
         let id: String
+    }
+
+    /// Co ukazuje vlastní kroužek: běžící nahrávání, chybu, nebo chování z fáze 2.
+    enum OwnRing: Equatable {
+        case sending(Double)
+        case failed(String)
+        /// Mám Stories: klepnutí přehraje, „+“ vytvoří novou.
+        case stories
+        /// Nemám Stories: klepnutí vytvoří novou.
+        case empty
+
+        init(upload: StoryUpload?, hasStories: Bool) {
+            switch upload {
+            case .sending(let progress): self = .sending(min(max(progress, 0), 1))
+            case .failed(let message): self = .failed(message)
+            case nil: self = hasStories ? .stories : .empty
+            }
+        }
+
+        var isSending: Bool {
+            if case .sending = self { true } else { false }
+        }
     }
 
     var body: some View {
@@ -96,44 +121,98 @@ struct SocialStoryRow: View {
     }
 
     /// Vlastní kroužek s odznakem „+“. Se Stories klepnutí přehraje a „+“ nebo podržení
-    /// vytvoří novou; bez Stories vytvoří novou klepnutí kamkoli.
+    /// vytvoří novou; bez Stories vytvoří novou klepnutí kamkoli. Během nahrávání ukáže
+    /// průběh, po chybě červený kroužek s vykřičníkem a klepnutí nabídne nový pokus.
     private func ownBubble(_ author: SocialAuthor, stories: SocialStoryTrayAuthor?) -> some View {
-        VStack(spacing: 6) {
+        let state = OwnRing(upload: model.upload, hasStories: stories != nil)
+        let failedMessage: String? = if case .failed(let message) = state { message } else { nil }
+        return VStack(spacing: 6) {
             ZStack(alignment: .bottomTrailing) {
                 SocialAvatar(author: author, size: Self.size - 12)
+                    .opacity(state.isSending ? 0.6 : 1)
                     .frame(width: Self.size, height: Self.size)
-                    .overlay {
-                        if let stories { ring(stories) }
-                    }
+                    .overlay { ownRing(state, stories: stories) }
                     .contentShape(Circle())
-                    .onTapGesture {
-                        if let stories { play(stories) } else { create() }
-                    }
+                    .onTapGesture { tapOwn(state, stories: stories) }
                     .onLongPressGesture(minimumDuration: 0.4) { create() }
-                Button(action: create) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundStyle(Theme.onAccent)
-                        .frame(width: Self.badge, height: Self.badge)
-                        .background(Circle().fill(Theme.brand))
-                        .overlay { Circle().strokeBorder(Theme.brandBlack, lineWidth: 2) }
-                        .frame(width: 36, height: 36, alignment: .bottomTrailing)
-                        .contentShape(Rectangle())
+                if failedMessage != nil {
+                    Button { failedPrompt = true } label: {
+                        ownBadge("exclamationmark", fill: Theme.negative, foreground: .white)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button(action: create) {
+                        ownBadge("plus", fill: Theme.brand, foreground: Theme.onAccent)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
             label("Tvoje Story")
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(stories.map { "Tvoje Story, \($0.allSeen ? "viděná" : "neviděná")" } ?? "Přidat Story")
+        .accessibilityLabel(ownAccessibilityLabel(state, stories: stories))
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction {
-            if let stories { play(stories) } else { create() }
-        }
+        .accessibilityAction { tapOwn(state, stories: stories) }
         .accessibilityActions {
-            if stories != nil {
+            if stories != nil || failedMessage != nil {
                 Button("Přidat Story", action: create)
             }
+        }
+        .confirmationDialog("Story se nenahrála", isPresented: $failedPrompt, titleVisibility: .visible) {
+            Button("Zkusit znovu") { model.retryUpload() }
+            Button("Zahodit", role: .destructive) { model.dismissFailedUpload() }
+        } message: {
+            Text(failedMessage ?? "")
+        }
+    }
+
+    private func tapOwn(_ state: OwnRing, stories: SocialStoryTrayAuthor?) {
+        if case .failed = state {
+            failedPrompt = true
+        } else if let stories {
+            play(stories)
+        } else {
+            create()
+        }
+    }
+
+    @ViewBuilder
+    private func ownRing(_ state: OwnRing, stories: SocialStoryTrayAuthor?) -> some View {
+        switch state {
+        case .sending(let progress):
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.15), lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(Theme.brand, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion ? nil : .linear(duration: 0.25), value: progress)
+            }
+            .padding(1.5)
+        case .failed:
+            Circle().strokeBorder(Theme.negative, lineWidth: 3)
+        case .stories, .empty:
+            if let stories { ring(stories) }
+        }
+    }
+
+    private func ownBadge(_ symbol: String, fill: Color, foreground: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .heavy))
+            .foregroundStyle(foreground)
+            .frame(width: Self.badge, height: Self.badge)
+            .background(Circle().fill(fill))
+            .overlay { Circle().strokeBorder(Theme.brandBlack, lineWidth: 2) }
+            .frame(width: 36, height: 36, alignment: .bottomTrailing)
+            .contentShape(Rectangle())
+    }
+
+    private func ownAccessibilityLabel(_ state: OwnRing, stories: SocialStoryTrayAuthor?) -> String {
+        switch state {
+        case .sending(let progress): "Tvoje Story se nahrává, \(Int((progress * 100).rounded())) %"
+        case .failed: "Tvoje Story se nenahrála. Klepnutím zkusíš znovu nebo ji zahodíš."
+        case .stories: stories.map { "Tvoje Story, \($0.allSeen ? "viděná" : "neviděná")" } ?? "Přidat Story"
+        case .empty: "Přidat Story"
         }
     }
 

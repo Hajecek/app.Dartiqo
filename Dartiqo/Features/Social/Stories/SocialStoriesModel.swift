@@ -169,7 +169,10 @@ final class SocialStoriesModel {
 
     /// Moje právě nahraná Story: na konec mých Stories (autor vznikne, když chybí), já první.
     /// Do odpovědi serveru, která ji obsahuje, ji načtení nezahodí.
+    /// Server vrací moje Stories jako viděné; nová je lokálně neviděná, aby se kroužek rozsvítil.
     func insertMine(_ story: SocialStory) {
+        var story = story
+        story.seen = false
         pendingMine.insert(story.id)
         var all = authors
         Self.append(story, to: &all)

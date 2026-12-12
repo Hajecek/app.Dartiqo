@@ -122,6 +122,8 @@ struct SocialHomeView: View {
     @State private var atTop = true
     /// Řada Stories nad feedem (jen záložka Feed).
     @State private var stories = SocialStoriesModel()
+    /// Otevřený builder nové Story.
+    @State private var creatingStory = false
     @Environment(\.scenePhase) private var scenePhase
     @Namespace private var scopeSlider
 
@@ -435,6 +437,9 @@ struct SocialHomeView: View {
         .fullScreenCover(item: $reactionsFor) { post in
             SocialReactionsView(post: post)
         }
+        .fullScreenCover(isPresented: $creatingStory) {
+            StoryBuilderView(stories: stories)
+        }
         .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reportThanks) {}
         .alert("Social", isPresented: Binding(get: { feed.error != nil && feed.loaded && !feed.posts.isEmpty }, set: { if !$0 { feed.error = nil } })) {
             Button("OK") { feed.error = nil }
@@ -461,7 +466,7 @@ struct SocialHomeView: View {
             } else {
                 if showsStories {
                     // Kroužky jdou až k okrajům obrazovky.
-                    SocialStoryRow(model: stories, me: me)
+                    SocialStoryRow(model: stories, me: me) { creatingStory = true }
                         .padding(.horizontal, -16)
                 }
                 // Nadpis Feed s filtrem: klepnutím na nadpis nebo na přepínač vpravo.

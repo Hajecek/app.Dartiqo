@@ -45,6 +45,22 @@ import Testing
         #expect(model.authors.first?.stories.contains(where: \.mine) == true)
     }
 
+    /// Server vrací moje Stories vždy jako viděné; nová Story má přesto kroužek rozsvítit.
+    @Test func uploadedStoryMakesMyRingUnseen() async {
+        var old = Self.story(id: "old", by: "A", mine: true)
+        old.seen = true
+        let me = SocialStoryTrayAuthor(author: Self.author("A"), stories: [old], allSeen: true,
+                                       latestAt: old.createdAt)
+        var new = Self.story(id: "new", by: "A", mine: true)
+        new.seen = true
+        let model = SocialStoriesModel(authors: [me]) { _, _, _ in new }
+        model.share(Self.draft)
+        await Self.wait { model.upload == nil }
+        #expect(model.myAuthor?.stories.last?.id == "new")
+        #expect(model.myAuthor?.stories.last?.seen == false)
+        #expect(model.myAuthor?.allSeen == false)
+    }
+
     @Test func uploadFailsAndRetriesWithSameID() async {
         var calls: [UUID] = []
         var drafts: [SocialStoryDraft] = []
