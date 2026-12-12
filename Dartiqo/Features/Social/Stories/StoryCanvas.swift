@@ -35,6 +35,21 @@ struct StoryCanvasGeometry: Equatable {
     func point(x: Double, y: Double) -> CGPoint {
         CGPoint(x: frame.width * x, y: frame.height * y)
     }
+
+    /// Střed vrstvy na plátně; `scale` a `rotation` se kolem něj otáčí a zvětšují.
+    func center(of layer: SocialStoryLayer) -> CGPoint {
+        point(x: layer.x, y: layer.y)
+    }
+}
+
+extension View {
+    /// Umístí hotovou vrstvu na plátno: otočení, zvětšení a pozice středu.
+    /// Používá ho přehrávač (`StoryCanvas`) i builder, aby vrstvy seděly stejně.
+    func storyPlacement(_ layer: SocialStoryLayer, in geometry: StoryCanvasGeometry) -> some View {
+        rotationEffect(.radians(layer.rotation))
+            .scaleEffect(layer.scale)
+            .position(geometry.center(of: layer))
+    }
 }
 
 /// Rozměry v bodech plátna 1080 × 1920, sdílí je builder.
@@ -72,6 +87,17 @@ extension Color {
 
 enum StoryBackgroundSource: Equatable {
     case remote(SocialStoryBackground)
+    /// Pozadí rozepsané Story v builderu.
+    case local(StoryLocalBackground)
+}
+
+/// Pozadí v builderu, ještě před přípravou a nahráním.
+enum StoryLocalBackground: Equatable {
+    case gradient(String)
+    /// Fotka umístěná podle `framing` (body plátna 1080 × 1920), plátno ji ořízne.
+    case photo(UIImage, StoryPhotoFraming)
+    /// Připravené video, hraje ztlumené ve smyčce a vyplní plátno.
+    case video(URL)
 }
 
 /// Sdílené vykreslení Story: pozadí a vrstvy na plátně 9:16 s černým letterboxem.
@@ -91,15 +117,15 @@ struct StoryCanvas: View {
                 switch background {
                 case .remote(let remote):
                     StoryBackgroundView(background: remote, playing: playing, onMediaReady: onMediaReady)
+                case .local(let local):
+                    StoryLocalBackgroundView(background: local, k: geometry.k, playing: playing, onMediaReady: onMediaReady)
                 }
                 ForEach(layers.sorted { $0.z < $1.z }) { layer in
                     if case .unsupported = layer.content {
                         EmptyView()
                     } else {
                         StoryLayerView(layer: layer, k: geometry.k, onTap: tapHandler(for: layer))
-                            .rotationEffect(.radians(layer.rotation))
-                            .scaleEffect(layer.scale)
-                            .position(geometry.point(x: layer.x, y: layer.y))
+                            .storyPlacement(layer, in: geometry)
                     }
                 }
             }
@@ -262,6 +288,113 @@ private struct StoryVideoBackground: View {
             // Uvízlé načítání už dál nestahovat.
             avPlayer.replaceCurrentItem(with: nil)
             onMediaReady(false)
+        }
+    }
+
+    private func sync() {
+        if playing { player?.play() } else { player?.pause() }
+    }
+}
+
+// MARK: - Lokální pozadí (builder)
+
+private struct StoryLocalBackgroundView: View {
+    var background: StoryLocalBackground
+    var k: CGFloat
+    var playing: Bool
+    var onMediaReady: (Bool) -> Void
+
+    var body: some View {
+        switch background {
+        case .gradient(let key):
+            let colors = Theme.storyGradients[key] ?? Theme.storyGradients["night"] ?? [.black]
+            LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+                .task(id: key) { onMediaReady(true) }
+        case .photo(let image, let framing):
+            StoryLocalPhoto(image: image, framing: framing, k: k, onMediaReady: onMediaReady)
+        case .video(let url):
+            StoryLocalVideo(url: url, playing: playing, onMediaReady: onMediaReady)
+        }
+    }
+}
+
+/// Fotka z telefonu: kreslí se do `drawRect × k`, přesah ořízne plátno.
+/// Pro vykreslení se připraví jednou v úloze, ne v `body`.
+private struct StoryLocalPhoto: View {
+    var image: UIImage
+    var framing: StoryPhotoFraming
+    var k: CGFloat
+    var onMediaReady: (Bool) -> Void
+    @State private var prepared: UIImage?
+
+    var body: some View {
+        let rect = framing.drawRect(imageSize: image.size)
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                if let prepared {
+                    Image(uiImage: prepared)
+                        .resizable()
+                        .frame(width: rect.width * k, height: rect.height * k)
+                        .offset(x: rect.minX * k, y: rect.minY * k)
+                }
+            }
+            .clipped()
+            .task(id: ObjectIdentifier(image)) {
+                prepared = nil
+                let ready = await image.byPreparingForDisplay() ?? image
+                guard !Task.isCancelled else { return }
+                prepared = ready
+                onMediaReady(true)
+            }
+    }
+}
+
+/// Video z telefonu: ztlumené, ve smyčce, vyplní plátno na střed.
+private struct StoryLocalVideo: View {
+    var url: URL
+    var playing: Bool
+    var onMediaReady: (Bool) -> Void
+    @State private var player: AVQueuePlayer?
+    @State private var looper: AVPlayerLooper?
+
+    var body: some View {
+        ZStack {
+            if let player {
+                StoryPlayerLayer(player: player)
+            }
+        }
+        .task(id: url) { await load() }
+        .onChange(of: playing) { _, _ in sync() }
+        .onDisappear {
+            player?.pause()
+            looper = nil
+            player = nil
+        }
+    }
+
+    private func load() async {
+        player?.pause()
+        looper = nil
+        player = nil
+        let item = AVPlayerItem(url: url)
+        let queue = AVQueuePlayer()
+        queue.isMuted = true
+        looper = AVPlayerLooper(player: queue, templateItem: item)
+        player = queue
+        sync()
+        // Lokální soubor: čeká se jen na stav první položky smyčky.
+        for await status in queue.publisher(for: \.status).values {
+            guard !Task.isCancelled else { return }
+            switch status {
+            case .readyToPlay:
+                onMediaReady(true)
+                return
+            case .failed:
+                onMediaReady(false)
+                return
+            default:
+                continue
+            }
         }
     }
 

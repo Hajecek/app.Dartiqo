@@ -1,0 +1,343 @@
+import PhotosUI
+import SwiftUI
+
+/// Tvorba Story: pozadí (přechod, fotka, video), vrstvy a sdílení do řady.
+struct StoryBuilderView: View {
+    var stories: SocialStoriesModel
+
+    @State private var model = StoryBuilderModel()
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var showCamera = false
+    @State private var confirmClose = false
+    @State private var sharing = false
+    @State private var audienceTouched = false
+    @State private var audienceLoaded = false
+    /// Umístění fotky na začátku gesta.
+    @State private var gestureStart: StoryPhotoFraming?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(stories: SocialStoriesModel) {
+        self.stories = stories
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            canvas
+            VStack(spacing: 0) {
+                topBar
+                if let problem = model.problem {
+                    problemBanner(problem)
+                }
+                Spacer()
+                if let blocked = uploadBlock {
+                    Text(blocked)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
+                }
+                bottomBar
+            }
+        }
+        .preferredColorScheme(.dark)
+        .statusBarHidden()
+        .task { await loadDefaultAudience() }
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            pickerItem = nil
+            Task { await load(item) }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            StoryCameraPicker { picked in
+                switch picked {
+                case .photo(let image): model.setPhoto(image)
+                case .video(let url): Task { await model.setVideo(url) }
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .socialConfirm(
+            isPresented: $confirmClose,
+            icon: "trash",
+            title: "Zahodit Story?",
+            message: "Rozdělaná Story se neuloží.",
+            confirm: "Zahodit"
+        ) {
+            model.discard()
+            dismiss()
+        }
+    }
+
+    // MARK: - Plátno
+
+    private var canvas: some View {
+        GeometryReader { proxy in
+            let geometry = StoryCanvasGeometry(container: proxy.size)
+            ZStack {
+                StoryCanvas(background: .local(model.background), layers: [])
+                ZStack {
+                    ForEach(model.layers.sorted { $0.z < $1.z }) { layer in
+                        StoryLayerView(layer: layer, k: geometry.k, onTap: nil)
+                            .storyPlacement(layer, in: geometry)
+                    }
+                }
+                .frame(width: geometry.frame.width, height: geometry.frame.height)
+                .clipped()
+                .position(x: geometry.frame.midX, y: geometry.frame.midY)
+                .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+            .gesture(photoGesture(k: geometry.k), isEnabled: photoGestureEnabled)
+        }
+    }
+
+    private var photoGestureEnabled: Bool {
+        guard model.selectedID == nil, case .photo = model.background else { return false }
+        return true
+    }
+
+    /// Jeden prst posouvá fotku, dva ji přibližují. Posun na obrazovce se přepočte na body plátna.
+    private func photoGesture(k: CGFloat) -> some Gesture {
+        let drag = DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                updateFraming { start in
+                    var framing = start
+                    framing.offset.width += value.translation.width / max(k, 0.01)
+                    framing.offset.height += value.translation.height / max(k, 0.01)
+                    return framing
+                }
+            }
+        let magnify = MagnifyGesture()
+            .onChanged { value in
+                updateFraming { start in
+                    var framing = start
+                    framing.zoom = start.zoom * value.magnification
+                    return framing
+                }
+            }
+        return SimultaneousGesture(drag, magnify)
+            .onEnded { _ in gestureStart = nil }
+    }
+
+    private func updateFraming(_ change: (StoryPhotoFraming) -> StoryPhotoFraming) {
+        guard case .photo(_, let current) = model.background else { return }
+        let start = gestureStart ?? current
+        gestureStart = start
+        model.setFraming(change(start))
+    }
+
+    // MARK: - Horní lišta
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                if model.hasContent {
+                    confirmClose = true
+                } else {
+                    model.discard()
+                    dismiss()
+                }
+            } label: {
+                circleIcon("xmark")
+            }
+            .accessibilityLabel("Zavřít")
+            Spacer()
+            // Přidání textu doplní Task 4.
+            Button {} label: {
+                Text("Aa")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(.black.opacity(0.4), in: Circle())
+            }
+            .disabled(true)
+            .accessibilityLabel("Přidat text")
+            Menu {
+                Picker("Kdo uvidí", selection: audienceBinding) {
+                    Text("Všichni").tag(SocialAudience.everyone)
+                    Text("Přátelé").tag(SocialAudience.friends)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: model.audience == .everyone ? "globe" : "person.2.fill")
+                    Text(model.audience == .everyone ? "Všichni" : "Přátelé")
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(.black.opacity(0.4), in: Capsule())
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
+    private var audienceBinding: Binding<SocialAudience> {
+        Binding(
+            get: { model.audience == .me ? .friends : model.audience },
+            set: {
+                audienceTouched = true
+                model.audience = $0
+            }
+        )
+    }
+
+    private func problemBanner(_ text: String) -> some View {
+        Button {
+            model.problem = nil
+        } label: {
+            Text(text)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(.red.opacity(0.85), in: Capsule())
+        }
+        .padding(.top, 10)
+        .accessibilityHint("Klepnutím skryješ")
+    }
+
+    // MARK: - Spodní lišta
+
+    private var bottomBar: some View {
+        VStack(spacing: 14) {
+            gradientStrip
+            HStack(spacing: 12) {
+                PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
+                    circleIcon("photo.on.rectangle")
+                }
+                .accessibilityLabel("Galerie")
+                if StoryCameraPicker.isAvailable {
+                    Button {
+                        showCamera = true
+                    } label: {
+                        circleIcon("camera.fill")
+                    }
+                    .accessibilityLabel("Kamera")
+                }
+                Spacer()
+                shareButton
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.bottom, 12)
+    }
+
+    private var gradientStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(StoryBuilderModel.gradientKeys, id: \.self) { key in
+                    let selected = model.background == .gradient(key)
+                    Button {
+                        if reduceMotion {
+                            model.setGradient(key)
+                        } else {
+                            withAnimation(.easeInOut(duration: 0.2)) { model.setGradient(key) }
+                        }
+                    } label: {
+                        Circle()
+                            .fill(LinearGradient(colors: Theme.storyGradients[key] ?? [.black], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 36, height: 36)
+                            .overlay(Circle().strokeBorder(.white, lineWidth: selected ? 3 : 1.5))
+                    }
+                    .accessibilityLabel("Přechod \(key)")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .sensoryFeedback(.selection, trigger: model.background) { old, new in
+            if case .gradient = new { return old != new }
+            return false
+        }
+    }
+
+    @ViewBuilder private var shareButton: some View {
+        if model.preparing || sharing {
+            ProgressView()
+                .tint(.white)
+                .frame(width: 96, height: 44)
+        } else {
+            Button {
+                Task { await share() }
+            } label: {
+                Text("Sdílet")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 22)
+                    .frame(height: 44)
+                    .background(Theme.brand, in: Capsule())
+            }
+            .disabled(!model.canShare || uploadBlock != nil)
+            .opacity(uploadBlock == nil ? 1 : 0.4)
+        }
+    }
+
+    private func circleIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .background(.black.opacity(0.4), in: Circle())
+    }
+
+    // MARK: - Akce
+
+    /// Sdílení jde jen bez čekajícího nahrávání (běžícího i neúspěšného).
+    private var uploadBlock: String? {
+        switch stories.upload {
+        case .sending: "Počkej, až se nahraje předchozí Story."
+        case .failed: "Předchozí Story se nenahrála. Zkus ji znovu nebo ji zahoď v řadě."
+        case nil: nil
+        }
+    }
+
+    private func share() async {
+        guard model.canShare, uploadBlock == nil, !sharing else { return }
+        sharing = true
+        defer { sharing = false }
+        guard let draft = await model.makeDraft() else {
+            model.problem = "Story se nepodařilo připravit."
+            return
+        }
+        guard stories.upload == nil else { return }
+        stories.share(draft)
+        dismiss()
+    }
+
+    private func load(_ item: PhotosPickerItem) async {
+        model.problem = nil
+        if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            guard let movie = try? await item.loadTransferable(type: SocialPickedMovie.self) else {
+                model.problem = "Video se nepodařilo načíst."
+                return
+            }
+            await model.setVideo(movie.url)
+        } else {
+            guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+                model.problem = "Fotku se nepodařilo načíst."
+                return
+            }
+            model.setPhoto(image)
+        }
+    }
+
+    /// Výchozí publikum z nastavení soukromí (jako v composeru); `.me` je u Stories `.friends`.
+    private func loadDefaultAudience() async {
+        guard !audienceLoaded, !audienceTouched else { return }
+        audienceLoaded = true
+        guard let api = SocialAPI(), let settings = try? await api.privacySettings(), !audienceTouched else { return }
+        model.audience = settings.audience == .me ? .friends : settings.audience
+    }
+}
+
+#Preview {
+    StoryBuilderView(stories: SocialStoriesModel(authors: []))
+}
