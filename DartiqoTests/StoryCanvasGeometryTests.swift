@@ -3,19 +3,30 @@ import Testing
 @testable import Dartiqo
 
 struct StoryCanvasGeometryTests {
-    @Test func fitsTallContainer() {
+    /// Vysoký telefon: plátno pokryje výšku, do stran přečnívá (záporné `minX`).
+    @Test func fillsTallContainer() {
         let g = StoryCanvasGeometry(container: CGSize(width: 390, height: 844))
-        #expect(g.frame.width == 390)
-        #expect(abs(g.frame.height - 693.33) < 0.01)
-        #expect(abs(g.frame.minY - 75.33) < 0.01)
-        #expect(abs(g.k - 0.3611) < 0.0001)
+        #expect(abs(g.k - 844.0 / 1920) < 0.0001)
+        #expect(g.frame.height == 844)
+        #expect(abs(g.frame.width - 1080 * 844.0 / 1920) < 0.0001)
+        #expect(abs(g.frame.minX - (390 - g.frame.width) / 2) < 0.0001)
+        #expect(g.frame.minX < 0)
+        #expect(g.frame.minY == 0)
+        #expect(g.visibleRect.minX > 0)
+        #expect(abs(g.visibleRect.height - 1920) < 0.0001)
+        #expect(abs(g.visibleRect.midX - 540) < 0.0001)
     }
 
-    @Test func fitsWideContainer() {
+    /// Široký prostor: plátno pokryje šířku, nahoře a dole přečnívá, vystředěné svisle.
+    @Test func fillsWideContainer() {
         let g = StoryCanvasGeometry(container: CGSize(width: 1000, height: 1000))
-        #expect(g.frame.height == 1000)
-        #expect(g.frame.width == 562.5)
-        #expect(g.frame.minX == 218.75)
+        #expect(g.frame.width == 1000)
+        #expect(abs(g.frame.height - 1000 * 1920.0 / 1080) < 0.0001)
+        #expect(abs(g.frame.midY - 500) < 0.0001)
+        #expect(g.frame.minY < 0)
+        #expect(abs(g.visibleRect.width - 1080) < 0.0001)
+        #expect(abs(g.visibleRect.height - 1080) < 0.0001)
+        #expect(abs(g.visibleRect.midY - 960) < 0.0001)
     }
 
     @Test func pointScales() {
@@ -23,6 +34,11 @@ struct StoryCanvasGeometryTests {
         let p = g.point(x: 0.5, y: 0.25)
         #expect(p == CGPoint(x: 270, y: 240))
         #expect(g.k == 0.5)
+        // Střed plátna je vždy střed containeru, i když plátno přečnívá.
+        let tall = StoryCanvasGeometry(container: CGSize(width: 390, height: 844))
+        let center = tall.point(x: 0.5, y: 0.5)
+        #expect(abs(tall.frame.minX + center.x - 195) < 0.0001)
+        #expect(abs(tall.frame.minY + center.y - 422) < 0.0001)
     }
 
     @Test func hexColor() {

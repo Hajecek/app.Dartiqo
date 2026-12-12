@@ -9,19 +9,16 @@ import SwiftUI
 struct StoryCanvasGeometry: Equatable {
     static let size = CGSize(width: 1080, height: 1920)
 
-    /// Největší 9:16 obdélník, který se vejde do `container` (letterbox), vystředěný.
+    /// Nejmenší 9:16 obdélník, který `container` celý pokryje (aspect fill), vystředěný.
+    /// Co přečnívá, ořízne obrazovka, takže `x` nebo `y` může být záporné.
     var frame: CGRect
     /// Poměr zobrazené šířky plátna k 1080.
     var k: CGFloat
 
     init(container: CGSize) {
-        let ratio = Self.size.width / Self.size.height
-        var width = container.width
-        var height = width / ratio
-        if height > container.height {
-            height = container.height
-            width = height * ratio
-        }
+        let scale = max(container.width / Self.size.width, container.height / Self.size.height)
+        let width = Self.size.width * scale
+        let height = Self.size.height * scale
         frame = CGRect(
             x: (container.width - width) / 2,
             y: (container.height - height) / 2,
@@ -31,7 +28,21 @@ struct StoryCanvasGeometry: Equatable {
         k = width / Self.size.width
     }
 
-    /// Střed vrstvy v lokálních souřadnicích plátna (počátek v levém horním rohu plátna).
+    /// Část plátna v bodech plátna 1080 × 1920, kterou je na obrazovce vidět.
+    var visibleRect: CGRect {
+        guard k > 0 else { return .zero }
+        let container = CGRect(x: 0, y: 0, width: frame.width + 2 * frame.minX, height: frame.height + 2 * frame.minY)
+        let visible = container.intersection(frame)
+        return CGRect(
+            x: (visible.minX - frame.minX) / k,
+            y: (visible.minY - frame.minY) / k,
+            width: visible.width / k,
+            height: visible.height / k
+        )
+    }
+
+    /// Střed vrstvy v lokálních souřadnicích plátna (počátek v levém horním rohu plátna,
+    /// který může ležet mimo obrazovku).
     func point(x: Double, y: Double) -> CGPoint {
         CGPoint(x: frame.width * x, y: frame.height * y)
     }
@@ -100,7 +111,8 @@ enum StoryLocalBackground: Equatable {
     case video(URL)
 }
 
-/// Sdílené vykreslení Story: pozadí a vrstvy na plátně 9:16 s černým letterboxem.
+/// Sdílené vykreslení Story: pozadí a vrstvy na plátně 9:16, které vyplní celý prostor
+/// (aspect fill); co přečnívá do stran, se ořízne.
 struct StoryCanvas: View {
     var background: StoryBackgroundSource
     var layers: [SocialStoryLayer]
@@ -133,6 +145,7 @@ struct StoryCanvas: View {
             .clipped()
             .position(x: geometry.frame.midX, y: geometry.frame.midY)
             .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
         }
         .background(Color.black)
     }
@@ -144,6 +157,25 @@ struct StoryCanvas: View {
         case .mention, .hashtag, .playWithMe: return { onTapLayer(layer) }
         default: return nil
         }
+    }
+}
+
+/// Jemné ztmavení pod horní a dolní lištou (přehrávač i builder), aby lišty byly čitelné
+/// i na světlém pozadí. Leží přes celou obrazovku a dotyky propouští.
+struct StoryScrims: View {
+    static let height: CGFloat = 140
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Color.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.height)
+            Spacer(minLength: 0)
+            LinearGradient(colors: [.clear, Color.black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.height)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

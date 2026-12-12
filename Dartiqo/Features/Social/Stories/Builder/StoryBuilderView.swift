@@ -35,6 +35,9 @@ struct StoryBuilderView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             canvas
+            StoryScrims()
+                .opacity(layerPan.active || model.editingID != nil ? 0 : 1)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: layerPan.active)
             if let editingID = model.editingID {
                 // `k` z plátna: editor sám se klávesnici přizpůsobí, plátno ne.
                 StoryTextEditor(model: model, id: editingID, k: canvasK)
@@ -132,15 +135,21 @@ struct StoryBuilderView: View {
                 .clipped()
                 .position(x: geometry.frame.midX, y: geometry.frame.midY)
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
             .contentShape(Rectangle())
             .gesture(photoGesture(k: geometry.k), isEnabled: photoGestureEnabled)
             .sensoryFeedback(.impact(weight: .light), trigger: liveSnap(canvas: geometry.frame.size)) { old, new in
                 (new.x && !old.x) || (new.y && !old.y)
             }
+            // `k` stejné geometrie, ve které leží vrstvy (celá obrazovka).
+            .onChange(of: geometry.k, initial: true) { _, k in canvasK = k }
         }
+        // Plátno vyplní celou obrazovku jako v přehrávači; lišty zůstávají v safe area.
         // Klávesnice plátno nezmenší, jinak by se pozadí a vrstvy při psaní posunuly.
-        .ignoresSafeArea(.keyboard)
-        .onGeometryChange(for: CGFloat.self) { StoryCanvasGeometry(container: $0.size).k } action: { canvasK = $0 }
+        // Posun vrstvy se dělí velikostí plátna a koš i prst se měří v `space`,
+        // takže záporný počátek plátna (přečnívá do stran) gesta neovlivní.
+        .ignoresSafeArea()
     }
 
     /// Klepnutí na hotový text ho otevře k úpravě (vrstvy leží nad gestem fotky, takže ho dostanou dřív).

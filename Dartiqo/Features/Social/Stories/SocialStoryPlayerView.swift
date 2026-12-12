@@ -63,17 +63,30 @@ struct SocialStoryPlayerView: View {
             ZStack(alignment: .top) {
                 Color.black.ignoresSafeArea()
                 if let author = currentAuthor, let story = currentStory {
-                    StoryCanvas(
-                        background: .remote(story.background),
-                        layers: story.layers,
-                        playing: !paused,
-                        onMediaReady: { ok in
-                            state.mutate { if ok { $0.mediaReady = true } else { $0.mediaFailedAt = .now } }
-                        },
-                        onTapLayer: { layer in tapped(layer, in: story) }
-                    )
-                    // Nové plátno pro každou Story (i se stejným pozadím) a pro start znovu.
-                    .id("\(story.id)#\(playback.restarts)")
+                    ZStack {
+                        StoryCanvas(
+                            background: .remote(story.background),
+                            layers: story.layers,
+                            playing: !paused,
+                            onMediaReady: { ok in
+                                state.mutate { if ok { $0.mediaReady = true } else { $0.mediaFailedAt = .now } }
+                            },
+                            onTapLayer: { layer in tapped(layer, in: story) }
+                        )
+                        // Nové plátno pro každou Story (i se stejným pozadím) a pro start znovu.
+                        .id("\(story.id)#\(playback.restarts)")
+                    }
+                    // Klepnutí, podržení a tah dolů jen na plátně: lišty nad ním (křížek, emoji,
+                    // „Viděno“) gesto neobaluje, takže jejich tlačítka dotyk nikdy neprohrají.
+                    // Gesto visí na obalu bez `.id`, aby ho výměna Story uprostřed dotyku nezrušila.
+                    .contentShape(Rectangle())
+                    .gesture(gesture(width: proxy.size.width))
+                    // Pozadí přes celou obrazovku; lišty níž zůstávají v safe area.
+                    .ignoresSafeArea()
+
+                    StoryScrims()
+                        .opacity(holding ? 0 : 1)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: holding)
 
                     VStack(spacing: 10) {
                         StoryProgressBars(state: state, count: author.stories.count, duration: story.durationSeconds)
@@ -109,8 +122,6 @@ struct SocialStoryPlayerView: View {
                     }
                 }
             }
-            .contentShape(Rectangle())
-            .gesture(gesture(width: proxy.size.width))
             .offset(y: reduceMotion ? 0 : dragY)
             .scaleEffect(reduceMotion ? 1 : 1 - min(dragY, 400) / 2000)
         }
