@@ -218,7 +218,8 @@ final class StoryBuilderModel {
         return nil
     }
 
-    /// Přidá nálepku doprostřed nad ostatní vrstvy a vybere ji; nic se neotevře k úpravě.
+    /// Přidá nálepku doprostřed nad ostatní vrstvy. Nevybírá ji: výběr trvá jen během úpravy nebo gesta,
+    /// jinak by zůstalo vypnuté gesto fotky.
     /// Text sem nepatří (`addText`). false = limit.
     @discardableResult
     func addSticker(_ content: SocialStoryLayer.Content) -> Bool {
@@ -232,7 +233,6 @@ final class StoryBuilderModel {
             content: content
         )
         layers.append(layer)
-        selectedID = layer.id
         return true
     }
 

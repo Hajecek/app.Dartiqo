@@ -20,7 +20,7 @@ struct StoryBuilderStickerTests {
         #expect(layer.rotation == 0)
         #expect(layer.variant == .light)
         #expect(layer.z == 5)
-        #expect(model.selectedID == layer.id)
+        #expect(model.selectedID == nil)
         #expect(model.editingID == nil)
     }
 
@@ -75,5 +75,42 @@ struct StoryBuilderStickerTests {
         #expect(model.editingID == nil)
         model.tapLayer(id)
         #expect(model.editingID == id)
+    }
+
+    @Test func addStickerLeavesNoSelection() {
+        let model = StoryBuilderModel()
+        model.addSticker(.emoji("🎯"))
+        #expect(model.selectedID == nil)
+    }
+
+    @Test func tapStickerDropsEmptyTextAndCycles() throws {
+        let model = StoryBuilderModel()
+        model.addSticker(.hashtag("darts"))
+        let sticker = try #require(model.layers.first?.id)
+        model.addText()
+        #expect(model.layers.count == 2)
+        model.tapLayer(sticker)
+        #expect(model.layers.count == 1)
+        #expect(model.editingID == nil)
+        #expect(model.selectedID == nil)
+        #expect(model.layers[0].variant == .dark)
+    }
+
+    @Test func cycledVariantIsUploaded() throws {
+        let model = StoryBuilderModel()
+        model.addSticker(.hashtag("darts"))
+        let id = try #require(model.layers.first?.id)
+        model.cycleVariant(id)
+        let json = try #require(model.layers[0].uploadJSON)
+        let style = try #require(json["style"] as? [String: Any])
+        #expect(style["variant"] as? String == "dark")
+    }
+
+    @Test func textIgnoresCycleVariant() throws {
+        let model = StoryBuilderModel()
+        model.addText()
+        let id = try #require(model.layers.first?.id)
+        model.cycleVariant(id)
+        #expect(model.layers[0].variant == .light)
     }
 }
