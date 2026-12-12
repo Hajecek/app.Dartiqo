@@ -168,10 +168,10 @@ struct StoryBuilderView: View {
         .ignoresSafeArea()
     }
 
-    /// Klepnutí na hotový text ho otevře k úpravě (vrstvy leží nad gestem fotky, takže ho dostanou dřív).
+    /// Klepnutí na hotový text ho otevře k úpravě, na nálepku přepne variantu (vrstvy leží nad gestem fotky, takže ho dostanou dřív).
     /// Obsluha je u každé vrstvy, jinak by vrstva nechytala dotyky ani pro gesta.
     private func layerTap(_ layer: SocialStoryLayer) -> (() -> Void)? {
-        { model.beginEditing(layer.id) }
+        { model.tapLayer(layer.id) }
     }
 
     // MARK: - Gesta vrstev

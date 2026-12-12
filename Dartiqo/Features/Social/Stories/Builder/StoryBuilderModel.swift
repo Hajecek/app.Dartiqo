@@ -20,6 +20,8 @@ final class StoryBuilderModel {
     /// Právě upravovaná textová vrstva.
     private(set) var editingID: String?
     static let maxLayers = 30
+    /// Nálepky Dartiqo (zápas, úspěch, rekord, Zahraj si se mnou) smí být nejvýš 10, jako na serveru.
+    static let maxDartiqo = 10
     static let maxText = 500
     /// Výchozí šířka zalomení: i s podkladem se vejde do viditelné části plátna na nejužším iPhonu
     /// (aspect fill tam ukáže jen ~883 z 1080 bodů), viz `StoryCanvasGeometry.safeZone`.
@@ -199,6 +201,60 @@ final class StoryBuilderModel {
         layers.append(layer)
         selectedID = layer.id
         editingID = layer.id
+    }
+
+    // MARK: - Nálepky
+
+    /// Proč nálepku nejde přidat.
+    enum StickerBlock: Equatable { case layers, dartiqo }
+
+    /// nil = nálepku jde přidat. Počítá se jako na serveru: 30 vrstev celkem, 10 nálepek Dartiqo.
+    func stickerBlock(for content: SocialStoryLayer.Content) -> StickerBlock? {
+        if layers.count >= Self.maxLayers { return .layers }
+        let candidate = SocialStoryLayer(
+            id: "", x: 0.5, y: 0.5, scale: 1, rotation: 0, z: 0, variant: .light, content: content
+        )
+        if candidate.isDartiqo, layers.filter(\.isDartiqo).count >= Self.maxDartiqo { return .dartiqo }
+        return nil
+    }
+
+    /// Přidá nálepku doprostřed nad ostatní vrstvy a vybere ji; nic se neotevře k úpravě.
+    /// Text sem nepatří (`addText`). false = limit.
+    @discardableResult
+    func addSticker(_ content: SocialStoryLayer.Content) -> Bool {
+        finishEditing()
+        guard stickerBlock(for: content) == nil else { return false }
+        let layer = SocialStoryLayer(
+            id: UUID().uuidString.lowercased(),
+            x: 0.5, y: 0.5, scale: 1, rotation: 0,
+            z: nextZ,
+            variant: .light,
+            content: content
+        )
+        layers.append(layer)
+        selectedID = layer.id
+        return true
+    }
+
+    /// light → dark → translucent → light; vrstva bez varianty (emoji, text) se nemění.
+    func cycleVariant(_ id: String) {
+        guard let index = layers.firstIndex(where: { $0.id == id }), layers[index].hasVariant else { return }
+        switch layers[index].variant {
+        case .light: layers[index].variant = .dark
+        case .dark: layers[index].variant = .translucent
+        case .translucent: layers[index].variant = .light
+        }
+    }
+
+    /// Klepnutí na vrstvu: text se otevře k úpravě, nálepka přepne variantu.
+    func tapLayer(_ id: String) {
+        guard let layer = layers.first(where: { $0.id == id }) else { return }
+        if case .text = layer.content {
+            beginEditing(id)
+        } else {
+            finishEditing()
+            cycleVariant(id)
+        }
     }
 
     /// Změna stylu nebo textu vrstvy; text se ořízne na `maxText` kódových bodů (viz `cappedText`).
