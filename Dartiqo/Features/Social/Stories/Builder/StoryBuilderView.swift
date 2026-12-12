@@ -12,8 +12,10 @@ struct StoryBuilderView: View {
     @State private var sharing = false
     @State private var audienceTouched = false
     @State private var audienceLoaded = false
-    /// Umístění fotky na začátku gesta.
-    @State private var gestureStart: StoryPhotoFraming?
+    /// Posun a přiblížení fotky v běžícím gestu; po zrušení gesta se samo vynuluje.
+    @GestureState private var photoPan = PhotoPan()
+    /// Poslední hodnoty gesta pro uložení v `onEnded`.
+    @State private var lastPan = PhotoPan()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -58,6 +60,7 @@ struct StoryBuilderView: View {
                 switch picked {
                 case .photo(let image): model.setPhoto(image)
                 case .video(let url): Task { await model.setVideo(url) }
+                case .failed: model.problem = "Video se nepodařilo připravit."
                 }
             }
             .ignoresSafeArea()
@@ -80,7 +83,7 @@ struct StoryBuilderView: View {
         GeometryReader { proxy in
             let geometry = StoryCanvasGeometry(container: proxy.size)
             ZStack {
-                StoryCanvas(background: .local(model.background), layers: [])
+                StoryCanvas(background: .local(displayedBackground(k: geometry.k)), layers: [])
                 ZStack {
                     ForEach(model.layers.sorted { $0.z < $1.z }) { layer in
                         StoryLayerView(layer: layer, k: geometry.k, onTap: nil)
@@ -102,34 +105,27 @@ struct StoryBuilderView: View {
         return true
     }
 
-    /// Jeden prst posouvá fotku, dva ji přibližují. Posun na obrazovce se přepočte na body plátna.
-    private func photoGesture(k: CGFloat) -> some Gesture {
-        let drag = DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                updateFraming { start in
-                    var framing = start
-                    framing.offset.width += value.translation.width / max(k, 0.01)
-                    framing.offset.height += value.translation.height / max(k, 0.01)
-                    return framing
-                }
-            }
-        let magnify = MagnifyGesture()
-            .onChanged { value in
-                updateFraming { start in
-                    var framing = start
-                    framing.zoom = start.zoom * value.magnification
-                    return framing
-                }
-            }
-        return SimultaneousGesture(drag, magnify)
-            .onEnded { _ in gestureStart = nil }
+    /// Pozadí na plátně: během gesta s živým umístěním, uloží se až po puštění.
+    private func displayedBackground(k: CGFloat) -> StoryLocalBackground {
+        guard photoPan.active, case .photo(let image, let framing) = model.background else { return model.background }
+        return .photo(image, photoPan.framing(from: framing, k: k, imageSize: image.size))
     }
 
-    private func updateFraming(_ change: (StoryPhotoFraming) -> StoryPhotoFraming) {
-        guard case .photo(_, let current) = model.background else { return }
-        let start = gestureStart ?? current
-        gestureStart = start
-        model.setFraming(change(start))
+    /// Jeden prst posouvá fotku, dva ji přibližují; obojí se počítá najednou z jednoho stavu.
+    private func photoGesture(k: CGFloat) -> some Gesture {
+        SimultaneousGesture(DragGesture(minimumDistance: 0), MagnifyGesture())
+            .updating($photoPan) { value, state, _ in
+                state = state.merged(value)
+            }
+            .onChanged { value in
+                lastPan = photoPan.merged(value)
+            }
+            .onEnded { value in
+                let pan = lastPan.merged(value)
+                lastPan = PhotoPan()
+                guard case .photo(let image, let framing) = model.background else { return }
+                model.setFraming(pan.framing(from: framing, k: k, imageSize: image.size))
+            }
     }
 
     // MARK: - Horní lišta
@@ -146,6 +142,7 @@ struct StoryBuilderView: View {
             } label: {
                 circleIcon("xmark")
             }
+            .disabled(sharing)
             .accessibilityLabel("Zavřít")
             Spacer()
             // Přidání textu doplní Task 4.
@@ -198,7 +195,7 @@ struct StoryBuilderView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(.red.opacity(0.85), in: Capsule())
+                .background(Theme.negative, in: Capsule())
         }
         .padding(.top, 10)
         .accessibilityHint("Klepnutím skryješ")
@@ -303,11 +300,15 @@ struct StoryBuilderView: View {
         guard model.canShare, uploadBlock == nil, !sharing else { return }
         sharing = true
         defer { sharing = false }
-        guard let draft = await model.makeDraft() else {
+        let draft = await model.makeDraft()
+        // Builder se mezitím zavřel: nic neposílat (video už je smazané).
+        guard !model.discarded else { return }
+        guard let draft else {
             model.problem = "Story se nepodařilo připravit."
             return
         }
         guard stories.upload == nil else { return }
+        model.markShared()
         stories.share(draft)
         dismiss()
     }
@@ -335,6 +336,26 @@ struct StoryBuilderView: View {
         audienceLoaded = true
         guard let api = SocialAPI(), let settings = try? await api.privacySettings(), !audienceTouched else { return }
         model.audience = settings.audience == .me ? .friends : settings.audience
+    }
+}
+
+/// Posun (body obrazovky) a přiblížení fotky v jednom gestu.
+private struct PhotoPan: Equatable {
+    var translation: CGSize = .zero
+    var magnification: Double = 1
+    var active = false
+
+    /// Doplní hodnoty z gesta; chybějící polovina (prst už pustil) si nechá poslední hodnotu.
+    func merged(_ value: SimultaneousGesture<DragGesture, MagnifyGesture>.Value) -> PhotoPan {
+        PhotoPan(
+            translation: value.first?.translation ?? translation,
+            magnification: value.second.map { Double($0.magnification) } ?? magnification,
+            active: true
+        )
+    }
+
+    func framing(from start: StoryPhotoFraming, k: CGFloat, imageSize: CGSize) -> StoryPhotoFraming {
+        .gestured(from: start, translation: translation, magnification: magnification, k: k, imageSize: imageSize)
     }
 }
 

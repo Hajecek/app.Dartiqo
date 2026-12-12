@@ -28,6 +28,23 @@ final class StoryBuilderModel {
     @ObservationIgnored private var videoInfo: (url: URL, durationMs: Int, poster: Data)?
     /// Číslo poslední změny pozadí: výsledek starší přípravy se zahodí.
     @ObservationIgnored private var generation = 0
+    /// Builder se zavřel bez sdílení: koncept už nevznikne.
+    private(set) var discarded = false
+    /// Koncept odešel do řady: dočasné video patří nahrávání a nemaže se.
+    @ObservationIgnored private var shared = false
+    /// Příprava videa; testy dosadí vlastní.
+    typealias VideoPrep = (URL) async throws(StoryMediaPrep.Failure) -> SocialStoryDraftBackground
+    @ObservationIgnored private let videoPrep: VideoPrep
+
+    init(videoPrep: @escaping VideoPrep = { source throws(StoryMediaPrep.Failure) in try await StoryMediaPrep.video(source) }) {
+        self.videoPrep = videoPrep
+    }
+
+    /// Zavření builderu jakoukoli cestou (i bez křížku): nesdílené video se smaže.
+    /// Pohled to nedělá v `onDisappear`, protože ten běží i při překrytí kamerou nebo potvrzením.
+    isolated deinit {
+        if !shared, case .video(let url) = background { Self.removeVideo(at: url) }
+    }
 
     /// Je co zahodit: vrstva nebo jiné pozadí než výchozí přechod.
     var hasContent: Bool {
@@ -39,12 +56,14 @@ final class StoryBuilderModel {
     func setGradient(_ key: String) {
         generation += 1
         preparing = false
+        problem = nil
         background = .gradient(key)
     }
 
     func setPhoto(_ image: UIImage) {
         generation += 1
         preparing = false
+        problem = nil
         background = .photo(image, StoryPhotoFraming())
     }
 
@@ -62,7 +81,7 @@ final class StoryBuilderModel {
         problem = nil
         let result: Result<SocialStoryDraftBackground, StoryMediaPrep.Failure>
         do {
-            result = .success(try await StoryMediaPrep.video(source))
+            result = .success(try await videoPrep(source))
         } catch {
             result = .failure(error)
         }
@@ -87,12 +106,13 @@ final class StoryBuilderModel {
 
     /// Koncept k nahrání; fotka se ořízne na 1080 × 1920. nil = nepodařilo se.
     func makeDraft() async -> SocialStoryDraft? {
+        guard !discarded else { return nil }
         let draftBackground: SocialStoryDraftBackground
         switch background {
         case .gradient(let key):
             draftBackground = .gradient(key)
         case .photo(let image, let framing):
-            guard let data = await StoryMediaPrep.photo(image, framing: framing) else { return nil }
+            guard let data = await StoryMediaPrep.photo(image, framing: framing), !discarded else { return nil }
             draftBackground = .photo(data)
         case .video(let url):
             guard let info = videoInfo, info.url == url else { return nil }
@@ -101,14 +121,40 @@ final class StoryBuilderModel {
         return SocialStoryDraft(background: draftBackground, layers: layers, audience: audience == .me ? .friends : audience)
     }
 
+    /// Koncept se předal řadě; od teď se video nemaže.
+    func markShared() {
+        shared = true
+    }
+
     /// Zavření bez sdílení: smaže připravené video. Po sdílení se nevolá (soubor patří nahrávání).
     func discard() {
+        discarded = true
         generation += 1
+        preparing = false
         if case .video(let url) = background { Self.removeVideo(at: url) }
         videoInfo = nil
     }
 
     private static func removeVideo(at url: URL) {
         try? FileManager.default.removeItem(at: url)
+    }
+}
+
+extension StoryPhotoFraming {
+    /// Umístění během gesta: posun (body obrazovky, `k` = obrazovka / plátno) i přiblížení
+    /// najednou od výchozího umístění, omezené na plátno.
+    static func gestured(
+        from start: StoryPhotoFraming,
+        translation: CGSize,
+        magnification: Double,
+        k: CGFloat,
+        imageSize: CGSize
+    ) -> StoryPhotoFraming {
+        let scale = max(k, 0.01)
+        var framing = start
+        framing.offset.width += translation.width / scale
+        framing.offset.height += translation.height / scale
+        framing.zoom = start.zoom * magnification
+        return framing.clamped(imageSize: imageSize)
     }
 }

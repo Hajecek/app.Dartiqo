@@ -8,6 +8,8 @@ struct StoryCameraPicker: UIViewControllerRepresentable {
         case photo(UIImage)
         /// Kopie videa v dočasné složce appky.
         case video(URL)
+        /// Video se nepodařilo zkopírovat.
+        case failed
     }
 
     static var isAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
@@ -40,6 +42,8 @@ struct StoryCameraPicker: UIViewControllerRepresentable {
                 let copy = FileManager.default.temporaryDirectory.appending(path: "story-camera-\(UUID().uuidString).\(ext)")
                 if (try? FileManager.default.copyItem(at: url, to: copy)) != nil {
                     parent.onPick(.video(copy))
+                } else {
+                    parent.onPick(.failed)
                 }
             } else if let image = info[.originalImage] as? UIImage {
                 parent.onPick(.photo(image))

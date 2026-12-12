@@ -382,8 +382,17 @@ private struct StoryLocalVideo: View {
         looper = AVPlayerLooper(player: queue, templateItem: item)
         player = queue
         sync()
-        // Lokální soubor: čeká se jen na stav první položky smyčky.
-        for await status in queue.publisher(for: \.status).values {
+        // Lokální soubor: čeká se na stav první položky smyčky (rozbitý soubor = chyba).
+        var current: AVPlayerItem?
+        for await item in queue.publisher(for: \.currentItem).values {
+            guard !Task.isCancelled else { return }
+            if let item {
+                current = item
+                break
+            }
+        }
+        guard let current else { return }
+        for await status in current.publisher(for: \.status).values {
             guard !Task.isCancelled else { return }
             switch status {
             case .readyToPlay:
