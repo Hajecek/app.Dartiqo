@@ -129,10 +129,9 @@ struct SocialStoryRow: View {
         return VStack(spacing: 6) {
             ZStack(alignment: .bottomTrailing) {
                 SocialAvatar(author: author, size: Self.size - 12)
-                    .opacity(state.isSending ? 0.45 : 1)
+                    .opacity(state.isSending ? 0.6 : 1)
                     .frame(width: Self.size, height: Self.size)
                     .overlay { ownRing(state, stories: stories) }
-                    .overlay { if case .sending(let progress) = state { sendingPercent(progress) } }
                     .contentShape(Circle())
                     .onTapGesture { tapOwn(state, stories: stories) }
                     .onLongPressGesture(minimumDuration: 0.4) { create() }
@@ -195,17 +194,6 @@ struct SocialStoryRow: View {
         case .stories, .empty:
             if let stories { ring(stories) }
         }
-    }
-
-    /// Procenta uprostřed avataru během nahrávání.
-    private func sendingPercent(_ progress: Double) -> some View {
-        Text("\(Int((progress * 100).rounded())) %")
-            .font(.system(size: 13, weight: .bold).monospacedDigit())
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.6), radius: 2)
-            .contentTransition(.numericText())
-            .animation(reduceMotion ? nil : .default, value: Int((progress * 100).rounded()))
-            .allowsHitTesting(false)
     }
 
     private func ownTitle(_ state: OwnRing) -> String {
