@@ -16,6 +16,8 @@ struct SocialStoryRow: View {
     @State private var failedPrompt = false
     /// Odkaz z přehrávače, který se otevře po zavření coveru.
     @State private var pendingLink: SocialLink?
+    /// Globální rámy kroužků podle autora: z nich se přehrávač přibližuje a do nich se vrací.
+    @State private var bubbleFrames: [String: CGRect] = [:]
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -75,9 +77,12 @@ struct SocialStoryRow: View {
             .contentMargins(.horizontal, 16, for: .scrollContent)
             .scrollIndicators(.hidden)
             .fullScreenCover(item: $playing, onDismiss: openPending) { start in
-                SocialStoryPlayerView(model: model, startAuthor: start.id) { link in
-                    pendingLink = link
-                }
+                SocialStoryPlayerView(
+                    model: model,
+                    startAuthor: start.id,
+                    origin: { bubbleFrames[$0] },
+                    onOpen: { pendingLink = $0 }
+                )
                 // Příchod animuje přehrávač sám; pod ním je vidět řádek, dokud nezčerná.
                 .presentationBackground(.clear)
             }
@@ -116,6 +121,7 @@ struct SocialStoryRow: View {
                 SocialAvatar(author: author.author, size: Self.size - 12)
                     .frame(width: Self.size, height: Self.size)
                     .overlay { ring(author) }
+                    .modifier(BubbleFrame(id: author.id, frames: $bubbleFrames))
                 label(author.author.displayName)
             }
             .contentShape(Rectangle())
@@ -138,6 +144,7 @@ struct SocialStoryRow: View {
                     .opacity(state.isSending ? 0.6 : 1)
                     .frame(width: Self.size, height: Self.size)
                     .overlay { ownRing(state, stories: stories) }
+                    .modifier(BubbleFrame(id: stories?.id, frames: $bubbleFrames))
                     .contentShape(Circle())
                     .onTapGesture { tapOwn(state, stories: stories) }
                     .onLongPressGesture(minimumDuration: 0.4) { create() }
@@ -236,5 +243,17 @@ struct SocialStoryRow: View {
             .foregroundStyle(.white)
             .lineLimit(1)
             .frame(width: Self.size + 6)
+    }
+}
+
+/// Zapíše globální rám kroužku pro přiblížení přehrávače.
+private struct BubbleFrame: ViewModifier {
+    let id: String?
+    @Binding var frames: [String: CGRect]
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            if let id { frames[id] = frame }
+        }
     }
 }

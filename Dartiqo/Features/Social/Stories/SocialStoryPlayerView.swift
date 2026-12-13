@@ -6,6 +6,9 @@ import SwiftUI
 struct SocialStoryPlayerView: View {
     let model: SocialStoriesModel
     var onOpen: (SocialLink) -> Void
+    /// Globální rám kroužku autora v řadě Stories: odsud se přehrávač přiblíží a sem se při
+    /// zavření zase stáhne. `nil` (kroužek není vidět) = jen prolnutí.
+    var origin: (String) -> CGRect?
 
     @State private var state: StoryPlayerState
     /// Autoři a počty Stories k `openedAt`; přepočítají se jen při změně modelu, ne každý snímek.
@@ -45,6 +48,8 @@ struct SocialStoryPlayerView: View {
     @State private var deleteTick = 0
     /// Příchod a odchod přehrávače (SwiftUI animace místo UIKitu, ta by první klepnutí zahodila).
     @State private var appeared = false
+    /// Přiblížení doběhlo: teprve pak se rozjede čas, ať animace neběží souběžně se startem Story.
+    @State private var settled = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -55,8 +60,14 @@ struct SocialStoryPlayerView: View {
     /// Tah dolů delší než tohle zavře přehrávač.
     private static let closeDistance: CGFloat = 120
 
-    init(model: SocialStoriesModel, startAuthor: String, onOpen: @escaping (SocialLink) -> Void) {
+    init(
+        model: SocialStoriesModel,
+        startAuthor: String,
+        origin: @escaping (String) -> CGRect? = { _ in nil },
+        onOpen: @escaping (SocialLink) -> Void
+    ) {
         self.model = model
+        self.origin = origin
         self.onOpen = onOpen
         let now = Date.now
         let authors = model.authors(now: now)
@@ -70,6 +81,15 @@ struct SocialStoryPlayerView: View {
     private var playback: StoryPlayback { state.playback }
 
     var body: some View {
+        player
+            .modifier(StoryZoom(
+                progress: appeared ? 1 : 0,
+                origin: currentAuthor.flatMap { origin($0.id) },
+                reduceMotion: reduceMotion
+            ))
+    }
+
+    private var player: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
                 Color.black.ignoresSafeArea()
@@ -138,8 +158,6 @@ struct SocialStoryPlayerView: View {
             }
             .offset(y: reduceMotion ? 0 : dragY)
             .scaleEffect(reduceMotion ? 1 : 1 - min(dragY, 400) / 2000)
-            .scaleEffect(appeared || reduceMotion ? 1 : 0.92)
-            .opacity(appeared ? 1 : 0)
         }
         // Karta nad obalem s gestem plátna: dotyky na ní (i tah dolů) plátno nevidí.
         // Ne `.sheet`: zavírající se sheet UIKitu chytal klepnutí a zavíral celý přehrávač.
@@ -170,10 +188,14 @@ struct SocialStoryPlayerView: View {
             .allowsHitTesting(confirmDelete)
         }
         .onChange(of: confirmDelete) { _, _ in deleteError = nil }
-        .background(Color.black.opacity(appeared ? 1 : 0).ignoresSafeArea())
+        .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
         .onAppear {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.28, bounce: 0.12)) { appeared = true }
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.14)) {
+                appeared = true
+            } completion: {
+                settled = true
+            }
         }
         .task(id: paused) { await runClock() }
         .onChange(of: model.authors) { _, _ in refreshSnapshot() }
@@ -197,7 +219,7 @@ struct SocialStoryPlayerView: View {
     // MARK: - Stav
 
     private var paused: Bool {
-        holding || dragY > 0 || scenePhase != .active
+        !settled || holding || dragY > 0 || scenePhase != .active
             || pickingEmoji || viewersFor != nil || cardShown != nil || pendingLink != nil || confirmDelete || deleting
     }
 
@@ -284,8 +306,10 @@ struct SocialStoryPlayerView: View {
     /// Odchod animuje přehrávač sám a UIKit pak zavře bez animace: během jeho zajíždění by se
     /// zahodilo první klepnutí do feedu pod ním.
     private func leave() {
-        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .easeIn(duration: 0.18)) {
+        holding = false
+        withAnimation(reduceMotion ? .easeOut(duration: 0.18) : .spring(duration: 0.34, bounce: 0)) {
             appeared = false
+            dragY = 0
         } completion: {
             var instant = Transaction()
             instant.disablesAnimations = true
@@ -712,4 +736,92 @@ private struct FlyingEmoji: View {
         ], allSeen: false, latestAt: iso.string(from: now)),
     ])
     return SocialStoryPlayerView(model: model, startAuthor: "p1", onOpen: { _ in })
+}
+
+// MARK: - Přiblížení z kroužku
+
+/// Přehrávač vyroste z kroužku autora v řadě Stories a při zavření se do něj zase stáhne:
+/// kruh o velikosti kroužku se roztáhne na celou obrazovku. Jen transformace a ořez, žádné
+/// přeskládání obsahu, takže animace běží plynule i s videem.
+struct StoryZoom: ViewModifier, Animatable {
+    /// 0 = v kroužku, 1 = přes celou obrazovku.
+    var progress: CGFloat
+    /// Globální rám kroužku; `nil` nebo mimo obrazovku = jen prolnutí se zvětšením.
+    var origin: CGRect?
+    var reduceMotion: Bool
+
+    /// Rám obsahu (bez safe area) a safe area kolem něj; dohromady celá obrazovka.
+    @State private var layout = Layout()
+
+    nonisolated struct Layout: Equatable, Sendable {
+        var frame: CGRect = .zero
+        var insets = EdgeInsets()
+
+        /// Celá obrazovka v globálních souřadnicích.
+        var screen: CGRect {
+            CGRect(
+                x: frame.minX - insets.leading,
+                y: frame.minY - insets.top,
+                width: frame.width + insets.leading + insets.trailing,
+                height: frame.height + insets.top + insets.bottom
+            )
+        }
+    }
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let p = min(max(progress, 0), 1)
+        let frame = layout.frame
+        let screen = layout.screen
+        let source = reduceMotion ? nil : visibleOrigin(in: screen)
+        let start: CGFloat = source.map { $0.width / max(screen.width, 1) } ?? (reduceMotion ? 1 : 0.94)
+        let scale = start + (1 - start) * p
+        let dx = source.map { ($0.midX - screen.midX) * (1 - p) } ?? 0
+        let dy = source.map { ($0.midY - screen.midY) * (1 - p) } ?? 0
+        // Zmenšuje se ke středu obrazovky, ne ke středu safe area.
+        let anchor = UnitPoint(
+            x: frame.width > 0 ? (screen.midX - frame.minX) / frame.width : 0.5,
+            y: frame.height > 0 ? (screen.midY - frame.minY) / frame.height : 0.5
+        )
+        return content
+            .clipShape(StoryZoomShape(progress: source == nil ? 1 : p, insets: layout.insets))
+            .scaleEffect(scale, anchor: anchor)
+            .offset(x: dx, y: dy)
+            .opacity(source == nil ? p : min(1, p * 5))
+            .background {
+                Color.clear.onGeometryChange(for: Layout.self) { proxy in
+                    Layout(frame: proxy.frame(in: .global), insets: proxy.safeAreaInsets)
+                } action: { layout = $0 }
+            }
+    }
+
+    private func visibleOrigin(in screen: CGRect) -> CGRect? {
+        guard let origin, screen.width > 0, screen.insetBy(dx: -1, dy: -1).contains(origin) else { return nil }
+        return origin
+    }
+}
+
+/// Ořez přiblížení přes celou obrazovku (rám obsahu rozšířený o safe area): při 0 kruh
+/// o průměru šířky obrazovky (po zmenšení přesně kroužek), při 1 celá obrazovka bez zaoblení.
+struct StoryZoomShape: Shape {
+    var progress: CGFloat
+    var insets: EdgeInsets
+
+    func path(in rect: CGRect) -> Path {
+        let screen = CGRect(
+            x: rect.minX - insets.leading,
+            y: rect.minY - insets.top,
+            width: rect.width + insets.leading + insets.trailing,
+            height: rect.height + insets.top + insets.bottom
+        )
+        // Hotovo: nic neořezávat (s rezervou, ať nic nezmizí ani při tahu dolů).
+        if progress >= 1 { return Path(screen.insetBy(dx: -2000, dy: -2000)) }
+        let height = screen.width + (screen.height - screen.width) * progress
+        let frame = CGRect(x: screen.minX, y: screen.midY - height / 2, width: screen.width, height: height)
+        return Path(roundedRect: frame, cornerRadius: screen.width / 2 * (1 - progress), style: .continuous)
+    }
 }
