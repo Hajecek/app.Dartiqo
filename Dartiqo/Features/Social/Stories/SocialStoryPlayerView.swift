@@ -43,6 +43,8 @@ struct SocialStoryPlayerView: View {
     @State private var flying: FlyingReaction?
     @State private var reactTick = 0
     @State private var deleteTick = 0
+    /// Příchod přehrávače (SwiftUI animace místo UIKitu, ta by první klepnutí zahodila).
+    @State private var appeared = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -136,6 +138,8 @@ struct SocialStoryPlayerView: View {
             }
             .offset(y: reduceMotion ? 0 : dragY)
             .scaleEffect(reduceMotion ? 1 : 1 - min(dragY, 400) / 2000)
+            .scaleEffect(appeared || reduceMotion ? 1 : 0.92)
+            .opacity(appeared ? 1 : 0)
         }
         // Karta nad obalem s gestem plátna: dotyky na ní (i tah dolů) plátno nevidí.
         // Ne `.sheet`: zavírající se sheet UIKitu chytal klepnutí a zavíral celý přehrávač.
@@ -166,8 +170,11 @@ struct SocialStoryPlayerView: View {
             .allowsHitTesting(confirmDelete)
         }
         .onChange(of: confirmDelete) { _, _ in deleteError = nil }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color.black.opacity(appeared ? 1 : 0).ignoresSafeArea())
         .statusBarHidden()
+        .onAppear {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.28, bounce: 0.12)) { appeared = true }
+        }
         .task(id: paused) { await runClock() }
         .onChange(of: model.authors) { _, _ in refreshSnapshot() }
         .onChange(of: currentStory?.id, initial: true) { _, _ in storyShown() }

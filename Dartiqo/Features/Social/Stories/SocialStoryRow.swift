@@ -78,6 +78,8 @@ struct SocialStoryRow: View {
                 SocialStoryPlayerView(model: model, startAuthor: start.id) { link in
                     pendingLink = link
                 }
+                // Příchod animuje přehrávač sám; pod ním je vidět řádek, dokud nezčerná.
+                .presentationBackground(.clear)
             }
         }
     }
@@ -90,7 +92,11 @@ struct SocialStoryRow: View {
 
     private func play(_ author: SocialStoryTrayAuthor) {
         pendingLink = nil
-        playing = Start(id: author.id)
+        // Bez animace UIKitu: během vyjíždění fullScreenCoveru UIKit zahazuje dotyky, takže by
+        // první klepnutí do přehrávače (koš, „Viděno“, další Story) propadlo. Příchod animuje přehrávač.
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { playing = Start(id: author.id) }
     }
 
     private func create() {
