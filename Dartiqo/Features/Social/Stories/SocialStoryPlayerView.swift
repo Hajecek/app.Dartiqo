@@ -31,15 +31,18 @@ struct SocialStoryPlayerView: View {
     @State private var cardShown: StoryCardOverlay.Card?
     /// Odkaz vybraný v sheetu diváků: otevře se až po zavření sheetu (`onDismiss`).
     @State private var pendingLink: SocialLink?
-    @State private var showMenu = false
-    @State private var confirmDelete = false
+    /// Panel ⋯ u mojí Story (volby nebo potvrzení smazání); nil = zavřený.
+    @State private var options: StoryOptionsPanel.Stage?
     @State private var deleting = false
+    /// Chyba posledního pokusu o smazání (ukáže se v panelu).
+    @State private var deleteError: String?
     /// Krátký text přes Story (chyba reakce nebo smazání).
     @State private var notice: String?
     @State private var noticeTask: Task<Void, Never>?
     /// Emoji, které právě vylétá nahoru.
     @State private var flying: FlyingReaction?
     @State private var reactTick = 0
+    @State private var deleteTick = 0
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -146,12 +149,35 @@ struct SocialStoryPlayerView: View {
             // Odjíždějící karta dotyky nebere: klepnutí hned po zavření patří Story.
             .allowsHitTesting(cardShown != nil)
         }
+        .overlay {
+            ZStack {
+                if options != nil, let story = currentStory, story.mine {
+                    StoryOptionsPanel(
+                        stage: $options,
+                        viewCount: story.viewCount ?? 0,
+                        created: story.created,
+                        deleting: deleting,
+                        error: deleteError,
+                        onViewers: {
+                            options = nil
+                            viewersFor = story
+                        },
+                        onDelete: { startDelete(story.id) }
+                    )
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: options == nil)
+            .allowsHitTesting(options != nil)
+        }
+        .onChange(of: options) { _, now in if now != .confirmDelete { deleteError = nil } }
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
         .task(id: paused) { await runClock() }
         .onChange(of: model.authors) { _, _ in refreshSnapshot() }
         .onChange(of: currentStory?.id, initial: true) { _, _ in storyShown() }
         .sensoryFeedback(.impact, trigger: reactTick)
+        .sensoryFeedback(.success, trigger: deleteTick)
         .sheet(item: $viewersFor, onDismiss: {
             // Zavřít přehrávač, dokud se sheet ještě zavírá, UIKit může zahodit; proto až teď.
             guard let link = pendingLink else { return }
@@ -164,29 +190,13 @@ struct SocialStoryPlayerView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .confirmationDialog("Story", isPresented: $showMenu, titleVisibility: .hidden) {
-            Button("Smazat Story", role: .destructive) { confirmDelete = true }
-        }
-        .socialConfirm(
-            isPresented: $confirmDelete,
-            icon: "trash",
-            title: "Smazat Story?",
-            message: "Story zmizí hned i všem, kdo ji ještě neviděli.",
-            confirm: "Smazat",
-            onConfirm: {
-                // Pauza musí platit hned, než se modal zavře a `confirmDelete` spadne na false.
-                guard !closed, !deleting, let id = currentStory?.id else { return }
-                deleting = true
-                Task { await delete(storyID: id) }
-            }
-        )
     }
 
     // MARK: - Stav
 
     private var paused: Bool {
         holding || dragY > 0 || scenePhase != .active
-            || pickingEmoji || viewersFor != nil || cardShown != nil || pendingLink != nil || showMenu || confirmDelete || deleting
+            || pickingEmoji || viewersFor != nil || cardShown != nil || pendingLink != nil || options != nil || deleting
     }
 
     /// Autoři bez živého filtru času (Story, která vyprší během hraní, se dohraje)
@@ -297,11 +307,21 @@ struct SocialStoryPlayerView: View {
         }
     }
 
+    /// Potvrzené smazání z panelu: panel točí kolečko, po úspěchu se zavře a přehrávač jde dál.
+    private func startDelete(_ storyID: String) {
+        guard !closed, !deleting else { return }
+        deleting = true
+        deleteError = nil
+        Task { await delete(storyID: storyID) }
+    }
+
     /// Smaže Story vybranou při potvrzení; `deleting` už nastavil volající.
     private func delete(storyID: String) async {
         defer { deleting = false }
         let position = (playback.authorIndex, playback.storyIndex)
         if await model.delete(storyID) {
+            deleteTick += 1
+            options = nil
             // Model ji už vyndal; počty se přečtou hned, `onChange` by přišel až po tomhle kroku.
             refreshSnapshot()
             // Posun jen když přehrávač stojí na místě smazané Story (čas je zmrazený na `openedAt`).
@@ -309,7 +329,7 @@ struct SocialStoryPlayerView: View {
             let counts = storyCounts
             handle(state.mutate { $0.storyRemoved(storyCounts: counts) })
         } else {
-            show("Story se nepodařilo smazat.")
+            deleteError = "Story se nepodařilo smazat. Zkontroluj připojení a zkus to znovu."
         }
     }
 
@@ -442,7 +462,7 @@ struct SocialStoryPlayerView: View {
                 .buttonStyle(.plain)
                 Spacer(minLength: 0)
                 Button {
-                    showMenu = true
+                    options = .options
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 18, weight: .semibold))
