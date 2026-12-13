@@ -210,7 +210,7 @@ struct SocialStoryRow: View {
 
     private func ownTitle(_ state: OwnRing) -> String {
         switch state {
-        case .sending: model.uploadRetry > 0 ? "Zkouším znovu…" : "Nahrávám…"
+        case .sending: model.uploadRetry > 0 ? "Znovu…" : "Nahrávám…"
         case .failed: "Nenahráno"
         case .stories, .empty: "Tvoje Story"
         }
