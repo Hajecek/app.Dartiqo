@@ -45,11 +45,37 @@ private struct SocialSentWaveView: View {
 
     @State private var revealed = false
     @State private var shown = true
+    /// Vlna opustila tlačítko: potvrzení pod ní naskočí a ťukne haptika.
+    @State private var launched = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Kruh od tlačítka v teplých barvách Dartiqo (žlutá → oranžová jako záře na Domů a ve feedu).
+    /// Oproti výchozímu delší nádech k tlačítku, pomalejší a mohutnější vlna, víc jisker a barva
+    /// na okrajích drží déle.
     private static let style: DistortionWaveStyle = {
         var style = DistortionWaveStyle.center
+        style.anticipation = 0.7
+        style.pull = 32
+        style.inhale = 72
+        style.gatherGlow = 0.6
+        style.travel = 2.9
+        style.amplitude = 42
+        style.lensWidth = 180
+        style.aberration = 0.95
+        style.swell = 28
+        style.blur = 22
+        style.strength = 1
+        style.tail = 380
+        style.rimWidth = 18
+        style.rimStrength = 0.95
+        style.rimPulse = 0.85
+        style.linger = 0
+        style.rimFade = 3.4
+        style.hairlineLinger = 0.8
+        style.particleCount = 120
+        style.particleSize = 2.2
+        style.particleReach = 190
+        style.particleLife = 2.8
         style.palette = DistortionWavePalette(
             colors: [
                 DistortionWaveColor(hex: 0xFEFC03), DistortionWaveColor(hex: 0xFFC300),
@@ -69,21 +95,31 @@ private struct SocialSentWaveView: View {
             source: source,
             style: Self.style,
             appearance: .dark,
-            onLaunch: { _ in leave(after: 1.8) }
+            onLaunch: { _ in
+                launched = true
+                leave(after: 2.9)
+            }
         ) {
             Image(uiImage: snapshot)
                 .resizable()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } revealed: {
-            SocialSentScreen()
+            SocialSentScreen(appeared: launched)
         }
         .ignoresSafeArea()
         .opacity(shown ? 1 : 0)
+        .scaleEffect(shown || reduceMotion ? 1 : 1.04)
+        // Lehké ťuknutí při nádechu k tlačítku, úspěch ve chvíli, kdy vlna vyrazí.
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: revealed)
+        .sensoryFeedback(.success, trigger: launched)
         .task {
             // Vlna si první snímek předkreslí (shadery, text); spuštění hned by ho zaseklo.
             try? await Task.sleep(for: .milliseconds(200))
             revealed = true
-            if reduceMotion { leave(after: 1.1) }
+            if reduceMotion {
+                launched = true
+                leave(after: 1.6)
+            }
         }
     }
 
@@ -91,34 +127,74 @@ private struct SocialSentWaveView: View {
     private func leave(after delay: Double) {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(delay))
-            withAnimation(.easeOut(duration: 0.45)) { shown = false } completion: { onDone() }
+            withAnimation(.easeInOut(duration: 0.6)) { shown = false } completion: { onDone() }
         }
     }
 }
 
 /// Potvrzení pod vlnou. Jen tvary a text na neprůhledném pozadí: materiály a UIKit shader neprožene.
+/// Naskočí, jakmile vlna opustí tlačítko: kolečko vyskočí, fajfka se dokreslí, záře pulzne a text vyjede.
 private struct SocialSentScreen: View {
+    let appeared: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         ZStack {
             Color.black
             LinearGradient(colors: [Theme.brand.opacity(0.22), Theme.brand.opacity(0.06), .clear], startPoint: .top, endPoint: .center)
-            VStack(spacing: 18) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(.black)
-                    .frame(width: 84, height: 84)
-                    .background(Theme.brand, in: Circle())
+            // Teplá záře za fajfkou.
+            Circle()
+                .fill(RadialGradient(colors: [Theme.brand.opacity(0.35), Color(red: 1, green: 0.55, blue: 0).opacity(0.12), .clear], center: .center, startRadius: 10, endRadius: 220))
+                .frame(width: 440, height: 440)
+                .scaleEffect(appeared ? 1 : 0.3)
+                .opacity(appeared ? 1 : 0)
+                .animation(reduceMotion ? .easeOut(duration: 0.3) : .easeOut(duration: 1.4).delay(0.15), value: appeared)
+                .offset(y: -40)
+            VStack(spacing: 20) {
+                ZStack {
+                    Circle()
+                        .stroke(Theme.brand.opacity(0.5), lineWidth: 2)
+                        .frame(width: 84, height: 84)
+                        .scaleEffect(appeared ? 1.9 : 1)
+                        .opacity(appeared ? 0 : 0.9)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 1.1).delay(0.35), value: appeared)
+                    Circle()
+                        .fill(Theme.brand)
+                        .frame(width: 84, height: 84)
+                        .scaleEffect(appeared ? 1 : 0.2)
+                        .animation(reduceMotion ? .easeOut(duration: 0.3) : .spring(response: 0.5, dampingFraction: 0.55).delay(0.2), value: appeared)
+                    SocialCheckmark()
+                        .trim(from: 0, to: appeared ? 1 : 0)
+                        .stroke(.black, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                        .frame(width: 34, height: 26)
+                        .offset(y: 1)
+                        .animation(reduceMotion ? .easeOut(duration: 0.3) : .easeOut(duration: 0.4).delay(0.45), value: appeared)
+                }
                 VStack(spacing: 6) {
                     Text("Příspěvek je venku")
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.system(size: 24, weight: .heavy))
                         .foregroundStyle(.white)
                     Text("Hráči ho uvidí ve feedu.")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.white.opacity(0.6))
                 }
+                .offset(y: appeared || reduceMotion ? 0 : 18)
+                .opacity(appeared ? 1 : 0)
+                .animation(.easeOut(duration: 0.6).delay(reduceMotion ? 0 : 0.55), value: appeared)
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Příspěvek je zveřejněný")
+    }
+}
+
+/// Fajfka jako tah, ať se dá dokreslit přes `trim`.
+private struct SocialCheckmark: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY + rect.height * 0.05))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.36, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        return path
     }
 }
