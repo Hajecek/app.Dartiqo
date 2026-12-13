@@ -18,11 +18,10 @@ struct SocialStoryPlayerView: View {
     @State private var pressStart: Date?
     @State private var holdTask: Task<Void, Never>?
     @State private var dragY: CGFloat = 0
-    /// Vrstva klepnutá během právě končícího dotyku: o klepnutí rozhodne gesto plátna,
-    /// které ví, jestli šlo o klepnutí, podržení nebo tah.
-    @State private var tappedLayer: SocialStoryLayer?
-    /// Dotyk skončil, rozhodnutí o klepnutí čeká na další krok hlavní fronty.
-    @State private var touchEnding = false
+    /// Rozměry vrstev zobrazené Story (`layer.id`) a globální rám plátna pro `StoryCanvas.hitLayer`:
+    /// vrstvy dotyky nechytají, klepnutí na ně pozná gesto plátna samo.
+    @State private var layerSizes: [String: CGSize] = [:]
+    @State private var canvasFrame: CGRect = .zero
     /// Přehrávač se už zavírá: další tiky a gesta se ignorují.
     @State private var closed = false
     /// Další důvody pauzy: prst na emoji, sheet diváků nebo karty, nabídka a potvrzení smazání, běžící smazání.
@@ -78,7 +77,10 @@ struct SocialStoryPlayerView: View {
                             onMediaReady: { ok in
                                 state.mutate { if ok { $0.mediaReady = true } else { $0.mediaFailedAt = .now } }
                             },
-                            onTapLayer: { layer in layerTapped(layer, in: story) }
+                            // Jen VoiceOver; dotyk řeší `gesture` přes `hitLayer`.
+                            onTapLayer: { layer in tapped(layer, in: story) },
+                            onLayerSizes: { layerSizes = $0 },
+                            onFrame: { canvasFrame = $0 }
                         )
                         // Nové plátno pro každou Story (i se stejným pozadím) a pro start znovu.
                         .id("\(story.id)#\(playback.restarts)")
@@ -315,41 +317,35 @@ struct SocialStoryPlayerView: View {
 
     // MARK: - Navigace ven
 
-    /// Klepnutí vrstvy běží souběžně s gestem plátna. Při dotyku ho jen zapamatuje a rozhodne
-    /// `finishTap`; bez dotyku (VoiceOver) jedná hned.
-    private func layerTapped(_ layer: SocialStoryLayer, in story: SocialStory) {
-        if pressStart != nil || touchEnding {
-            tappedLayer = layer
-        } else {
+    /// Klepnutí bez podržení a tahu (`location` v globálních souřadnicích jako gesto): vrstva
+    /// s akcí v zobrazené Story, jinak levá třetina zpět a zbytek dál. Rozhodne se hned, v jednom kroku.
+    private func finishTap(at location: CGPoint, width: CGFloat) {
+        guard !closed else { return }
+        if let story = currentStory, let layer = layer(at: location, in: story) {
             tapped(layer, in: story)
+            return
+        }
+        let counts = storyCounts
+        if location.x < width / 3 {
+            state.mutate { $0.previous(storyCounts: counts) }
+        } else {
+            handle(state.mutate { $0.next(storyCounts: counts) })
         }
     }
 
-    /// Konec dotyku na plátně. Klepnutí vrstvy a gesto plátna dojdou ve stejném kroku v libovolném
-    /// pořadí, proto se rozhoduje až v dalším kroku: klepnutí na vrstvu s akcí vyhraje nad posunem.
-    private func finishTouch(wasTap: Bool, x: CGFloat, width: CGFloat) {
-        touchEnding = true
-        Task { @MainActor in
-            await Task.yield()
-            touchEnding = false
-            let layer = tappedLayer
-            tappedLayer = nil
-            guard wasTap, !closed else { return }
-            if let layer, let story = currentStory {
-                tapped(layer, in: story)
-                return
-            }
-            let counts = storyCounts
-            if x < width / 3 {
-                state.mutate { $0.previous(storyCounts: counts) }
-            } else {
-                handle(state.mutate { $0.next(storyCounts: counts) })
-            }
-        }
+    /// Vrstva s akcí pod globálním bodem; souřadnice se převedou do lokálních souřadnic plátna.
+    private func layer(at location: CGPoint, in story: SocialStory) -> SocialStoryLayer? {
+        guard canvasFrame.width > 0, canvasFrame.height > 0 else { return nil }
+        let geometry = StoryCanvasGeometry(container: canvasFrame.size)
+        let point = CGPoint(
+            x: location.x - canvasFrame.minX - geometry.frame.minX,
+            y: location.y - canvasFrame.minY - geometry.frame.minY
+        )
+        return StoryCanvas.hitLayer(at: point, layers: story.layers, sizes: layerSizes, geometry: geometry)
     }
 
     private func tapped(_ layer: SocialStoryLayer, in story: SocialStory) {
-        guard !closed else { return }
+        guard !closed, !deleting else { return }
         switch StoryLayerAction.of(layer, authorPublicId: story.author.publicId) {
         case .open(let link): open(link)
         case .showMatch(let match): cardShown = .match(match)
@@ -393,19 +389,18 @@ struct SocialStoryPlayerView: View {
                 if deleting {
                     holding = false
                     dragY = 0
-                    tappedLayer = nil
                     return
                 }
                 let moved = abs(value.translation.width) > 10 || abs(value.translation.height) > 10
 
                 if value.translation.height > Self.closeDistance {
-                    tappedLayer = nil
                     close()
                     return
                 }
                 withAnimation(reduceMotion ? nil : .spring(duration: 0.25)) { dragY = 0 }
                 holding = false
-                finishTouch(wasTap: !held && !moved, x: value.location.x, width: width)
+                guard !held, !moved else { return }
+                finishTap(at: value.location, width: width)
             }
     }
 

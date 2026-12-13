@@ -6,18 +6,23 @@ struct StoryLayerView: View {
     var layer: SocialStoryLayer
     var k: CGFloat
     var onTap: (() -> Void)?
-    /// Klepnutí běží souběžně s gestem nad plátnem (přehrávač): podržení a tah dolů
-    /// začaté na vrstvě tak dál pauzují a zavírají. Builder chce klepnutí jen pro sebe.
-    var sharesTouch = false
+    /// Přehrávač: vrstva dotyky nechytá, o klepnutí rozhodne gesto plátna přes
+    /// `StoryCanvas.hitLayer`. `onTap` tu slouží jen VoiceOveru. Builder chce klepnutí pro sebe.
+    var passive = false
 
     var body: some View {
-        content
-            .contentShape(Rectangle())
-            .gesture(TapGesture().onEnded { onTap?() }, including: sharesTouch ? .subviews : .all)
-            .simultaneousGesture(TapGesture().onEnded { onTap?() }, including: sharesTouch ? .all : .subviews)
-            // Bez obsluhy klepnutí vrstva nic nechytá a klepnutí projde k přehrávači.
-            .allowsHitTesting(onTap != nil)
-            .accessibilityAddTraits(onTap != nil ? .isButton : [])
+        if passive {
+            content
+                .allowsHitTesting(false)
+                .modifier(StoryLayerAccessibilityAction(onTap: onTap))
+        } else {
+            content
+                .contentShape(Rectangle())
+                .onTapGesture { onTap?() }
+                // Bez obsluhy klepnutí vrstva nic nechytá.
+                .allowsHitTesting(onTap != nil)
+                .accessibilityAddTraits(onTap != nil ? .isButton : [])
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -61,6 +66,22 @@ struct StoryLayerView: View {
     private static func time(_ date: Date) -> String {
         timeFormatter.timeZone = .current
         return timeFormatter.string(from: date)
+    }
+}
+
+/// Vrstva s akcí je pro VoiceOver jedno tlačítko; aktivace volá `onTap` přímo.
+private struct StoryLayerAccessibilityAction: ViewModifier {
+    var onTap: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let onTap {
+            content
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { onTap() }
+        } else {
+            content
+        }
     }
 }
 
@@ -133,21 +154,24 @@ extension View {
     }
 }
 
-/// Kapsle nálepky ve třech variantách.
+/// Kapsle nálepky ve třech variantách. Nejvýš tak široká jako `safeZone`, delší text se zkrátí na konci.
 private struct StorySticker<Content: View>: View {
     var variant: SocialStoryLayer.Variant
     var k: CGFloat
     @ViewBuilder var content: Content
 
     var body: some View {
-        content
-            .font(.system(size: StoryCanvasMetrics.stickerFont * k, weight: .bold))
-            .foregroundStyle(variant.stickerForeground)
-            .lineLimit(1)
-            .padding(.horizontal, StoryCanvasMetrics.stickerPadding * k)
-            .frame(height: StoryCanvasMetrics.stickerHeight * k)
-            .background { background }
-            .fixedSize()
+        StoryWidthLimit(maxWidth: StoryCanvasGeometry.maxStickerWidth * k) {
+            content
+                .font(.system(size: StoryCanvasMetrics.stickerFont * k, weight: .bold))
+                .foregroundStyle(variant.stickerForeground)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, StoryCanvasMetrics.stickerPadding * k)
+                .frame(height: StoryCanvasMetrics.stickerHeight * k)
+                .background { background }
+        }
+        .fixedSize()
     }
 
     @ViewBuilder private var background: some View {
@@ -156,6 +180,25 @@ private struct StorySticker<Content: View>: View {
         case .dark: Capsule().fill(Theme.cardInk)
         case .translucent: Capsule().fill(.thinMaterial).environment(\.colorScheme, .dark)
         }
+    }
+}
+
+/// Nabídne obsahu nejvýš `maxWidth` (i bez nabídky, např. pod `.fixedSize()`), ale nenatahuje ho:
+/// krátký obsah zůstane ve své přirozené šířce. `.frame(maxWidth:)` by vyplnil celou nabídku.
+private struct StoryWidthLimit: Layout {
+    var maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = min(proposal.width ?? .infinity, maxWidth)
+        return subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
     }
 }
 

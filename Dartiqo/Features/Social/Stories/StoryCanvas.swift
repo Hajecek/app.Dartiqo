@@ -50,6 +50,9 @@ struct StoryCanvasGeometry: Equatable {
     /// Nejširší zalomení textu, které se i s podkladem vejde do `safeZone`.
     static let maxSafeTextWidth = safeZone.width - 2 * StoryCanvasMetrics.textPadding
 
+    /// Nejširší kapsle nálepky (včetně odsazení), aby se vešla do `safeZone`.
+    static let maxStickerWidth = safeZone.width
+
     /// Střed vrstvy v lokálních souřadnicích plátna (počátek v levém horním rohu plátna,
     /// který může ležet mimo obrazovku).
     func point(x: Double, y: Double) -> CGPoint {
@@ -145,7 +148,15 @@ struct StoryCanvas: View {
     var playing: Bool = true
     /// True = pozadí je načtené, false = chyba.
     var onMediaReady: (Bool) -> Void = { _ in }
+    /// Aktivace vrstvy s akcí přes VoiceOver. Dotyky vrstvy nechytají, klepnutí řeší
+    /// volající přes `hitLayer` z velikostí (`onLayerSizes`) a rámu plátna (`onFrame`).
     var onTapLayer: ((SocialStoryLayer) -> Void)? = nil
+    /// Rozměry vrstev (`layer.id`) před otočením a zvětšením, v bodech obrazovky.
+    var onLayerSizes: (([String: CGSize]) -> Void)? = nil
+    /// Rám celého prostoru plátna v globálních souřadnicích.
+    var onFrame: ((CGRect) -> Void)? = nil
+
+    @State private var layerSizes: [String: CGSize] = [:]
 
     var body: some View {
         GeometryReader { proxy in
@@ -157,11 +168,15 @@ struct StoryCanvas: View {
                 case .local(let local):
                     StoryLocalBackgroundView(background: local, k: geometry.k, playing: playing, onMediaReady: onMediaReady)
                 }
-                ForEach(layers.sorted { $0.z < $1.z }) { layer in
+                ForEach(Self.drawOrder(layers)) { layer in
                     if case .unsupported = layer.content {
                         EmptyView()
                     } else {
-                        StoryLayerView(layer: layer, k: geometry.k, onTap: tapHandler(for: layer), sharesTouch: true)
+                        StoryLayerView(layer: layer, k: geometry.k, onTap: tapHandler(for: layer), passive: true)
+                            // Velikost před umístěním: `position` by vrstvu roztáhla na celé plátno.
+                            .onGeometryChange(for: CGSize.self, of: \.size) { size in
+                                layerSizes[layer.id] = size
+                            }
                             .storyPlacement(layer, in: geometry)
                     }
                 }
@@ -172,6 +187,10 @@ struct StoryCanvas: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
         }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+            onFrame?(frame)
+        }
+        .onChange(of: layerSizes, initial: true) { _, sizes in onLayerSizes?(sizes) }
         .background(Color.black)
     }
 
@@ -180,6 +199,36 @@ struct StoryCanvas: View {
     private func tapHandler(for layer: SocialStoryLayer) -> (() -> Void)? {
         guard let onTapLayer, StoryLayerAction.of(layer, authorPublicId: "") != .none else { return nil }
         return { onTapLayer(layer) }
+    }
+
+    /// Pořadí kreslení: nižší `z` dřív, poslední je nahoře.
+    static func drawOrder(_ layers: [SocialStoryLayer]) -> [SocialStoryLayer] {
+        layers.sorted { $0.z < $1.z }
+    }
+
+    /// Nejvyšší vrstva s akcí pod bodem `point` (lokální souřadnice plátna jako `geometry.center`).
+    /// Obrací `storyPlacement`: posun na střed, pak zvětšení a otočení, a porovná s půlkou rozměru.
+    /// Vrstva bez změřené velikosti se přeskočí.
+    static func hitLayer(
+        at point: CGPoint,
+        layers: [SocialStoryLayer],
+        sizes: [String: CGSize],
+        geometry: StoryCanvasGeometry
+    ) -> SocialStoryLayer? {
+        for layer in drawOrder(layers).reversed() {
+            guard StoryLayerAction.of(layer, authorPublicId: "") != .none,
+                  let size = sizes[layer.id], layer.scale > 0 else { continue }
+            let center = geometry.center(of: layer)
+            let dx = (point.x - center.x) / layer.scale
+            let dy = (point.y - center.y) / layer.scale
+            // `rotationEffect` otáčí po směru hodin (osa y dolů); zpět o -rotation.
+            let cosine = cos(layer.rotation)
+            let sine = sin(layer.rotation)
+            let localX = dx * cosine + dy * sine
+            let localY = -dx * sine + dy * cosine
+            if abs(localX) <= size.width / 2, abs(localY) <= size.height / 2 { return layer }
+        }
+        return nil
     }
 }
 
