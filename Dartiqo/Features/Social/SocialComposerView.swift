@@ -973,10 +973,9 @@ struct SocialComposerView: View {
                     if uploadProgress != nil { uploadProgress = value }
                 }
             }
-            posted += 1
             if let saved { SocialDraftStore.shared.delete(saved.id) }
-            // Vlna přikryje okno ještě se composerem; ten pod ní hned zmizí.
-            if sendFrame != .zero { SocialSentWave.play(from: sendFrame) }
+            // Vlna přikryje okno ještě se composerem; ten pod ní hned zmizí. Haptiku pak dá vlna sama.
+            if sendFrame != .zero { SocialSentWave.play(from: sendFrame) } else { posted += 1 }
             onPosted(post)
             dismiss()
         } catch {
