@@ -43,7 +43,7 @@ struct SocialStoryPlayerView: View {
     @State private var flying: FlyingReaction?
     @State private var reactTick = 0
     @State private var deleteTick = 0
-    /// Příchod přehrávače (SwiftUI animace místo UIKitu, ta by první klepnutí zahodila).
+    /// Příchod a odchod přehrávače (SwiftUI animace místo UIKitu, ta by první klepnutí zahodila).
     @State private var appeared = false
 
     @Environment(\.dismiss) private var dismiss
@@ -272,13 +272,25 @@ struct SocialStoryPlayerView: View {
     private func close() {
         guard !closed else { return }
         closed = true
-        dismiss()
+        leave()
     }
 
     /// Křížek: zavře vždy, i když předchozí zavření UIKit zahodil (např. během zavírání sheetu).
     private func forceClose() {
         closed = true
-        dismiss()
+        leave()
+    }
+
+    /// Odchod animuje přehrávač sám a UIKit pak zavře bez animace: během jeho zajíždění by se
+    /// zahodilo první klepnutí do feedu pod ním.
+    private func leave() {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .easeIn(duration: 0.18)) {
+            appeared = false
+        } completion: {
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { dismiss() }
+        }
     }
 
     /// Nová Story na obrazovce: označit jako viděnou a přednačíst médium další Story.
