@@ -56,6 +56,8 @@ struct SocialComposerView: View {
     /// Akce z doku pro formulář druhu.
     @State private var action: SocialComposerAction?
     @State private var sending = false
+    /// Rámeček tlačítka „Přidat“ v okně: odtud se po odeslání rozevře vlna.
+    @State private var sendFrame = CGRect.zero
     /// Průběh nahrávání médií (0…1), nil = nic se nenahrává.
     @State private var uploadProgress: Double?
     @State private var failure: String?
@@ -479,6 +481,7 @@ struct SocialComposerView: View {
                         Text(editingPost == nil ? "Přidat" : "Uložit").fontWeight(.bold)
                     }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { sendFrame = $0 }
                 .buttonStyle(.glassProminent)
                 .tint(Theme.brand)
                 .foregroundStyle(.black)
@@ -972,6 +975,8 @@ struct SocialComposerView: View {
             }
             posted += 1
             if let saved { SocialDraftStore.shared.delete(saved.id) }
+            // Vlna přikryje okno ještě se composerem; ten pod ní hned zmizí.
+            if sendFrame != .zero { SocialSentWave.play(from: sendFrame) }
             onPosted(post)
             dismiss()
         } catch {

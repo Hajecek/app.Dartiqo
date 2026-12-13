@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		07D28FE03075ACC10088185C /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 07D28FE13075ACC10088185C /* FirebaseMessaging */; };
+		07D2DA013075ACC10088185C /* DistortionWavesKit in Frameworks */ = {isa = PBXBuildFile; productRef = 07D2DA023075ACC10088185C /* DistortionWavesKit */; };
 		07D2900E3075ACC10088185E /* DartiqoLiveActivityExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 07D290023075ACC10088185E /* DartiqoLiveActivityExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -87,6 +88,7 @@
 			isa = PBXFrameworksBuildPhase;
 			files = (
 				07D28FE03075ACC10088185C /* FirebaseMessaging in Frameworks */,
+				07D2DA013075ACC10088185C /* DistortionWavesKit in Frameworks */,
 			);
 		};
 		07D28FB83075ACC10088185B /* Frameworks */ = {
@@ -154,6 +156,7 @@
 			name = Dartiqo;
 			packageProductDependencies = (
 				07D28FE13075ACC10088185C /* FirebaseMessaging */,
+				07D2DA023075ACC10088185C /* DistortionWavesKit */,
 			);
 			productName = Dartiqo;
 			productReference = 07D28FAE3075ACC00088185B /* Dartiqo.app */;
@@ -258,6 +261,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				07D28FE23075ACC10088185C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				07D2DA033075ACC10088185C /* XCRemoteSwiftPackageReference "Libraries.dev" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 07D28FAF3075ACC00088185B /* Products */;
@@ -740,6 +744,14 @@
 				minimumVersion = 12.10.0;
 			};
 		};
+		07D2DA033075ACC10088185C /* XCRemoteSwiftPackageReference "Libraries.dev" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Jakubantalik/Libraries.dev";
+			requirement = {
+				branch = main;
+				kind = branch;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -747,6 +759,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 07D28FE23075ACC10088185C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseMessaging;
+		};
+		07D2DA023075ACC10088185C /* DistortionWavesKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 07D2DA033075ACC10088185C /* XCRemoteSwiftPackageReference "Libraries.dev" */;
+			productName = DistortionWavesKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
