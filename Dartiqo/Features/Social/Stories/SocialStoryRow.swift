@@ -129,9 +129,10 @@ struct SocialStoryRow: View {
         return VStack(spacing: 6) {
             ZStack(alignment: .bottomTrailing) {
                 SocialAvatar(author: author, size: Self.size - 12)
-                    .opacity(state.isSending ? 0.6 : 1)
+                    .opacity(state.isSending ? 0.45 : 1)
                     .frame(width: Self.size, height: Self.size)
                     .overlay { ownRing(state, stories: stories) }
+                    .overlay { if case .sending(let progress) = state { sendingPercent(progress) } }
                     .contentShape(Circle())
                     .onTapGesture { tapOwn(state, stories: stories) }
                     .onLongPressGesture(minimumDuration: 0.4) { create() }
@@ -147,7 +148,7 @@ struct SocialStoryRow: View {
                     .buttonStyle(.plain)
                 }
             }
-            label("Tvoje Story")
+            label(ownTitle(state))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ownAccessibilityLabel(state, stories: stories))
@@ -193,6 +194,25 @@ struct SocialStoryRow: View {
             Circle().strokeBorder(Theme.negative, lineWidth: 3)
         case .stories, .empty:
             if let stories { ring(stories) }
+        }
+    }
+
+    /// Procenta uprostřed avataru během nahrávání.
+    private func sendingPercent(_ progress: Double) -> some View {
+        Text("\(Int((progress * 100).rounded())) %")
+            .font(.system(size: 13, weight: .bold).monospacedDigit())
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.6), radius: 2)
+            .contentTransition(.numericText())
+            .animation(reduceMotion ? nil : .default, value: Int((progress * 100).rounded()))
+            .allowsHitTesting(false)
+    }
+
+    private func ownTitle(_ state: OwnRing) -> String {
+        switch state {
+        case .sending: model.uploadRetry > 0 ? "Zkouším znovu…" : "Nahrávám…"
+        case .failed: "Nenahráno"
+        case .stories, .empty: "Tvoje Story"
         }
     }
 

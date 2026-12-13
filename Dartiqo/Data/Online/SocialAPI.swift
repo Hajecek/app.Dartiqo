@@ -1529,9 +1529,20 @@ struct SocialAPI {
             await MainActor.run { DartiqoAccount.shared.handleUnauthorized() }
             throw APIError.unauthorized(message ?? "Přihlášení vypršelo.")
         }
-        guard (200..<300).contains(status) else { throw APIError.server(message ?? "Server odpověděl chybou \(status).") }
+        guard (200..<300).contains(status) else { throw SocialHTTPError(status: status, message: message ?? "Server odpověděl chybou \(status).") }
         return data
     }
+}
+
+/// Neúspěšná odpověď Social API i se stavovým kódem (kvůli rozhodnutí, zda zkusit znovu).
+struct SocialHTTPError: LocalizedError, Equatable {
+    var status: Int
+    var message: String
+
+    var errorDescription: String? { message }
+
+    /// Přechodná chyba serveru, kterou má smysl zopakovat.
+    var isTransient: Bool { status == 0 || status == 408 || status == 429 || (500..<600).contains(status) }
 }
 
 // MARK: - Zápas a Moment do příspěvku

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Řazení řady Stories (čistá funkce, aby šla testovat).
 enum SocialStoryTray {
@@ -36,6 +37,22 @@ typealias StoryUploader = @MainActor (UUID, SocialStoryDraft, @escaping @Sendabl
 /// Stav nahrávání vlastní Story.
 enum StoryUpload: Equatable { case sending(Double), failed(String) }
 
+/// Kdy nahrávání Story zkusit samo znovu (stejné UUID, server opakování pozná).
+enum StoryUploadRetry {
+    /// Pauzy před automatickými pokusy; po posledním se ukáže chyba.
+    static let delays: [Duration] = [.seconds(1), .seconds(3), .seconds(8)]
+
+    /// Výpadek sítě, vypršení času nebo přechodná chyba serveru. Odmítnutí (4xx) ne.
+    static func isTransient(_ error: Error) -> Bool {
+        switch error {
+        case let error as SocialHTTPError: error.isTransient
+        case APIError.network: true
+        case is URLError: true
+        default: false
+        }
+    }
+}
+
 /// Napojení modelu na účet a server; testy dosadí vlastní.
 struct SocialStoriesBackend {
     /// Klíč přihlášeného účtu (jiný klíč = jiný účet), nil bez přihlášení.
@@ -48,10 +65,16 @@ struct SocialStoriesBackend {
     var viewer: @MainActor () -> ((String) async throws -> Void)?
     /// Nahrání nové Story; bez přihlášení vyhodí `APIError.unauthorized`.
     var uploader: StoryUploader = SocialStoriesBackend.liveUploader
+    /// Pauzy před automatickým opakováním po přechodné chybě.
+    var retryDelays: [Duration] = StoryUploadRetry.delays
 
     static let liveUploader: StoryUploader = { id, draft, progress in
         guard let api = SocialAPI() else { throw APIError.unauthorized("Přihlas se k účtu Dartiqo.") }
-        return try await api.createStory(id: id, draft: draft, progress: progress)
+        // Nahrávání doběhne i po odchodu z appky (iOS dá pár desítek sekund navíc).
+        let background = UIApplication.shared.beginBackgroundTask(withName: "story-upload")
+        defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
+        // Odeslané bajty jsou 0…90 %, zbytek je zpracování na serveru a odpověď.
+        return try await api.createStory(id: id, draft: draft) { progress($0 * 0.9) }
     }
 
     static var live: SocialStoriesBackend {
@@ -84,6 +107,8 @@ final class SocialStoriesModel {
     private var pendingMine: Set<String> = []
     /// Stav nahrávání vlastní Story; nil = nic neběží.
     private(set) var upload: StoryUpload?
+    /// Kolikátý automatický pokus po přechodné chybě právě běží (0 = první pokus).
+    private(set) var uploadRetry = 0
     /// Koncept a UUID rozeslané Story; drží se i po chybě kvůli opakování.
     private var pendingUpload: (id: UUID, draft: SocialStoryDraft)?
     /// Číslo pokusu o nahrání (roste při startu, opakování i `reset`): zapisuje jen nejnovější.
@@ -126,6 +151,7 @@ final class SocialStoriesModel {
         if let draft = pendingUpload?.draft { Self.discardFiles(of: draft) }
         pendingUpload = nil
         upload = nil
+        uploadRetry = 0
     }
 
     /// Chyba řadu nemění (zůstane naposledy načtený stav) a nic nehází.
@@ -203,31 +229,50 @@ final class SocialStoriesModel {
         if let draft = pendingUpload?.draft { Self.discardFiles(of: draft) }
         pendingUpload = nil
         upload = nil
+        uploadRetry = 0
     }
 
+    /// Nahraje koncept; po přechodné chybě (síť, 5xx) to sám zkusí znovu se stejným UUID.
+    /// Průběh jen roste, ani nový automatický pokus kroužek nevrátí na začátek.
     private func startUpload() {
         guard let (id, draft) = pendingUpload else { return }
         uploadAttempt += 1
         let attempt = uploadAttempt
         upload = .sending(0)
+        uploadRetry = 0
         let uploader = backend.uploader
+        let delays = backend.retryDelays
         Task {
-            do {
-                let story = try await uploader(id, draft) { [weak self] value in
-                    Task { @MainActor in
-                        guard let self, attempt == self.uploadAttempt, case .sending = self.upload else { return }
-                        self.upload = .sending(value)
+            var retry = 0
+            while true {
+                do {
+                    let story = try await uploader(id, draft) { [weak self] value in
+                        Task { @MainActor in
+                            guard let self, attempt == self.uploadAttempt, case .sending(let shown) = self.upload else { return }
+                            self.upload = .sending(max(shown, value))
+                        }
                     }
+                    // Po `reset` nebo novém pokusu výsledek patří jinému stavu.
+                    guard attempt == uploadAttempt else { return }
+                    insertMine(story)
+                    Self.discardFiles(of: draft)
+                    pendingUpload = nil
+                    upload = nil
+                    uploadRetry = 0
+                    return
+                } catch {
+                    guard attempt == uploadAttempt else { return }
+                    if retry < delays.count, StoryUploadRetry.isTransient(error) {
+                        try? await Task.sleep(for: delays[retry])
+                        guard attempt == uploadAttempt else { return }
+                        retry += 1
+                        uploadRetry = retry
+                        continue
+                    }
+                    uploadRetry = 0
+                    upload = .failed(error.localizedDescription)
+                    return
                 }
-                // Po `reset` nebo novém pokusu výsledek patří jinému stavu.
-                guard attempt == uploadAttempt else { return }
-                insertMine(story)
-                Self.discardFiles(of: draft)
-                pendingUpload = nil
-                upload = nil
-            } catch {
-                guard attempt == uploadAttempt else { return }
-                upload = .failed(error.localizedDescription)
             }
         }
     }

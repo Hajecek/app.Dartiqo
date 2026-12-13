@@ -429,7 +429,12 @@ extension SocialAPI {
     /// Nahraje Story pod daným `id` (opakování se stejným `id` je bezpečné).
     func createStory(id: UUID, draft: SocialStoryDraft, progress: (@Sendable (Double) -> Void)? = nil) async throws -> SocialStory {
         let upload = try Self.storyUpload(draft)
-        return try await multipart(StoryResponse.self, "api/v1/social/stories/\(id.uuidString.lowercased())",
-                                   fields: upload.fields, files: upload.files, progress: progress).story
+        do {
+            return try await multipart(StoryResponse.self, "api/v1/social/stories/\(id.uuidString.lowercased())",
+                                       fields: upload.fields, files: upload.files, progress: progress).story
+        } catch let error as SocialHTTPError where error.status == 404 || error.status == 405 {
+            // Starší server Stories nezná (chybí routa); hláška má říct proč.
+            throw SocialHTTPError(status: error.status, message: "Server zatím Stories nepodporuje. Aktualizuj server Dartiqo.")
+        }
     }
 }

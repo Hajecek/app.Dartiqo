@@ -164,4 +164,86 @@ import Testing
         release?.resume()
         await Self.wait { model.upload == nil }
     }
+
+    /// Model s vlastním nahráváním a okamžitými automatickými pokusy.
+    private static func model(retries: Int, _ uploader: @escaping StoryUploader) -> SocialStoriesModel {
+        var backend = SocialStoriesBackend.live
+        backend.uploader = uploader
+        backend.retryDelays = Array(repeating: .milliseconds(1), count: retries)
+        return SocialStoriesModel(authors: [], backend: backend)
+    }
+
+    @Test func transientFailureRetriesAutomaticallyWithSameID() async {
+        var calls: [UUID] = []
+        let model = Self.model(retries: 3) { id, _, _ in
+            calls.append(id)
+            if calls.count == 1 { throw APIError.network("Spojení přerušeno.") }
+            if calls.count == 2 { throw SocialHTTPError(status: 503, message: "Server odpověděl chybou 503.") }
+            return Self.story(id: "new", by: "A", mine: true)
+        }
+        model.share(Self.draft)
+        await Self.wait { model.upload == nil }
+        #expect(model.upload == nil)
+        #expect(calls.count == 3)
+        #expect(Set(calls).count == 1)
+        #expect(model.myAuthor?.stories.last?.id == "new")
+        #expect(model.uploadRetry == 0)
+    }
+
+    @Test func rejectionIsNotRetried() async {
+        var calls = 0
+        let model = Self.model(retries: 3) { _, _, _ in
+            calls += 1
+            throw SocialHTTPError(status: 422, message: "Neplatná Story.")
+        }
+        model.share(Self.draft)
+        await Self.wait { if case .failed = model.upload { true } else { false } }
+        #expect(model.upload == .failed("Neplatná Story."))
+        #expect(calls == 1)
+    }
+
+    @Test func retriesRunOutThenFail() async {
+        var calls = 0
+        let model = Self.model(retries: 2) { _, _, _ in
+            calls += 1
+            throw APIError.network("Spojení přerušeno.")
+        }
+        model.share(Self.draft)
+        await Self.wait { if case .failed = model.upload { true } else { false } }
+        #expect(calls == 3)
+        #expect(model.upload == .failed(APIError.network("Spojení přerušeno.").localizedDescription))
+    }
+
+    @Test func progressNeverGoesBackOnAutomaticRetry() async {
+        var calls = 0
+        var release: CheckedContinuation<Void, Never>?
+        let model = Self.model(retries: 1) { _, _, progress in
+            calls += 1
+            if calls == 1 {
+                progress(0.6)
+                try? await Task.sleep(for: .milliseconds(30))
+                throw APIError.network("Spojení přerušeno.")
+            }
+            progress(0.2)
+            await withCheckedContinuation { release = $0 }
+            return Self.story(id: "new", by: "A", mine: true)
+        }
+        model.share(Self.draft)
+        await Self.wait { release != nil }
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(model.upload == .sending(0.6))
+        #expect(model.uploadRetry == 1)
+        release?.resume()
+        await Self.wait { model.upload == nil }
+    }
+
+    @Test func transientClassification() {
+        #expect(StoryUploadRetry.isTransient(APIError.network("x")))
+        #expect(StoryUploadRetry.isTransient(URLError(.timedOut)))
+        #expect(StoryUploadRetry.isTransient(SocialHTTPError(status: 500, message: "")))
+        #expect(StoryUploadRetry.isTransient(SocialHTTPError(status: 429, message: "")))
+        #expect(!StoryUploadRetry.isTransient(SocialHTTPError(status: 404, message: "")))
+        #expect(!StoryUploadRetry.isTransient(SocialHTTPError(status: 413, message: "")))
+        #expect(!StoryUploadRetry.isTransient(APIError.unauthorized("x")))
+    }
 }
