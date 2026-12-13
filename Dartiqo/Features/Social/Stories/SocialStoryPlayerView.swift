@@ -31,8 +31,8 @@ struct SocialStoryPlayerView: View {
     @State private var cardShown: StoryCardOverlay.Card?
     /// Odkaz vybraný v sheetu diváků: otevře se až po zavření sheetu (`onDismiss`).
     @State private var pendingLink: SocialLink?
-    /// Panel ⋯ u mojí Story (volby nebo potvrzení smazání); nil = zavřený.
-    @State private var options: StoryOptionsPanel.Stage?
+    /// Potvrzení smazání mojí Story (koš vpravo dole) je otevřené.
+    @State private var confirmDelete = false
     @State private var deleting = false
     /// Chyba posledního pokusu o smazání (ukáže se v panelu).
     @State private var deleteError: String?
@@ -151,26 +151,21 @@ struct SocialStoryPlayerView: View {
         }
         .overlay {
             ZStack {
-                if options != nil, let story = currentStory, story.mine {
-                    StoryOptionsPanel(
-                        stage: $options,
-                        viewCount: story.viewCount ?? 0,
-                        created: story.created,
+                if confirmDelete, let story = currentStory, story.mine {
+                    StoryDeleteModal(
+                        story: story,
                         deleting: deleting,
                         error: deleteError,
-                        onViewers: {
-                            options = nil
-                            viewersFor = story
-                        },
+                        onCancel: { confirmDelete = false },
                         onDelete: { startDelete(story.id) }
                     )
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.opacity)
                 }
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: options == nil)
-            .allowsHitTesting(options != nil)
+            .animation(.easeOut(duration: 0.15), value: confirmDelete)
+            .allowsHitTesting(confirmDelete)
         }
-        .onChange(of: options) { _, now in if now != .confirmDelete { deleteError = nil } }
+        .onChange(of: confirmDelete) { _, _ in deleteError = nil }
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
         .task(id: paused) { await runClock() }
@@ -196,7 +191,7 @@ struct SocialStoryPlayerView: View {
 
     private var paused: Bool {
         holding || dragY > 0 || scenePhase != .active
-            || pickingEmoji || viewersFor != nil || cardShown != nil || pendingLink != nil || options != nil || deleting
+            || pickingEmoji || viewersFor != nil || cardShown != nil || pendingLink != nil || confirmDelete || deleting
     }
 
     /// Autoři bez živého filtru času (Story, která vyprší během hraní, se dohraje)
@@ -321,7 +316,7 @@ struct SocialStoryPlayerView: View {
         let position = (playback.authorIndex, playback.storyIndex)
         if await model.delete(storyID) {
             deleteTick += 1
-            options = nil
+            confirmDelete = false
             // Model ji už vyndal; počty se přečtou hned, `onChange` by přišel až po tomhle kroku.
             refreshSnapshot()
             // Posun jen když přehrávač stojí na místě smazané Story (čas je zmrazený na `openedAt`).
@@ -443,7 +438,7 @@ struct SocialStoryPlayerView: View {
 
     // MARK: - Části
 
-    /// Dole: u cizí Story řada emoji, u mojí „Viděno N“ a nabídka smazání.
+    /// Dole: u cizí Story řada emoji, u mojí „Viděno N“ a koš pro smazání.
     @ViewBuilder
     private func actions(story: SocialStory) -> some View {
         if story.mine {
@@ -462,17 +457,17 @@ struct SocialStoryPlayerView: View {
                 .buttonStyle(.plain)
                 Spacer(minLength: 0)
                 Button {
-                    options = .options
+                    confirmDelete = true
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 18, weight: .semibold))
+                    Image(systemName: "trash")
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
                         .background(.black.opacity(0.45), in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Další akce")
+                .accessibilityLabel("Smazat Story")
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
