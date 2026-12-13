@@ -12,6 +12,8 @@ struct StoryBuilderView: View {
     @State private var showBackground = false
     /// Nabídka nálepek.
     @State private var showStickers = false
+    /// Počet přidaných nálepek: spouští haptiku (sheet nabídky se v tu chvíli zavírá, tam by nezazněla).
+    @State private var stickersAdded = 0
     @State private var confirmClose = false
     @State private var sharing = false
     @State private var audienceLoaded = false
@@ -63,6 +65,7 @@ struct StoryBuilderView: View {
             lastLayerPan = LayerPan()
             if let id = model.selectedID, id != model.editingID { model.selectedID = nil }
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: stickersAdded)
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .task { await loadDefaultAudience() }
@@ -80,7 +83,7 @@ struct StoryBuilderView: View {
                 .preferredColorScheme(.dark)
         }
         .sheet(isPresented: $showStickers) {
-            StoryStickerTray(model: model) { showStickers = false }
+            StoryStickerTray(model: model, onAdded: { stickersAdded += 1 }) { showStickers = false }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Color(white: 0.06))
