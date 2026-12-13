@@ -24,11 +24,11 @@ struct SocialStoryPlayerView: View {
     @State private var canvasFrame: CGRect = .zero
     /// Přehrávač se už zavírá: další tiky a gesta se ignorují.
     @State private var closed = false
-    /// Další důvody pauzy: prst na emoji, sheet diváků nebo karty, nabídka a potvrzení smazání, běžící smazání.
+    /// Další důvody pauzy: prst na emoji, sheet diváků, karta nálepky, nabídka a potvrzení smazání, běžící smazání.
     @State private var pickingEmoji = false
     @State private var viewersFor: SocialStory?
     /// Plná karta zápasu nebo úspěchu po klepnutí na nálepku Dartiqo.
-    @State private var cardShown: StoryCardSheet.Card?
+    @State private var cardShown: StoryCardOverlay.Card?
     /// Odkaz vybraný v sheetu diváků: otevře se až po zavření sheetu (`onDismiss`).
     @State private var pendingLink: SocialLink?
     @State private var showMenu = false
@@ -134,6 +134,18 @@ struct SocialStoryPlayerView: View {
             .offset(y: reduceMotion ? 0 : dragY)
             .scaleEffect(reduceMotion ? 1 : 1 - min(dragY, 400) / 2000)
         }
+        // Karta nad obalem s gestem plátna: dotyky na ní (i tah dolů) plátno nevidí.
+        // Ne `.sheet`: zavírající se sheet UIKitu chytal klepnutí a zavíral celý přehrávač.
+        .overlay {
+            ZStack {
+                if let card = cardShown {
+                    StoryCardOverlay(card: card, onClose: closeCard)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94)))
+                }
+            }
+            // Odjíždějící karta dotyky nebere: klepnutí hned po zavření patří Story.
+            .allowsHitTesting(cardShown != nil)
+        }
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
         .task(id: paused) { await runClock() }
@@ -151,9 +163,6 @@ struct SocialStoryPlayerView: View {
                 viewersFor = nil
             }
             .presentationDetents([.medium, .large])
-        }
-        .sheet(item: $cardShown) { card in
-            StoryCardSheet(card: card)
         }
         .confirmationDialog("Story", isPresented: $showMenu, titleVisibility: .hidden) {
             Button("Smazat Story", role: .destructive) { confirmDelete = true }
@@ -348,10 +357,18 @@ struct SocialStoryPlayerView: View {
         guard !closed, !deleting else { return }
         switch StoryLayerAction.of(layer, authorPublicId: story.author.publicId) {
         case .open(let link): open(link)
-        case .showMatch(let match): cardShown = .match(match)
-        case .showAchievement(let achievement): cardShown = .achievement(achievement)
+        case .showMatch(let match): showCard(.match(match))
+        case .showAchievement(let achievement): showCard(.achievement(achievement))
         case .none: break
         }
+    }
+
+    private func showCard(_ card: StoryCardOverlay.Card) {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.25)) { cardShown = card }
+    }
+
+    private func closeCard() {
+        withAnimation(.easeInOut(duration: 0.18)) { cardShown = nil }
     }
 
     private func open(_ link: SocialLink) {
@@ -496,13 +513,13 @@ struct SocialStoryPlayerView: View {
     }
 }
 
-/// Sheet s plnou kartou nálepky Dartiqo; nahoře křížek „Zavřít“.
-private struct StoryCardSheet: View {
+/// Plná karta nálepky Dartiqo přes Story: ztmavení, karta v tmavém rámu a křížek „Zavřít“.
+/// Klepnutí na ztmavení nebo křížek ji zavře; dokud je vidět, přehrávač stojí.
+private struct StoryCardOverlay: View {
     enum Card: Identifiable {
         case match(SocialMatchCard)
         case achievement(SocialAchievement)
 
-        /// Každé otevření je nový sheet.
         var id: String {
             switch self {
             case .match(let match): "match-\(match.id ?? match.title)"
@@ -512,35 +529,56 @@ private struct StoryCardSheet: View {
     }
 
     let card: Card
-    @Environment(\.dismiss) private var dismiss
+    var onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Spacer(minLength: 0)
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+        ZStack {
+            Theme.ink.opacity(0.65)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onClose)
+                .accessibilityHidden(true)
+
+            VStack(spacing: 4) {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Zavřít")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Zavřít")
-            }
-            ScrollView {
-                switch card {
-                case .match(let match): SocialMatchCardView(match: match)
-                case .achievement(let achievement): SocialAchievementCard(achievement: achievement)
+                // Krátká karta bez posouvání, vysoká se posouvá v ScrollView.
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }
+                        .scrollBounceBehavior(.basedOnSize)
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
+            // Plný podklad chytá dotyky, takže klepnutí na kartu ji nezavře (nepropadne na ztmavení).
+            .background(Theme.cardInk, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 24)
+            .environment(\.colorScheme, .dark)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape, onClose)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch card {
+        case .match(let match): SocialMatchCardView(match: match)
+        case .achievement(let achievement): SocialAchievementCard(achievement: achievement)
+        }
     }
 }
 
