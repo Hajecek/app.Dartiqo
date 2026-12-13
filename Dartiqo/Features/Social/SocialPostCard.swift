@@ -116,6 +116,15 @@ struct SocialPostCard: View {
             .gesture(TapGesture().onEnded { open() }, isEnabled: hasControls && onOpen != nil)
             actions
         }
+        // Menu ⋯ na místě vyhrazeném v hlavičce, ale mimo gesto karty.
+        .overlayPreferenceValue(SocialMoreMenuAnchor.self) { anchor in
+            GeometryReader { geo in
+                if let anchor {
+                    let rect = geo[anchor]
+                    moreMenu.position(x: rect.midX, y: rect.midY)
+                }
+            }
+        }
         .padding(16)
         .background(cardBackground)
         .accessibilityAction(named: "Otevřít příspěvek") { open() }
@@ -279,53 +288,62 @@ struct SocialPostCard: View {
                 }
             }
             Spacer(minLength: 8)
-            Menu {
-                if let poll = post.poll, post.kind == .poll {
-                    pollActions(poll)
-                }
-                if let poll = post.poll, post.kind == .quiz {
-                    quizActions(poll)
-                }
-                if let poll = post.poll, post.kind == .thisOrThat {
-                    thisOrThatActions(poll)
-                }
-                if let challenge = post.challenge, post.kind == .challenge, challenge.joined, challenge.phase() != .ended {
-                    Section(SocialChallengeCopy.title) {
-                        Button(SocialChallengeCopy.leave, systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLeave = true }
-                    }
-                }
-                if let search = post.opponent, post.kind == .findOpponent {
-                    if post.mine, search.status == .open {
-                        Section(SocialOpponentCopy.title) {
-                            Button(SocialOpponentCopy.closeMenu, systemImage: "xmark.circle", role: .destructive) { confirmCloseOffer = true }
-                        }
-                    } else if !post.mine, search.status == .open, search.myStatus == "offered" {
-                        Section(SocialOpponentCopy.title) {
-                            Button(SocialOpponentCopy.withdrawMenu, systemImage: "arrow.uturn.backward", role: .destructive) { confirmWithdrawOffer = true }
-                        }
-                    }
-                }
-                if !post.body.isEmpty {
-                    Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
-                }
-                if canEdit, let onEdit {
-                    Button("Upravit", systemImage: "pencil", action: onEdit)
-                }
-                if post.mine {
-                    Button("Kdo uvidí a komentuje", systemImage: "lock.shield") { editingPrivacy = true }
-                    Button("Smazat příspěvek", systemImage: "trash", role: .destructive) { confirmDelete = true }
-                } else {
-                    Button("Nahlásit", systemImage: "flag") { reporting = true }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .frame(width: 34, height: 34)
-                    .background(.white.opacity(0.06), in: Circle())
-            }
-            .accessibilityLabel("Možnosti příspěvku")
+            // Místo pro menu ⋯: samotné menu leží v overlay karty mimo gesto klepnutí,
+            // jinak by klepnutí na tři tečky otevřelo detail místo nabídky.
+            Color.clear
+                .frame(width: 34, height: 34)
+                .anchorPreference(key: SocialMoreMenuAnchor.self, value: .bounds) { $0 }
         }
+    }
+
+    /// Menu ⋯ s nastavením příspěvku.
+    private var moreMenu: some View {
+        Menu {
+            if let poll = post.poll, post.kind == .poll {
+                pollActions(poll)
+            }
+            if let poll = post.poll, post.kind == .quiz {
+                quizActions(poll)
+            }
+            if let poll = post.poll, post.kind == .thisOrThat {
+                thisOrThatActions(poll)
+            }
+            if let challenge = post.challenge, post.kind == .challenge, challenge.joined, challenge.phase() != .ended {
+                Section(SocialChallengeCopy.title) {
+                    Button(SocialChallengeCopy.leave, systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLeave = true }
+                }
+            }
+            if let search = post.opponent, post.kind == .findOpponent {
+                if post.mine, search.status == .open {
+                    Section(SocialOpponentCopy.title) {
+                        Button(SocialOpponentCopy.closeMenu, systemImage: "xmark.circle", role: .destructive) { confirmCloseOffer = true }
+                    }
+                } else if !post.mine, search.status == .open, search.myStatus == "offered" {
+                    Section(SocialOpponentCopy.title) {
+                        Button(SocialOpponentCopy.withdrawMenu, systemImage: "arrow.uturn.backward", role: .destructive) { confirmWithdrawOffer = true }
+                    }
+                }
+            }
+            if !post.body.isEmpty {
+                Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.body }
+            }
+            if canEdit, let onEdit {
+                Button("Upravit", systemImage: "pencil", action: onEdit)
+            }
+            if post.mine {
+                Button("Kdo uvidí a komentuje", systemImage: "lock.shield") { editingPrivacy = true }
+                Button("Smazat příspěvek", systemImage: "trash", role: .destructive) { confirmDelete = true }
+            } else {
+                Button("Nahlásit", systemImage: "flag") { reporting = true }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white.opacity(0.7))
+                .frame(width: 34, height: 34)
+                .background(.white.opacity(0.06), in: Circle())
+        }
+        .accessibilityLabel("Možnosti příspěvku")
     }
 
     /// Akce ankety v menu ⋯: změnit nebo stáhnout hlas a kdo hlasoval.
@@ -1022,5 +1040,13 @@ struct SocialStatPill: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(.white.opacity(0.08), in: Capsule())
+    }
+}
+
+/// Kde v hlavičce karty leží menu ⋯.
+private struct SocialMoreMenuAnchor: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
 }
