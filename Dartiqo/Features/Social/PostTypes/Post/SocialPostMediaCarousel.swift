@@ -14,7 +14,7 @@ struct SocialPostMediaCarousel: View {
     var postID: String
     var media: [SocialMedia]
     /// Dvojklik na fotku předá kartě (lajk).
-    var onDoubleTap: (() -> Void)? = nil
+    var onDoubleTap: ((CGPoint) -> Void)? = nil
     @State private var page = 0
     @State private var visible = false
 
@@ -68,7 +68,7 @@ private struct SocialMediaPage: View {
     var postID: String
     var item: SocialMedia
     var active: Bool
-    var onDoubleTap: (() -> Void)?
+    var onDoubleTap: ((CGPoint) -> Void)?
     @Environment(\.socialLocalMedia) private var local
 
     var body: some View {
@@ -147,14 +147,14 @@ private struct SocialMediaImage: View {
 private struct SocialMediaPhoto: View {
     var path: String?
     var local: Data?
-    var onDoubleTap: (() -> Void)?
+    var onDoubleTap: ((CGPoint) -> Void)?
     @State private var data: Data?
     @State private var zoomed = false
 
     var body: some View {
         SocialMediaImage(path: path, local: local, data: $data)
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { onDoubleTap?() }
+            .onTapGesture(count: 2, coordinateSpace: .socialPostCard) { onDoubleTap?($0) }
             .onTapGesture { if data != nil { zoomed = true } }
             .fullScreenCover(isPresented: $zoomed) {
                 SocialPhotoViewer(data: data)

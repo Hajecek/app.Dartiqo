@@ -61,6 +61,8 @@ struct SocialPostCard: View {
     @State private var likeBounce = 0
     /// Každý dvojklik spustí animaci srdce a pruhu kolem karty.
     @State private var burst = 0
+    /// Kam uživatel poklepal (v prostoru `.socialPostCard`); bez něj srdce vyskočí uprostřed.
+    @State private var burstPoint: CGPoint?
     @State private var holding = false
     @State private var picking = false
 
@@ -147,10 +149,16 @@ struct SocialPostCard: View {
         }
         .padding(16)
         .background(cardBackground)
+        // Gesta v obsahu (fotky, Momenty) hlásí místo dvojkliku v tomto prostoru, srdce ho pak najde v overlayi.
+        .coordinateSpace(.socialPostCard)
         .accessibilityAction(named: "Otevřít příspěvek") { open() }
         // S omezeným pohybem jen srdce, bez pruhu kolem karty.
         .overlay { if !reduceMotion { likeRing } }
-        .overlay { heartBurst }
+        .overlay {
+            GeometryReader { geo in
+                heartBurst(at: heartPoint(in: geo.size))
+            }
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: burst)
         .overlay(alignment: .bottomLeading) {
             if picking {
@@ -421,7 +429,7 @@ struct SocialPostCard: View {
     private var content: some View {
         SocialPostTypes.content(
             for: post,
-            onDoubleTap: { doubleTapLike() },
+            onDoubleTap: { doubleTapLike(at: $0) },
             onVote: onVote,
             pollChanging: $pollChanging,
             pollVoters: $pollVoters,
@@ -437,12 +445,23 @@ struct SocialPostCard: View {
     /// Srdce uprostřed karty: nejdřív se zplácne, pružně vyskočí a dvakrát tepne;
     /// zároveň z něj vyběhne rázová vlna a jiskry. Na konci se zmenší a odletí nahoru.
     /// S omezeným pohybem se jen objeví a zmizí.
-    private var heartBurst: some View {
+    /// Místo pro srdce: kam se poklepalo, ale tak daleko od okraje, aby se srdce vešlo do karty.
+    private func heartPoint(in size: CGSize) -> CGPoint {
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        guard let point = burstPoint else { return center }
+        let margin: CGFloat = 64
+        func clamp(_ value: CGFloat, _ length: CGFloat, _ middle: CGFloat) -> CGFloat {
+            length > margin * 2 ? min(max(value, margin), length - margin) : middle
+        }
+        return CGPoint(x: clamp(point.x, size.width, center.x), y: clamp(point.y, size.height, center.y))
+    }
+
+    private func heartBurst(at point: CGPoint) -> some View {
         let still = reduceMotion
         let warm = Color(red: 1, green: 0.62, blue: 0.1)
         let pale = Color(red: 1, green: 0.97, blue: 0.6)
         return ZStack {
-            if !still { heartSparks }
+            if !still { heartSparks(at: point) }
             ZStack {
                 Image(systemName: "heart.fill")
                     .foregroundStyle(LinearGradient(colors: [pale, Theme.brand, warm], startPoint: .top, endPoint: .bottom))
@@ -498,13 +517,15 @@ struct SocialPostCard: View {
                     CubicKeyframe(0, duration: 0.25)
                 }
             }
+            // Až po animaci: zplácnutí a otočení se počítají od srdce, ne od celé karty.
+            .position(point)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
     /// Rázová vlna, záblesk a jiskry kolem srdce. Vystřelí, když srdce dosáhne vrcholu.
-    private var heartSparks: some View {
+    private func heartSparks(at center: CGPoint) -> some View {
         // Blok animace běží mimo hlavní vlákno, barvy si vezme předem.
         let colors: [Color] = [Theme.brand, .white, Color(red: 1, green: 0.62, blue: 0.1)]
         let brand = Theme.brand
@@ -513,7 +534,6 @@ struct SocialPostCard: View {
                 Canvas { context, size in
                     let t = value.progress
                     guard t > 0, t < 1 else { return }
-                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
                     let out = 1 - pow(1 - t, 3)
 
                     // Měkký záblesk pod srdcem hned na začátku.
@@ -625,9 +645,9 @@ struct SocialPostCard: View {
 
     /// Dvojklik dá lajk, jedno klepnutí otevře detail (počká, jestli nepřijde druhé).
     private var cardTap: some Gesture {
-        ExclusiveGesture(TapGesture(count: 2), TapGesture(count: 1)).onEnded { value in
+        ExclusiveGesture(SpatialTapGesture(count: 2, coordinateSpace: .socialPostCard), TapGesture(count: 1)).onEnded { value in
             switch value {
-            case .first: doubleTapLike()
+            case .first(let tap): doubleTapLike(at: tap.location)
             case .second: open()
             }
         }
@@ -642,8 +662,9 @@ struct SocialPostCard: View {
         onOpen()
     }
 
-    private func doubleTapLike() {
+    private func doubleTapLike(at point: CGPoint? = nil) {
         picking = false
+        burstPoint = point
         if !post.liked { onLike(nil) }
         likeBounce += 1
         burst += 1
@@ -839,6 +860,11 @@ struct SocialPostCard: View {
     }
 }
 
+extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
+    /// Prostor karty příspěvku: v něm hlásí dvojklik místo, kam má vyskočit srdce.
+    static var socialPostCard: NamedCoordinateSpace { .named("socialPostCard") }
+}
+
 /// Hodnoty animace srdce po dvojkliku. V klidu je neviditelné.
 struct HeartBurst {
     var scale: CGFloat = 0.25
@@ -954,7 +980,7 @@ struct SocialPhotoView: View {
     var postID: String
     var size: SocialPhotoSize?
     /// Dvojklik předá kartě (lajk). Jedno klepnutí otevře fotku na celou obrazovku.
-    var onDoubleTap: (() -> Void)? = nil
+    var onDoubleTap: ((CGPoint) -> Void)? = nil
     @State private var data: Data?
     @State private var zoomed = false
 
@@ -974,7 +1000,7 @@ struct SocialPhotoView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { onDoubleTap?() }
+            .onTapGesture(count: 2, coordinateSpace: .socialPostCard) { onDoubleTap?($0) }
             .onTapGesture { if data != nil { zoomed = true } }
             .task(id: postID) {
                 data = SocialMediaCache.shared.cachedImage(postID, "photo")
@@ -1021,7 +1047,7 @@ struct SocialMomentView: View {
     var postID: String
     var moment: SocialMoment
     /// Dvojklik předá kartě (lajk). Jedno klepnutí přehraje video.
-    var onDoubleTap: (() -> Void)? = nil
+    var onDoubleTap: ((CGPoint) -> Void)? = nil
     var compact = false
     var thumbPath: String? = nil
     var videoPath: String? = nil
@@ -1041,7 +1067,7 @@ struct SocialMomentView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { onDoubleTap?() }
+            .onTapGesture(count: 2, coordinateSpace: .socialPostCard) { onDoubleTap?($0) }
             .onTapGesture { if canPlay { playing = true } }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)

@@ -48,7 +48,7 @@ enum SocialPostTypes {
     /// a z menu ⋯ přepíná změnu hlasu a seznam hlasujících.
     @MainActor @ViewBuilder static func content(
         for post: SocialPost,
-        onDoubleTap: (() -> Void)?,
+        onDoubleTap: ((CGPoint) -> Void)?,
         onVote: @escaping ([Int]) async -> Void,
         pollChanging: Binding<Bool>,
         pollVoters: Binding<Bool>,
