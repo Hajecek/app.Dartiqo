@@ -183,10 +183,30 @@ struct SocialCommentsView: View {
         let more = thread.replies.count - shown.count
         return VStack(alignment: .leading, spacing: 12) {
             row(thread.root, reply: false)
+                // Od avataru hlavního komentáře vede čára dolů k odpovědím.
+                .background(alignment: .topLeading) {
+                    if !thread.replies.isEmpty {
+                        ReplyConnector(elbow: nil, continues: true)
+                            .stroke(Self.connectorColor, style: Self.connectorStroke)
+                            .frame(width: 44)
+                            .padding(.top, 38)
+                    }
+                }
             if !thread.replies.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(shown) { reply in
                         row(reply, reply: true)
+                            // Čára se stočí šipkou k avataru odpovědi; u další odpovědi pokračuje dolů.
+                            .background(alignment: .topLeading) {
+                                ReplyConnector(
+                                    elbow: 12 + (isRejectedMine(reply) || isInReviewMine(reply) ? 23 : 13),
+                                    continues: reply.id != shown.last?.id
+                                )
+                                .stroke(Self.connectorColor, style: Self.connectorStroke)
+                                .frame(width: 44)
+                                .padding(.top, -12)
+                                .offset(x: -44)
+                            }
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                     if more > 0 {
@@ -212,6 +232,9 @@ struct SocialCommentsView: View {
         }
         .animation(.snappy, value: editing?.id)
     }
+
+    private static let connectorColor = Color.white.opacity(0.22)
+    private static let connectorStroke = StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
 
     private func repliesToggle(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -767,5 +790,37 @@ private struct RejectedCommentBackground: View {
                 startPoint: .topLeading, endPoint: .bottomTrailing
             ))
             .overlay(shape.strokeBorder(Theme.negative.opacity(editing ? 0.9 : 0.45), lineWidth: editing ? 1.5 : 1))
+    }
+}
+
+/// Čára vlákna komentářů ve sloupci pod avatarem hlavního komentáře (střed 17 pt zleva).
+/// S `elbow` se v té výšce zahne obloukem doprava a skončí šipkou u avataru odpovědi;
+/// s `continues` vede dál až na spodní okraj (k další odpovědi).
+private struct ReplyConnector: Shape {
+    var elbow: CGFloat?
+    var continues: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let x: CGFloat = 17
+        let radius: CGFloat = 9
+        path.move(to: CGPoint(x: x, y: 0))
+        if let elbow {
+            path.addLine(to: CGPoint(x: x, y: elbow - radius))
+            path.addQuadCurve(to: CGPoint(x: x + radius, y: elbow), control: CGPoint(x: x, y: elbow))
+            let tip = CGPoint(x: rect.maxX - 6, y: elbow)
+            path.addLine(to: tip)
+            // Hrot šipky.
+            path.move(to: CGPoint(x: tip.x - 4.5, y: elbow - 4.5))
+            path.addLine(to: tip)
+            path.addLine(to: CGPoint(x: tip.x - 4.5, y: elbow + 4.5))
+            if continues {
+                path.move(to: CGPoint(x: x, y: elbow - radius))
+                path.addLine(to: CGPoint(x: x, y: rect.maxY))
+            }
+        } else {
+            path.addLine(to: CGPoint(x: x, y: rect.maxY))
+        }
+        return path
     }
 }

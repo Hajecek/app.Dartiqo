@@ -772,10 +772,7 @@ struct SocialHomeView: View {
                         feed.setCommentCount(post.id, count)
                         profile.setCommentCount(post.id, count)
                     },
-                    header: AnyView(VStack(alignment: .leading, spacing: 14) {
-                        card(post, inDetail: true)
-                        detailStats(post)
-                    }),
+                    header: AnyView(card(post, inDetail: true)),
                     autoFocus: openWithKeyboard,
                     focusRequest: detailFocus
                 )
@@ -788,37 +785,53 @@ struct SocialHomeView: View {
         .navigationTitle("Příspěvek")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar {
+            if let post = feed.posts.first(where: { $0.id == id }) {
+                ToolbarItem(placement: .principal) { detailStats(post) }
+            }
+        }
     }
 
-    /// Pod kartou v detailu: kdy příspěvek vyšel a počty lajků, komentářů a sdílení.
+    /// Nahoře v liště detailu: kdy příspěvek vyšel a pod tím počty lajků, komentářů a sdílení.
+    /// Klepnutí ukáže, kdo reagoval.
     private func detailStats(_ post: SocialPost) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(post.date.formatted(.dateTime.day().month(.wide).year().hour().minute()))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white.opacity(0.45))
-            HStack(spacing: 18) {
-                Button { reactionsFor = post } label: {
-                    detailStat(post.likes, "lajk", "lajky", "lajků")
+        Button { reactionsFor = post } label: {
+            VStack(spacing: 2) {
+                Text(post.date.formatted(.dateTime.day().month(.abbreviated).year().hour().minute()))
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                HStack(spacing: 10) {
+                    detailStat("heart.fill", post.likes, tint: post.liked ? Theme.brand : nil)
+                    detailStat("bubble.right.fill", post.comments)
+                    detailStat("arrow.2.squarepath", post.reposts ?? 0)
                 }
-                .buttonStyle(.plain)
-                .disabled(post.likes == 0)
-                .accessibilityHint("Ukáže, kdo reagoval")
-                detailStat(post.comments, "komentář", "komentáře", "komentářů")
-                detailStat(post.reposts ?? 0, "sdílení", "sdílení", "sdílení")
-                Spacer(minLength: 0)
             }
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 3)
+            .lineLimit(1)
+            .fixedSize()
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 6)
+        .buttonStyle(.plain)
+        .disabled(post.likes == 0)
         .animation(.snappy, value: post.likes)
         .animation(.snappy, value: post.comments)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(post.date.formatted(date: .long, time: .shortened))
+        .accessibilityValue("\(post.likes) lajků, \(post.comments) komentářů, \(post.reposts ?? 0) sdílení")
+        .accessibilityHint(post.likes > 0 ? "Ukáže, kdo reagoval" : "")
     }
 
-    private func detailStat(_ count: Int, _ one: String, _ few: String, _ many: String) -> some View {
-        let word = count == 1 ? one : (2...4).contains(count) ? few : many
-        return Text("\(Text("\(count)").fontWeight(.heavy).foregroundStyle(.white)) \(Text(word).foregroundStyle(.white.opacity(0.55)))")
-            .font(.system(size: 14, weight: .medium).monospacedDigit())
-            .contentTransition(.numericText())
+    private func detailStat(_ icon: String, _ count: Int, tint: Color? = nil) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(tint ?? .white.opacity(0.5))
+            Text("\(count)")
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.7))
+                .contentTransition(.numericText())
+        }
     }
 
     /// Záložka Odpovědi: komentáře hráče i s příspěvky.
