@@ -278,7 +278,7 @@ struct SafetySheetView: View {
                 .background(Theme.sky.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .fixedSize(horizontal: false, vertical: true)
         } else if moderation.state.isRejected {
-            rejection(moderation)
+            rejection(ref: ref, moderation: moderation)
         } else if moderation.state.isInReview {
             hero(icon: "person.badge.shield.checkmark.fill", tint: Theme.sky, title: SafetyText.reviewTitle, body: SafetyText.reviewBody)
             note(SafetyText.reviewHint)
@@ -302,7 +302,7 @@ struct SafetySheetView: View {
                     if ref == nil { dismiss() } else { SafetyCenter.shared.edit(ref) }
                 }
             } else if rejected {
-                lightButton(SafetyText.understood) { dismiss() }
+                primaryButton(SafetyText.understood, icon: nil) { dismiss() }
             }
             if moderation.canAppeal, moderation.appeal == nil, moderation.jobId != nil {
                 secondaryButton(SafetyText.actionAppeal, icon: "person.fill.questionmark") { appealing = true }
@@ -342,44 +342,57 @@ struct SafetySheetView: View {
 
     // MARK: Zamítnutí
 
-    /// Terč, který vyjel z kraje listu s červeným double kruhem: hod se nepočítá.
-    private func rejection(_ moderation: SafetyModeration) -> some View {
+    /// Věcný přehled: co se stalo, proč, kdo to vidí a co dál. Bez ilustrace.
+    private func rejection(ref: SafetyContentRef?, moderation: SafetyModeration) -> some View {
         let reason = moderation.reason ?? .communityGuidelines
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(moderation.state == .removed ? SafetyText.removedTitle : SafetyText.rejectedTitle)
-                .font(.system(size: 34, weight: .heavy))
-                .foregroundStyle(.white)
-                .lineSpacing(-2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 84)
-                .padding(.trailing, 40)
-                .accessibilityAddTraits(.isHeader)
-            Text(SafetyText.rejectedBody)
-                .font(.body)
-                .foregroundStyle(.white.opacity(0.7))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 10)
-            HStack(spacing: 8) {
-                Image(systemName: Self.reasonIcon(reason))
-                    .font(.system(size: 13, weight: .bold))
-                Text(SafetyText.reason(reason))
-                    .font(.subheadline.weight(.bold))
+        let removed = moderation.state == .removed
+        let reviewable = moderation.canAppeal && moderation.appeal == nil && moderation.jobId != nil
+        return VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(removed ? SafetyText.removedTitle : SafetyText.rejectedTitle(ref?.type))
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(SafetyText.rejectedBody)
+                    .font(.body)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(Theme.negative)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(Theme.negative.opacity(0.12), in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.negative.opacity(0.45), lineWidth: 1))
-            .padding(.top, 18)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(SafetyText.reasonLabel(SafetyText.reason(reason)))
-            Label(SafetyText.notPublic, systemImage: "eye.slash")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.white.opacity(0.5))
-                .padding(.top, 14)
+            VStack(spacing: 0) {
+                factRow(icon: Self.reasonIcon(reason), tint: Theme.negative, title: SafetyText.factReason, value: SafetyText.reason(reason))
+                Divider().overlay(.white.opacity(0.08)).padding(.leading, 52)
+                factRow(icon: "eye.slash.fill", tint: .white.opacity(0.55), title: SafetyText.factVisibility, value: SafetyText.visibility(ref?.type))
+                if reviewable {
+                    Divider().overlay(.white.opacity(0.08)).padding(.leading, 52)
+                    factRow(icon: "person.fill.checkmark", tint: .white.opacity(0.55), title: SafetyText.factReview, value: SafetyText.factReviewValue)
+                }
+            }
+            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .topTrailing) { MissedBoard().accessibilityHidden(true) }
+    }
+
+    private func factRow(icon: String, tint: Color, title: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.5))
+                Text(value)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
     }
 
     static func reasonIcon(_ reason: SafetyReason) -> String {
@@ -405,15 +418,6 @@ struct SafetySheetView: View {
         .buttonStyle(.plain)
         .disabled(url == nil)
         .opacity(url == nil ? 0.4 : 1)
-    }
-
-    private func lightButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            label(title, icon: nil)
-                .foregroundStyle(.black)
-                .background(.white, in: Capsule())
-        }
-        .buttonStyle(SocialTileStyle())
     }
 
     // MARK: Části
@@ -490,33 +494,6 @@ struct SafetySheetView: View {
         .frame(maxWidth: .infinity)
         .frame(minHeight: 50)
         .contentShape(Capsule())
-    }
-}
-
-// MARK: - Terč mimo
-
-/// Výřez terče v pravém horním rohu listu. Při otevření se jednou dotočí, jinak stojí.
-private struct MissedBoard: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var settled = false
-
-    var body: some View {
-        DartboardArt(ring: Theme.negative)
-            .frame(width: 250, height: 250)
-            .rotationEffect(.degrees(settled ? 0 : -24))
-            .opacity(settled ? 0.55 : 0)
-            .offset(x: 96, y: -86)
-            .mask(
-                LinearGradient(colors: [.black, .black.opacity(0.6), .clear], startPoint: .topTrailing, endPoint: .bottomLeading)
-                    .frame(width: 250, height: 250)
-                    .offset(x: 96, y: -86)
-            )
-            .allowsHitTesting(false)
-            .onAppear {
-                if reduceMotion { settled = true } else {
-                    withAnimation(.spring(duration: 0.7, bounce: 0.25)) { settled = true }
-                }
-            }
     }
 }
 
