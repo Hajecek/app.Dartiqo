@@ -2,51 +2,130 @@ import SwiftUI
 
 // MARK: - Přezkum týmem: živý stav a výsledek
 
-/// Pruh u vlastního obsahu, který posuzuje tým: pulzující tečka ukazuje, že appka výsledek hlídá
-/// a ukáže ho hned, jak tým rozhodne.
+/// Panel u vlastního obsahu, který posuzuje tým: kroky Odesláno → Posuzuje tým → Výsledek.
+/// Prostřední krok pulzuje, appka mezitím výsledek hlídá a ukáže ho hned, jak tým rozhodne.
 struct SafetyReviewLiveStrip: View {
     var ref: SafetyContentRef
     var moderation: SafetyModeration
     var compact = false
+    /// Bez vlastního podkladu (leží v kartě, která už je obarvená).
+    var bare = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var spin = false
     @State private var pulse = false
 
+    private var tint: Color { Theme.sky }
+
+    private var title: String {
+        moderation.appeal == .pending ? "Žádost posuzuje člověk z týmu" : "Posuzuje člověk z týmu"
+    }
+
     var body: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(Theme.brand.opacity(0.35))
-                    .frame(width: 18, height: 18)
-                    .scaleEffect(pulse ? 1.25 : 0.6)
-                    .opacity(pulse ? 0 : 1)
-                Circle()
-                    .fill(Theme.brand)
-                    .frame(width: 8, height: 8)
+        VStack(alignment: .leading, spacing: compact ? 10 : 12) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(tint.opacity(0.14))
+                    Circle()
+                        .trim(from: 0, to: 0.28)
+                        .stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(spin ? 360 : 0))
+                    Image(systemName: "person.badge.clock.fill")
+                        .font(.system(size: compact ? 12 : 14, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                .frame(width: compact ? 32 : 38, height: compact ? 32 : 38)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: compact ? 13 : 14, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("Výsledek uvidíš hned, jak rozhodne.")
+                        .font(.system(size: compact ? 11.5 : 12.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                Spacer(minLength: 0)
             }
-            .frame(width: 20, height: 20)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(moderation.appeal == .pending ? "Žádost o schválení posuzuje tým" : SafetyText.reviewLiveTitle)
-                    .font(.system(size: compact ? 12 : 13, weight: .bold))
-                    .foregroundStyle(.white)
-                Text(SafetyText.reviewLiveBody)
-                    .font(.system(size: compact ? 11 : 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            Spacer(minLength: 0)
+            steps
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, compact ? 8 : 10)
+        .padding(bare ? 0 : (compact ? 10 : 12))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.brand.opacity(0.25)))
-        .accessibilityElement(children: .combine)
+        .background {
+            if !bare {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(tint.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tint.opacity(0.22)))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title). Výsledek uvidíš hned, jak rozhodne.")
         .onAppear {
             guard !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { pulse = true }
+            withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { spin = true }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
         }
         .task(id: moderation.state) { SafetyCenter.shared.watchReview(ref, moderation) }
+    }
+
+    /// Tři kroky přezkumu; hotový, právě probíhající a čekající.
+    private var steps: some View {
+        HStack(spacing: 6) {
+            step("Odesláno", state: .done)
+            connector(filled: true)
+            step("Kontrola", state: .active)
+            connector(filled: false)
+            step("Výsledek", state: .waiting)
+        }
+    }
+
+    private enum StepState { case done, active, waiting }
+
+    private func step(_ label: String, state: StepState) -> some View {
+        HStack(spacing: 5) {
+            ZStack {
+                switch state {
+                case .done:
+                    Circle().fill(tint)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 7, weight: .black))
+                        .foregroundStyle(.black)
+                case .active:
+                    Circle().fill(tint.opacity(0.25)).scaleEffect(pulse ? 1.35 : 0.9)
+                    Circle().fill(tint).frame(width: 7, height: 7)
+                case .waiting:
+                    Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1.5)
+                }
+            }
+            .frame(width: 13, height: 13)
+            Text(label)
+                .font(.system(size: 11, weight: state == .active ? .bold : .semibold))
+                .foregroundStyle(state == .waiting ? .white.opacity(0.4) : (state == .active ? tint : .white.opacity(0.75)))
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
+    private func connector(filled: Bool) -> some View {
+        Capsule()
+            .fill(filled ? tint.opacity(0.7) : .white.opacity(0.14))
+            .frame(height: 1.5)
+            .frame(minWidth: 8, maxWidth: .infinity)
+    }
+}
+
+/// Podklad karty vlastního komentáře, který posuzuje tým (modrá obdoba červené karty zamítnutí).
+struct SafetyReviewCardBackground: View {
+    var radius: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape
+            .fill(LinearGradient(
+                colors: [Color(red: 0.07, green: 0.17, blue: 0.27), Color(red: 0.05, green: 0.09, blue: 0.15)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            ))
+            .overlay(shape.strokeBorder(Theme.sky.opacity(0.4), lineWidth: 1))
     }
 }
 

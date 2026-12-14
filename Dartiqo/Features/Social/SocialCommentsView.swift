@@ -204,6 +204,8 @@ struct SocialCommentsView: View {
         .background {
             if isRejectedMine(thread.root) {
                 RejectedCommentBackground(editing: editing?.id == thread.root.id, radius: 22)
+            } else if isInReviewMine(thread.root) {
+                SafetyReviewCardBackground(radius: 22)
             } else {
                 SocialCardBackground()
             }
@@ -228,6 +230,8 @@ struct SocialCommentsView: View {
     private func row(_ comment: SocialComment, reply: Bool) -> some View {
         if comment.mine, let moderation = moderation(of: comment), moderation.state.isRejected {
             rejectedRow(comment, moderation: moderation, reply: reply)
+        } else if comment.mine, let moderation = moderation(of: comment), moderation.state.isInReview {
+            reviewRow(comment, moderation: moderation, reply: reply)
         } else {
             standardRow(comment, reply: reply)
         }
@@ -236,6 +240,67 @@ struct SocialCommentsView: View {
     /// Skrytý komentář; po schválení týmem (přezkum v téhle relaci) už ne.
     private func isHidden(_ comment: SocialComment) -> Bool {
         comment.hidden && !SafetyCenter.shared.approvedNow(SafetyContentRef(.comment, comment.id))
+    }
+
+    private func isInReviewMine(_ comment: SocialComment) -> Bool {
+        comment.mine && moderation(of: comment)?.state.isInReview == true
+    }
+
+    /// Vlastní komentář, o kterém rozhoduje tým: modrá karta s průběhem přezkumu. Vidí ho jen autor.
+    private func reviewRow(_ comment: SocialComment, moderation: SafetyModeration, reply: Bool) -> some View {
+        let ref = SafetyContentRef(.comment, comment.id)
+        return HStack(alignment: .top, spacing: 10) {
+            ZStack(alignment: .bottomTrailing) {
+                SocialAvatar(author: comment.author, size: reply ? 26 : 34)
+                Image(systemName: "hourglass")
+                    .font(.system(size: reply ? 7 : 8, weight: .black))
+                    .foregroundStyle(.black)
+                    .frame(width: reply ? 13 : 16, height: reply ? 13 : 16)
+                    .background(Theme.sky, in: Circle())
+                    .overlay(Circle().strokeBorder(Color(red: 0.06, green: 0.13, blue: 0.21), lineWidth: 2))
+                    .offset(x: 3, y: 3)
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(comment.author.displayName)
+                        .font(.system(size: reply ? 13 : 14, weight: .bold))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button {
+                        SafetyCenter.shared.explain(ref, moderation)
+                    } label: {
+                        Text("Posuzuje tým")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Theme.sky, in: Capsule())
+                            .fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                }
+                Text(Self.styled(comment.body))
+                    .font(.system(size: reply ? 14 : 15))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                Label("Do rozhodnutí ho vidíš jen ty", systemImage: "eye.slash")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.sky.opacity(0.85))
+                Rectangle()
+                    .fill(.white.opacity(0.08))
+                    .frame(height: 1)
+                    .padding(.vertical, 2)
+                SafetyReviewLiveStrip(ref: ref, moderation: moderation, compact: true, bare: true)
+            }
+        }
+        .padding(reply ? 10 : 0)
+        .background {
+            if reply { SafetyReviewCardBackground(radius: 14) }
+        }
+        .id(comment.id)
+        .accessibilityElement(children: .contain)
+        .transition(.opacity)
     }
 
     private func isRejectedMine(_ comment: SocialComment) -> Bool {
@@ -364,11 +429,6 @@ struct SocialCommentsView: View {
                     .font(.system(size: reply ? 14 : 15))
                     .foregroundStyle(.white.opacity(isHidden(comment) ? 0.5 : 0.9))
                     .fixedSize(horizontal: false, vertical: true)
-                if comment.mine, let moderation = moderation(of: comment), moderation.state.isInReview {
-                    SafetyReviewLiveStrip(ref: SafetyContentRef(.comment, comment.id), moderation: moderation, compact: true)
-                        .padding(.top, 6)
-                        .transition(.opacity)
-                }
                 // Skrytý kvůli moderaci vysvětluje štítek; tohle je jen skrytí po nahlášeních.
                 if isHidden(comment), !(comment.mine && moderation(of: comment) != nil) {
                     Text("Skryto po nahlášeních")
