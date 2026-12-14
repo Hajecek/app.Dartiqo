@@ -51,7 +51,7 @@ final class SocialNotificationsModel {
     /// Počet pro zvoneček i číslo na ikoně aplikace (server ho posílá i v pushi).
     private func setUnread(_ count: Int) {
         unread = count
-        UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
+        SocialBadge.update()
     }
 
     func reset() {

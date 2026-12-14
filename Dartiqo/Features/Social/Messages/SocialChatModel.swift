@@ -1,0 +1,221 @@
+import SwiftUI
+
+/// Jeden chat: zprávy, odesílání s opakováním a polling každé 2 s.
+@MainActor @Observable
+final class SocialChatModel {
+    struct ChatItem: Identifiable, Equatable {
+        enum Status: Equatable { case sending, sent, failed }
+        var message: SocialMessage
+        var status: Status
+        /// `clientId` se při nahrazení lokální zprávy serverovou nemění, řádek v seznamu zůstane.
+        var id: String { message.clientId }
+    }
+
+    let other: SocialAuthor
+    private(set) var conversationId: String?
+    private let api: SocialAPI?
+
+    private(set) var messages: [ChatItem] = []
+    private(set) var canMessage = true
+    private(set) var blockReason: String?
+    /// Konverzace zmizela (404 z pollingu).
+    private(set) var closedReason: String?
+    private(set) var hasMore = false
+    private(set) var loaded = false
+    /// Chyba načtení (první load).
+    var error: String?
+    /// Odmítnutí serveru (422, třeba zakázaný výraz); UI ho ukáže pod polem.
+    var sendError: String?
+    /// Moje zprávy po tento kurzor druhá strana přečetla.
+    private(set) var otherLastReadCursor: Int?
+
+    private var pollingTask: Task<Void, Never>?
+    private var polling = false
+    private var loadingOlder = false
+
+    static let pollInterval: Duration = .seconds(2)
+    static let closedText = "Konverzace už není dostupná."
+
+    init(other: SocialAuthor, conversationId: String?, api: SocialAPI?) {
+        self.other = other
+        self.conversationId = conversationId
+        self.api = api
+    }
+
+    // MARK: Slučování
+
+    /// Sloučí příchozí zprávy do seznamu: podle `id`, jinak podle `clientId` (nahradí odesílanou).
+    /// Odeslané se řadí podle `cursor`, odesílané a selhané zůstávají na konci v pořadí vzniku.
+    static func merge(_ current: [ChatItem], _ incoming: [SocialMessage]) -> [ChatItem] {
+        var items = current
+        for message in incoming {
+            if let i = items.firstIndex(where: { $0.status == .sent && $0.message.id == message.id }) {
+                items[i] = ChatItem(message: message, status: .sent)
+            } else if let i = items.firstIndex(where: { $0.status != .sent && $0.message.clientId == message.clientId }) {
+                items[i] = ChatItem(message: message, status: .sent)
+            } else if !items.contains(where: { $0.message.id == message.id }) {
+                items.append(ChatItem(message: message, status: .sent))
+            }
+        }
+        let sent = items.filter { $0.status == .sent }.sorted { $0.message.cursor < $1.message.cursor }
+        return sent + items.filter { $0.status != .sent }
+    }
+
+    private var lastCursor: Int? { messages.last { $0.status == .sent }?.message.cursor }
+    private var firstCursor: Int? { messages.first { $0.status == .sent }?.message.cursor }
+
+    // MARK: Načítání
+
+    /// První načtení: zjistí, zda lze psát, a stáhne posledních 50 zpráv (je-li konverzace).
+    func load() async {
+        guard let api else { return }
+        do {
+            let with = try await api.conversation(with: other.publicId)
+            canMessage = with.canMessage
+            blockReason = with.canMessage ? nil : Self.reasonText(with.reason)
+            if conversationId == nil { conversationId = with.conversation?.id }
+            if let id = conversationId {
+                let page = try await api.messages(id)
+                apply(page.conversation)
+                messages = Self.merge(messages, page.messages)
+                hasMore = page.hasMore
+                markRead()
+            }
+            error = nil
+            loaded = true
+        } catch {
+            if let http = error as? SocialHTTPError, http.status == 404, conversationId != nil {
+                closedReason = Self.closedText
+            } else if !loaded {
+                self.error = error.localizedDescription
+            }
+            loaded = true
+        }
+    }
+
+    /// Jedno kolo pollingu: nové zprávy od posledního kurzoru. 404 = konverzace už není.
+    func poll() async {
+        guard let api, let id = conversationId, !polling else { return }
+        polling = true
+        defer { polling = false }
+        do {
+            let page = try await api.messages(id, after: lastCursor)
+            apply(page.conversation)
+            let before = messages.count
+            messages = Self.merge(messages, page.messages)
+            if page.messages.contains(where: { !$0.mine }) || messages.count > before { markRead() }
+        } catch let http as SocialHTTPError where http.status == 404 {
+            closedReason = Self.closedText
+            stop()
+        } catch {
+            // Výpadek sítě: další kolo to zkusí znovu.
+        }
+    }
+
+    /// Starší zprávy (scroll nahoru), po 50.
+    func loadOlder() async {
+        guard let api, let id = conversationId, hasMore, !loadingOlder, let cursor = firstCursor else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        guard let page = try? await api.messages(id, before: cursor) else { return }
+        messages = Self.merge(messages, page.messages)
+        hasMore = page.hasMore
+    }
+
+    private func apply(_ conversation: SocialConversation) {
+        conversationId = conversation.id
+        otherLastReadCursor = conversation.otherLastReadCursor
+    }
+
+    private func markRead() {
+        guard let api, let id = conversationId else { return }
+        SocialMessagesModel.shared.markReadLocally(id)
+        Task { try? await api.markRead(id) }
+    }
+
+    // MARK: Odesílání
+
+    /// Odešle text (prázdný se ignoruje). Zpráva se hned ukáže se stavem `.sending`.
+    func send(_ text: String) async {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return }
+        let clientId = UUID().uuidString.lowercased()
+        let local = SocialMessage(id: "local-\(clientId)", cursor: Int.max, clientId: clientId, mine: true,
+                                  body: body, deleted: false,
+                                  createdAt: ISO8601DateFormatter().string(from: .now))
+        messages.append(ChatItem(message: local, status: .sending))
+        sendError = nil
+        await deliver(clientId: clientId, body: body)
+    }
+
+    /// Znovu pošle selhanou zprávu se stejným `clientId` (server je idempotentní).
+    func retry(_ clientId: String) async {
+        guard let i = messages.firstIndex(where: { $0.message.clientId == clientId && $0.status == .failed }),
+              let body = messages[i].message.body else { return }
+        messages[i].status = .sending
+        sendError = nil
+        await deliver(clientId: clientId, body: body)
+    }
+
+    private func deliver(clientId: String, body: String) async {
+        guard let api else { return fail(clientId, message: nil) }
+        do {
+            let result = try await api.sendMessage(to: other.publicId, clientId: clientId, body: body)
+            apply(result.conversation)
+            messages = Self.merge(messages, [result.message])
+        } catch let http as SocialHTTPError where http.status == 404 {
+            closedReason = Self.closedText
+            fail(clientId, message: nil)
+        } catch let http as SocialHTTPError where http.status == 422 {
+            fail(clientId, message: http.message)
+        } catch {
+            fail(clientId, message: nil)
+        }
+    }
+
+    private func fail(_ clientId: String, message: String?) {
+        if let i = messages.firstIndex(where: { $0.message.clientId == clientId && $0.status != .sent }) {
+            messages[i].status = .failed
+        }
+        if let message { sendError = message }
+    }
+
+    /// Smaže moji zprávu (`id` zprávy). Lokálně z ní zbyde „smazaná“ bublina.
+    func delete(_ id: String) async {
+        guard let api, let i = messages.firstIndex(where: { $0.message.id == id && $0.status == .sent }) else { return }
+        do {
+            try await api.deleteMessage(id)
+            messages[i].message.deleted = true
+            messages[i].message.body = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    // MARK: Polling
+
+    /// Spustí polling každé 2 s. View ho zastaví při odchodu a při `scenePhase != .active`.
+    func start() {
+        guard pollingTask == nil else { return }
+        pollingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.pollInterval)
+                guard !Task.isCancelled else { break }
+                await self?.poll()
+            }
+        }
+    }
+
+    func stop() {
+        pollingTask?.cancel()
+        pollingTask = nil
+    }
+
+    private static func reasonText(_ reason: String?) -> String {
+        switch reason {
+        case "private": return "Tomuto hráči mohou psát jen přátelé."
+        case "blocked": return "Tomuto hráči nelze psát."
+        default: return "Tomuto hráči teď nelze psát."
+        }
+    }
+}

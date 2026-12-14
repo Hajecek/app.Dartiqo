@@ -41,3 +41,39 @@ import Testing
         #expect(body["targetId"] as? String == "m1")
     }
 }
+
+// MARK: - Slučování zpráv v chatu
+
+@MainActor struct SocialChatMergeTests {
+    private func msg(_ id: String, _ cursor: Int, client: String = "", mine: Bool = false) -> SocialMessage {
+        SocialMessage(id: id, cursor: cursor, clientId: client.isEmpty ? "x\(id)" : client, mine: mine,
+                      body: "t\(id)", deleted: false, createdAt: "2026-12-14T10:00:00Z")
+    }
+
+    @Test func duplicateIdIsNotDoubled() {
+        let current = [SocialChatModel.ChatItem(message: msg("a", 1), status: .sent)]
+        let merged = SocialChatModel.merge(current, [msg("a", 1), msg("b", 2)])
+        #expect(merged.map(\.message.id) == ["a", "b"])
+    }
+
+    @Test func sendingMessageIsReplacedByServerOne() {
+        let pending = SocialChatModel.ChatItem(message: msg("local-c1", Int.max, client: "c1", mine: true), status: .sending)
+        let merged = SocialChatModel.merge([pending], [msg("m9", 9, client: "c1", mine: true)])
+        #expect(merged.count == 1)
+        #expect(merged[0].message.id == "m9")
+        #expect(merged[0].status == .sent)
+    }
+
+    @Test func olderBatchGoesToStart() {
+        let current = [SocialChatModel.ChatItem(message: msg("c", 3), status: .sent)]
+        let merged = SocialChatModel.merge(current, [msg("a", 1), msg("b", 2)])
+        #expect(merged.map(\.message.id) == ["a", "b", "c"])
+    }
+
+    @Test func failedMessageStaysAtEnd() {
+        let failed = SocialChatModel.ChatItem(message: msg("local-c1", Int.max, client: "c1", mine: true), status: .failed)
+        let merged = SocialChatModel.merge([failed], [msg("a", 1), msg("b", 2)])
+        #expect(merged.map(\.message.id) == ["a", "b", "local-c1"])
+        #expect(merged.last?.status == .failed)
+    }
+}
