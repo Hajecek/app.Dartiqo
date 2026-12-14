@@ -63,6 +63,10 @@ struct SocialPostCard: View {
     @State private var burst = 0
     /// Kam uživatel poklepal (v prostoru `.socialPostCard`); bez něj srdce vyskočí uprostřed.
     @State private var burstPoint: CGPoint?
+    /// Kde je tlačítko lajku (v prostoru `.socialPostCard`): sem srdce doletí.
+    @State private var likeFrame: CGRect = .zero
+    @State private var landing: Task<Void, Never>?
+    @State private var landed = 0
     @State private var holding = false
     @State private var picking = false
 
@@ -152,14 +156,19 @@ struct SocialPostCard: View {
         // Gesta v obsahu (fotky, Momenty) hlásí místo dvojkliku v tomto prostoru, srdce ho pak najde v overlayi.
         .coordinateSpace(.socialPostCard)
         .accessibilityAction(named: "Otevřít příspěvek") { open() }
-        // S omezeným pohybem jen srdce, bez pruhu kolem karty.
-        .overlay { if !reduceMotion { likeRing } }
-        .overlay {
-            GeometryReader { geo in
-                heartBurst(at: heartPoint(in: geo.size))
+        .overlay { likeFlight }
+        // Karta se při poklepání lehce zhoupne.
+        .keyframeAnimator(initialValue: CGFloat(1), trigger: burst) { view, scale in
+            view.scaleEffect(reduceMotion ? 1 : scale)
+        } keyframes: { _ in
+            KeyframeTrack {
+                CubicKeyframe(0.975, duration: 0.08)
+                SpringKeyframe(1, duration: 0.45, spring: .bouncy)
             }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: burst)
+        // Druhé, lehčí ťuknutí, když srdce dopadne do tlačítka.
+        .sensoryFeedback(.impact(weight: .light), trigger: landed)
         .overlay(alignment: .bottomLeading) {
             if picking {
                 ZStack(alignment: .bottomLeading) {
@@ -442,201 +451,140 @@ struct SocialPostCard: View {
         )
     }
 
-    /// Srdce uprostřed karty: nejdřív se zplácne, pružně vyskočí a dvakrát tepne;
-    /// zároveň z něj vyběhne rázová vlna a jiskry. Na konci se zmenší a odletí nahoru.
-    /// S omezeným pohybem se jen objeví a zmizí.
-    /// Místo pro srdce: kam se poklepalo, ale tak daleko od okraje, aby se srdce vešlo do karty.
-    private func heartPoint(in size: CGSize) -> CGPoint {
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        guard let point = burstPoint else { return center }
-        let margin: CGFloat = 64
-        func clamp(_ value: CGFloat, _ length: CGFloat, _ middle: CGFloat) -> CGFloat {
-            length > margin * 2 ? min(max(value, margin), length - margin) : middle
-        }
-        return CGPoint(x: clamp(point.x, size.width, center.x), y: clamp(point.y, size.height, center.y))
-    }
-
-    private func heartBurst(at point: CGPoint) -> some View {
-        let still = reduceMotion
-        let warm = Color(red: 1, green: 0.62, blue: 0.1)
-        let pale = Color(red: 1, green: 0.97, blue: 0.6)
-        return ZStack {
-            if !still { heartSparks(at: point) }
-            ZStack {
-                Image(systemName: "heart.fill")
-                    .foregroundStyle(LinearGradient(colors: [pale, Theme.brand, warm], startPoint: .top, endPoint: .bottom))
-                // Lesk vlevo nahoře, ať srdce nevypadá ploše.
-                Image(systemName: "heart.fill")
-                    .foregroundStyle(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0)], startPoint: .topLeading, endPoint: .center))
-                    .scaleEffect(0.86)
-                    .offset(x: -4, y: -5)
-                    .blendMode(.plusLighter)
-            }
-            .font(.system(size: 104, weight: .bold))
-            .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
-            .shadow(color: Theme.brand.opacity(0.55), radius: 26)
-            .keyframeAnimator(initialValue: HeartBurst(), trigger: burst) { view, value in
-                let scale = still ? 1 : value.scale
-                // Zplácnutí a protažení drží objem: co přibude na výšku, ubude na šířku.
-                let stretch = still ? 1 : sqrt(value.stretch)
-                view
-                    .scaleEffect(x: scale / stretch, y: scale * stretch, anchor: .bottom)
-                    .rotationEffect(.degrees(still ? 0 : value.tilt))
-                    .offset(y: still ? 0 : value.lift)
-                    .opacity(value.opacity)
-            } keyframes: { _ in
-                KeyframeTrack(\.scale) {
-                    LinearKeyframe(0.25, duration: 0.01)
-                    SpringKeyframe(1.12, duration: 0.24, spring: .snappy(extraBounce: 0.2))
-                    SpringKeyframe(0.97, duration: 0.12)
-                    SpringKeyframe(1.0, duration: 0.1)
-                    // Tlukot srdce.
-                    CubicKeyframe(1.09, duration: 0.09)
-                    CubicKeyframe(1.0, duration: 0.13)
-                    LinearKeyframe(1.0, duration: 0.1)
-                    CubicKeyframe(0.5, duration: 0.3)
-                }
-                KeyframeTrack(\.stretch) {
-                    LinearKeyframe(0.6, duration: 0.01)
-                    SpringKeyframe(1.2, duration: 0.15)
-                    SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
-                }
-                KeyframeTrack(\.tilt) {
-                    LinearKeyframe(-16, duration: 0.01)
-                    SpringKeyframe(0, duration: 0.5, spring: .bouncy(extraBounce: 0.1))
-                    LinearKeyframe(0, duration: 0.29)
-                    CubicKeyframe(8, duration: 0.3)
-                }
-                KeyframeTrack(\.lift) {
-                    LinearKeyframe(0, duration: 0.8)
-                    CubicKeyframe(-70, duration: 0.3)
-                }
-                KeyframeTrack(\.opacity) {
-                    LinearKeyframe(1, duration: 0.05)
-                    LinearKeyframe(1, duration: 0.8)
-                    CubicKeyframe(0, duration: 0.25)
-                }
-            }
-            // Až po animaci: zplácnutí a otočení se počítají od srdce, ne od celé karty.
-            .position(point)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// Rázová vlna, záblesk a jiskry kolem srdce. Vystřelí, když srdce dosáhne vrcholu.
-    private func heartSparks(at center: CGPoint) -> some View {
-        // Blok animace běží mimo hlavní vlákno, barvy si vezme předem.
-        let colors: [Color] = [Theme.brand, .white, Color(red: 1, green: 0.62, blue: 0.1)]
+    /// Lajk dvojklikem: srdce vyskočí, kam se poklepalo, kartou projde světlo a dva kroužky
+    /// jako na terči. Pak srdce obloukem přiletí do tlačítka lajku (jako šipka do terče),
+    /// tlačítko poskočí a kolem něj se rozběhne kroužek. S omezeným pohybem srdce
+    /// jen krátce problikne uprostřed karty.
+    private var likeFlight: some View {
+        // Blok animace běží mimo hlavní vlákno, všechno si vezme předem.
         let brand = Theme.brand
+        let still = reduceMotion
+        let tap = burstPoint
+        let target = likeFrame
         return Color.clear
-            .keyframeAnimator(initialValue: SparkBurst(), trigger: burst) { _, value in
+            .keyframeAnimator(initialValue: LikeFlight(), trigger: burst) { _, value in
                 Canvas { context, size in
-                    let t = value.progress
-                    guard t > 0, t < 1 else { return }
-                    let out = 1 - pow(1 - t, 3)
+                    let card = CGRect(origin: .zero, size: size)
+                    let heart = context.resolve(Image(systemName: "heart.fill"))
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
 
-                    // Měkký záblesk pod srdcem hned na začátku.
-                    let flash = max(0, 1 - t * 3.5)
-                    if flash > 0 {
-                        let r = 60 + 50 * out
-                        context.fill(
-                            Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
-                            with: .radialGradient(
-                                Gradient(colors: [brand.opacity(0.45 * flash), brand.opacity(0)]),
-                                center: center, startRadius: 0, endRadius: r
-                            )
-                        )
+                    if still {
+                        guard value.pop > 0.02, value.travel < 1 else { return }
+                        var layer = context
+                        layer.opacity = 1 - value.travel
+                        layer.addFilter(.shadow(color: brand.opacity(0.6), radius: 18))
+                        drawHeart(&layer, heart, at: center, side: 80, color: brand)
+                        return
                     }
 
-                    // Rázová vlna: kruh, který se rozběhne a ztenčí.
-                    let ring = 44 + 120 * out
-                    context.stroke(
-                        Path(ellipseIn: CGRect(x: center.x - ring, y: center.y - ring, width: ring * 2, height: ring * 2)),
-                        with: .color(brand.opacity(0.7 * (1 - t))),
-                        lineWidth: 1 + 7 * (1 - out)
+                    // Odkud srdce startuje a kam letí.
+                    let start = CGPoint(
+                        x: min(max(tap?.x ?? center.x, 48), size.width - 48),
+                        y: min(max(tap?.y ?? center.y, 48), size.height - 48)
                     )
+                    let end = target.isEmpty ? CGPoint(x: start.x, y: -40) : CGPoint(x: target.midX, y: target.midY)
+                    // Oblouk: nahoru a dolů do tlačítka, ale ne nad horní okraj karty.
+                    let arc = min(110, max(0, min(start.y, end.y) - 36))
 
-                    // Jiskry: střídavě tečky a malá srdíčka do všech stran.
-                    let heart = context.resolve(Image(systemName: "heart.fill"))
-                    let count = 12
-                    for index in 0..<count {
-                        let jitter = sin(Double(index) * 12.9898) * 0.22
-                        let angle = Double(index) / Double(count) * 2 * .pi + jitter - .pi / 2
-                        let reach = 70 + 55 * (0.5 + 0.5 * cos(Double(index) * 4.1))
-                        let distance = 40 + reach * out
-                        // Mírná gravitace, ať jiskry na konci klesnou.
-                        let point = CGPoint(
-                            x: center.x + cos(angle) * distance,
-                            y: center.y + sin(angle) * distance + 18 * t * t
+                    // 1) Světlo z místa poklepání, jen uvnitř karty.
+                    if value.fx > 0, value.fx < 1 {
+                        let t = value.fx
+                        let out = 1 - pow(1 - t, 3)
+                        let r = 40 + max(size.width, size.height) * 0.9 * out
+                        var glow = context
+                        glow.clip(to: Path(roundedRect: card, cornerRadius: 28, style: .continuous))
+                        glow.blendMode = .plusLighter
+                        glow.fill(
+                            Path(ellipseIn: CGRect(x: start.x - r, y: start.y - r, width: r * 2, height: r * 2)),
+                            with: .radialGradient(
+                                Gradient(stops: [
+                                    .init(color: brand.opacity(0.0), location: 0),
+                                    .init(color: brand.opacity(0.22 * (1 - t)), location: 0.75),
+                                    .init(color: brand.opacity(0), location: 1)
+                                ]),
+                                center: start, startRadius: 0, endRadius: r
+                            )
                         )
-                        let fade = 1 - t
-                        var item = context
-                        item.opacity = fade
-                        if index % 3 == 0 {
-                            let side = 16 * (1 - 0.5 * t)
-                            item.translateBy(x: point.x, y: point.y)
-                            item.rotate(by: .radians(angle + .pi / 2))
-                            var tinted = heart
-                            tinted.shading = .color(colors[index % colors.count])
-                            item.draw(tinted, in: CGRect(x: -side / 2, y: -side / 2, width: side, height: side))
-                        } else {
-                            let dot = (index % 2 == 0 ? 6 : 4.5) * (1 - 0.6 * t)
-                            item.fill(
-                                Path(ellipseIn: CGRect(x: point.x - dot / 2, y: point.y - dot / 2, width: dot, height: dot)),
-                                with: .color(colors[index % colors.count])
+                        // 2) Dva kroužky jako na terči, druhý o kousek později.
+                        for (delay, width) in [(0.0, 3.0), (0.18, 2.0)] {
+                            let local = (t - delay) / (1 - delay)
+                            guard local > 0, local < 1 else { continue }
+                            let e = 1 - pow(1 - local, 3)
+                            let ring = 20 + 130 * e
+                            glow.stroke(
+                                Path(ellipseIn: CGRect(x: start.x - ring, y: start.y - ring, width: ring * 2, height: ring * 2)),
+                                with: .color(brand.opacity(0.85 * (1 - local))),
+                                lineWidth: width * (1 - 0.6 * e)
                             )
                         }
                     }
+
+                    // 3) Srdce: vyskočí a pak letí, za sebou nechá slábnoucí stopu.
+                    if value.pop > 0.02, value.travel < 1 {
+                        func place(_ travel: Double) -> (CGPoint, CGFloat) {
+                            let t = min(max(travel, 0), 1)
+                            // Rozjede se pomalu a do tlačítka dopadne ještě v pohybu.
+                            let e = t * t * (2.2 - 1.2 * t)
+                            let x = start.x + (end.x - start.x) * e
+                            let y = start.y + (end.y - start.y) * e - arc * 4 * e * (1 - e)
+                            let side = 92 * value.pop * (1 - 0.78 * e)
+                            return (CGPoint(x: x, y: y), side)
+                        }
+                        let fade = 1 - max(0, (value.travel - 0.86) / 0.14)
+                        if value.travel > 0 {
+                            for (lag, alpha) in [(0.16, 0.18), (0.08, 0.35)] {
+                                let (point, side) = place(value.travel - lag)
+                                var echo = context
+                                echo.opacity = alpha * fade
+                                drawHeart(&echo, heart, at: point, side: side, color: brand, tilt: value.wobble)
+                            }
+                        }
+                        let (point, side) = place(value.travel)
+                        var main = context
+                        main.opacity = fade
+                        main.addFilter(.shadow(color: brand.opacity(0.7), radius: 22))
+                        main.addFilter(.shadow(color: .black.opacity(0.35), radius: 8, y: 5))
+                        drawHeart(&main, heart, at: point, side: side, color: brand, tilt: value.wobble)
+                        // Lesk na srdci, dokud je velké.
+                        var shine = context
+                        shine.opacity = fade * 0.55 * Double(1 - min(value.travel * 2, 1))
+                        shine.blendMode = .plusLighter
+                        drawHeart(&shine, heart, at: CGPoint(x: point.x - side * 0.07, y: point.y - side * 0.09), side: side * 0.55, color: .white, tilt: value.wobble)
+                    }
+
+                    // 4) Dopad do tlačítka: kroužek kolem něj.
+                    if value.land > 0, value.land < 1, !target.isEmpty {
+                        let e = 1 - pow(1 - value.land, 3)
+                        let r = 12 + 26 * e
+                        context.stroke(
+                            Path(ellipseIn: CGRect(x: end.x - r, y: end.y - r, width: r * 2, height: r * 2)),
+                            with: .color(brand.opacity(0.9 * (1 - value.land))),
+                            lineWidth: 2.5 * (1 - 0.5 * e)
+                        )
+                    }
                 }
             } keyframes: { _ in
-                KeyframeTrack(\.progress) {
-                    LinearKeyframe(0, duration: 0.12)
+                KeyframeTrack(\.pop) {
+                    LinearKeyframe(0.2, duration: 0.01)
+                    SpringKeyframe(1.15, duration: 0.2, spring: .snappy(extraBounce: 0.2))
+                    SpringKeyframe(1.0, duration: 0.16)
+                }
+                KeyframeTrack(\.wobble) {
+                    LinearKeyframe(-14, duration: 0.01)
+                    SpringKeyframe(8, duration: 0.18)
+                    SpringKeyframe(0, duration: 0.3, spring: .bouncy)
+                }
+                KeyframeTrack(\.travel) {
+                    LinearKeyframe(0, duration: still ? 0.45 : 0.46)
+                    LinearKeyframe(1, duration: still ? 0.25 : 0.42)
+                }
+                KeyframeTrack(\.fx) {
+                    LinearKeyframe(0, duration: 0.01)
                     LinearKeyframe(1, duration: 0.75)
                 }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-
-    /// Světelný pruh, který jednou oběhne okraj karty.
-    private var likeRing: some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-        // Blok animace běží mimo hlavní vlákno, barvu si vezme předem.
-        let brand = Theme.brand
-        return Color.clear
-            .keyframeAnimator(initialValue: RingSweep(), trigger: burst) { _, value in
-                ZStack {
-                    shape
-                        .trim(from: max(0, value.head - 0.28), to: min(1, value.head))
-                        .stroke(brand, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .blur(radius: 6)
-                    shape
-                        .trim(from: max(0, value.head - 0.22), to: min(1, value.head))
-                        .stroke(
-                            LinearGradient(colors: [.white, brand], startPoint: .top, endPoint: .bottom),
-                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                        )
-                    // Na konci karta krátce zasvítí celým okrajem.
-                    shape
-                        .strokeBorder(brand.opacity(value.glow), lineWidth: 1.5)
-                        .shadow(color: brand.opacity(value.glow * 0.8), radius: 14)
-                }
-                .opacity(value.opacity)
-            } keyframes: { _ in
-                KeyframeTrack(\.head) {
-                    LinearKeyframe(0, duration: 0.01)
-                    CubicKeyframe(1.28, duration: 0.85)
-                }
-                KeyframeTrack(\.opacity) {
-                    LinearKeyframe(1, duration: 0.01)
-                    LinearKeyframe(1, duration: 0.95)
-                    CubicKeyframe(0, duration: 0.3)
-                }
-                KeyframeTrack(\.glow) {
-                    LinearKeyframe(0, duration: 0.6)
-                    CubicKeyframe(0.9, duration: 0.25)
-                    CubicKeyframe(0, duration: 0.4)
+                KeyframeTrack(\.land) {
+                    LinearKeyframe(0, duration: 0.88)
+                    LinearKeyframe(1, duration: 0.4)
                 }
             }
             .allowsHitTesting(false)
@@ -666,8 +614,15 @@ struct SocialPostCard: View {
         picking = false
         burstPoint = point
         if !post.liked { onLike(nil) }
-        likeBounce += 1
         burst += 1
+        // Tlačítko poskočí, až do něj srdce doletí.
+        landing?.cancel()
+        landing = Task {
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 860))
+            guard !Task.isCancelled else { return }
+            likeBounce += 1
+            landed += 1
+        }
     }
 
     // MARK: Reakce
@@ -785,6 +740,7 @@ struct SocialPostCard: View {
         .symbolEffect(.bounce, value: likeBounce)
         .scaleEffect(holding ? 1.25 : 1)
         .frame(width: 44, height: 40)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .socialPostCard) } action: { likeFrame = $0 }
         .contentShape(Rectangle())
         .animation(.spring(response: 0.3, dampingFraction: 0.55), value: holding)
         .animation(.spring(response: 0.35, dampingFraction: 0.6), value: post.myEmoji)
@@ -865,26 +821,28 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
     static var socialPostCard: NamedCoordinateSpace { .named("socialPostCard") }
 }
 
-/// Hodnoty animace srdce po dvojkliku. V klidu je neviditelné.
-struct HeartBurst {
-    var scale: CGFloat = 0.25
-    /// Poměr výška/šířka: pod 1 zplácnuté, nad 1 protažené.
-    var stretch: CGFloat = 1
-    var lift: CGFloat = 0
-    var opacity: Double = 0
-    var tilt: Double = 0
+/// Průběh lajku dvojklikem. V klidu (na začátku i na konci) se nekreslí nic.
+struct LikeFlight {
+    /// Vyskočení srdce (0 → 1 s přestřelem).
+    var pop: Double = 0
+    /// Let do tlačítka (0…1); na 1 srdce zmizí.
+    var travel: Double = 0
+    /// Světlo a kroužky z místa poklepání (0…1).
+    var fx: Double = 0
+    /// Kroužek kolem tlačítka po dopadu (0…1).
+    var land: Double = 0
+    var wobble: Double = 0
 }
 
-/// Průběh jisker a rázové vlny (0…1). Mimo tento rozsah se nekreslí nic.
-struct SparkBurst {
-    var progress: Double = 0
-}
-
-/// Hodnoty pruhu kolem karty. `head` je čelo pruhu po obvodu (0…1+).
-struct RingSweep {
-    var head: CGFloat = 0
-    var opacity: Double = 0
-    var glow: Double = 0
+/// Srdíčko vykreslené do Canvasu na střed bodu, volitelně natočené.
+private func drawHeart(_ context: inout GraphicsContext, _ heart: GraphicsContext.ResolvedImage, at point: CGPoint, side: CGFloat, color: Color, tilt: Double = 0) {
+    guard side > 0.5 else { return }
+    var image = heart
+    image.shading = .color(color)
+    var layer = context
+    layer.translateBy(x: point.x, y: point.y)
+    layer.rotate(by: .degrees(tilt))
+    layer.draw(image, in: CGRect(x: -side / 2, y: -side / 2, width: side, height: side))
 }
 
 /// Emoji v nabídce se při stisku zvětší.
