@@ -603,7 +603,8 @@ struct SocialHomeView: View {
             onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
             onEdit: { composing = Composing(kind: post.kind, editing: post) },
             onAuthor: { openProfile(post.author) },
-            onOpen: inDetail ? nil : { open(post, keyboard: false) }
+            onOpen: inDetail ? nil : { open(post, keyboard: false) },
+            menuInToolbar: inDetail
         )
     }
 

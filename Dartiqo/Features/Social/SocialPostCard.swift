@@ -41,6 +41,8 @@ struct SocialPostCard: View {
     var onAuthor: () -> Void = {}
     /// Klepnutí na kartu otevře detail příspěvku; nil = karta už je v detailu.
     var onOpen: (() -> Void)? = nil
+    /// V detailu leží menu ⋯ v toolbaru navigace, ne v hlavičce karty.
+    var menuInToolbar = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmDelete = false
@@ -152,6 +154,11 @@ struct SocialPostCard: View {
             }
         }
         .padding(16)
+        .toolbar {
+            if menuInToolbar {
+                ToolbarItem(placement: .topBarTrailing) { moreMenu }
+            }
+        }
         .background(cardBackground)
         // Gesta v obsahu (fotky, Momenty) hlásí místo dvojkliku v tomto prostoru, srdce ho pak najde v overlayi.
         .coordinateSpace(.socialPostCard)
@@ -329,15 +336,34 @@ struct SocialPostCard: View {
             Spacer(minLength: 8)
             // Místo pro menu ⋯: samotné menu leží v overlay karty mimo gesto klepnutí,
             // jinak by klepnutí na tři tečky otevřelo detail místo nabídky.
-            Color.clear
-                .frame(width: 34, height: 34)
-                .anchorPreference(key: SocialMoreMenuAnchor.self, value: .bounds) { $0 }
+            if !menuInToolbar {
+                Color.clear
+                    .frame(width: 34, height: 34)
+                    .anchorPreference(key: SocialMoreMenuAnchor.self, value: .bounds) { $0 }
+            }
         }
     }
 
-    /// Menu ⋯ s nastavením příspěvku.
+    /// Menu ⋯ s nastavením příspěvku. V toolbaru bez vlastního kroužku, ten dodá lišta.
     private var moreMenu: some View {
         Menu {
+            moreMenuItems
+        } label: {
+            if menuInToolbar {
+                Image(systemName: "ellipsis")
+            } else {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 34, height: 34)
+                    .background(.white.opacity(0.06), in: Circle())
+            }
+        }
+        .accessibilityLabel("Možnosti příspěvku")
+    }
+
+    @ViewBuilder
+    private var moreMenuItems: some View {
             if let poll = post.poll, post.kind == .poll {
                 pollActions(poll)
             }
@@ -381,14 +407,6 @@ struct SocialPostCard: View {
                     Button(SafetyText.blockMenu(post.author.username), systemImage: "hand.raised", role: .destructive) { confirmBlock = post.author }
                 }
             }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.white.opacity(0.7))
-                .frame(width: 34, height: 34)
-                .background(.white.opacity(0.06), in: Circle())
-        }
-        .accessibilityLabel("Možnosti příspěvku")
     }
 
     /// Akce ankety v menu ⋯: změnit nebo stáhnout hlas a kdo hlasoval.
