@@ -210,11 +210,14 @@ struct SocialCommentsView: View {
                         SafetyStatusButton(ref: SafetyContentRef(.comment, comment.id), moderation: moderation, compact: reply)
                     }
                 }
+                let rejected = comment.mine && moderation(of: comment)?.state.isRejected == true
                 Text(Self.styled(comment.body))
                     .font(.system(size: reply ? 14 : 15))
                     .foregroundStyle(.white.opacity(comment.hidden ? 0.5 : 0.9))
+                    .strikethrough(rejected, color: Theme.negative.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
-                if comment.hidden {
+                // Skrytý kvůli moderaci vysvětluje štítek; tohle je jen skrytí po nahlášeních.
+                if comment.hidden, !(comment.mine && moderation(of: comment) != nil) {
                     Text("Skryto po nahlášeních")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.orange)

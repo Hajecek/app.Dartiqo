@@ -142,6 +142,8 @@ struct SafetyStatusChip: View {
         .padding(.vertical, 4)
         .background(Self.tint(kind).opacity(0.16), in: Capsule())
         .overlay(Capsule().strokeBorder(Self.tint(kind).opacity(0.35)))
+        .lineLimit(1)
+        .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(SafetyText.chip(kind))
     }
@@ -193,6 +195,9 @@ struct SafetySheetView: View {
     @State private var appealing = false
     @State private var safari: SafetyWebPage?
     @State private var standing = false
+    /// Výška obsahu: list se otevře přesně tak vysoký, aby byla vidět všechna tlačítka.
+    @State private var contentHeight: CGFloat = 0
+    @State private var detent: PresentationDetent = .medium
 
     var body: some View {
         NavigationStack {
@@ -205,6 +210,13 @@ struct SafetySheetView: View {
                 .padding(.bottom, 24)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    // První průchod měří text bez šířky (výška přes celou obrazovku): ten se přeskočí.
+                    guard height > 0, height < 1000 else { return }
+                    contentHeight = height
+                    // Dokud hráč list sám nevytáhl nahoru, drží výšku podle obsahu.
+                    Task { @MainActor in if detent != .large { detent = .height(height + 12) } }
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
             .background(Color(white: 0.07).ignoresSafeArea())
@@ -218,7 +230,9 @@ struct SafetySheetView: View {
             .navigationDestination(isPresented: $standing) { SafetyStandingView() }
             .toolbar(.hidden, for: .navigationBar)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(detents, selection: $detent)
+        // Přezkum a stav účtu jsou formuláře: potřebují celou výšku.
+        .onChange(of: appealing || standing) { _, open in if open { detent = .large } }
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
         .sheet(item: $safari) { page in
@@ -226,6 +240,11 @@ struct SafetySheetView: View {
         }
         .task { await SafetyCenter.shared.loadGuidelines() }
         .sensoryFeedback(.warning, trigger: isNegative) { _, now in now }
+    }
+
+    private var detents: Set<PresentationDetent> {
+        guard contentHeight > 0 else { return [.medium, .large, detent] }
+        return [.height(contentHeight + 12), .large, detent]
     }
 
     private var isNegative: Bool {
@@ -259,12 +278,7 @@ struct SafetySheetView: View {
                 .background(Theme.sky.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .fixedSize(horizontal: false, vertical: true)
         } else if moderation.state.isRejected {
-            hero(
-                icon: "xmark.shield.fill", tint: Theme.negative,
-                title: moderation.state == .removed ? SafetyText.removedTitle : SafetyText.rejectedTitle,
-                body: SafetyText.rejectedBody
-            )
-            reasonRow(moderation.reason ?? .communityGuidelines)
+            rejection(moderation)
         } else if moderation.state.isInReview {
             hero(icon: "person.badge.shield.checkmark.fill", tint: Theme.sky, title: SafetyText.reviewTitle, body: SafetyText.reviewBody)
             note(SafetyText.reviewHint)
@@ -280,17 +294,26 @@ struct SafetySheetView: View {
                 .padding(.vertical, 8)
                 .background(.white.opacity(0.07), in: Capsule())
         }
+        let rejected = moderation.state.isRejected && !moderation.support
+        let canEdit = moderation.canEdit && SafetyCenter.shared.canEdit(ref)
         VStack(spacing: 10) {
-            if moderation.canEdit, SafetyCenter.shared.canEdit(ref) {
+            if canEdit {
                 primaryButton(SafetyText.actionEdit, icon: "pencil") {
                     if ref == nil { dismiss() } else { SafetyCenter.shared.edit(ref) }
                 }
+            } else if rejected {
+                lightButton(SafetyText.understood) { dismiss() }
             }
             if moderation.canAppeal, moderation.appeal == nil, moderation.jobId != nil {
                 secondaryButton(SafetyText.actionAppeal, icon: "person.fill.questionmark") { appealing = true }
             }
-            guidelinesButton
-            secondaryButton(SafetyText.actionDismiss, icon: nil) { dismiss() }
+            if rejected {
+                if canEdit { secondaryButton(SafetyText.actionDismiss, icon: nil) { dismiss() } }
+                guidelinesLink
+            } else {
+                guidelinesButton
+                secondaryButton(SafetyText.actionDismiss, icon: nil) { dismiss() }
+            }
         }
         .padding(.top, 6)
     }
@@ -315,6 +338,82 @@ struct SafetySheetView: View {
         case .moderation(let moderation):
             decision(ref: nil, moderation: moderation ?? SafetyModeration(state: .rejected))
         }
+    }
+
+    // MARK: Zamítnutí
+
+    /// Terč, který vyjel z kraje listu s červeným double kruhem: hod se nepočítá.
+    private func rejection(_ moderation: SafetyModeration) -> some View {
+        let reason = moderation.reason ?? .communityGuidelines
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(moderation.state == .removed ? SafetyText.removedTitle : SafetyText.rejectedTitle)
+                .font(.system(size: 34, weight: .heavy))
+                .foregroundStyle(.white)
+                .lineSpacing(-2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 84)
+                .padding(.trailing, 40)
+                .accessibilityAddTraits(.isHeader)
+            Text(SafetyText.rejectedBody)
+                .font(.body)
+                .foregroundStyle(.white.opacity(0.7))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+            HStack(spacing: 8) {
+                Image(systemName: Self.reasonIcon(reason))
+                    .font(.system(size: 13, weight: .bold))
+                Text(SafetyText.reason(reason))
+                    .font(.subheadline.weight(.bold))
+            }
+            .foregroundStyle(Theme.negative)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(Theme.negative.opacity(0.12), in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.negative.opacity(0.45), lineWidth: 1))
+            .padding(.top, 18)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(SafetyText.reasonLabel(SafetyText.reason(reason)))
+            Label(SafetyText.notPublic, systemImage: "eye.slash")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.white.opacity(0.5))
+                .padding(.top, 14)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .topTrailing) { MissedBoard().accessibilityHidden(true) }
+    }
+
+    static func reasonIcon(_ reason: SafetyReason) -> String {
+        switch reason {
+        case .offensiveLanguage, .harassment, .hateSpeech: "text.bubble.fill"
+        case .sexualContent, .inappropriateImage, .textInImage: "photo.fill"
+        case .violence, .selfHarm, .illicit: "exclamationmark.triangle.fill"
+        case .spam, .scam, .suspiciousLink: "link"
+        case .manualCheck, .communityGuidelines: "book.closed.fill"
+        }
+    }
+
+    private var guidelinesLink: some View {
+        let url = SafetyCenter.shared.guidelines?.guidelinesURL
+        return Button { safari = url.map(SafetyWebPage.init) } label: {
+            Text(SafetyText.actionGuidelines)
+                .font(.subheadline.weight(.semibold))
+                .underline()
+                .foregroundStyle(.white.opacity(0.75))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(url == nil)
+        .opacity(url == nil ? 0.4 : 1)
+    }
+
+    private func lightButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            label(title, icon: nil)
+                .foregroundStyle(.black)
+                .background(.white, in: Capsule())
+        }
+        .buttonStyle(SocialTileStyle())
     }
 
     // MARK: Části
@@ -391,6 +490,33 @@ struct SafetySheetView: View {
         .frame(maxWidth: .infinity)
         .frame(minHeight: 50)
         .contentShape(Capsule())
+    }
+}
+
+// MARK: - Terč mimo
+
+/// Výřez terče v pravém horním rohu listu. Při otevření se jednou dotočí, jinak stojí.
+private struct MissedBoard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    var body: some View {
+        DartboardArt(ring: Theme.negative)
+            .frame(width: 250, height: 250)
+            .rotationEffect(.degrees(settled ? 0 : -24))
+            .opacity(settled ? 0.55 : 0)
+            .offset(x: 96, y: -86)
+            .mask(
+                LinearGradient(colors: [.black, .black.opacity(0.6), .clear], startPoint: .topTrailing, endPoint: .bottomLeading)
+                    .frame(width: 250, height: 250)
+                    .offset(x: 96, y: -86)
+            )
+            .allowsHitTesting(false)
+            .onAppear {
+                if reduceMotion { settled = true } else {
+                    withAnimation(.spring(duration: 0.7, bounce: 0.25)) { settled = true }
+                }
+            }
     }
 }
 

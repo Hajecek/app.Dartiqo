@@ -294,6 +294,8 @@ struct Avatar: View {
 }
 
 struct DartboardArt: View {
+    /// Barva double/treble kruhu a středu. Zásady v Safety ji mění na červenou.
+    var ring: Color = Theme.brand
     var body: some View {
         Canvas { context, size in
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
@@ -309,14 +311,14 @@ struct DartboardArt: View {
                 let a = Double(i) * 18 - 99
                 let b = a + 18
                 let base = i % 2 == 0 ? Color.white.opacity(0.08) : Color.white.opacity(0.18)
-                let band = i % 2 == 0 ? Theme.brand : Color.white.opacity(0.85)
+                let band = i % 2 == 0 ? ring : Color.white.opacity(0.85)
                 context.fill(wedge(0.12, 0.93, a, b), with: .color(base))
                 context.fill(wedge(0.87, 0.94, a, b), with: .color(band))
                 context.fill(wedge(0.53, 0.60, a, b), with: .color(band))
                 context.stroke(wedge(0.12, 0.94, a, b), with: .color(.white.opacity(0.16)), lineWidth: 0.8)
             }
             context.fill(Path(ellipseIn: CGRect(x: c.x - r * 0.10, y: c.y - r * 0.10, width: r * 0.20, height: r * 0.20)), with: .color(.white.opacity(0.85)))
-            context.fill(Path(ellipseIn: CGRect(x: c.x - r * 0.04, y: c.y - r * 0.04, width: r * 0.08, height: r * 0.08)), with: .color(Theme.brand))
+            context.fill(Path(ellipseIn: CGRect(x: c.x - r * 0.04, y: c.y - r * 0.04, width: r * 0.08, height: r * 0.08)), with: .color(ring))
         }
         .accessibilityHidden(true)
     }

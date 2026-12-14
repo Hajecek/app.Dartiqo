@@ -22,6 +22,7 @@ nonisolated enum SafetyText {
     static var actionGuidelines: String { String(localized: "safety.action.guidelines", defaultValue: "Zobrazit Zásady komunity", table: "Safety") }
     static var actionDismiss: String { String(localized: "safety.action.dismiss", defaultValue: "Zavřít", table: "Safety") }
     static var actionStanding: String { String(localized: "safety.action.standing", defaultValue: "Stav účtu", table: "Safety") }
+    static var understood: String { String(localized: "safety.understood", defaultValue: "Rozumím", table: "Safety") }
     static var ok: String { String(localized: "safety.ok", defaultValue: "OK", table: "Safety") }
     static var cancel: String { String(localized: "safety.cancel", defaultValue: "Zrušit", table: "Safety") }
     static var reviewTitle: String { String(localized: "safety.review.title", defaultValue: "Obsah se posuzuje", table: "Safety") }
