@@ -75,7 +75,9 @@ struct SocialRootView: View {
         // Push ze Social: upozornění jsou ve feedu.
         .onChange(of: SocialNotificationsModel.shared.openRequest) { _, _ in tab = .feed }
         // Push o zprávě: záložka Zprávy otevře chat z `SocialMessagesModel.openChat`.
-        .onChange(of: SocialMessagesModel.shared.openRequest) { _, _ in tab = .messages }
+        .onChange(of: SocialMessagesModel.shared.openRequest) { _, _ in openMessagesFromPush() }
+        // Studený start: Social vznikl až po klepnutí na push, onChange by nic nezachytil.
+        .onAppear { openMessagesFromPush() }
         // Číslo na záložce Zprávy hned po otevření Social a po návratu do popředí.
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
@@ -95,6 +97,14 @@ struct SocialRootView: View {
         } else {
             NavigationStack { SocialHomeView(tab: item, request: $request) }
         }
+    }
+
+    /// Přepne na Zprávy; konkrétní chat převezme `SocialMessagesView` z `openChat`.
+    private func openMessagesFromPush() {
+        let model = SocialMessagesModel.shared
+        guard model.pendingOpen else { return }
+        model.pendingOpen = false
+        tab = .messages
     }
 
     /// Otevře composer ve feedu (přepne se na Social).

@@ -16,7 +16,11 @@ import SwiftUI
                 .task {
                     await account.refresh(into: store)
                     account.startWatching(store: store)
-                    if account.isSignedIn { await pushRegistrar.registerForPushes() }
+                    if account.isSignedIn {
+                        // Odznak Zpráv správně hned, i když záložka Zprávy ještě nebyla otevřená.
+                        Task { await SocialMessagesModel.shared.refreshCounts() }
+                        await pushRegistrar.registerForPushes()
+                    }
                 }
                 .onChange(of: account.user?.id) { _, _ in
                     // Jiný účet nebo odhlášení: číslo na ikoně patřilo předchozímu.
@@ -35,16 +39,16 @@ import SwiftUI
                     Task { await account.uploadPushToken(token) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .dartiqoPushReceived)) { note in
-                    handlePush(note.userInfo?["type"] as? String, open: false)
+                    handlePush(PushRoute(userInfo: note.userInfo), open: false)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .dartiqoPushOpened)) { note in
-                    handlePush(note.userInfo?["type"] as? String, open: true)
+                    handlePush(PushRoute(userInfo: note.userInfo), open: true)
                 }
                 .onAppear {
                     MomentStore.shared.onChange = { Task { await account.syncMoments(store) } }
-                    if let type = PushRegistrar.pendingRoute {
+                    if let route = PushRegistrar.pendingRoute {
                         PushRegistrar.pendingRoute = nil
-                        handlePush(type, open: true)
+                        handlePush(route, open: true)
                     }
                 }
                 // $data hlásí novou hodnotu ještě před zápisem, proto se zápas čte z ní, ne ze store
@@ -64,13 +68,16 @@ import SwiftUI
                         account.syncLive(store.activeMatch, store: store)
                     }
                     if phase == .active {
-                        if let type = PushRegistrar.pendingRoute {
-                            handlePush(type, open: true)
+                        if let route = PushRegistrar.pendingRoute {
+                            handlePush(route, open: true)
                         }
                         account.startWatching(store: store)
                         store.noteReturned()
                         // Číslo na ikoně podle skutečně nepřečtených upozornění.
-                        if account.isSignedIn { Task { await SocialNotificationsModel.shared.refreshBadge() } }
+                        if account.isSignedIn {
+                            Task { await SocialNotificationsModel.shared.refreshBadge() }
+                            Task { await SocialMessagesModel.shared.refreshCounts() }
+                        }
                         Task {
                             await account.refresh(into: store)
                             await account.syncMatches(store)
@@ -88,8 +95,19 @@ import SwiftUI
         }
     }
 
-    private func handlePush(_ type: String?, open: Bool) {
+    private func handlePush(_ route: PushRoute, open: Bool) {
         if open { PushRegistrar.pendingRoute = nil }
+        let type = route.type
+        // Zpráva nebo žádost o zprávu: klepnutí otevře Social → Zprávy → daný chat.
+        // Musí být před obecným `social.`, jinak by se otevřel seznam upozornění.
+        if route.isMessage {
+            if open {
+                store.section = .home
+                SocialMessagesModel.shared.requestOpen(chat: route.conversationId)
+            }
+            Task { await SocialMessagesModel.shared.refreshCounts() }
+            return
+        }
         // Social: lajk, komentář, sledování… Klepnutí otevře upozornění v Social.
         if let type, type.hasPrefix("social.") {
             if open {

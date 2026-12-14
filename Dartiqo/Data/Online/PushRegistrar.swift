@@ -77,12 +77,22 @@ final class PushRegistrar: NSObject, UIApplicationDelegate, UNUserNotificationCe
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification,
-        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-    ) {
-        let payload = Self.payload(notification.request.content.userInfo)
-        NotificationCenter.default.post(name: .dartiqoPushReceived, object: nil, userInfo: payload)
-        completionHandler([.banner, .list, .sound])
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        let route = Self.route(notification.request.content.userInfo)
+        return await MainActor.run {
+            NotificationCenter.default.post(name: .dartiqoPushReceived, object: nil, userInfo: route.userInfo)
+            // Zpráva do chatu, který je právě otevřený: banner ani zvuk, chat ji ukáže sám.
+            return Self.isVisibleChat(route) ? [] : [.banner, .list, .sound]
+        }
+    }
+
+    /// Push o zprávě patří do právě otevřeného chatu (podle id konverzace, případně podle pisatele).
+    @MainActor static func isVisibleChat(_ route: PushRoute) -> Bool {
+        guard route.isMessage else { return false }
+        if let id = route.conversationId, id == SocialChatModel.visibleConversationId { return true }
+        if let sender = route.senderPublicId, sender == SocialChatModel.visibleOtherPublicId { return true }
+        return false
     }
 
     nonisolated func userNotificationCenter(
@@ -90,10 +100,10 @@ final class PushRegistrar: NSObject, UIApplicationDelegate, UNUserNotificationCe
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let payload = Self.payload(response.notification.request.content.userInfo)
+        let route = Self.route(response.notification.request.content.userInfo)
         Task { @MainActor in
-            Self.pendingRoute = payload["type"] as? String
-            NotificationCenter.default.post(name: .dartiqoPushOpened, object: nil, userInfo: payload)
+            Self.pendingRoute = route
+            NotificationCenter.default.post(name: .dartiqoPushOpened, object: nil, userInfo: route.userInfo)
         }
         completionHandler()
     }
@@ -103,12 +113,13 @@ final class PushRegistrar: NSObject, UIApplicationDelegate, UNUserNotificationCe
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        NotificationCenter.default.post(name: .dartiqoPushReceived, object: nil, userInfo: Self.payload(userInfo))
+        NotificationCenter.default.post(name: .dartiqoPushReceived, object: nil, userInfo: Self.route(userInfo).userInfo)
         completionHandler(.newData)
     }
 
-    /// Klepnutí na notifikaci ještě před tím, než SwiftUI stihne poslouchat.
-    @MainActor static var pendingRoute: String?
+    /// Klepnutí na notifikaci ještě před tím, než SwiftUI stihne poslouchat (studený start).
+    /// Nese celý cíl, u zprávy i `conversationId`.
+    @MainActor static var pendingRoute: PushRoute?
 
     nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         guard let fcmToken, !fcmToken.isEmpty, messaging.apnsToken != nil else { return }
@@ -137,15 +148,52 @@ final class PushRegistrar: NSObject, UIApplicationDelegate, UNUserNotificationCe
         return false
     }
 
-    nonisolated private static func payload(_ userInfo: [AnyHashable: Any]) -> [String: Any] {
-        var payload: [String: Any] = [:]
-        if let type = userInfo["type"] as? String, !type.isEmpty {
-            payload["type"] = type
+    /// Hodnoty z pushe: nahoře v `userInfo` (APNS) nebo v `data` (FCM). Server posílá jen řetězce.
+    nonisolated static func route(_ userInfo: [AnyHashable: Any]) -> PushRoute {
+        let data = userInfo["data"] as? [AnyHashable: Any]
+        func value(_ key: String) -> String? {
+            for source in [userInfo, data ?? [:]] {
+                if let text = source[key] as? String, !text.isEmpty { return text }
+            }
+            return nil
         }
-        if payload["type"] == nil, let data = userInfo["data"] as? [AnyHashable: Any],
-           let type = data["type"] as? String, !type.isEmpty {
-            payload["type"] = type
-        }
-        return payload
+        return PushRoute(
+            type: value("type"),
+            conversationId: value("conversationId"),
+            // Server ho dnes neposílá; kdyby přibyl, potlačí push i v nové konverzaci bez id.
+            senderPublicId: value("publicId") ?? value("senderPublicId")
+        )
+    }
+}
+
+/// Cíl pushe: typ a u zprávy konverzace (případně pisatel).
+nonisolated struct PushRoute: Sendable, Equatable {
+    var type: String?
+    var conversationId: String?
+    var senderPublicId: String?
+
+    /// `social.message` i `social.message_request`.
+    var isMessage: Bool { type?.hasPrefix("social.message") == true }
+
+    var userInfo: [String: Any] {
+        var info: [String: Any] = [:]
+        if let type { info["type"] = type }
+        if let conversationId { info["conversationId"] = conversationId }
+        if let senderPublicId { info["senderPublicId"] = senderPublicId }
+        return info
+    }
+
+    init(type: String?, conversationId: String? = nil, senderPublicId: String? = nil) {
+        self.type = type
+        self.conversationId = conversationId
+        self.senderPublicId = senderPublicId
+    }
+
+    init(userInfo: [AnyHashable: Any]?) {
+        self.init(
+            type: userInfo?["type"] as? String,
+            conversationId: userInfo?["conversationId"] as? String,
+            senderPublicId: userInfo?["senderPublicId"] as? String
+        )
     }
 }

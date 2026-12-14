@@ -28,6 +28,8 @@ final class SocialMessagesModel {
     var openChat: String?
     /// Klepnutí na push: zvýší se, Dartiqo přepne na Social → Zprávy.
     private(set) var openRequest = 0
+    /// Push se má otevřít, Social ho ještě nepřevzal (studený start, Social se teprve vytvoří).
+    var pendingOpen = false
 
     private var inboxCursor: Int?
     private var requestsCursor: Int?
@@ -37,6 +39,7 @@ final class SocialMessagesModel {
 
     func requestOpen(chat: String?) {
         openChat = chat
+        pendingOpen = true
         openRequest += 1
     }
 
@@ -145,6 +148,7 @@ final class SocialMessagesModel {
         inboxCursor = nil
         requestsCursor = nil
         openChat = nil
+        pendingOpen = false
         epoch += 1
         loaded = false
         error = nil

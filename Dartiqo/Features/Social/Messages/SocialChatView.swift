@@ -104,10 +104,10 @@ struct SocialChatView: View {
             BottomState(atBottom: geo.visibleRect.maxY >= geo.contentSize.height + geo.contentInsets.bottom - Self.bottomSlack,
                         inset: geo.contentInsets.bottom)
         } action: { old, new in
-            // Klávesnice nebo lišta změnila spodní odsazení: kdo byl dole, zůstane dole.
-            if new.inset != old.inset, old.atBottom {
-                atBottom = true
-                position.scrollTo(edge: .bottom)
+            // Klávesnice nebo lišta změnila spodní odsazení: `atBottom` se nemění podle přechodné
+            // geometrie, kdo byl dole, zůstane dole. Z geometrie se bere jen při stejném odsazení.
+            if new.inset != old.inset {
+                if atBottom { position.scrollTo(edge: .bottom) }
             } else {
                 atBottom = new.atBottom
             }
@@ -128,8 +128,10 @@ struct SocialChatView: View {
         }
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task {
-            guard !model.loaded else { return }
-            await model.load()
+            if !model.loaded { await model.load() }
+            // I když se načetlo dřív (nebo se první běh přerušil), `initialScrolled` nesmí zůstat false,
+            // jinak by se starší zprávy nikdy nenačetly.
+            guard !initialScrolled else { return }
             position.scrollTo(edge: .bottom)
             // Počkat na první rozložení dole, ať horní ukazatel nespustí načítání předčasně.
             try? await Task.sleep(for: .milliseconds(300))

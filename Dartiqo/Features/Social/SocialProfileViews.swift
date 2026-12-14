@@ -188,7 +188,10 @@ struct SocialProfileHeader: View {
                     if let profile {
                         stats(profile)
                         if !profile.mine {
-                            SocialFollowPill(model: model)
+                            HStack(spacing: 8) {
+                                SocialFollowPill(model: model)
+                                SocialMessagePill(profile: profile)
+                            }
                         }
                     } else {
                         ProgressView().tint(.white)
@@ -1270,6 +1273,41 @@ struct SocialFollowPill: View {
             .disabled(model.followBusy)
             .sensoryFeedback(.impact(weight: .medium), trigger: pulse)
             .animation(.spring(response: 0.4, dampingFraction: 0.75), value: on)
+            .padding(.top, 2)
+        }
+    }
+}
+
+/// Tlačítko „Zpráva“ na cizím profilu: otevře chat s hráčem (existující nebo nový).
+/// Jen u profilu, který divák smí vidět. Soukromý profil kamaráda vidět smí, takže tlačítko má.
+/// Když hráči psát nejde (`canMessage == false`), chat sám ukáže důvod místo pole.
+struct SocialMessagePill: View {
+    var profile: SocialProfile
+
+    var body: some View {
+        if !profile.mine, !profile.private {
+            NavigationLink {
+                SocialChatView(other: profile.author, conversationId: nil)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                        .font(.system(size: 14, weight: .bold))
+                    Text("Zpráva")
+                        .font(.system(size: 15, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 38)
+                .background {
+                    Capsule()
+                        .fill(.white.opacity(0.06))
+                        .glassEffect(.regular, in: .capsule)
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.14)))
+                }
+                .contentShape(Capsule())
+            }
+            .buttonStyle(SocialPressStyle())
+            .accessibilityHint("Otevře konverzaci s hráčem")
             .padding(.top, 2)
         }
     }

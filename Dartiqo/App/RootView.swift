@@ -110,8 +110,12 @@ struct MainTabView: View {
         .environment(social)
         // Klepnutí na push ze Social: přepne se na sociální síť.
         .onChange(of: SocialNotificationsModel.shared.openRequest) { _, _ in social.set(open: true) }
+        // Push o zprávě: také Social, chat otevře záložka Zprávy.
+        .onChange(of: SocialMessagesModel.shared.openRequest) { _, _ in social.set(open: true) }
         .onAppear {
-            if SocialNotificationsModel.shared.pendingOpen { social.set(open: true) }
+            if SocialNotificationsModel.shared.pendingOpen || SocialMessagesModel.shared.pendingOpen {
+                social.set(open: true)
+            }
         }
     }
 
