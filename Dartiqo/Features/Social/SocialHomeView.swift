@@ -311,6 +311,12 @@ struct SocialHomeView: View {
                 .modifier(SocialRefreshFade(active: refreshingTitle))
             }
             .sharedBackgroundVisibility(.hidden)
+            // Vlastní profil: stav účtu vidí jen majitel, štít v liště.
+            if profile.profile?.mine ?? !isPushed, account.user != nil, let standing = SafetyCenter.shared.standing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SafetyStandingToolbarButton(standing: standing, block: SafetyCenter.shared.activePublishBlock) { showingStanding = true }
+                }
+            }
             if !isPushed && account.user != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Nový příspěvek", systemImage: "plus") { composing = Composing(kind: .post) }
@@ -649,13 +655,6 @@ struct SocialHomeView: View {
                     onCompose: { composing = Composing(kind: .post) }
                 )
                 .padding(.bottom, 18)
-                // Vlastní profil: stav účtu a prohřešky vidí jen majitel.
-                if profile.profile?.mine ?? !isPushed, let standing = SafetyCenter.shared.standing {
-                    SafetyStandingSummary(standing: standing, block: SafetyCenter.shared.activePublishBlock) { showingStanding = true }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 18)
-                        .transition(.opacity)
-                }
                 if !(profile.profile?.mine ?? !isPushed), SafetyCenter.shared.isBlocked(profileTarget) {
                     Label(SafetyText.blockedNotice, systemImage: "hand.raised.fill")
                         .font(.footnote.weight(.semibold))

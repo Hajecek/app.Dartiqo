@@ -83,6 +83,38 @@ struct SafetyPublishBlockBar: View {
     }
 }
 
+/// Stav účtu v toolbaru vlastního profilu: zelený štít, když je účet v pořádku,
+/// oranžový s počtem prohřešků (nebo vykřičníkem při omezení), když ne. Klepnutí otevře Stav účtu.
+struct SafetyStandingToolbarButton: View {
+    var standing: SafetyStanding
+    var block: SafetyCenter.PublishBlock?
+    var onOpen: () -> Void
+
+    private var strikes: Int { standing.activeStrikes }
+    private var fine: Bool { strikes == 0 && block == nil }
+
+    var body: some View {
+        Button(action: onOpen) {
+            Image(systemName: fine ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                .foregroundStyle(fine ? Theme.positive : Theme.warning)
+                .contentTransition(.symbolEffect(.replace))
+                .overlay(alignment: .topTrailing) {
+                    if !fine {
+                        Text(strikes > 0 ? "\(strikes)" : "!")
+                            .font(.system(size: 10, weight: .heavy).monospacedDigit())
+                            .foregroundStyle(.black)
+                            .frame(minWidth: 15, minHeight: 15)
+                            .background(Theme.warning, in: Capsule())
+                            .offset(x: 9, y: -8)
+                    }
+                }
+        }
+        .accessibilityLabel(fine ? "Účet v pořádku" : "Stav účtu")
+        .accessibilityValue(fine ? "bez prohřešků" : strikes > 0 ? SafetyStandingSummary.strikesLabel(strikes) : "platí omezení")
+        .accessibilityHint("Otevře stav účtu")
+    }
+}
+
 /// Stav účtu na vlastním profilu. V pořádku: nenápadný řádek. S prohřešky: oranžová karta
 /// s počtem, platným omezením a kdy nejbližší prohřešek vyprší. Klepnutí otevře Stav účtu.
 struct SafetyStandingSummary: View {
