@@ -143,3 +143,102 @@ struct SafetyPublishBlockBar: View {
         .buttonStyle(.plain)
     }
 }
+
+/// Stav účtu na vlastním profilu. V pořádku: nenápadný řádek. S prohřešky: oranžová karta
+/// s počtem, platným omezením a kdy nejbližší prohřešek vyprší. Klepnutí otevře Stav účtu.
+struct SafetyStandingSummary: View {
+    var standing: SafetyStanding
+    var block: SafetyCenter.PublishBlock?
+    var onOpen: () -> Void
+
+    private var strikes: Int { standing.activeStrikes }
+    private var fine: Bool { strikes == 0 && block == nil }
+
+    /// Kdy vyprší nejbližší aktivní prohřešek.
+    private var nextExpiry: Date? {
+        standing.strikes
+            .filter { $0.status.lowercased() == "active" }
+            .compactMap { SafetyDate.parse($0.expiresAt) }
+            .filter { $0 > .now }
+            .min()
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            if fine { okRow } else { warningCard }
+        }
+        .buttonStyle(SocialTileStyle())
+        .accessibilityHint("Otevře stav účtu")
+    }
+
+    private var okRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.shield.fill")
+                .foregroundStyle(Theme.positive)
+            Text("Účet v pořádku")
+                .foregroundStyle(.white.opacity(0.85))
+            Text("bez prohřešků")
+                .foregroundStyle(.white.opacity(0.45))
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white.opacity(0.35))
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .padding(.horizontal, 14)
+        .frame(minHeight: 40)
+        .background(.white.opacity(0.05), in: Capsule())
+        .contentShape(Capsule())
+    }
+
+    private var warningCard: some View {
+        HStack(alignment: .center, spacing: 14) {
+            ZStack {
+                Circle().fill(Theme.warning.opacity(0.18))
+                Image(systemName: "exclamationmark.shield.fill")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Theme.warning)
+            }
+            .frame(width: 48, height: 48)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("Stav účtu")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                    if strikes > 0 {
+                        Text(Self.strikesLabel(strikes))
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Theme.warning, in: Capsule())
+                            .fixedSize()
+                    }
+                }
+                if let block {
+                    Text(block.endsAt.map { "Zveřejňovat můžeš znovu \(SafetyBlockTime.when($0))" } ?? SafetyBlockTime.title(block))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.warning)
+                }
+                if let nextExpiry {
+                    Text("Nejbližší prohřešek vyprší \(nextExpiry.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white.opacity(0.4))
+        }
+        .padding(14)
+        .background(Theme.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.warning.opacity(0.3)))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    static func strikesLabel(_ count: Int) -> String {
+        count == 1 ? "1 prohřešek" : (2...4).contains(count) ? "\(count) prohřešky" : "\(count) prohřešků"
+    }
+}

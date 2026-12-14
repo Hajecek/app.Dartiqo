@@ -103,6 +103,7 @@ struct SocialHomeView: View {
     /// Kdy se naposledy přepnulo: dlaždice pak naskakují postupně.
     @State private var sectionSwitchedAt = Date.distantPast
     @State private var editingBio = false
+    @State private var showingStanding = false
     @State private var profileFor: SocialAuthor?
     /// Příspěvek otevřený v detailu (z feedu nebo z mřížky profilu).
     @State private var openedPost: String?
@@ -458,6 +459,14 @@ struct SocialHomeView: View {
         .task(id: profileTarget) {
             if isProfile, isPushed { _ = await SafetyCenter.shared.loadBlocks() }
         }
+        // Vlastní profil: stav účtu (prohřešky, omezení) pro kartu pod hlavičkou.
+        .task(id: isProfile && !isPushed) {
+            if isProfile, !isPushed { await SafetyCenter.shared.refreshStanding() }
+        }
+        .sheet(isPresented: $showingStanding, onDismiss: { Task { await SafetyCenter.shared.refreshStanding() } }) {
+            NavigationStack { SafetyStandingView() }
+                .presentationDragIndicator(.visible)
+        }
         .alert("Social", isPresented: Binding(get: { feed.error != nil && feed.loaded && !feed.posts.isEmpty }, set: { if !$0 { feed.error = nil } })) {
             Button("OK") { feed.error = nil }
         } message: {
@@ -638,6 +647,13 @@ struct SocialHomeView: View {
                     onCompose: { composing = Composing(kind: .post) }
                 )
                 .padding(.bottom, 18)
+                // Vlastní profil: stav účtu a prohřešky vidí jen majitel.
+                if profile.profile?.mine ?? !isPushed, let standing = SafetyCenter.shared.standing {
+                    SafetyStandingSummary(standing: standing, block: SafetyCenter.shared.activePublishBlock) { showingStanding = true }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 18)
+                        .transition(.opacity)
+                }
                 if !(profile.profile?.mine ?? !isPushed), SafetyCenter.shared.isBlocked(profileTarget) {
                     Label(SafetyText.blockedNotice, systemImage: "hand.raised.fill")
                         .font(.footnote.weight(.semibold))
