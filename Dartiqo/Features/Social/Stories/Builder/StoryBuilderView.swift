@@ -37,6 +37,20 @@ struct StoryBuilderView: View {
     }
 
     var body: some View {
+        Group {
+            // Zákaz zveřejňování: místo tvorby story celá stránka s omezením.
+            if let block = SafetyCenter.shared.activePublishBlock {
+                SafetyPublishBlockedScreen(block: block, subject: "story", newSubject: "novou story") { dismiss() }
+                    .transition(.opacity)
+            } else {
+                builder
+            }
+        }
+        .animation(.snappy, value: SafetyCenter.shared.activePublishBlock)
+        .task { await SafetyCenter.shared.refreshPublishBlock() }
+    }
+
+    private var builder: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             canvas

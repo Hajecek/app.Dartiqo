@@ -460,8 +460,9 @@ struct SocialHomeView: View {
             if isProfile, isPushed { _ = await SafetyCenter.shared.loadBlocks() }
         }
         // Vlastní profil: stav účtu (prohřešky, omezení) pro kartu pod hlavičkou.
+        // Stav účtu (prohřešky, omezení): karta na vlastním profilu a zákaz místo editoru.
         .task(id: isProfile && !isPushed) {
-            if isProfile, !isPushed { await SafetyCenter.shared.refreshStanding() }
+            if !isPushed { await SafetyCenter.shared.refreshStanding() }
         }
         .sheet(isPresented: $showingStanding, onDismiss: { Task { await SafetyCenter.shared.refreshStanding() } }) {
             NavigationStack { SafetyStandingView() }
