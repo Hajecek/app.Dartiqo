@@ -1,37 +1,89 @@
 import AVFoundation
+import CoreImage
 import ImageIO
 import UIKit
 
-/// Umístění fotky na plátně Story 1080×1920.
+/// Umístění fotky na plátně Story 1080×1920: přiblížení, posun a otočení kolem středu fotky.
+/// Fotka může plátno vyplnit, nebo být menší (celá fotka); prázdné místo pak kryje rozmazaná kopie fotky.
 nonisolated struct StoryPhotoFraming: Equatable, Sendable {
     static let canvas = CGSize(width: 1080, height: 1920)
-    static let zoomRange: ClosedRange<Double> = 1...4
+    /// Nejvyšší přiblížení vůči „vyplnit“.
+    static let maxZoomFactor: Double = 4
 
-    /// 1–4, 1 = fotka přesně vyplní plátno (aspect fill).
+    /// 1 = neotočená fotka přesně vyplní plátno (aspect fill); méně = menší než plátno.
     var zoom: Double = 1
     /// Posun středu fotky v bodech plátna.
     var offset: CGSize = .zero
+    /// Otočení ve stupních (po směru hodinových ručiček).
+    var rotation: Double = 0
 
-    /// Velikost fotky na plátně při daném zoomu.
+    private static func base(_ imageSize: CGSize) -> CGFloat {
+        max(canvas.width / max(imageSize.width, 1), canvas.height / max(imageSize.height, 1))
+    }
+
+    /// Velikost fotky na plátně při daném zoomu (před otočením).
     private func drawSize(imageSize: CGSize, zoom: Double) -> CGSize {
-        let w = max(imageSize.width, 1), h = max(imageSize.height, 1)
-        let base = max(Self.canvas.width / w, Self.canvas.height / h) * zoom
-        return CGSize(width: w * base, height: h * base)
+        let base = Self.base(imageSize) * zoom
+        return CGSize(width: max(imageSize.width, 1) * base, height: max(imageSize.height, 1) * base)
     }
 
-    /// Omezí zoom na 1–4 a offset tak, aby fotka plátno vždy celé pokryla.
+    private var radians: Double { rotation * .pi / 180 }
+
+    /// Zoom, při kterém otočená fotka celé plátno pokryje.
+    func fillZoom(imageSize: CGSize) -> Double {
+        let c = abs(cos(radians)), s = abs(sin(radians))
+        let needW = Self.canvas.width * c + Self.canvas.height * s
+        let needH = Self.canvas.width * s + Self.canvas.height * c
+        let one = drawSize(imageSize: imageSize, zoom: 1)
+        return max(needW / one.width, needH / one.height)
+    }
+
+    /// Zoom, při kterém je otočená fotka vidět celá.
+    func fitZoom(imageSize: CGSize) -> Double {
+        let c = abs(cos(radians)), s = abs(sin(radians))
+        let one = drawSize(imageSize: imageSize, zoom: 1)
+        let boxW = one.width * c + one.height * s
+        let boxH = one.width * s + one.height * c
+        return min(Self.canvas.width / boxW, Self.canvas.height / boxH)
+    }
+
+    /// Fotka plátno celé pokrývá (není vidět pozadí za ní).
+    func fills(imageSize: CGSize) -> Bool { zoom >= fillZoom(imageSize: imageSize) - 0.0001 }
+
+    /// Omezí zoom (od „celá fotka“ po 4× „vyplnit“) a posun: vyplňující fotka plátno pořád celé kryje,
+    /// menší fotka zůstane celá na plátně.
     func clamped(imageSize: CGSize) -> StoryPhotoFraming {
-        let zoom = min(max(self.zoom, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
-        let size = drawSize(imageSize: imageSize, zoom: zoom)
-        let maxX = max(0, (size.width - Self.canvas.width) / 2)
-        let maxY = max(0, (size.height - Self.canvas.height) / 2)
-        return StoryPhotoFraming(
-            zoom: zoom,
-            offset: CGSize(width: min(max(offset.width, -maxX), maxX), height: min(max(offset.height, -maxY), maxY))
-        )
+        var out = self
+        let fill = fillZoom(imageSize: imageSize)
+        let fit = min(fitZoom(imageSize: imageSize), fill)
+        out.zoom = min(max(zoom, fit), fill * Self.maxZoomFactor)
+        let size = drawSize(imageSize: imageSize, zoom: out.zoom)
+        let c = cos(radians), s = sin(radians)
+
+        if out.zoom >= fill - 0.0001 {
+            // Plátno v osách fotky: jeho obrys musí ležet uvnitř fotky.
+            let needW = Self.canvas.width * abs(c) + Self.canvas.height * abs(s)
+            let needH = Self.canvas.width * abs(s) + Self.canvas.height * abs(c)
+            let x = offset.width * c + offset.height * s
+            let y = -offset.width * s + offset.height * c
+            let limitX = max(0, (size.width - needW) / 2)
+            let limitY = max(0, (size.height - needH) / 2)
+            let cx = min(max(x, -limitX), limitX)
+            let cy = min(max(y, -limitY), limitY)
+            out.offset = CGSize(width: cx * c - cy * s, height: cx * s + cy * c)
+        } else {
+            // Menší fotka: její obrys zůstane na plátně.
+            let boxW = size.width * abs(c) + size.height * abs(s)
+            let boxH = size.width * abs(s) + size.height * abs(c)
+            let limitX = max(0, (Self.canvas.width - boxW) / 2)
+            let limitY = max(0, (Self.canvas.height - boxH) / 2)
+            out.offset = CGSize(width: min(max(offset.width, -limitX), limitX),
+                                height: min(max(offset.height, -limitY), limitY))
+        }
+        return out
     }
 
-    /// Obdélník fotky v souřadnicích plátna 1080×1920 (kam se fotka nakreslí).
+    /// Obdélník neotočené fotky v souřadnicích plátna 1080×1920; otáčí se kolem jeho středu.
     func drawRect(imageSize: CGSize) -> CGRect {
         let size = drawSize(imageSize: imageSize, zoom: zoom)
         return CGRect(
@@ -40,6 +92,54 @@ nonisolated struct StoryPhotoFraming: Equatable, Sendable {
             width: size.width,
             height: size.height
         )
+    }
+
+    /// Fotka vyplní plátno (při současném otočení).
+    func filled(imageSize: CGSize) -> StoryPhotoFraming {
+        var out = self
+        out.zoom = fillZoom(imageSize: imageSize)
+        out.offset = .zero
+        return out.clamped(imageSize: imageSize)
+    }
+
+    /// Celá fotka na plátně (při současném otočení).
+    func fitted(imageSize: CGSize) -> StoryPhotoFraming {
+        var out = self
+        out.zoom = fitZoom(imageSize: imageSize)
+        out.offset = .zero
+        return out.clamped(imageSize: imageSize)
+    }
+
+    /// O 90° dál; režim (vyplnit / celá fotka) zůstane.
+    func rotatedQuarter(imageSize: CGSize) -> StoryPhotoFraming {
+        let wasFilling = fills(imageSize: imageSize)
+        var out = self
+        out.rotation = ((rotation / 90).rounded() * 90 + 90).truncatingRemainder(dividingBy: 360)
+        out.offset = .zero
+        return wasFilling ? out.filled(imageSize: imageSize) : out.fitted(imageSize: imageSize)
+    }
+}
+
+/// Rozmazaná kopie fotky za menší fotkou (v náhledu i ve výsledném JPEGu), otočená stejně jako fotka.
+nonisolated enum StoryPhotoBackdrop {
+    /// Velikost kopie (v bodech plátna), aby otočená pokryla celé plátno.
+    static func coverSize(_ backdrop: CGSize, rotation: Double) -> CGSize {
+        let radians = rotation * .pi / 180
+        let c = abs(cos(radians)), s = abs(sin(radians))
+        let canvas = StoryPhotoFraming.canvas
+        let needW = canvas.width * c + canvas.height * s
+        let needH = canvas.width * s + canvas.height * c
+        let scale = max(needW / max(backdrop.width, 1), needH / max(backdrop.height, 1))
+        return CGSize(width: backdrop.width * scale, height: backdrop.height * scale)
+    }
+
+    @concurrent static func make(_ image: UIImage) async -> UIImage? {
+        let small = await image.byPreparingThumbnail(ofSize: CGSize(width: 180, height: 180 * image.size.height / max(image.size.width, 1))) ?? image
+        guard let input = CIImage(image: small) else { return nil }
+        let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: 22).cropped(to: input.extent)
+        let darkened = blurred.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: 0.02, kCIInputSaturationKey: 1.2])
+        guard let cg = CIContext().createCGImage(darkened, from: input.extent) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }
 
@@ -79,11 +179,28 @@ nonisolated enum StoryMediaPrep {
     /// JPEG 1080×1920 (kvalita 0,85) s fotkou umístěnou podle `framing`.
     @concurrent static func photo(_ image: UIImage, framing: StoryPhotoFraming) async -> Data? {
         let framing = framing.clamped(imageSize: image.size)
+        let backdrop = framing.fills(imageSize: image.size) ? nil : await StoryPhotoBackdrop.make(image)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        let rendered = UIGraphicsImageRenderer(size: StoryPhotoFraming.canvas, format: format).image { _ in
-            image.draw(in: framing.drawRect(imageSize: image.size))
+        let canvas = StoryPhotoFraming.canvas
+        let rendered = UIGraphicsImageRenderer(size: canvas, format: format).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: canvas))
+            let cg = context.cgContext
+            if let backdrop {
+                // Rozmazaná kopie otočená jako fotka pokryje plátno.
+                let size = StoryPhotoBackdrop.coverSize(backdrop.size, rotation: framing.rotation)
+                cg.saveGState()
+                cg.translateBy(x: canvas.width / 2, y: canvas.height / 2)
+                cg.rotate(by: framing.rotation * .pi / 180)
+                backdrop.draw(in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
+                cg.restoreGState()
+            }
+            let rect = framing.drawRect(imageSize: image.size)
+            cg.translateBy(x: rect.midX, y: rect.midY)
+            cg.rotate(by: framing.rotation * .pi / 180)
+            image.draw(in: CGRect(x: -rect.width / 2, y: -rect.height / 2, width: rect.width, height: rect.height))
         }
         return rendered.jpegData(compressionQuality: 0.85)
     }

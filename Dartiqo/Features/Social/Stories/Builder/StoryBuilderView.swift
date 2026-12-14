@@ -150,7 +150,58 @@ struct StoryBuilderView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 10)
             }
+            if photoGestureEnabled, !photoPan.active {
+                photoTools
+                    .padding(.bottom, 10)
+                    .transition(.opacity)
+            }
             bottomBar
+        }
+    }
+
+    // MARK: - Úprava fotky
+
+    /// Vyplnit / Celá fotka / Otočit o 90°. Posun, přiblížení a otočení prsty jdou vždy.
+    private var photoTools: some View {
+        let fills: Bool = {
+            guard case .photo(let image, let framing) = model.background else { return true }
+            return framing.fills(imageSize: image.size)
+        }()
+        return HStack(spacing: 4) {
+            photoTool("Vyplnit", icon: "arrow.up.left.and.arrow.down.right", selected: fills) {
+                reframe { $0.filled(imageSize: $1) }
+            }
+            photoTool("Celá fotka", icon: "arrow.down.right.and.arrow.up.left", selected: !fills) {
+                reframe { $0.fitted(imageSize: $1) }
+            }
+            photoTool("Otočit", icon: "rotate.right", selected: false) {
+                reframe { $0.rotatedQuarter(imageSize: $1) }
+            }
+        }
+        .padding(4)
+        .background(.black.opacity(0.5), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+        .sensoryFeedback(.selection, trigger: fills)
+    }
+
+    private func photoTool(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(selected ? .black : .white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 36)
+                .background(selected ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.clear), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func reframe(_ change: (StoryPhotoFraming, CGSize) -> StoryPhotoFraming) {
+        guard case .photo(let image, let framing) = model.background else { return }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.85)) {
+            model.setFraming(change(framing, image.size))
         }
     }
 
@@ -330,9 +381,9 @@ struct StoryBuilderView: View {
         return .photo(image, photoPan.framing(from: framing, k: k, imageSize: image.size))
     }
 
-    /// Jeden prst posouvá fotku, dva ji přibližují; obojí se počítá najednou z jednoho stavu.
+    /// Jeden prst posouvá fotku, dva ji přibližují a otáčejí; vše se počítá najednou z jednoho stavu.
     private func photoGesture(k: CGFloat) -> some Gesture {
-        SimultaneousGesture(DragGesture(minimumDistance: 0), MagnifyGesture())
+        SimultaneousGesture(DragGesture(minimumDistance: 0), SimultaneousGesture(MagnifyGesture(), RotateGesture()))
             .updating($photoPan) { value, state, _ in
                 state = state.merged(value)
             }
@@ -563,23 +614,27 @@ struct StoryBuilderView: View {
     }
 }
 
-/// Posun (body obrazovky) a přiblížení fotky v jednom gestu.
+/// Posun (body obrazovky), přiblížení a otočení fotky v jednom gestu.
 private struct PhotoPan: Equatable {
+    typealias Value = SimultaneousGesture<DragGesture, SimultaneousGesture<MagnifyGesture, RotateGesture>>.Value
+
     var translation: CGSize = .zero
     var magnification: Double = 1
+    var rotation: Double = 0
     var active = false
 
-    /// Doplní hodnoty z gesta; chybějící polovina (prst už pustil) si nechá poslední hodnotu.
-    func merged(_ value: SimultaneousGesture<DragGesture, MagnifyGesture>.Value) -> PhotoPan {
+    /// Doplní hodnoty z gesta; chybějící část (prst už pustil) si nechá poslední hodnotu.
+    func merged(_ value: Value) -> PhotoPan {
         PhotoPan(
             translation: value.first?.translation ?? translation,
-            magnification: value.second.map { Double($0.magnification) } ?? magnification,
+            magnification: value.second?.first.map { Double($0.magnification) } ?? magnification,
+            rotation: value.second?.second.map { $0.rotation.degrees } ?? rotation,
             active: true
         )
     }
 
     func framing(from start: StoryPhotoFraming, k: CGFloat, imageSize: CGSize) -> StoryPhotoFraming {
-        .gestured(from: start, translation: translation, magnification: magnification, k: k, imageSize: imageSize)
+        .gestured(from: start, translation: translation, magnification: magnification, rotation: rotation, k: k, imageSize: imageSize)
     }
 }
 

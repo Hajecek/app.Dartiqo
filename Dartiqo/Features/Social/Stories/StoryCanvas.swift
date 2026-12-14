@@ -454,25 +454,42 @@ private struct StoryLocalPhoto: View {
     var k: CGFloat
     var onMediaReady: (Bool) -> Void
     @State private var prepared: UIImage?
+    @State private var backdrop: UIImage?
 
     var body: some View {
         let rect = framing.drawRect(imageSize: image.size)
+        let fills = framing.fills(imageSize: image.size)
         Color.clear
+            .overlay {
+                // Za menší fotkou rozmazaná kopie (stejně jako ve výsledné Story).
+                if !fills, let backdrop {
+                    let size = StoryPhotoBackdrop.coverSize(backdrop.size, rotation: framing.rotation)
+                    Image(uiImage: backdrop)
+                        .resizable()
+                        .frame(width: size.width * k, height: size.height * k)
+                        .rotationEffect(.degrees(framing.rotation))
+                }
+            }
             .overlay(alignment: .topLeading) {
                 if let prepared {
                     Image(uiImage: prepared)
                         .resizable()
                         .frame(width: rect.width * k, height: rect.height * k)
+                        .rotationEffect(.degrees(framing.rotation))
                         .offset(x: rect.minX * k, y: rect.minY * k)
                 }
             }
             .clipped()
             .task(id: ObjectIdentifier(image)) {
                 prepared = nil
+                backdrop = nil
                 let ready = await image.byPreparingForDisplay() ?? image
                 guard !Task.isCancelled else { return }
                 prepared = ready
                 onMediaReady(true)
+                let blurred = await StoryPhotoBackdrop.make(image)
+                guard !Task.isCancelled else { return }
+                backdrop = blurred
             }
     }
 }
