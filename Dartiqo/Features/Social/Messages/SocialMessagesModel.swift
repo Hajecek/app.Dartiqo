@@ -32,23 +32,37 @@ final class SocialMessagesModel {
     private var inboxCursor: Int?
     private var requestsCursor: Int?
     private var loadingMore = false
+    /// Zvyšuje se při úplném nahrazení seznamů; rozběhnuté `loadMore` se pak zahodí.
+    private var epoch = 0
 
     func requestOpen(chat: String?) {
         openChat = chat
         openRequest += 1
     }
 
-    /// Obnoví první stránku obou schránek (žádosti se načtou jen pro počet, když je seznam prázdný).
-    func reload() async {
+    /// Načte první stránku obou schránek. Bez `replace` (periodické obnovení) se stránka sloučí
+    /// do načteného seznamu, takže starší stránky z `loadMore` zůstanou. S `replace` (první načtení,
+    /// tah dolů) se seznamy nahradí celé a kurzory vrátí na začátek.
+    func reload(replace: Bool = false) async {
         guard let api = SocialAPI() else { return }
         do {
             async let inboxPage = api.conversations(box: .inbox)
             async let requestsPage = api.conversations(box: .requests)
             let (i, r) = try await (inboxPage, requestsPage)
-            inbox = i.conversations
-            inboxCursor = i.nextCursor
-            requests = r.conversations
-            requestsCursor = r.nextCursor
+            if replace || !loaded {
+                epoch += 1
+                inbox = i.conversations
+                inboxCursor = i.nextCursor
+                requests = r.conversations
+                requestsCursor = r.nextCursor
+            } else {
+                let mi = Self.merge(inbox, page: i.conversations, hasMore: i.nextCursor != nil)
+                inbox = mi
+                if mi.count == i.conversations.count { inboxCursor = i.nextCursor }
+                let mr = Self.merge(requests, page: r.conversations, hasMore: r.nextCursor != nil)
+                requests = mr
+                if mr.count == r.conversations.count { requestsCursor = r.nextCursor }
+            }
             setCounts(unread: i.unread, requests: i.requests)
             loaded = true
             error = nil
@@ -58,6 +72,18 @@ final class SocialMessagesModel {
         }
     }
 
+    /// Sloučí čerstvou první stránku do načteného seznamu: řádky z `page` jdou nahoru v pořadí
+    /// serveru (změněné se posunou, nové přibudou), starší načtené řádky zůstanou. Řádek, který
+    /// server v rozsahu první stránky už nevrací, zmizí. `hasMore == false` znamená, že stránka
+    /// je celý seznam, takže se nic dalšího nedrží.
+    nonisolated static func merge(_ current: [SocialConversation], page: [SocialConversation], hasMore: Bool) -> [SocialConversation] {
+        guard hasMore, let oldest = page.last else { return page }
+        let ids = Set(page.map(\.id))
+        // Datumy jsou ISO8601 v UTC, takže řetězcové porovnání odpovídá časovému.
+        let older = current.filter { !ids.contains($0.id) && $0.updatedAt < oldest.updatedAt }
+        return page + older
+    }
+
     /// Další stránka dané schránky (stránkování po 30).
     func loadMore(box: SocialConversation.Box) async {
         guard !loadingMore, let api = SocialAPI() else { return }
@@ -65,7 +91,8 @@ final class SocialMessagesModel {
         guard let cursor else { return }
         loadingMore = true
         defer { loadingMore = false }
-        guard let page = try? await api.conversations(box: box, before: cursor) else { return }
+        let started = epoch
+        guard let page = try? await api.conversations(box: box, before: cursor), started == epoch else { return }
         switch box {
         case .inbox:
             inbox += page.conversations.filter { c in !inbox.contains { $0.id == c.id } }
@@ -85,9 +112,12 @@ final class SocialMessagesModel {
 
     /// Konverzace zmizela (skrytá, odmítnutá, smazaná): vyndá ji ze seznamů.
     func remove(_ id: String) {
+        let wasUnread = inbox.first { $0.id == id }?.unread == true
+        let wasRequest = requests.contains { $0.id == id }
         inbox.removeAll { $0.id == id }
         requests.removeAll { $0.id == id }
-        requestCount = requests.count
+        setCounts(unread: wasUnread ? max(0, unread - 1) : unread,
+                  requests: wasRequest ? max(0, requestCount - 1) : requestCount)
     }
 
     /// Místní označení přečteno (chat se otevřel), než přijde nová stránka ze serveru.
@@ -109,6 +139,7 @@ final class SocialMessagesModel {
         inboxCursor = nil
         requestsCursor = nil
         openChat = nil
+        epoch += 1
         loaded = false
         error = nil
         setCounts(unread: 0, requests: 0)

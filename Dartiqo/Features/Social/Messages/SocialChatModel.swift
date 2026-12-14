@@ -182,11 +182,14 @@ final class SocialChatModel {
 
     /// Smaže moji zprávu (`id` zprávy). Lokálně z ní zbyde „smazaná“ bublina.
     func delete(_ id: String) async {
-        guard let api, let i = messages.firstIndex(where: { $0.message.id == id && $0.status == .sent }) else { return }
+        guard let api, messages.contains(where: { $0.message.id == id && $0.status == .sent }) else { return }
         do {
             try await api.deleteMessage(id)
-            messages[i].message.deleted = true
-            messages[i].message.body = nil
+            // Pole se mohlo během čekání změnit (polling, starší zprávy), index se hledá znovu.
+            if let i = messages.firstIndex(where: { $0.message.id == id }) {
+                messages[i].message.deleted = true
+                messages[i].message.body = nil
+            }
         } catch {
             self.error = error.localizedDescription
         }
@@ -201,7 +204,8 @@ final class SocialChatModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.pollInterval)
                 guard !Task.isCancelled else { break }
-                await self?.poll()
+                guard let self else { break }
+                await self.poll()
             }
         }
     }

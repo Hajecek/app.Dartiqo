@@ -77,3 +77,42 @@ import Testing
         #expect(merged.last?.status == .failed)
     }
 }
+
+// MARK: - Slučování seznamu konverzací
+
+struct SocialConversationMergeTests {
+    private func conv(_ id: String, _ updated: String) -> SocialConversation {
+        let json = """
+        {"id":"\(id)","other":{"publicId":"p","username":"u","first":"A","last":"B","photo":null},"state":"active","box":"inbox",
+        "outgoingRequest":false,"last":null,"unread":false,"muted":false,"otherLastReadCursor":null,"updatedAt":"\(updated)"}
+        """
+        return try! JSONDecoder().decode(SocialConversation.self, from: Data(json.utf8))
+    }
+
+    @Test func refreshKeepsLoadedOlderPage() {
+        let current = [conv("a", "2026-12-14T10:00:00Z"), conv("b", "2026-12-14T09:00:00Z"), conv("c", "2026-12-13T10:00:00Z")]
+        let page = [conv("a", "2026-12-14T10:00:00Z"), conv("b", "2026-12-14T09:00:00Z")]
+        let merged = SocialMessagesModel.merge(current, page: page, hasMore: true)
+        #expect(merged.map(\.id) == ["a", "b", "c"])
+    }
+
+    @Test func updatedRowMovesToTop() {
+        let current = [conv("a", "2026-12-14T10:00:00Z"), conv("b", "2026-12-14T09:00:00Z"), conv("c", "2026-12-13T10:00:00Z")]
+        let page = [conv("c", "2026-12-14T11:00:00Z"), conv("a", "2026-12-14T10:00:00Z")]
+        let merged = SocialMessagesModel.merge(current, page: page, hasMore: true)
+        #expect(merged.map(\.id) == ["c", "a", "b"])
+    }
+
+    @Test func rowRemovedFromServerDisappears() {
+        let current = [conv("a", "2026-12-14T10:00:00Z"), conv("b", "2026-12-14T09:00:00Z"), conv("c", "2026-12-13T10:00:00Z")]
+        let page = [conv("a", "2026-12-14T10:00:00Z"), conv("c", "2026-12-13T10:00:00Z")]
+        let merged = SocialMessagesModel.merge(current, page: page, hasMore: true)
+        #expect(merged.map(\.id) == ["a", "c"])
+    }
+
+    @Test func completePageReplacesEverything() {
+        let current = [conv("a", "2026-12-14T10:00:00Z"), conv("z", "2026-12-01T10:00:00Z")]
+        let merged = SocialMessagesModel.merge(current, page: [conv("a", "2026-12-14T10:00:00Z")], hasMore: false)
+        #expect(merged.map(\.id) == ["a"])
+    }
+}
