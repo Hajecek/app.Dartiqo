@@ -104,6 +104,8 @@ struct SocialHomeView: View {
     @State private var sectionSwitchedAt = Date.distantPast
     @State private var editingBio = false
     @State private var showingStanding = false
+    /// Uložené příspěvky otevřené z lišty feedu.
+    @State private var showSaved = false
     @State private var profileFor: SocialAuthor?
     /// Příspěvek otevřený v detailu (z feedu nebo z mřížky profilu).
     @State private var openedPost: String?
@@ -352,9 +354,9 @@ struct SocialHomeView: View {
             }
             .sharedBackgroundVisibility(.hidden)
             if showsPosts && account.user != nil {
+                // Přidávání je v dolní liště; tady zkratka na uložené příspěvky.
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Nový příspěvek", systemImage: "plus") { composing = Composing(kind: .post) }
-                        .tint(Theme.brand)
+                    Button("Uložené", systemImage: "bookmark") { showSaved = true }
                 }
             }
           }
@@ -424,6 +426,7 @@ struct SocialHomeView: View {
         }
         .navigationDestination(item: $openedPost) { id in postDetail(id) }
         .navigationDestination(isPresented: $showPrivacy) { SocialPrivacySettingsView() }
+        .navigationDestination(isPresented: $showSaved) { SocialTagFeedView(saved: ()) }
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
