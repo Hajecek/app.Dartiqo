@@ -354,6 +354,7 @@ extension StoryPhotoFraming {
         from start: StoryPhotoFraming,
         translation: CGSize,
         magnification: Double,
+        rotation: Double = 0,
         k: CGFloat,
         imageSize: CGSize
     ) -> StoryPhotoFraming {
@@ -362,6 +363,11 @@ extension StoryPhotoFraming {
         framing.offset.width += translation.width / scale
         framing.offset.height += translation.height / scale
         framing.zoom = start.zoom * magnification
+        framing.rotation = start.rotation + rotation
+        // Vyplňující fotka při otáčení plátno dál kryje (zvětší se), dokud ji prsty neoddálí.
+        if start.fills(imageSize: imageSize), magnification >= 1 {
+            framing.zoom = max(framing.zoom, framing.fillZoom(imageSize: imageSize))
+        }
         return framing.clamped(imageSize: imageSize)
     }
 }
