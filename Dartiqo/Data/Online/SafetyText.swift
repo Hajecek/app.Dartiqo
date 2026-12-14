@@ -22,6 +22,62 @@ nonisolated enum SafetyText {
     static var actionGuidelines: String { String(localized: "safety.action.guidelines", defaultValue: "Zobrazit Zásady komunity", table: "Safety") }
     static var actionDismiss: String { String(localized: "safety.action.dismiss", defaultValue: "Zavřít", table: "Safety") }
     static var actionStanding: String { String(localized: "safety.action.standing", defaultValue: "Stav účtu", table: "Safety") }
+    static func rejectedTitle(_ type: SafetyContentType?) -> String {
+        switch type {
+        case .post: String(localized: "safety.rejected.title.post", defaultValue: "Příspěvek nebyl zveřejněn", table: "Safety")
+        case .comment: String(localized: "safety.rejected.title.comment", defaultValue: "Komentář nebyl zveřejněn", table: "Safety")
+        case .story: String(localized: "safety.rejected.title.story", defaultValue: "Story nebyla zveřejněna", table: "Safety")
+        case .bio: String(localized: "safety.rejected.title.bio", defaultValue: "Bio nebylo uloženo", table: "Safety")
+        case .profileName: String(localized: "safety.rejected.title.name", defaultValue: "Jméno nebylo změněno", table: "Safety")
+        case .avatar: String(localized: "safety.rejected.title.avatar", defaultValue: "Fotka nebyla změněna", table: "Safety")
+        case nil: rejectedTitle
+        }
+    }
+    static var factReason: String { String(localized: "safety.fact.reason", defaultValue: "Důvod", table: "Safety") }
+    static var factVisibility: String { String(localized: "safety.fact.visibility", defaultValue: "Kdo to vidí", table: "Safety") }
+    static var factReview: String { String(localized: "safety.fact.review", defaultValue: "Nesouhlasíš?", table: "Safety") }
+    static var factReviewValue: String { String(localized: "safety.fact.reviewValue", defaultValue: "Rozhodnutí může posoudit člověk z týmu", table: "Safety") }
+    static func visibility(_ type: SafetyContentType?) -> String {
+        if type?.isProfile == true {
+            return String(localized: "safety.visibility.profile", defaultValue: "Ostatní dál vidí to původní", table: "Safety")
+        }
+        return String(localized: "safety.visibility.own", defaultValue: "Jen ty", table: "Safety")
+    }
+    /// Nadpis listu po zamítnutí podle typu obsahu.
+    static func verdictTitle(_ type: SafetyContentType?, removed: Bool) -> String {
+        if removed { return String(localized: "safety.verdict.removed", defaultValue: "Obsah byl odstraněn", table: "Safety") }
+        switch type {
+        case .comment: return String(localized: "safety.verdict.comment", defaultValue: "Komentář neprošel kontrolou", table: "Safety")
+        case .post: return String(localized: "safety.verdict.post", defaultValue: "Příspěvek neprošel kontrolou", table: "Safety")
+        case .story: return String(localized: "safety.verdict.story", defaultValue: "Story neprošla kontrolou", table: "Safety")
+        case .bio: return String(localized: "safety.verdict.bio", defaultValue: "Bio neprošlo kontrolou", table: "Safety")
+        case .profileName: return String(localized: "safety.verdict.name", defaultValue: "Jméno neprošlo kontrolou", table: "Safety")
+        case .avatar: return String(localized: "safety.verdict.avatar", defaultValue: "Fotka neprošla kontrolou", table: "Safety")
+        case nil: return String(localized: "safety.verdict.generic", defaultValue: "Obsah neprošel kontrolou", table: "Safety")
+        }
+    }
+    static func verdictBody(_ type: SafetyContentType?, canEdit: Bool, canAppeal: Bool) -> String {
+        let seen = type?.isProfile == true
+            ? String(localized: "safety.verdict.seenProfile", defaultValue: "Ostatní dál vidí to původní.", table: "Safety")
+            : String(localized: "safety.verdict.seenOwn", defaultValue: "Ostatní ho neuvidí, zatím je jen tvůj.", table: "Safety")
+        let next: String
+        switch (canEdit, canAppeal) {
+        case (true, true): next = String(localized: "safety.verdict.nextBoth", defaultValue: "Uprav ho, nebo požádej člověka z týmu o schválení.", table: "Safety")
+        case (true, false): next = String(localized: "safety.verdict.nextEdit", defaultValue: "Uprav ho a pošli znovu ke kontrole.", table: "Safety")
+        case (false, true): next = String(localized: "safety.verdict.nextAppeal", defaultValue: "Myslíš, že je v pořádku? Požádej člověka z týmu o schválení.", table: "Safety")
+        case (false, false): next = ""
+        }
+        return next.isEmpty ? seen : seen + " " + next
+    }
+    static func verdictEdit(_ type: SafetyContentType?) -> String {
+        switch type {
+        case .comment: String(localized: "safety.verdict.editComment", defaultValue: "Upravit komentář", table: "Safety")
+        case .post: String(localized: "safety.verdict.editPost", defaultValue: "Upravit příspěvek", table: "Safety")
+        default: actionEdit
+        }
+    }
+    static var actionAskApproval: String { String(localized: "safety.action.askApproval", defaultValue: "Požádat o schválení", table: "Safety") }
+    static var understood: String { String(localized: "safety.understood", defaultValue: "Rozumím", table: "Safety") }
     static var ok: String { String(localized: "safety.ok", defaultValue: "OK", table: "Safety") }
     static var cancel: String { String(localized: "safety.cancel", defaultValue: "Zrušit", table: "Safety") }
     static var reviewTitle: String { String(localized: "safety.review.title", defaultValue: "Obsah se posuzuje", table: "Safety") }

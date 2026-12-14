@@ -97,7 +97,7 @@ struct SocialPostCard: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.6))
                 }
-                if post.hidden {
+                if post.hidden, moderation == nil {
                     Label("Skryto po nahlášeních. Vidíš ho jen ty.", systemImage: "eye.slash")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.orange)
