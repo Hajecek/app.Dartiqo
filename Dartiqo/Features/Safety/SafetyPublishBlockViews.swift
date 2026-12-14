@@ -1,0 +1,145 @@
+import SwiftUI
+
+/// Kdy zákaz skončí, lidsky: „dnes v 18:30“, „zítra v 11:24“, „pátek 19. 12. v 9:00“.
+enum SafetyBlockTime {
+    static func when(_ date: Date, now: Date = .now) -> String {
+        let calendar = Calendar.current
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDate(date, inSameDayAs: now) { return "dnes v \(time)" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+            return "zítra v \(time)"
+        }
+        let day = date.formatted(.dateTime.weekday(.wide).day().month(.defaultDigits))
+        return "\(day) v \(time)"
+    }
+
+    /// Kolik zbývá: „23 h 40 min“, „12 min“, „3 dny“.
+    static func remaining(until date: Date, now: Date = .now) -> String {
+        let seconds = max(0, Int(date.timeIntervalSince(now)))
+        let days = seconds / 86_400
+        if days >= 2 { return days < 5 ? "\(days) dny" : "\(days) dní" }
+        let hours = seconds / 3600
+        let minutes = (seconds % 3600) / 60
+        if hours == 0 { return "\(max(1, minutes)) min" }
+        return minutes == 0 ? "\(hours) h" : "\(hours) h \(minutes) min"
+    }
+
+    static func title(_ block: SafetyCenter.PublishBlock) -> String {
+        switch block.kind {
+        case .publishBan: "Teď nemůžeš zveřejňovat"
+        case .accountReview: "Tvůj účet kontroluje tým"
+        case .suspension: "Účet je pozastavený"
+        }
+    }
+
+    static func body(_ block: SafetyCenter.PublishBlock) -> String {
+        switch block.kind {
+        case .accountReview:
+            return "Dokud tým účet neprojde, nejde nic zveřejnit. Ozveme se, jakmile bude rozhodnuto."
+        case .publishBan, .suspension:
+            if let ends = block.endsAt {
+                return "Znovu můžeš zveřejňovat \(when(ends)). Je to kvůli opakovanému porušení pravidel komunity."
+            }
+            return "Zveřejňování máš omezené kvůli opakovanému porušení pravidel komunity."
+        }
+    }
+}
+
+/// Karta v editoru příspěvku místo chyby: co se děje, do kdy, odpočet a cesta ke stavu účtu.
+struct SafetyPublishBlockCard: View {
+    var block: SafetyCenter.PublishBlock
+    var onStanding: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: block.kind == .accountReview ? "person.badge.clock.fill" : "hand.raised.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.warning, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(SafetyBlockTime.title(block))
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text(SafetyBlockTime.body(block))
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.68))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let ends = block.endsAt {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    HStack(spacing: 8) {
+                        Image(systemName: "hourglass")
+                        Text("Zbývá \(SafetyBlockTime.remaining(until: ends, now: context.date))")
+                            .monospacedDigit()
+                    }
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.warning)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Theme.warning.opacity(0.14), in: Capsule())
+                }
+            }
+            HStack(spacing: 10) {
+                Button(action: onStanding) {
+                    Label("Stav účtu", systemImage: "shield.lefthalf.filled")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 40)
+                        .background(.white, in: Capsule())
+                }
+                .buttonStyle(SocialTileStyle())
+                Text("Text ti tu zůstane.")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.warning.opacity(0.35)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Úzká verze místo pole pro komentář.
+struct SafetyPublishBlockBar: View {
+    var block: SafetyCenter.PublishBlock
+    var onStanding: () -> Void
+
+    var body: some View {
+        Button(action: onStanding) {
+            HStack(spacing: 12) {
+                Image(systemName: block.kind == .accountReview ? "person.badge.clock.fill" : "hand.raised.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.warning, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(block.kind == .publishBan ? "Teď nemůžeš komentovat" : SafetyBlockTime.title(block))
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text(block.endsAt.map { "Znovu \(SafetyBlockTime.when($0))" } ?? "Do rozhodnutí týmu")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                Spacer(minLength: 0)
+                Text("Stav účtu")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.warning)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Theme.warning)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .glassEffect(.regular.tint(Theme.warning.opacity(0.15)), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

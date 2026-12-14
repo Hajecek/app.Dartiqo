@@ -272,6 +272,8 @@ nonisolated struct SafetyRestriction: Decodable, Identifiable, Equatable, Sendab
 
     var kind: SafetyRestrictionKind { SafetyRestrictionKind(raw: type) }
     var ends: Date? { SafetyDate.parse(endsAt) }
+    /// Upozornění nebo varování: nic nezakazuje, jen informuje.
+    var isNoticeOnly: Bool { ["notice", "warning"].contains(type.lowercased()) }
 
     enum CodingKeys: String, CodingKey { case id, type, reason, startsAt, endsAt, appeal, canAppeal }
 

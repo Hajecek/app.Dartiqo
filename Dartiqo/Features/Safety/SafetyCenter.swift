@@ -26,6 +26,14 @@ final class SafetyCenter {
         var actionTitle: String?
     }
 
+    /// Zákaz zveřejňování: druh a konec (nil = do rozhodnutí týmu).
+    struct PublishBlock: Equatable {
+        var kind: SafetyRestrictionKind
+        var endsAt: Date?
+
+        func isActive(at now: Date = .now) -> Bool { (endsAt ?? .distantFuture) > now }
+    }
+
     /// Co ukázat v listu.
     enum Sheet: Identifiable, Equatable {
         /// Výsledek kontroly. `ref` nil = obsah server odmítl hned při odeslání (422) a nevznikl.
@@ -51,6 +59,9 @@ final class SafetyCenter {
     /// Zablokovaní hráči (`publicId`). Načte se při prvním otevření profilu nebo nastavení.
     private(set) var blocked: Set<String> = []
     private(set) var blocksLoaded = false
+    /// Platný zákaz zveřejňování (z `GET /safety/me` nebo z 403 `restricted`). Editory podle něj
+    /// místo pole ukážou kartu s koncem zákazu a nenechají hráče psát naprázdno.
+    private(set) var publishBlock: PublishBlock?
     /// Místa, která umí ukázat list a proužek. Ukazuje jen poslední (nejvýš položené).
     private(set) var hosts: [UUID] = []
 
@@ -212,6 +223,34 @@ final class SafetyCenter {
             return true
         }
         return false
+    }
+
+    // MARK: Zákaz zveřejňování
+
+    /// Druhy omezení, které brání zveřejňování (stejné jako na serveru).
+    static let blockingTypes: Set<String> = ["publish_ban", "account_review", "suspension", "permanent_ban"]
+
+    /// Platný zákaz, nebo nil (i když už vypršel).
+    var activePublishBlock: PublishBlock? {
+        guard let publishBlock, publishBlock.isActive() else { return nil }
+        return publishBlock
+    }
+
+    /// Zjistí ze serveru, jestli hráč smí zveřejňovat. Chyba sítě nic nemění.
+    func refreshPublishBlock() async {
+        guard let api = SocialAPI(), let standing = try? await api.safetyStanding() else { return }
+        let blocking = standing.activeRestrictions().filter { Self.blockingTypes.contains($0.type.lowercased()) }
+        // Nejdelší zákaz (bez konce má přednost).
+        let longest = blocking.max { ($0.ends ?? .distantFuture) < ($1.ends ?? .distantFuture) }
+        publishBlock = longest.map { PublishBlock(kind: $0.kind, endsAt: $0.ends) }
+    }
+
+    /// Chyba z odeslání: je to zákaz zveřejňování? Pak si ho zapamatuje a vrátí `true`.
+    @discardableResult
+    func noteBlock(from error: Error) -> Bool {
+        guard let error = error as? SocialHTTPError, case .restricted(let kind, let endsAt)? = error.safety else { return false }
+        publishBlock = PublishBlock(kind: kind, endsAt: endsAt)
+        return true
     }
 
     // MARK: Přezkum

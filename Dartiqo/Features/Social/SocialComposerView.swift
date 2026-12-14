@@ -61,6 +61,8 @@ struct SocialComposerView: View {
     /// Průběh nahrávání médií (0…1), nil = nic se nenahrává.
     @State private var uploadProgress: Double?
     @State private var failure: String?
+    /// Stav účtu z karty se zákazem zveřejňování.
+    @State private var showingStanding = false
     /// Odeslání selhalo: u chyby je „Zkusit znovu“ (se stejným `postID`).
     @State private var sendFailed = false
     @State private var pickingLocation = false
@@ -278,8 +280,11 @@ struct SocialComposerView: View {
         }
     }
 
+    /// Platný zákaz zveřejňování: místo chyby karta s koncem zákazu, „Přidat“ nejde.
+    private var publishBlock: SafetyCenter.PublishBlock? { SafetyCenter.shared.activePublishBlock }
+
     private var canSend: Bool {
-        !sending && trimmed.unicodeScalars.count <= limit && formIsValid && !(changes?.isEmpty ?? false)
+        publishBlock == nil && !sending && trimmed.unicodeScalars.count <= limit && formIsValid && !(changes?.isEmpty ?? false)
     }
 
     private func locked(_ field: SocialPostEdit.Field) -> Bool { !editable.contains(field) }
@@ -359,6 +364,14 @@ struct SocialComposerView: View {
 
     var body: some View {
         ScrollView {
+            // Zákaz zveřejňování: karta nahoře přes celou šířku, ať ji nepřekryje klávesnice ani dok.
+            if let publishBlock {
+                SafetyPublishBlockCard(block: publishBlock) { showingStanding = true }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             HStack(alignment: .top, spacing: 12) {
                 avatarColumn
                 VStack(alignment: .leading, spacing: 14) {
@@ -378,7 +391,7 @@ struct SocialComposerView: View {
                     if editingPost != nil, locked(.location), draft.location != nil {
                         lockedCaption
                     }
-                    if let failure {
+                    if publishBlock == nil, let failure {
                         failureRow(failure)
                             .transition(.opacity)
                     }
@@ -432,6 +445,16 @@ struct SocialComposerView: View {
             }
         }
         .task { await loadDefaultAudience() }
+        .task {
+            await SafetyCenter.shared.refreshPublishBlock()
+            // Při zákazu klávesnici schovat, ať je karta celá vidět.
+            if publishBlock != nil { editing = false }
+        }
+        .sheet(isPresented: $showingStanding) {
+            NavigationStack { SafetyStandingView() }
+                .presentationDragIndicator(.visible)
+        }
+        .animation(.snappy, value: publishBlock)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -982,9 +1005,15 @@ struct SocialComposerView: View {
             dismiss()
         } catch {
             // Omezení účtu, moc rychle nebo neschváleno: list s vysvětlením, text zůstane v composeru.
-            SafetyCenter.shared.handle(error)
-            failure = error.localizedDescription
-            sendFailed = true
+            if SafetyCenter.shared.noteBlock(from: error) {
+                // Zákaz zveřejňování ukáže karta; „Zkusit znovu“ by nepomohlo.
+                failure = nil
+                sendFailed = false
+            } else {
+                SafetyCenter.shared.handle(error)
+                failure = error.localizedDescription
+                sendFailed = true
+            }
         }
     }
 
@@ -1004,9 +1033,14 @@ struct SocialComposerView: View {
             onPosted(saved)
             dismiss()
         } catch {
-            SafetyCenter.shared.handle(error, ref: SafetyContentRef(.post, post.id))
-            failure = error.localizedDescription
-            sendFailed = true
+            if SafetyCenter.shared.noteBlock(from: error) {
+                failure = nil
+                sendFailed = false
+            } else {
+                SafetyCenter.shared.handle(error, ref: SafetyContentRef(.post, post.id))
+                failure = error.localizedDescription
+                sendFailed = true
+            }
         }
     }
 
