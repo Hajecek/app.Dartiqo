@@ -207,10 +207,13 @@ struct SocialChatView: View {
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text("@\(other.username)")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .lineLimit(1)
+                    TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
+                        let active = SocialLastActive.text(model.lastActiveAt, now: context.date)
+                        Text(active ?? "@\(other.username)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(SocialLastActive.isNow(model.lastActiveAt, now: context.date) ? Theme.positive : .white.opacity(0.5))
+                            .lineLimit(1)
+                    }
                 }
             }
             .contentShape(Rectangle())

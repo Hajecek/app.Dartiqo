@@ -50,6 +50,9 @@ struct SocialConversation: Decodable, Identifiable, Equatable {
     /// Kurzor poslední zprávy, kterou druhá strana přečetla (pro „Přečteno“).
     var otherLastReadCursor: Int?
     var updatedAt: String
+    /// Kdy byl druhý hráč naposledy v aplikaci (ISO 8601 UTC). `nil`: žádost, vypnuté u kohokoli z nás,
+    /// neznámé, nebo starší server.
+    var lastActiveAt: String?
 }
 
 // MARK: - API

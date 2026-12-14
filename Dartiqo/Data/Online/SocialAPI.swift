@@ -802,8 +802,15 @@ struct SocialPrivacySettings: Codable, Equatable {
     var reposts: Bool
     /// Soukromý profil (z hlavního účtu, mění se přes /me).
     var privateProfile: Bool?
+    /// Ukazovat ve zprávách, kdy jsem naposledy aktivní. Starší server pole neposílá (= zapnuto).
+    var activity: Bool?
 
-    static let standard = SocialPrivacySettings(audience: .everyone, comments: .everyone, reposts: true, privateProfile: false)
+    var showsActivity: Bool {
+        get { activity ?? true }
+        set { activity = newValue }
+    }
+
+    static let standard = SocialPrivacySettings(audience: .everyone, comments: .everyone, reposts: true, privateProfile: false, activity: true)
 }
 
 /// Selfie reakce v náhledu příspěvku. `photoKey` se mění s každou novou fotkou.
@@ -1257,7 +1264,8 @@ struct SocialAPI {
 
     func savePrivacySettings(_ settings: SocialPrivacySettings) async throws -> SocialPrivacySettings {
         try await request(SettingsResponse.self, "api/v1/social/settings", body: [
-            "audience": settings.audience.rawValue, "comments": settings.comments.rawValue, "reposts": settings.reposts
+            "audience": settings.audience.rawValue, "comments": settings.comments.rawValue, "reposts": settings.reposts,
+            "activity": settings.showsActivity
         ]).settings
     }
 

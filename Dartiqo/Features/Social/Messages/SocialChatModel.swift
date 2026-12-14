@@ -36,6 +36,8 @@ final class SocialChatModel {
     private(set) var incomingRequest = false
     /// Moje žádost čeká na přijetí.
     private(set) var outgoingRequest = false
+    /// Kdy byl druhý naposledy aktivní (ISO), obnovuje se s každým pollingem.
+    private(set) var lastActiveAt: String?
 
     /// Konverzace právě otevřená na obrazovce (nastavuje `SocialChatView`).
     /// Push na popředí pro tuto konverzaci se potlačí (Task 8).
@@ -170,6 +172,7 @@ final class SocialChatModel {
     private func apply(_ conversation: SocialConversation) {
         conversationId = conversation.id
         otherLastReadCursor = conversation.otherLastReadCursor
+        lastActiveAt = conversation.lastActiveAt
         muted = conversation.muted
         incomingRequest = conversation.state == .request && !conversation.outgoingRequest
         outgoingRequest = conversation.state == .request && conversation.outgoingRequest

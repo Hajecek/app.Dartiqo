@@ -315,6 +315,20 @@ struct SocialConversationRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             SocialAvatar(author: conversation.other, size: 52)
+                .overlay(alignment: .bottomTrailing) {
+                    if conversation.lastActiveAt != nil {
+                        TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
+                            if SocialLastActive.isNow(conversation.lastActiveAt, now: context.date) {
+                                Circle()
+                                    .fill(Theme.positive)
+                                    .frame(width: 14, height: 14)
+                                    .overlay(Circle().strokeBorder(.black, lineWidth: 2.5))
+                                    .offset(x: 1, y: 1)
+                                    .accessibilityLabel("Aktivní teď")
+                            }
+                        }
+                    }
+                }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(conversation.other.displayName)

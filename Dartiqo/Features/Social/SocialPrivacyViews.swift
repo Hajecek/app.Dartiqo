@@ -288,6 +288,12 @@ struct SocialPrivacySettingsView: View {
                         }
                         .tint(Theme.brand)
                     }
+                    group(title: "Zprávy") {
+                        Toggle(isOn: $settings.showsActivity) {
+                            row(icon: "clock.fill", title: "Ukazovat, kdy jsem aktivní", detail: "Vidí to jen hráči, se kterými si píšeš. Když to vypneš, neuvidíš to ani u ostatních.")
+                        }
+                        .tint(Theme.brand)
+                    }
                 }
                 if let failure {
                     Label(failure, systemImage: "exclamationmark.triangle.fill")
@@ -318,8 +324,8 @@ struct SocialPrivacySettingsView: View {
         .preferredColorScheme(.dark)
         .sensoryFeedback(.success, trigger: savedTick)
         .task { await load() }
-        // Změny publika, komentářů a sdílení se uloží chvíli po posledním klepnutí.
-        .task(id: [settings.audience.rawValue, settings.comments.rawValue, String(settings.reposts)]) {
+        // Změny publika, komentářů, sdílení a aktivity se uloží chvíli po posledním klepnutí.
+        .task(id: [settings.audience.rawValue, settings.comments.rawValue, String(settings.reposts), String(settings.showsActivity)]) {
             guard loaded else { return }
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
