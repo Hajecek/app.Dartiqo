@@ -62,6 +62,8 @@ final class SafetyCenter {
     /// Platný zákaz zveřejňování (z `GET /safety/me` nebo z 403 `restricted`). Editory podle něj
     /// místo pole ukážou kartu s koncem zákazu a nenechají hráče psát naprázdno.
     private(set) var publishBlock: PublishBlock?
+    /// Poslední načtený stav účtu (prohřešky a omezení) pro kartu na profilu a Nastavení.
+    private(set) var standing: SafetyStanding?
     /// Místa, která umí ukázat list a proužek. Ukazuje jen poslední (nejvýš položené).
     private(set) var hosts: [UUID] = []
 
@@ -238,7 +240,13 @@ final class SafetyCenter {
 
     /// Zjistí ze serveru, jestli hráč smí zveřejňovat. Chyba sítě nic nemění.
     func refreshPublishBlock() async {
+        await refreshStanding()
+    }
+
+    /// Načte stav účtu: prohřešky, omezení a z nich platný zákaz zveřejňování.
+    func refreshStanding() async {
         guard let api = SocialAPI(), let standing = try? await api.safetyStanding() else { return }
+        self.standing = standing
         let blocking = standing.activeRestrictions().filter { Self.blockingTypes.contains($0.type.lowercased()) }
         // Nejdelší zákaz (bez konce má přednost).
         let longest = blocking.max { ($0.ends ?? .distantFuture) < ($1.ends ?? .distantFuture) }

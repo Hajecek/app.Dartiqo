@@ -23,6 +23,19 @@ struct SettingsView: View {
         return [0, 30, 60, 300].contains(value) ? value : Int(InactivityLock.defaultGrace)
     }
 
+    /// Stav účtu u položky Safety: „V pořádku“, nebo počet prohřešků / „Omezeno“.
+    private var standingValue: String? {
+        guard let standing = SafetyCenter.shared.standing else { return nil }
+        if SafetyCenter.shared.activePublishBlock != nil { return "Omezeno" }
+        if standing.activeStrikes > 0 { return SafetyStandingSummary.strikesLabel(standing.activeStrikes) }
+        return "V pořádku"
+    }
+
+    private var standingTint: Color? {
+        guard let standing = SafetyCenter.shared.standing else { return nil }
+        return SafetyCenter.shared.activePublishBlock != nil || standing.activeStrikes > 0 ? Theme.warning : Theme.positive
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -100,7 +113,7 @@ struct SettingsView: View {
                     SettingsFootnote("Kdo uvidí tvé příspěvky, kdo je smí komentovat a sdílet, soukromý profil.")
                     // Dartiqo Safety Shield.
                     SettingsGroup {
-                        SettingsLink(symbol: "checkmark.shield.fill", title: SafetyText.settingsStanding, value: nil) { SafetyStandingView() }
+                        SettingsLink(symbol: "checkmark.shield.fill", title: SafetyText.settingsStanding, value: standingValue, valueTint: standingTint) { SafetyStandingView() }
                         SettingsLink(symbol: "hand.raised.fill", title: SafetyText.settingsBlocked, value: nil) { SafetyBlockedView() }
                         SettingsLink(symbol: "flag.fill", title: SafetyText.settingsReports, value: nil, isLast: true) { SafetyReportsView() }
                     }
@@ -147,6 +160,9 @@ struct SettingsView: View {
             if showAvatar {
                 AvatarPicker(isPresented: $showAvatar, source: avatarFrame)
             }
+        }
+        .task {
+            if account.user != nil { await SafetyCenter.shared.refreshStanding() }
         }
         .onAppear {
             name = store.profile?.name ?? ""
