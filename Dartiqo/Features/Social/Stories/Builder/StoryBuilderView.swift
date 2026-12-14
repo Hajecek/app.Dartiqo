@@ -16,6 +16,8 @@ struct StoryBuilderView: View {
     @State private var stickersAdded = 0
     @State private var confirmClose = false
     @State private var sharing = false
+    /// Rámeček „Sdílet“ v okně: odtud vyrazí vlna po sdílení.
+    @State private var shareFrame = CGRect.zero
     @State private var audienceLoaded = false
     /// Posun a přiblížení fotky v běžícím gestu; po zrušení gesta se samo vynuluje.
     @GestureState private var photoPan = PhotoPan()
@@ -537,6 +539,7 @@ struct StoryBuilderView: View {
             }
             .disabled(!model.canShare || uploadBlock != nil)
             .opacity(uploadBlock == nil ? 1 : 0.4)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { shareFrame = $0 }
         }
     }
 
@@ -573,6 +576,8 @@ struct StoryBuilderView: View {
         guard stories.upload == nil else { return }
         model.markShared()
         stories.share(draft)
+        // Stejná vlna jako po přidání příspěvku: přikryje builder, ten pod ní hned zmizí.
+        if shareFrame != .zero { SocialSentWave.play(from: shareFrame, kind: .story) }
         dismiss()
     }
 

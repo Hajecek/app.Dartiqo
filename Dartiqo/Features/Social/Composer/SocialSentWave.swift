@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import DistortionWavesKit
 
-/// Vlna po odeslání příspěvku: kruh se rozevře od tlačítka „Přidat“ a odnese composer do potvrzení.
+/// Vlna po odeslání příspěvku nebo Story: kruh se rozevře od tlačítka („Přidat“, „Sdílet“) a odnese
+/// editor do potvrzení.
 ///
 /// Composer obsahuje UIKit pohledy (editor, sklo), které shader neprožene, proto vlna ohýbá snímek
 /// okna pořízený těsně před ní. Běží ve vlastním okně nad vším, takže composer pod ní může hned
@@ -11,8 +12,13 @@ import DistortionWavesKit
 enum SocialSentWave {
     private static var window: UIWindow?
 
+    /// Co potvrzení pod vlnou říká.
+    enum Kind {
+        case post, story
+    }
+
     /// - Parameter source: rámeček tlačítka v souřadnicích okna (`.global`).
-    static func play(from source: CGRect) {
+    static func play(from source: CGRect, kind: Kind = .post) {
         guard window == nil,
               let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
@@ -26,7 +32,7 @@ enum SocialSentWave {
         let overlay = UIWindow(windowScene: scene)
         overlay.windowLevel = .alert + 1
         overlay.backgroundColor = .clear
-        let host = UIHostingController(rootView: SocialSentWaveView(snapshot: snapshot, source: source) {
+        let host = UIHostingController(rootView: SocialSentWaveView(snapshot: snapshot, source: source, kind: kind) {
             window?.isHidden = true
             window = nil
         })
@@ -41,6 +47,7 @@ enum SocialSentWave {
 private struct SocialSentWaveView: View {
     let snapshot: UIImage
     let source: CGRect
+    let kind: SocialSentWave.Kind
     let onDone: () -> Void
 
     @State private var revealed = false
@@ -104,7 +111,7 @@ private struct SocialSentWaveView: View {
                 .resizable()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } revealed: {
-            SocialSentScreen(appeared: launched)
+            SocialSentScreen(appeared: launched, kind: kind)
         }
         .ignoresSafeArea()
         .opacity(shown ? 1 : 0)
@@ -136,6 +143,7 @@ private struct SocialSentWaveView: View {
 /// Naskočí, jakmile vlna opustí tlačítko: kolečko vyskočí, fajfka se dokreslí, záře pulzne a text vyjede.
 private struct SocialSentScreen: View {
     let appeared: Bool
+    let kind: SocialSentWave.Kind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -171,10 +179,10 @@ private struct SocialSentScreen: View {
                         .animation(reduceMotion ? .easeOut(duration: 0.3) : .easeOut(duration: 0.4).delay(0.45), value: appeared)
                 }
                 VStack(spacing: 6) {
-                    Text("Příspěvek je venku")
+                    Text(title)
                         .font(.system(size: 24, weight: .heavy))
                         .foregroundStyle(.white)
-                    Text("Hráči ho uvidí ve feedu.")
+                    Text(subtitle)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.white.opacity(0.6))
                 }
@@ -184,7 +192,20 @@ private struct SocialSentScreen: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Příspěvek je zveřejněný")
+        .accessibilityLabel(accessibility)
+    }
+
+    // Story se nahrává až po zavření builderu, proto „na cestě“: hotová je, až kroužek v řadě dojede.
+    private var title: LocalizedStringKey {
+        kind == .post ? "Příspěvek je venku" : "Story je na cestě"
+    }
+
+    private var subtitle: LocalizedStringKey {
+        kind == .post ? "Hráči ho uvidí ve feedu." : "Jakmile se nahraje, objeví se v řadě Stories."
+    }
+
+    private var accessibility: LocalizedStringKey {
+        kind == .post ? "Příspěvek je zveřejněný" : "Story se nahrává"
     }
 }
 
