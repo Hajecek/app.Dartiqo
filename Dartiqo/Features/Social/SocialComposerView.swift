@@ -63,6 +63,14 @@ struct SocialComposerView: View {
     @State private var failure: String?
     /// Stav účtu z karty se zákazem zveřejňování.
     @State private var showingStanding = false
+    /// Příspěvek neprošel kontrolou: editor zůstane otevřený s vysvětlením. `rejectedID` je
+    /// zamítnutý příspěvek na serveru (vidí ho jen autor); další odeslání ho nahradí novým.
+    @State private var verdict: SafetyModeration?
+    @State private var rejectedID: String?
+    /// Kontrola ještě běží (tlačítko „Přidat“ čeká na výsledek).
+    @State private var checking = false
+    /// Vysvětlení a žádost o schválení z karty zamítnutí.
+    @State private var verdictSheet: SafetyCenter.Sheet?
     /// Odeslání selhalo: u chyby je „Zkusit znovu“ (se stejným `postID`).
     @State private var sendFailed = false
     @State private var pickingLocation = false
@@ -365,6 +373,17 @@ struct SocialComposerView: View {
     var body: some View {
         ScrollView {
             // Zákaz zveřejňování: karta nahoře přes celou šířku, ať ji nepřekryje klávesnice ani dok.
+            if let verdict, publishBlock == nil {
+                SafetyComposerVerdictCard(
+                    moderation: verdict,
+                    kind: editingPost == nil ? "Příspěvek" : "Úprava",
+                    onDetails: { verdictSheet = .decision(ref: nil, moderation: verdict) }
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             if let publishBlock {
                 SafetyPublishBlockCard(block: publishBlock) { showingStanding = true }
                     .padding(.horizontal, 16)
@@ -450,6 +469,10 @@ struct SocialComposerView: View {
             // Při zákazu klávesnici schovat, ať je karta celá vidět.
             if publishBlock != nil { editing = false }
         }
+        .sheet(item: $verdictSheet) { sheet in
+            SafetySheetView(sheet: sheet)
+        }
+        .animation(.snappy, value: verdict)
         .sheet(isPresented: $showingStanding) {
             NavigationStack { SafetyStandingView() }
                 .presentationDragIndicator(.visible)
@@ -498,10 +521,15 @@ struct SocialComposerView: View {
                 Button {
                     Task { await send() }
                 } label: {
-                    if sending {
+                    if checking {
+                        HStack(spacing: 6) {
+                            ProgressView().tint(.black).controlSize(.small)
+                            Text("Kontrola").fontWeight(.bold)
+                        }
+                    } else if sending {
                         ProgressView().tint(.black)
                     } else {
-                        Text(editingPost == nil ? "Přidat" : "Uložit").fontWeight(.bold)
+                        Text(editingPost == nil ? (verdict == nil ? "Přidat" : "Zkusit znovu") : "Uložit").fontWeight(.bold)
                     }
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { sendFrame = $0 }
@@ -991,21 +1019,45 @@ struct SocialComposerView: View {
                 }
                 try await uploadMoment(moment)
             }
+            // Minulý pokus neprošel kontrolou: zamítnutý příspěvek (vidí ho jen autor) nahradí nový.
+            if let rejectedID {
+                try? await api.delete(rejectedID)
+                SafetyCenter.shared.remember(SafetyContentRef(.post, rejectedID), nil)
+                self.rejectedID = nil
+                postID = UUID()
+            }
             let post = try await api.create(id: postID, draft: out) { value in
                 Task { @MainActor in
                     if uploadProgress != nil { uploadProgress = value }
                 }
             }
+            uploadProgress = nil
+            let ref = SafetyContentRef(.post, post.id)
+            let result = await settle(post.moderation, ref: ref, api: api)
+            if let result, result.state.isRejected {
+                // Neprošlo: editor zůstane otevřený s textem a vysvětlením, nic se nezveřejnilo.
+                rejectedID = post.id
+                SafetyCenter.shared.remember(ref, result)
+                withAnimation(.snappy) { verdict = result }
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                return
+            }
+            verdict = nil
             if let saved { SocialDraftStore.shared.delete(saved.id) }
             // Vlna přikryje okno ještě se composerem; ten pod ní hned zmizí. Haptiku pak dá vlna sama.
             if sendFrame != .zero { SocialSentWave.play(from: sendFrame) } else { posted += 1 }
-            // Safety Shield: čekající příspěvek ukáže kontrolu a pak výsledek.
-            SafetyCenter.shared.track(SafetyContentRef(.post, post.id), post.moderation)
+            // Kontrola ještě běží (déle než pár sekund): proužek ve feedu ukáže výsledek.
+            SafetyCenter.shared.track(ref, result)
             onPosted(post)
             dismiss()
         } catch {
             // Omezení účtu, moc rychle nebo neschváleno: list s vysvětlením, text zůstane v composeru.
-            if SafetyCenter.shared.noteBlock(from: error) {
+            if let http = error as? SocialHTTPError, case .moderation(let moderation)? = http.safety {
+                // Server obsah odmítl hned (nevznikl): stejná karta v editoru.
+                withAnimation(.snappy) { verdict = moderation ?? SafetyModeration(state: .rejected, reason: .communityGuidelines) }
+                failure = nil
+                sendFailed = false
+            } else if SafetyCenter.shared.noteBlock(from: error) {
                 // Zákaz zveřejňování ukáže karta; „Zkusit znovu“ by nepomohlo.
                 failure = nil
                 sendFailed = false
@@ -1017,6 +1069,25 @@ struct SocialComposerView: View {
         }
     }
 
+    /// Počká na výsledek kontroly, nejvýš pár sekund (text se kontroluje hned, obrázky chvíli).
+    /// Vrátí konečný stav, nebo `PENDING`, když kontrola trvá déle. nil = schváleno.
+    private func settle(_ moderation: SafetyModeration?, ref: SafetyContentRef, api: SocialAPI) async -> SafetyModeration? {
+        guard var current = moderation, current.state == .pending else { return moderation }
+        checking = true
+        defer { checking = false }
+        let started = Date()
+        var attempt = 0
+        while current.state == .pending, Date().timeIntervalSince(started) < 8 {
+            try? await Task.sleep(for: .seconds(SafetyCenter.pollDelay(after: attempt)))
+            attempt += 1
+            guard let fresh = try? await api.safetyStatus(ref) else {
+                if Task.isCancelled { break } else { continue }
+            }
+            current = fresh
+        }
+        return current
+    }
+
     /// Uloží úpravu (jen změněná povolená pole). Upravený příspěvek nahradí feed, profil i tagy.
     private func save(_ post: SocialPost, _ changes: SocialPostEdit, api: SocialAPI) async {
         editing = false
@@ -1026,10 +1097,19 @@ struct SocialComposerView: View {
         defer { sending = false }
         do {
             let saved = try await api.edit(id: post.id, body: changes.body, location: changes.location, audience: changes.audience, comments: changes.comments)
-            posted += 1
+            let ref = SafetyContentRef(.post, saved.id)
+            let result = await settle(saved.moderation, ref: ref, api: api)
             NotificationCenter.default.post(name: .socialPostEdited, object: saved)
-            // Upravený (třeba dřív zamítnutý) příspěvek jde znovu na kontrolu.
-            SafetyCenter.shared.track(SafetyContentRef(.post, saved.id), saved.moderation)
+            if let result, result.state.isRejected {
+                SafetyCenter.shared.remember(ref, result)
+                withAnimation(.snappy) { verdict = result }
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                return
+            }
+            verdict = nil
+            posted += 1
+            // Kontrola ještě běží: proužek ve feedu ukáže výsledek.
+            SafetyCenter.shared.track(ref, result)
             onPosted(saved)
             dismiss()
         } catch {

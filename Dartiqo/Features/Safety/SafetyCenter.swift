@@ -96,6 +96,11 @@ final class SafetyCenter {
         return current?.state == .approved ? nil : current
     }
 
+    /// Zapamatuje si stav obsahu bez listu a proužku (výsledek už ukázal editor sám).
+    func remember(_ ref: SafetyContentRef, _ moderation: SafetyModeration?) {
+        states[ref] = moderation ?? SafetyModeration(state: .approved)
+    }
+
     /// Začne sledovat vlastní obsah po odeslání. `PENDING` se ptá serveru, hotový výsledek ukáže hned.
     /// `onResolved` dostane konečný stav (nil = schváleno).
     func track(_ ref: SafetyContentRef, _ moderation: SafetyModeration?, onResolved: ((SafetyModeration?) -> Void)? = nil) {

@@ -242,3 +242,54 @@ struct SafetyStandingSummary: View {
         count == 1 ? "1 prohřešek" : (2...4).contains(count) ? "\(count) prohřešky" : "\(count) prohřešků"
     }
 }
+
+/// Karta v editoru: příspěvek neprošel kontrolou. Nic se nezveřejnilo, text zůstal k opravě.
+struct SafetyComposerVerdictCard: View {
+    var moderation: SafetyModeration
+    var kind: String
+    var onDetails: () -> Void
+
+    private var reason: SafetyReason { moderation.reason ?? .communityGuidelines }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 18, weight: .black))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.negative, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(kind) neprošel kontrolou")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
+                    Label(SafetyText.reason(reason), systemImage: SafetySheetView.reasonIcon(reason))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(red: 1, green: 0.62, blue: 0.62))
+                    Text("Nic se nezveřejnilo. Uprav text níž a zkus to znovu.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.68))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button(action: onDetails) {
+                Label(moderation.canAppeal && moderation.appeal == nil ? "Proč a požádat o schválení" : "Proč?", systemImage: "questionmark.circle")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 40)
+                    .background(.white.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(SocialTileStyle())
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(colors: [Color(red: 0.42, green: 0.09, blue: 0.11), Color(red: 0.24, green: 0.05, blue: 0.07)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.negative.opacity(0.45)))
+        .accessibilityElement(children: .combine)
+    }
+}
