@@ -566,22 +566,27 @@ struct SocialPollDraftPreview: View {
                     .lineLimit(3)
                     .opacity(dim(0))
             }
-            VStack(alignment: .leading, spacing: 12) {
-                SocialPollHeader(status: SocialPollView.remaining(until: .now.addingTimeInterval(Double(draft.hours) * 3600)))
-                    .opacity(dim(2))
+            // Stejně jako ve feedu: odpovědi přímo pod otázkou, pod nimi jeden řádek s pravidly.
+            VStack(alignment: .leading, spacing: 10) {
                 VStack(spacing: 8) {
                     ForEach(Array(draft.options.enumerated()), id: \.offset) { index, option in
                         let label = option.trimmingCharacters(in: .whitespacesAndNewlines)
-                        SocialPollChoice(label: label.isEmpty ? "Odpověď \(index + 1)" : label, square: draft.multiple, placeholder: label.isEmpty)
+                        SocialPollRow(label: label.isEmpty ? "Odpověď \(index + 1)" : label, square: draft.multiple, placeholder: label.isEmpty)
                     }
                 }
                 .opacity(dim(1))
-                Text(SocialPollView.summary(voters: 0, anonymous: draft.anonymous, multiple: draft.multiple))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .opacity(dim(2))
+                HStack(spacing: 8) {
+                    SocialPollLiveDot()
+                    Text(SocialPollView.summary(voters: 0, anonymous: draft.anonymous, multiple: draft.multiple)
+                         + " · " + SocialPollView.remaining(until: .now.addingTimeInterval(Double(draft.hours) * 3600)))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 4)
+                .opacity(dim(2))
             }
-            .socialAttachmentFrame()
         }
         .animation(.snappy, value: draft)
         .animation(.easeOut(duration: 0.2), value: highlight)
