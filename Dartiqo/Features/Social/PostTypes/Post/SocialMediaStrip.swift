@@ -20,6 +20,8 @@ struct SocialMediaStrip: View {
     let onRemove: (UUID) -> Void
     /// Přesun položky `id` na místo položky `before`.
     let onMove: (_ id: UUID, _ before: UUID) -> Void
+    /// Klepnutí na fotku otevře její úpravu (výřez, přiblížení, otočení).
+    var onEdit: ((UUID) -> Void)? = nil
 
     @ObservedObject private var moments = MomentStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -84,6 +86,24 @@ struct SocialMediaStrip: View {
                     .strokeBorder(Theme.brand, lineWidth: target == item.id ? 2.5 : 0)
             }
             .overlay(alignment: .bottomLeading) { badge(item.media) }
+            .overlay(alignment: .bottomTrailing) {
+                if case .photo = item.media, onEdit != nil {
+                    Image(systemName: "crop.rotate")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(.black.opacity(0.7), in: Circle())
+                        .padding(5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .onTapGesture {
+                if case .photo = item.media { onEdit?(item.id) }
+            }
+            .accessibilityAction(named: "Upravit fotku") {
+                if case .photo = item.media { onEdit?(item.id) }
+            }
             .overlay(alignment: .topTrailing) {
                 Button { onRemove(item.id) } label: {
                     Image(systemName: "xmark")
