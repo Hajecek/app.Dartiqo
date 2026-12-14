@@ -91,13 +91,16 @@ struct SocialPostCard: View {
             VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 14) {
                 header
-                if moderation != nil {
+                if let moderation, moderation.state.isInReview {
+                    // Posuzuje tým: živý pruh, výsledek se ukáže hned.
+                    SafetyReviewLiveStrip(ref: safetyRef, moderation: moderation)
+                } else if moderation != nil {
                     // Neschválený příspěvek vidí jen autor; štítek v hlavičce otevře vysvětlení.
                     Label(SafetyText.notPublic, systemImage: "eye.slash")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.6))
                 }
-                if post.hidden, moderation == nil {
+                if post.hidden, moderation == nil, !SafetyCenter.shared.approvedNow(safetyRef) {
                     Label("Skryto po nahlášeních. Vidíš ho jen ty.", systemImage: "eye.slash")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.orange)

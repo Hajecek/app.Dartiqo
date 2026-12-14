@@ -181,6 +181,8 @@ struct SafetyStatusButton: View {
             .buttonStyle(.plain)
             .accessibilityLabel(SafetyText.chip(kind))
             .accessibilityHint(SafetyText.notPublic)
+            // Posuzuje tým: appka hlídá výsledek a ukáže ho hned (i po novém spuštění).
+            .task(id: moderation.state) { SafetyCenter.shared.watchReview(ref, moderation) }
         }
     }
 }

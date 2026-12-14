@@ -134,13 +134,13 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Žádost čeká na moderátora. Výsledek najdeš v Nastavení → Bezpečnost a stav účtu."
+            "value": "Posoudí ji člověk z týmu. Jakmile rozhodne, výsledek se ti hned ukáže tady v appce."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your request is waiting for a moderator. You'll find the outcome in Settings → Safety & account standing."
+            "value": "A person from our team will review it. As soon as they decide, you'll see the outcome right here in the app."
           }
         }
       }
@@ -1741,6 +1741,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Content under review"
+          }
+        }
+      }
+    },
+    "safety.review.approved.title": {
+      "localizations": {
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schváleno"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approved"
+          }
+        }
+      }
+    },
+    "safety.review.live.body": {
+      "localizations": {
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Výsledek se ukáže hned, jak rozhodne."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You'll see the outcome as soon as they decide."
+          }
+        }
+      }
+    },
+    "safety.review.live.title": {
+      "localizations": {
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posuzuje tým"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Under team review"
+          }
+        }
+      }
+    },
+    "safety.review.upheld.title": {
+      "localizations": {
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neschváleno ani po přezkumu"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Still not approved after review"
           }
         }
       }

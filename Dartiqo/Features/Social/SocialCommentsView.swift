@@ -233,6 +233,11 @@ struct SocialCommentsView: View {
         }
     }
 
+    /// Skrytý komentář; po schválení týmem (přezkum v téhle relaci) už ne.
+    private func isHidden(_ comment: SocialComment) -> Bool {
+        comment.hidden && !SafetyCenter.shared.approvedNow(SafetyContentRef(.comment, comment.id))
+    }
+
     private func isRejectedMine(_ comment: SocialComment) -> Bool {
         comment.mine && moderation(of: comment)?.state.isRejected == true
     }
@@ -357,10 +362,15 @@ struct SocialCommentsView: View {
                 }
                 Text(Self.styled(comment.body))
                     .font(.system(size: reply ? 14 : 15))
-                    .foregroundStyle(.white.opacity(comment.hidden ? 0.5 : 0.9))
+                    .foregroundStyle(.white.opacity(isHidden(comment) ? 0.5 : 0.9))
                     .fixedSize(horizontal: false, vertical: true)
+                if comment.mine, let moderation = moderation(of: comment), moderation.state.isInReview {
+                    SafetyReviewLiveStrip(ref: SafetyContentRef(.comment, comment.id), moderation: moderation, compact: true)
+                        .padding(.top, 6)
+                        .transition(.opacity)
+                }
                 // Skrytý kvůli moderaci vysvětluje štítek; tohle je jen skrytí po nahlášeních.
-                if comment.hidden, !(comment.mine && moderation(of: comment) != nil) {
+                if isHidden(comment), !(comment.mine && moderation(of: comment) != nil) {
                     Text("Skryto po nahlášeních")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.orange)
