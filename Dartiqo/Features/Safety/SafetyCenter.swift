@@ -26,6 +26,15 @@ final class SafetyCenter {
         var actionTitle: String?
     }
 
+    /// Tým rozhodl o obsahu, který posuzoval: schváleno, nebo neschváleno.
+    struct ReviewOutcome: Identifiable, Equatable {
+        let id = UUID()
+        var ref: SafetyContentRef
+        var approved: Bool
+        /// Konečný stav, když neprošlo (důvod, možnost úpravy).
+        var moderation: SafetyModeration?
+    }
+
     /// Zákaz zveřejňování: druh a konec (nil = do rozhodnutí týmu).
     struct PublishBlock: Equatable {
         var kind: SafetyRestrictionKind
@@ -68,6 +77,8 @@ final class SafetyCenter {
     private(set) var standing: SafetyStanding?
     /// Místa, která umí ukázat list a proužek. Ukazuje jen poslední (nejvýš položené).
     private(set) var hosts: [UUID] = []
+    /// Právě rozhodnutý přezkum: hostitel ho ukáže přes celou obrazovku.
+    var reviewOutcome: ReviewOutcome?
 
     @ObservationIgnored private var polls: [SafetyContentRef: Task<Void, Never>] = [:]
     @ObservationIgnored private var resolvers: [SafetyContentRef: (SafetyModeration?) -> Void] = [:]
@@ -75,6 +86,7 @@ final class SafetyCenter {
     @ObservationIgnored private var toastAction: (() -> Void)?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var stillTasks: [SafetyContentRef: Task<Void, Never>] = [:]
+    @ObservationIgnored private var reviewWatches: [SafetyContentRef: Task<Void, Never>] = [:]
     /// Odkud se bere stav; testy dosadí vlastní.
     @ObservationIgnored var fetchStatus: (SafetyContentRef) async throws -> SafetyModeration? = { ref in
         guard let api = SocialAPI() else { throw APIError.unauthorized(SafetyText.signIn) }
@@ -279,11 +291,69 @@ final class SafetyCenter {
         updated.appeal = status
         updated.canAppeal = false
         if status == .pending { updated.state = .appealed }
-        if let ref { states[ref] = updated }
+        if let ref {
+            states[ref] = updated
+            watchReview(ref, updated)
+        }
         if case .decision(let shownRef, let shown) = sheet, shownRef == ref, shown.jobId == moderation.jobId {
             sheet = .decision(ref: ref, moderation: updated)
         }
         return updated
+    }
+
+    /// Pauza mezi dotazy na výsledek přezkumu.
+    static let reviewPollInterval: Duration = .seconds(5)
+    /// Jak dlouho se na výsledek ptát, než to appka vzdá (výsledek pak ukáže feed při dalším načtení).
+    static let reviewWatchLimit: TimeInterval = 2 * 3600
+
+    /// Hlídá obsah, který posuzuje tým: každých pár sekund se zeptá na stav a jakmile tým rozhodne,
+    /// stav u obsahu se hned přepne a hostitel ukáže výsledek. Volá se po odeslání žádosti
+    /// a při zobrazení obsahu, který se posuzuje (i po novém spuštění appky).
+    func watchReview(_ ref: SafetyContentRef, _ moderation: SafetyModeration) {
+        guard moderation.state.isInReview, reviewWatches[ref] == nil else { return }
+        let fetch = fetchStatus
+        reviewWatches[ref] = Task { [weak self] in
+            let started = Date()
+            while !Task.isCancelled, Date().timeIntervalSince(started) < Self.reviewWatchLimit {
+                try? await Task.sleep(for: Self.reviewPollInterval)
+                guard !Task.isCancelled else { return }
+                let fresh: SafetyModeration?
+                do {
+                    fresh = try await fetch(ref)
+                } catch APIError.unauthorized {
+                    break
+                } catch {
+                    continue
+                }
+                guard let self, !Task.isCancelled else { return }
+                if let fresh, fresh.state.isInReview {
+                    self.states[ref] = fresh
+                    continue
+                }
+                self.resolveReview(ref, fresh)
+                return
+            }
+            self?.reviewWatches[ref] = nil
+        }
+    }
+
+    /// Tým obsah v téhle relaci schválil (po přezkumu): už není skrytý, i když to feed ještě neví.
+    func approvedNow(_ ref: SafetyContentRef) -> Bool { states[ref]?.state == .approved }
+
+    /// Je obsah právě hlídaný (pro „živý“ ukazatel u obsahu).
+    func isWatching(_ ref: SafetyContentRef) -> Bool { reviewWatches[ref] != nil }
+
+    private func resolveReview(_ ref: SafetyContentRef, _ fresh: SafetyModeration?) {
+        reviewWatches[ref] = nil
+        let approved = (fresh?.state ?? .approved) == .approved
+        withAnimation(.snappy) {
+            states[ref] = fresh ?? SafetyModeration(state: .approved)
+        }
+        if case .decision(let shownRef, _) = sheet, shownRef == ref { sheet = nil }
+        reviewOutcome = ReviewOutcome(ref: ref, approved: approved, moderation: approved ? nil : fresh)
+        UINotificationFeedbackGenerator().notificationOccurred(approved ? .success : .warning)
+        AccessibilityNotification.Announcement(approved ? SafetyText.reviewApprovedTitle : SafetyText.reviewUpheldTitle).post()
+        NotificationCenter.default.post(name: .safetyReviewResolved, object: ref)
     }
 
     /// Délka vysvětlení v žádosti o přezkum.
@@ -409,6 +479,9 @@ final class SafetyCenter {
     func reset() {
         polls.values.forEach { $0.cancel() }
         stillTasks.values.forEach { $0.cancel() }
+        reviewWatches.values.forEach { $0.cancel() }
+        reviewWatches = [:]
+        reviewOutcome = nil
         polls = [:]
         stillTasks = [:]
         resolvers = [:]
@@ -456,6 +529,13 @@ private struct SafetyHostModifier: ViewModifier {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .overlay {
+                if top, let outcome = center.reviewOutcome {
+                    SafetyReviewOutcomeView(outcome: outcome) { center.reviewOutcome = nil }
+                        .transition(.opacity)
+                }
+            }
+            .animation(.snappy, value: center.reviewOutcome)
             .sheet(item: Binding(
                 get: { top ? center.sheet : nil },
                 set: { if top { center.sheet = $0 } }
@@ -477,4 +557,9 @@ private struct SafetyEditorModifier: ViewModifier {
             .onAppear { SafetyCenter.shared.registerEditor(type, owner: owner, open) }
             .onDisappear { SafetyCenter.shared.unregisterEditor(type, owner: owner) }
     }
+}
+
+extension Notification.Name {
+    /// Tým rozhodl o přezkumu obsahu (`object` je `SafetyContentRef`). Feed si může obsah znovu načíst.
+    static let safetyReviewResolved = Notification.Name("safetyReviewResolved")
 }

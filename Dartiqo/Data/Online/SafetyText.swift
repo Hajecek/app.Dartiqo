@@ -89,7 +89,11 @@ nonisolated enum SafetyText {
     static var appealTooShort: String { String(localized: "safety.appeal.tooShort", defaultValue: "Napiš aspoň 5 znaků.", table: "Safety") }
     static var appealSend: String { String(localized: "safety.appeal.send", defaultValue: "Odeslat žádost", table: "Safety") }
     static var appealSentTitle: String { String(localized: "safety.appeal.sent.title", defaultValue: "Žádost odeslána", table: "Safety") }
-    static var appealSentBody: String { String(localized: "safety.appeal.sent.body", defaultValue: "Žádost čeká na moderátora. Výsledek najdeš v Nastavení → Bezpečnost a stav účtu.", table: "Safety") }
+    static var appealSentBody: String { String(localized: "safety.appeal.sent.body", defaultValue: "Posoudí ji člověk z týmu. Jakmile rozhodne, výsledek se ti hned ukáže tady v appce.", table: "Safety") }
+    static var reviewLiveTitle: String { String(localized: "safety.review.live.title", defaultValue: "Posuzuje tým", table: "Safety") }
+    static var reviewLiveBody: String { String(localized: "safety.review.live.body", defaultValue: "Výsledek se ukáže hned, jak rozhodne.", table: "Safety") }
+    static var reviewApprovedTitle: String { String(localized: "safety.review.approved.title", defaultValue: "Schváleno", table: "Safety") }
+    static var reviewUpheldTitle: String { String(localized: "safety.review.upheld.title", defaultValue: "Neschváleno ani po přezkumu", table: "Safety") }
     static var appealPending: String { String(localized: "safety.appeal.status.pending", defaultValue: "Přezkum čeká", table: "Safety") }
     static var appealUpheld: String { String(localized: "safety.appeal.status.upheld", defaultValue: "Rozhodnutí potvrzeno", table: "Safety") }
     static var appealOverturned: String { String(localized: "safety.appeal.status.overturned", defaultValue: "Rozhodnutí zrušeno", table: "Safety") }
