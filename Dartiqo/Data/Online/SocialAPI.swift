@@ -1364,6 +1364,11 @@ struct SocialAPI {
         return try await request(CommentResponse.self, "api/v1/social/posts/\(postID)/comments", body: payload).comment
     }
 
+    /// Autor upraví svůj komentář (zamítnutý nebo zveřejněný); nový text jde znovu ke kontrole.
+    func editComment(_ commentID: String, body: String) async throws -> SocialComment {
+        try await request(CommentResponse.self, "api/v1/social/comments/\(commentID)/edit", body: ["body": body]).comment
+    }
+
     /// Lajk komentáře, vrátí nový počet.
     func likeComment(_ commentID: String, _ like: Bool) async throws -> Int {
         try await request(CommentLikeResponse.self, "api/v1/social/comments/\(commentID)/\(like ? "like" : "unlike")", body: [:]).likes

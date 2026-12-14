@@ -24,6 +24,8 @@ struct SocialCommentsView: View {
     @State private var blocking: SocialAuthor?
     /// Komentář, na který se odpovídá (hlavní nebo odpověď).
     @State private var replyingTo: SocialComment?
+    /// Vlastní komentář, který se právě upravuje (text je v poli dole).
+    @State private var editing: SocialComment?
     /// Vlákna, kde jsou rozbalené všechny odpovědi.
     @State private var expanded: Set<String> = []
     @State private var scrollTarget: String?
@@ -149,6 +151,10 @@ struct SocialCommentsView: View {
             }
         }
         .task { await load() }
+        // „Upravit“ v listu se zamítnutím otevře úpravu přímo tady v poli pro komentář.
+        .safetyEditor(.comment) { ref in
+            if let comment = comments.first(where: { $0.id == ref.id }) { startEdit(comment) }
+        }
     }
 
     /// Hlavní komentář a pod ním odsazené odpovědi. Delší vlákno je sbalené.
@@ -192,7 +198,100 @@ struct SocialCommentsView: View {
         .buttonStyle(.plain)
     }
 
+    @ViewBuilder
     private func row(_ comment: SocialComment, reply: Bool) -> some View {
+        if comment.mine, let moderation = moderation(of: comment), moderation.state.isRejected {
+            rejectedRow(comment, moderation: moderation, reply: reply)
+        } else {
+            standardRow(comment, reply: reply)
+        }
+    }
+
+    /// Vlastní neschválený komentář: červený blok s důvodem a nabídkou opravy. Vidí ho jen autor.
+    private func rejectedRow(_ comment: SocialComment, moderation: SafetyModeration, reply: Bool) -> some View {
+        let ref = SafetyContentRef(.comment, comment.id)
+        let reason = SafetyText.reason(moderation.reason ?? .communityGuidelines)
+        let isEditing = editing?.id == comment.id
+        return HStack(alignment: .top, spacing: 10) {
+            SocialAvatar(author: comment.author, size: reply ? 26 : 34)
+                .opacity(0.6)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "xmark.octagon.fill")
+                    Text(moderation.state == .removed ? "Odstraněno" : "Neschváleno")
+                        .fontWeight(.heavy)
+                    Text(reason)
+                        .foregroundStyle(Theme.negative.opacity(0.75))
+                        .lineLimit(1)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.negative)
+                Text(comment.body)
+                    .font(.system(size: reply ? 14 : 15))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Ostatní ho nevidí. Oprav ho a pošli znovu ke kontrole.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    if moderation.canEdit {
+                        Button {
+                            startEdit(comment)
+                        } label: {
+                            Label(isEditing ? "Upravuješ" : "Upravit", systemImage: "pencil")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 34)
+                                .background(Theme.negative, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isEditing)
+                    }
+                    Button {
+                        SafetyCenter.shared.explain(ref, moderation)
+                    } label: {
+                        Text("Proč?")
+                            .font(.system(size: 13, weight: .bold))
+                            .lineLimit(1)
+                            .fixedSize()
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 34)
+                            .background(.white.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 0)
+                    if comment.canDelete {
+                        Button {
+                            Task { await delete(comment) }
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .frame(width: 34, height: 34)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Smazat komentář")
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.negative.opacity(isEditing ? 0.16 : 0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Theme.negative.opacity(isEditing ? 0.7 : 0.35), lineWidth: 1)
+            )
+        }
+        .id(comment.id)
+        .accessibilityElement(children: .contain)
+        .animation(.snappy, value: isEditing)
+    }
+
+    private func standardRow(_ comment: SocialComment, reply: Bool) -> some View {
         HStack(alignment: .top, spacing: 10) {
             SocialAvatar(author: comment.author, size: reply ? 26 : 34)
             VStack(alignment: .leading, spacing: 3) {
@@ -210,11 +309,9 @@ struct SocialCommentsView: View {
                         SafetyStatusButton(ref: SafetyContentRef(.comment, comment.id), moderation: moderation, compact: reply)
                     }
                 }
-                let rejected = comment.mine && moderation(of: comment)?.state.isRejected == true
                 Text(Self.styled(comment.body))
                     .font(.system(size: reply ? 14 : 15))
                     .foregroundStyle(.white.opacity(comment.hidden ? 0.5 : 0.9))
-                    .strikethrough(rejected, color: Theme.negative.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
                 // Skrytý kvůli moderaci vysvětluje štítek; tohle je jen skrytí po nahlášeních.
                 if comment.hidden, !(comment.mine && moderation(of: comment) != nil) {
@@ -252,6 +349,9 @@ struct SocialCommentsView: View {
                 Button("Odpovědět", systemImage: "arrowshape.turn.up.left") { startReply(to: comment) }
             }
             Button("Kopírovat text", systemImage: "doc.on.doc") { UIPasteboard.general.string = comment.body }
+            if comment.mine, moderation(of: comment) == nil {
+                Button("Upravit", systemImage: "pencil") { startEdit(comment) }
+            }
             if comment.canDelete {
                 Button(comment.parentId == nil ? "Smazat i s odpověďmi" : "Smazat", systemImage: "trash", role: .destructive) {
                     Task { await delete(comment) }
@@ -310,7 +410,30 @@ struct SocialCommentsView: View {
                     .foregroundStyle(.orange)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let replyingTo {
+            if editing != nil {
+                HStack(spacing: 6) {
+                    Image(systemName: "pencil")
+                        .foregroundStyle(Theme.negative)
+                    Text("Upravuješ komentář")
+                    Spacer(minLength: 0)
+                    Button {
+                        cancelEdit()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 17))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Zrušit úpravu")
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.leading, 14)
+                .padding(.trailing, 8)
+                .padding(.vertical, 8)
+                .glassEffect(.regular, in: Capsule())
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let replyingTo {
                 HStack(spacing: 6) {
                     Image(systemName: "arrowshape.turn.up.left.fill")
                         .foregroundStyle(Theme.brand)
@@ -336,7 +459,7 @@ struct SocialCommentsView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack(alignment: .bottom, spacing: 10) {
-                TextField(replyingTo == nil ? "Napiš komentář…" : "Napiš odpověď…", text: $draft, axis: .vertical)
+                TextField(editing != nil ? "Oprav komentář…" : replyingTo == nil ? "Napiš komentář…" : "Napiš odpověď…", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .focused($focused)
                     .padding(.horizontal, 14)
@@ -346,7 +469,7 @@ struct SocialCommentsView: View {
                     Task { await send() }
                 } label: {
                     Group {
-                        if sending { ProgressView().tint(.black) } else { Image(systemName: "arrow.up") }
+                        if sending { ProgressView().tint(.black) } else { Image(systemName: editing != nil ? "checkmark" : "arrow.up") }
                     }
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.black)
@@ -354,16 +477,18 @@ struct SocialCommentsView: View {
                     .background(Theme.brand.opacity(canSend ? 1 : 0.35), in: Circle())
                 }
                 .disabled(!canSend)
-                .accessibilityLabel(replyingTo == nil ? "Odeslat komentář" : "Odeslat odpověď")
+                .accessibilityLabel(editing != nil ? "Uložit úpravu" : replyingTo == nil ? "Odeslat komentář" : "Odeslat odpověď")
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .animation(.snappy, value: replyingTo?.id)
+        .animation(.snappy, value: editing?.id)
     }
 
     private var canSend: Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let editing { return !sending && !text.isEmpty && text.count <= 1000 && text != editing.body }
         return !sending && !text.isEmpty && text.count <= 1000 && text != mentionPrefix?.trimmingCharacters(in: .whitespaces)
     }
 
@@ -379,10 +504,25 @@ struct SocialCommentsView: View {
     }
 
     private func startReply(to comment: SocialComment) {
+        if editing != nil { cancelEdit() }
         let wasOnlyMention = draftIsOnlyMention
         replyingTo = comment
         if wasOnlyMention { draft = mentionPrefix ?? "" }
         focused = true
+    }
+
+    /// Text komentáře se přesune do pole dole; odeslání ho uloží místo nového komentáře.
+    private func startEdit(_ comment: SocialComment) {
+        replyingTo = nil
+        editing = comment
+        draft = comment.body
+        failure = nil
+        focused = true
+    }
+
+    private func cancelEdit() {
+        editing = nil
+        draft = ""
     }
 
     private func startComment() {
@@ -413,6 +553,23 @@ struct SocialCommentsView: View {
         sending = true
         failure = nil
         defer { sending = false }
+        if let editing {
+            do {
+                let updated = try await api.editComment(editing.id, body: draft.trimmingCharacters(in: .whitespacesAndNewlines))
+                if let i = comments.firstIndex(where: { $0.id == updated.id }) { comments[i] = updated }
+                // Kontrola upraveného textu: schválený zmizí z červeného bloku, zamítnutý v něm zůstane.
+                SafetyCenter.shared.track(SafetyContentRef(.comment, updated.id), updated.moderation ?? SafetyModeration(state: .approved))
+                self.editing = nil
+                draft = ""
+                focused = false
+                scrollTarget = updated.id
+                onCount(visibleCount)
+            } catch {
+                SafetyCenter.shared.handle(error)
+                failure = error.localizedDescription
+            }
+            return
+        }
         let parent = replyingTo.map { $0.parentId ?? $0.id }
         do {
             let comment = try await api.comment(post.id, id: UUID(), body: draft.trimmingCharacters(in: .whitespacesAndNewlines), parentID: parent)
@@ -462,6 +619,7 @@ struct SocialCommentsView: View {
             try await api.deleteComment(comment.id)
             comments.removeAll { $0.id == comment.id || $0.parentId == comment.id }
             if replyingTo.map({ $0.id == comment.id || $0.parentId == comment.id }) == true { cancelReply() }
+            if editing?.id == comment.id { cancelEdit() }
             onCount(visibleCount)
         } catch {
             failure = error.localizedDescription
