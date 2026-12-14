@@ -13,6 +13,14 @@ struct SocialChatView: View {
     @State private var confirmDelete = false
     @State private var showProfile = false
     @State private var sentPulse = 0
+    @State private var confirmDecline = false
+    /// Chat je opravdu vidět (ne zakrytý profilem nebo jinou záložkou).
+    @State private var onScreen = false
+    /// Uživatel je dole (u nejnovější zprávy): příchozí zprávy ho tam drží.
+    @State private var atBottom = true
+    /// Horní ukazatel načítání je vidět: chce se starší historie.
+    @State private var olderVisible = false
+    @State private var loadingOlder = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
 
@@ -38,11 +46,18 @@ struct SocialChatView: View {
     private var other: SocialAuthor { model.other }
 
     var body: some View {
-        ScrollView {
+        // Stav pod zprávami se spočítá jednou za překreslení.
+        let lastMine = lastMineId
+        let read = readItemId
+        return ScrollView {
             LazyVStack(spacing: 4) {
                 if model.hasMore {
                     ProgressView().tint(.white).padding(.vertical, 12)
-                        .onAppear { Task { await model.loadOlder() } }
+                        .onAppear {
+                            olderVisible = true
+                            loadOlderIfNeeded()
+                        }
+                        .onDisappear { olderVisible = false }
                 }
                 if !model.loaded {
                     ProgressView().tint(.white).padding(.top, 80)
@@ -51,24 +66,35 @@ struct SocialChatView: View {
                 }
                 ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, item in
                     let previous = index > 0 ? model.messages[index - 1] : nil
-                    if let separator = Self.separator(before: item.message, previous: previous?.message) {
-                        Text(separator)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.45))
-                            .padding(.top, 14)
-                            .padding(.bottom, 6)
-                            .frame(maxWidth: .infinity)
-                            .accessibilityAddTraits(.isHeader)
+                    // Oddělovač i bublina jsou jeden cíl scrollu (`id` zprávy).
+                    VStack(spacing: 4) {
+                        if let separator = Self.separator(before: item.message, previous: previous?.message) {
+                            Text(separator)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.45))
+                                .padding(.top, 14)
+                                .padding(.bottom, 6)
+                                .frame(maxWidth: .infinity)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        bubbleRow(item,
+                                  status: statusText(item, lastMine: lastMine, read: read),
+                                  groupedWithPrevious: previous?.message.mine == item.message.mine && !Self.breaks(item.message, previous?.message))
                     }
-                    bubbleRow(item, groupedWithPrevious: previous?.message.mine == item.message.mine && !Self.breaks(item.message, previous?.message))
                 }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
         .scrollPosition($position)
-        // Nové zprávy přibývají dole a starší nahoře, viditelný obsah přitom neposkočí.
-        .defaultScrollAnchor(.bottom)
+        // Jen první zobrazení začíná dole; další posuny řídí `atBottom` a načítání starších.
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .onScrollGeometryChange(for: Bool.self) { geo in
+            geo.visibleRect.maxY >= geo.contentSize.height + geo.contentInsets.bottom - Self.bottomSlack
+        } action: { _, bottom in
+            atBottom = bottom
+        }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
@@ -80,29 +106,35 @@ struct SocialChatView: View {
             ToolbarItem(placement: .topBarTrailing) { menu }
         }
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .task { if !model.loaded { await model.load() } }
+        .task {
+            guard !model.loaded else { return }
+            await model.load()
+            position.scrollTo(edge: .bottom)
+            // Krátká první stránka: horní ukazatel je hned vidět, načíst další.
+            loadOlderIfNeeded()
+        }
         .onAppear {
-            markVisible()
-            if scenePhase == .active { model.start() }
+            onScreen = true
+            resume()
         }
         .onDisappear {
-            model.stop()
-            clearVisible()
+            onScreen = false
+            pause()
         }
         .onChange(of: scenePhase) { _, phase in
+            // Zakrytý chat se po návratu do popředí neprobouzí (neoznačí přečtené, nepotlačí push).
+            guard onScreen else { return }
             if phase == .active {
-                markVisible()
+                resume()
                 Task { await model.poll() }
-                model.start()
             } else {
-                model.stop()
-                clearVisible()
+                pause()
             }
         }
-        .onChange(of: model.conversationId) { _, _ in markVisible() }
-        // Moje nová zpráva: posun dolů, i když jsem byl odscrollovaný nahoře.
+        .onChange(of: model.conversationId) { _, _ in if onScreen { markVisible() } }
+        // Nová zpráva dole: moje vždy posune dolů, cizí jen když jsem už dole (čtení historie neruší).
         .onChange(of: model.messages.last?.id) { _, _ in
-            guard model.messages.last?.message.mine == true else { return }
+            guard model.messages.last?.message.mine == true || atBottom else { return }
             withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
@@ -121,6 +153,15 @@ struct SocialChatView: View {
             confirm: "Smazat"
         ) {
             Task { if await model.hide() { dismiss() } }
+        }
+        .socialConfirm(
+            isPresented: $confirmDecline,
+            icon: "trash.fill",
+            title: "Smazat žádost?",
+            message: "Žádost zmizí. \(other.displayName) se nedozví, že jsi ji smazal.",
+            confirm: "Smazat"
+        ) {
+            Task { if await model.decline() { dismiss() } }
         }
         .alert("Zprávy", isPresented: Binding(get: { model.error != nil && model.loaded && !model.messages.isEmpty }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
@@ -179,12 +220,12 @@ struct SocialChatView: View {
 
     // MARK: Bubliny
 
-    private func bubbleRow(_ item: SocialChatModel.ChatItem, groupedWithPrevious: Bool) -> some View {
+    private func bubbleRow(_ item: SocialChatModel.ChatItem, status: String?, groupedWithPrevious: Bool) -> some View {
         let mine = item.message.mine
         return VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
             bubble(item)
                 .contextMenu { contextMenu(item) }
-            if let status = statusText(item) {
+            if let status {
                 Text(status)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.45))
@@ -254,10 +295,10 @@ struct SocialChatView: View {
 
     /// Stav pod poslední mou zprávou: odesílá se → odesláno → přečteno.
     /// „Přečteno“ jen pod poslední mou zprávou s `cursor <= otherLastReadCursor`.
-    private func statusText(_ item: SocialChatModel.ChatItem) -> String? {
+    private func statusText(_ item: SocialChatModel.ChatItem, lastMine: String?, read: String?) -> String? {
         guard item.message.mine else { return nil }
-        if item.id == readItemId { return "Přečteno" }
-        guard item.id == lastMineId else { return nil }
+        if item.id == read { return "Přečteno" }
+        guard item.id == lastMine else { return nil }
         switch item.status {
         case .sending: return "Odesílá se…"
         case .sent: return "Odesláno"
@@ -367,7 +408,7 @@ struct SocialChatView: View {
                 .multilineTextAlignment(.center)
             HStack(spacing: 8) {
                 requestButton("Přijmout", prominent: true) { Task { await model.accept() } }
-                requestButton("Smazat") { Task { if await model.decline() { dismiss() } } }
+                requestButton("Smazat") { confirmDecline = true }
                 requestButton("Zablokovat", destructive: true) { confirmBlock = other }
             }
         }
@@ -422,6 +463,36 @@ struct SocialChatView: View {
         }
     }
 
+    /// Chat je vidět a aplikace v popředí: polling a označení „otevřený“.
+    private func resume() {
+        guard scenePhase == .active else { return }
+        markVisible()
+        model.start()
+    }
+
+    private func pause() {
+        model.stop()
+        clearVisible()
+    }
+
+    /// Starší zprávy, když je horní ukazatel vidět. Po načtení zůstane nahoře stejná zpráva
+    /// a když stránka obrazovku nevyplní (ukazatel je pořád vidět), načte se hned další.
+    private func loadOlderIfNeeded() {
+        guard model.hasMore, olderVisible, !loadingOlder, let anchor = model.messages.first?.id else { return }
+        loadingOlder = true
+        Task {
+            await model.loadOlder()
+            if model.messages.first?.id != anchor {
+                position.scrollTo(id: anchor, anchor: .top)
+            }
+            // Rozložení a onDisappear ukazatele doběhnou, pak se rozhodne o další stránce.
+            try? await Task.sleep(for: .milliseconds(100))
+            let progressed = model.messages.first?.id != anchor
+            loadingOlder = false
+            if progressed { loadOlderIfNeeded() }
+        }
+    }
+
     private func markVisible() {
         SocialChatModel.visibleConversationId = model.conversationId
         SocialChatModel.visibleOtherPublicId = other.publicId
@@ -452,15 +523,20 @@ struct SocialChatView: View {
     /// „Dnes 14:05“, „Včera 9:30“, „pondělí 18:00“, jinak datum.
     static func label(_ date: Date, now: Date = .now) -> String {
         let calendar = Calendar.current
-        let time = date.formatted(.dateTime.hour().minute())
+        let time = date.formatted(Date.FormatStyle(locale: czech).hour().minute())
         if calendar.isDateInToday(date) { return "Dnes \(time)" }
         if calendar.isDateInYesterday(date) { return "Včera \(time)" }
         if now.timeIntervalSince(date) < 6 * 86_400 {
-            return "\(date.formatted(.dateTime.weekday(.wide))) \(time)"
+            return "\(date.formatted(Date.FormatStyle(locale: czech).weekday(.wide))) \(time)"
         }
         let sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
-        return date.formatted(.dateTime.day().month(.wide).year(sameYear ? .omitted : .defaultDigits).hour().minute())
+        return date.formatted(Date.FormatStyle(locale: czech).day().month(.wide).year(sameYear ? .omitted : .defaultDigits).hour().minute())
     }
+
+    /// Oddělovače jsou česky bez ohledu na jazyk systému (celá aplikace je česká).
+    private static let czech = Locale(identifier: "cs_CZ")
+    /// Jak blízko konce se ještě počítá „jsem dole“.
+    private static let bottomSlack: CGFloat = 80
 }
 
 #if DEBUG

@@ -8,6 +8,7 @@ struct SocialNewMessageView: View {
     @State private var query = ""
     @State private var following: [SocialAuthor] = []
     @State private var followingLoaded = false
+    @State private var followingFailed = false
     @State private var results: [SocialAuthor] = []
     @State private var searching = false
     @State private var searchError: String?
@@ -22,6 +23,8 @@ struct SocialNewMessageView: View {
                         if !followingLoaded {
                             ProgressView().tint(.white).frame(maxWidth: .infinity)
                                 .listRowBackground(Color.clear)
+                        } else if followingFailed {
+                            hint("Nepodařilo se načíst.")
                         } else if following.isEmpty {
                             hint("Zatím nikoho nesleduješ. Hráče najdeš hledáním podle jména.")
                         } else {
@@ -113,7 +116,10 @@ struct SocialNewMessageView: View {
         defer { followingLoaded = true }
         guard !followingLoaded, let api = SocialAPI() else { return }
         let me = SocialHomeView.myProfileID(DartiqoAccount.shared.user?.publicId)
-        guard let page = try? await api.followList(of: me, followers: false) else { return }
+        guard let page = try? await api.followList(of: me, followers: false) else {
+            followingFailed = true
+            return
+        }
         following = page.users.filter { !$0.mine }.map(\.author).filter(allowed)
     }
 

@@ -45,10 +45,13 @@ final class SocialMessagesModel {
     /// tah dolů) se seznamy nahradí celé a kurzory vrátí na začátek.
     func reload(replace: Bool = false) async {
         guard let api = SocialAPI() else { return }
+        // Po `reset()` (jiný účet) se pozdní odpověď zahodí.
+        let started = epoch
         do {
             async let inboxPage = api.conversations(box: .inbox)
             async let requestsPage = api.conversations(box: .requests)
             let (i, r) = try await (inboxPage, requestsPage)
+            guard started == epoch else { return }
             if replace || !loaded {
                 epoch += 1
                 inbox = i.conversations
@@ -67,6 +70,7 @@ final class SocialMessagesModel {
             loaded = true
             error = nil
         } catch {
+            guard started == epoch else { return }
             if !loaded { self.error = error.localizedDescription }
             loaded = true
         }
@@ -106,7 +110,9 @@ final class SocialMessagesModel {
 
     /// Jen čísla pro odznaky; chyba nic nemění.
     func refreshCounts() async {
-        guard let api = SocialAPI(), let counts = try? await api.messageUnread() else { return }
+        guard let api = SocialAPI() else { return }
+        let started = epoch
+        guard let counts = try? await api.messageUnread(), started == epoch else { return }
         setCounts(unread: counts.unread, requests: counts.requests)
     }
 

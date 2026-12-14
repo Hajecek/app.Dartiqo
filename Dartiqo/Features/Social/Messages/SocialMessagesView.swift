@@ -20,6 +20,8 @@ struct SocialMessagesView: View {
     @State private var composing = false
     @State private var refreshingTitle = false
     @State private var opening = false
+    /// Seznam je opravdu vidět (ne zakrytý chatem).
+    @State private var onScreen = false
     @Environment(\.scenePhase) private var scenePhase
     @Namespace private var boxSlider
 
@@ -118,8 +120,8 @@ struct SocialMessagesView: View {
         }
         .toolbarColorScheme(.dark, for: .navigationBar)
         // Živá obnova jen když je seznam vidět a aplikace v popředí (slučuje, neskáče).
-        .task(id: scenePhase == .active && signedIn) {
-            guard scenePhase == .active, signedIn else { return }
+        .task(id: scenePhase == .active && signedIn && onScreen) {
+            guard scenePhase == .active, signedIn, onScreen else { return }
             await model.reload()
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.liveInterval)
@@ -128,14 +130,20 @@ struct SocialMessagesView: View {
             }
         }
         .onChange(of: account.user?.publicId) { _, _ in
-            model.reset()
+            // Model vynuluje SocialRootView, tady jen zavřít chat a načíst nový účet.
             chat = nil
             Task { await model.reload(replace: true) }
         }
         .onChange(of: model.openRequest) { _, _ in openFromPush() }
-        .onAppear { openFromPush() }
+        .onAppear {
+            onScreen = true
+            openFromPush()
+        }
+        .onDisappear { onScreen = false }
         .navigationDestination(item: $chat) { target in
             SocialChatView(other: target.other, conversationId: target.conversationId)
+                // Jiný cíl (push) = nový chat s vlastním modelem, ne přepsaný starý.
+                .id(target.id)
         }
         .sheet(isPresented: $composing) {
             SocialNewMessageView { author in
