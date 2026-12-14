@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Anketa v kartě příspěvku, ve stejném stylu jako karta zápasu: šedý rámeček,
-/// žlutý nadpis, jednoduché řádky. Před hlasováním jsou odpovědi tlačítka s kolečkem,
-/// po hlasování (nebo po konci) procenta jako skóre a tenký pruh pod každou odpovědí.
+/// Anketa přímo v kartě příspěvku, bez vlastního rámečku: odpovědi jsou řádky pod otázkou.
+/// Před hlasováním se na řádek ťuká (vpravo kolečko, u více odpovědí čtvereček); po hlasování
+/// (nebo po konci) se každý řádek zleva zaplní podle procent, tvoje odpověď žlutě.
 struct SocialPollView: View {
     var postID: String
     var poll: SocialPoll
@@ -16,7 +16,8 @@ struct SocialPollView: View {
     /// Výběr u ankety s více odpověďmi, než se odešle.
     @State private var picked: Set<Int> = []
     @State private var voted = 0
-    /// Pruhy výsledků vyrostou z nuly, až se ukážou.
+    @State private var tapped = 0
+    /// Výplně výsledků vyrostou z nuly, až se ukážou.
     @State private var grown = false
 
     var body: some View {
@@ -24,6 +25,7 @@ struct SocialPollView: View {
             content(now: context.date)
         }
         .sensoryFeedback(.success, trigger: voted)
+        .sensoryFeedback(.selection, trigger: tapped)
         .sheet(isPresented: $showVoters) {
             SocialPollVotersSheet(postID: postID, poll: poll)
                 .presentationDetents([.medium, .large])
@@ -44,12 +46,11 @@ struct SocialPollView: View {
     private func content(now: Date) -> some View {
         let results = showsResults(now)
         let over = isOver(now)
-        return VStack(alignment: .leading, spacing: 12) {
-            SocialPollHeader(status: over ? "Ukončeno" : poll.closeDate.map { Self.remaining(until: $0, now: now) } ?? "")
+        return VStack(alignment: .leading, spacing: 10) {
             VStack(spacing: 8) {
-                ForEach(poll.options) { option in
+                ForEach(Array(poll.options.enumerated()), id: \.element.id) { index, option in
                     if results {
-                        resultRow(option, over: over)
+                        resultRow(option, index: index, over: over)
                     } else {
                         choiceRow(option)
                     }
@@ -63,15 +64,15 @@ struct SocialPollView: View {
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(picked.isEmpty ? .white.opacity(0.4) : .black)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 42)
+                        .frame(height: 44)
                         .background(picked.isEmpty ? Color.white.opacity(0.08) : Theme.brand, in: Capsule())
                 }
                 .buttonStyle(SocialTileStyle())
                 .disabled(picked.isEmpty)
             }
-            footer(results: results, over: over)
+            footer(now: now, results: results, over: over)
+                .padding(.horizontal, 4)
         }
-        .socialAttachmentFrame()
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85), value: results)
         .animation(.snappy, value: picked)
         .onAppear { if results { grown = true } }
@@ -81,7 +82,11 @@ struct SocialPollView: View {
         .onChange(of: results) { _, now in
             if now {
                 grown = false
-                withAnimation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.85).delay(0.05)) { grown = true }
+                Task { @MainActor in
+                    // Řádky se nejdřív přepnou na výsledky a pak se postupně zaplní.
+                    try? await Task.sleep(for: .milliseconds(60))
+                    grown = true
+                }
             }
         }
     }
@@ -91,72 +96,30 @@ struct SocialPollView: View {
     private func choiceRow(_ option: SocialPoll.Option) -> some View {
         let selected = poll.multiple ? picked.contains(option.id) : (changing && poll.myVotes.contains(option.id))
         return Button {
+            tapped += 1
             if poll.multiple {
                 if picked.contains(option.id) { picked.remove(option.id) } else { picked.insert(option.id) }
             } else {
                 submit([option.id])
             }
         } label: {
-            SocialPollChoice(label: option.label, selected: selected, square: poll.multiple)
+            SocialPollRow(label: option.label, selected: selected, square: poll.multiple)
         }
-        .buttonStyle(SocialTileStyle())
+        .buttonStyle(SocialPollPressStyle())
         .accessibilityLabel(option.label)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: Výsledky
 
-    /// Řádek jako hráč v kartě zápasu: ikonka, odpověď, procenta jako skóre.
-    private func resultRow(_ option: SocialPoll.Option, over: Bool) -> some View {
+    private func resultRow(_ option: SocialPoll.Option, index: Int, over: Bool) -> some View {
         let share = poll.share(option)
         let mine = poll.myVotes.contains(option.id)
-        let winner = option.id == leader
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Group {
-                    if mine {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Theme.brand)
-                    } else if winner && over {
-                        Image(systemName: "trophy.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.brand)
-                    } else {
-                        Image(systemName: "circle.fill")
-                            .font(.system(size: 6))
-                            .foregroundStyle(.white.opacity(0.25))
-                    }
-                }
-                .frame(width: 18)
-                Text(option.label)
-                    .font(.system(size: 16, weight: mine || winner ? .bold : .medium))
-                    .foregroundStyle(.white.opacity(mine || winner ? 1 : 0.75))
-                    .multilineTextAlignment(.leading)
-                if winner && over && mine {
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.brand)
-                }
-                Spacer(minLength: 8)
-                Text(share, format: .percent.precision(.fractionLength(0)))
-                    .font(.system(size: 22, weight: .black).monospacedDigit())
-                    .foregroundStyle(mine ? Theme.brand : .white)
-                    .contentTransition(.numericText(value: share))
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.08))
-                    Capsule()
-                        .fill(mine ? Theme.brand : .white.opacity(winner ? 0.55 : 0.3))
-                        .frame(width: grown ? max(share > 0 ? 4 : 0, geo.size.width * share) : 0)
-                }
-            }
-            .frame(height: 4)
-            .padding(.leading, 28)
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.85), value: grown)
-        .animation(.spring(response: 0.5, dampingFraction: 0.85), value: share)
+        let leading = option.id == leader
+        return SocialPollRow(
+            label: option.label,
+            result: .init(share: share, mine: mine, leading: leading, won: leading && over, grown: grown, delay: reduceMotion ? 0 : Double(index) * 0.07)
+        )
         .transition(.opacity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(option.label), \(Int((share * 100).rounded())) procent, \(Self.votes(option.votes))\(mine ? ", tvůj hlas" : "")")
@@ -164,29 +127,39 @@ struct SocialPollView: View {
 
     // MARK: Pata
 
-    /// Pod anketou jen počet hlasujících; akce jsou v menu ⋯ příspěvku.
-    /// Při změně hlasu je tu navíc Zrušit.
-    private func footer(results: Bool, over: Bool) -> some View {
-        HStack(spacing: 12) {
-            Text(changing ? "Vyber novou odpověď" : Self.summary(voters: poll.voters, anonymous: poll.anonymous, multiple: poll.multiple))
+    /// Pod anketou jeden tichý řádek: kdo hlasoval a kolik zbývá; akce jsou v menu ⋯ příspěvku.
+    /// Běžící anketa má před ním živou tečku. Při změně hlasu je tu navíc Zrušit.
+    private func footer(now: Date, results: Bool, over: Bool) -> some View {
+        HStack(spacing: 8) {
+            if !over {
+                SocialPollLiveDot()
+            }
+            Text(changing ? "Vyber novou odpověď" : Self.status(poll: poll, now: now))
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.white.opacity(0.5))
                 .contentTransition(.numericText())
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if changing {
-                footerButton("Zrušit") { changing = false }
+                Button("Zrušit") { changing = false }
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                    .buttonStyle(.plain)
+                    .fixedSize()
             }
         }
     }
 
-    private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(Theme.brand)
-            .buttonStyle(.plain)
-            .fixedSize()
+    /// „12 hlasujících · anonymní · zbývá 2 dny“, po konci „… · ukončeno“.
+    static func status(poll: SocialPoll, now: Date = .now) -> String {
+        var line = summary(voters: poll.voters, anonymous: poll.anonymous, multiple: poll.multiple)
+        if poll.isOver(now) {
+            line += " · ukončeno"
+        } else if let close = poll.closeDate {
+            line += " · " + remaining(until: close, now: now)
+        }
+        return line
     }
 
     /// „12 hlasujících · anonymní · více odpovědí“.
@@ -229,51 +202,128 @@ struct SocialPollView: View {
 
 // MARK: - Sdílené kousky (feed i náhled v editoru)
 
-/// Hlavička ankety jako u karty zápasu: žlutý nadpis vlevo, stav vpravo.
-struct SocialPollHeader: View {
-    var status: String
-
-    var body: some View {
-        HStack {
-            Label("Anketa", systemImage: "chart.bar.fill")
-                .font(.system(size: 12, weight: .heavy))
-                .kerning(0.6)
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.brand)
-            Spacer()
-            Text(status)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.55))
-                .contentTransition(.numericText())
-        }
+/// Jedna odpověď ankety. Bez výsledku je to tlačítko s kolečkem vpravo; s výsledkem se řádek
+/// zleva zaplní podle podílu a vpravo jsou procenta.
+struct SocialPollRow: View {
+    struct Result {
+        var share: Double
+        var mine: Bool
+        var leading: Bool
+        /// Vítěz ukončené ankety: poháreček.
+        var won: Bool
+        /// Výplň už vyrostla (z nuly při prvním ukázání).
+        var grown: Bool
+        /// Řádky se plní jeden po druhém.
+        var delay: Double = 0
     }
-}
 
-/// Odpověď, na kterou jde klepnout: kolečko (u více odpovědí čtvereček) a text.
-struct SocialPollChoice: View {
     var label: String
     var selected: Bool = false
     var square: Bool = false
     var placeholder: Bool = false
+    var result: Result? = nil
+
+    private static let radius: CGFloat = 14
 
     var body: some View {
-        HStack(spacing: 10) {
-            SocialPollMark(on: selected, square: square)
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        HStack(spacing: 8) {
             Text(label)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white.opacity(placeholder ? 0.3 : 0.9))
+                .font(.system(size: 16, weight: emphasised ? .bold : .medium))
+                .foregroundStyle(.white.opacity(placeholder ? 0.3 : (result == nil || emphasised ? 1 : 0.8)))
                 .multilineTextAlignment(.leading)
                 .lineLimit(placeholder ? 1 : nil)
-            Spacer(minLength: 0)
+            if let result, result.mine {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.brand)
+                    .transition(.scale.combined(with: .opacity))
+            }
+            if let result, result.won {
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.brand)
+            }
+            Spacer(minLength: 10)
+            if let result {
+                Text(result.grown ? result.share : 0, format: .percent.precision(.fractionLength(0)))
+                    .font(.system(size: 17, weight: .heavy).monospacedDigit())
+                    .foregroundStyle(result.mine ? Theme.brand : .white.opacity(result.leading ? 1 : 0.7))
+                    .contentTransition(.numericText(value: result.grown ? result.share : 0))
+                    .animation(.easeOut(duration: 0.7).delay(result.delay), value: result.grown)
+            } else {
+                SocialPollMark(on: selected, square: square, size: 22)
+            }
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 46)
-        .background(selected ? Theme.brand.opacity(0.12) : .white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(minHeight: 50)
+        .background {
+            ZStack(alignment: .leading) {
+                shape.fill(.white.opacity(selected ? 0.1 : 0.06))
+                if let result {
+                    GeometryReader { geo in
+                        let width = result.grown ? max(result.share > 0 ? Self.radius : 0, geo.size.width * result.share) : 0
+                        shape
+                            .fill(fill(result))
+                            .frame(width: width)
+                            .animation(.spring(response: 0.8, dampingFraction: 0.82).delay(result.delay), value: result.grown)
+                            .animation(.spring(response: 0.5, dampingFraction: 0.85), value: result.share)
+                    }
+                }
+            }
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(selected ? Theme.brand.opacity(0.6) : .clear, lineWidth: 1)
+            shape.strokeBorder(border, lineWidth: 1)
         }
-        .contentShape(Rectangle())
+        .clipShape(shape)
+        .contentShape(shape)
+    }
+
+    private var emphasised: Bool { result.map { $0.mine || $0.won } ?? selected }
+
+    private var border: Color {
+        if selected || result?.mine == true { return Theme.brand.opacity(0.55) }
+        return .white.opacity(0.07)
+    }
+
+    private func fill(_ result: Result) -> AnyShapeStyle {
+        if result.mine {
+            return AnyShapeStyle(LinearGradient(colors: [Theme.brand.opacity(0.38), Theme.brand.opacity(0.2)], startPoint: .leading, endPoint: .trailing))
+        }
+        return AnyShapeStyle(Color.white.opacity(result.leading ? 0.17 : 0.09))
+    }
+}
+
+/// Stisk odpovědi: řádek se zmáčkne a trochu ztmavne.
+struct SocialPollPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .brightness(configuration.isPressed ? -0.04 : 0)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// Zelená tečka běžící ankety: jemně pulzuje, že se dá hlasovat.
+struct SocialPollLiveDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if !reduceMotion {
+                Circle()
+                    .fill(Theme.positive.opacity(0.5))
+                    .phaseAnimator([false, true]) { dot, phase in
+                        dot.scaleEffect(phase ? 2.4 : 1).opacity(phase ? 0 : 0.8)
+                    } animation: { phase in
+                        phase ? .easeOut(duration: 1.4) : .linear(duration: 0)
+                    }
+            }
+            Circle().fill(Theme.positive)
+        }
+        .frame(width: 7, height: 7)
+        .accessibilityHidden(true)
     }
 }
 
