@@ -1,0 +1,513 @@
+import SwiftUI
+import UIKit
+
+/// Chat s jedním hráčem: bubliny, oddělovače, pole pro text, menu ⋯ a lišta žádosti.
+/// Cíl navigace i pro Task 8: `SocialChatView(other:conversationId:)`.
+struct SocialChatView: View {
+    @State private var model: SocialChatModel
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    @State private var position = ScrollPosition(edge: .bottom)
+    @State private var reporting: ReportItem?
+    @State private var confirmBlock: SocialAuthor?
+    @State private var confirmDelete = false
+    @State private var showProfile = false
+    @State private var sentPulse = 0
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
+
+    /// Nejdelší zpráva (stejně jako server).
+    static let maxLength = 1000
+    /// Pauza, po které se mezi zprávy vloží časový oddělovač.
+    static let pauseGap: TimeInterval = 3600
+
+    init(other: SocialAuthor, conversationId: String?) {
+        _model = State(initialValue: SocialChatModel(other: other, conversationId: conversationId, api: SocialAPI()))
+    }
+
+    /// Hotový model (náhledy).
+    init(model: SocialChatModel) {
+        _model = State(initialValue: model)
+    }
+
+    struct ReportItem: Identifiable {
+        var target: SafetyReportTarget
+        var id: SafetyReportTarget { target }
+    }
+
+    private var other: SocialAuthor { model.other }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 4) {
+                if model.hasMore {
+                    ProgressView().tint(.white).padding(.vertical, 12)
+                        .onAppear { Task { await model.loadOlder() } }
+                }
+                if !model.loaded {
+                    ProgressView().tint(.white).padding(.top, 80)
+                } else if model.messages.isEmpty {
+                    intro
+                }
+                ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, item in
+                    let previous = index > 0 ? model.messages[index - 1] : nil
+                    if let separator = Self.separator(before: item.message, previous: previous?.message) {
+                        Text(separator)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.45))
+                            .padding(.top, 14)
+                            .padding(.bottom, 6)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    bubbleRow(item, groupedWithPrevious: previous?.message.mine == item.message.mine && !Self.breaks(item.message, previous?.message))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .scrollPosition($position)
+        // Nové zprávy přibývají dole a starší nahoře, viditelný obsah přitom neposkočí.
+        .defaultScrollAnchor(.bottom)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .background { SocialProfileBackground().ignoresSafeArea() }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) { header }
+            ToolbarItem(placement: .topBarTrailing) { menu }
+        }
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .task { if !model.loaded { await model.load() } }
+        .onAppear {
+            markVisible()
+            if scenePhase == .active { model.start() }
+        }
+        .onDisappear {
+            model.stop()
+            clearVisible()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                markVisible()
+                Task { await model.poll() }
+                model.start()
+            } else {
+                model.stop()
+                clearVisible()
+            }
+        }
+        .onChange(of: model.conversationId) { _, _ in markVisible() }
+        // Moje nová zpráva: posun dolů, i když jsem byl odscrollovaný nahoře.
+        .onChange(of: model.messages.last?.id) { _, _ in
+            guard model.messages.last?.message.mine == true else { return }
+            withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
+        .navigationDestination(isPresented: $showProfile) {
+            SocialHomeView(tab: .profile, profileID: other.publicId, profileAuthor: other)
+        }
+        .sheet(item: $reporting) { item in
+            SafetyReportSheet(target: item.target)
+        }
+        .safetyBlockConfirm(author: $confirmBlock) { author in block(author) }
+        .socialConfirm(
+            isPresented: $confirmDelete,
+            icon: "trash.fill",
+            title: "Smazat konverzaci?",
+            message: "Konverzace zmizí jen u tebe. Když ti hráč napíše znovu, objeví se, ale starší zprávy už neuvidíš.",
+            confirm: "Smazat"
+        ) {
+            Task { if await model.hide() { dismiss() } }
+        }
+        .alert("Zprávy", isPresented: Binding(get: { model.error != nil && model.loaded && !model.messages.isEmpty }, set: { if !$0 { model.error = nil } })) {
+            Button("OK") { model.error = nil }
+        } message: {
+            Text(model.error ?? "")
+        }
+    }
+
+    // MARK: Hlavička a menu
+
+    private var header: some View {
+        Button { showProfile = true } label: {
+            HStack(spacing: 8) {
+                SocialAvatar(author: other, size: 30)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(other.displayName)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text("@\(other.username)")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(other.displayName)
+        .accessibilityHint("Otevře profil hráče.")
+    }
+
+    private var menu: some View {
+        Menu {
+            if model.conversationId != nil {
+                Button(model.muted ? "Zrušit ztlumení" : "Ztlumit",
+                       systemImage: model.muted ? "bell" : "bell.slash") {
+                    Task { await model.setMuted(!model.muted) }
+                }
+                Divider()
+            }
+            Button(SafetyText.menuReport, systemImage: "flag") {
+                reporting = ReportItem(target: .profile(other.publicId))
+            }
+            Button(SafetyText.blockMenu(other.username), systemImage: "hand.raised", role: .destructive) {
+                confirmBlock = other
+            }
+            if model.conversationId != nil {
+                Button("Smazat konverzaci", systemImage: "trash", role: .destructive) { confirmDelete = true }
+            }
+        } label: {
+            Label("Další možnosti", systemImage: "ellipsis")
+        }
+        .tint(.white)
+    }
+
+    // MARK: Bubliny
+
+    private func bubbleRow(_ item: SocialChatModel.ChatItem, groupedWithPrevious: Bool) -> some View {
+        let mine = item.message.mine
+        return VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+            bubble(item)
+                .contextMenu { contextMenu(item) }
+            if let status = statusText(item) {
+                Text(status)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .padding(.horizontal, 6)
+                    .transition(.opacity)
+            }
+            if item.status == .failed {
+                Button {
+                    Task { await model.retry(item.id) }
+                } label: {
+                    Label("Nepodařilo se odeslat – zkusit znovu", systemImage: "exclamationmark.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 6)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        .padding(mine ? .leading : .trailing, 56)
+        .padding(.top, groupedWithPrevious ? 0 : 6)
+        .animation(.snappy, value: item.status)
+    }
+
+    @ViewBuilder
+    private func bubble(_ item: SocialChatModel.ChatItem) -> some View {
+        let mine = item.message.mine
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        if item.message.deleted {
+            Text("Zpráva byla smazána")
+                .italic()
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.45))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .overlay(shape.strokeBorder(.white.opacity(0.15)))
+        } else {
+            Text(item.message.body ?? "")
+                .font(.body)
+                .foregroundStyle(mine ? .black : .white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(mine ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Color(white: 0.16)), in: shape)
+                .opacity(item.status == .sent ? 1 : 0.6)
+                .contentShape(.contextMenuPreview, shape)
+                .accessibilityLabel(mine ? "Ty: \(item.message.body ?? "")" : "\(other.displayName): \(item.message.body ?? "")")
+        }
+    }
+
+    @ViewBuilder
+    private func contextMenu(_ item: SocialChatModel.ChatItem) -> some View {
+        if let body = item.message.body, !item.message.deleted {
+            Button("Kopírovat", systemImage: "doc.on.doc") { UIPasteboard.general.string = body }
+            if item.status == .sent {
+                if item.message.mine {
+                    Button("Smazat", systemImage: "trash", role: .destructive) {
+                        Task { await model.delete(item.message.id) }
+                    }
+                } else {
+                    Button(SafetyText.menuReport, systemImage: "flag") {
+                        reporting = ReportItem(target: .message(item.message.id))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Stav pod poslední mou zprávou: odesílá se → odesláno → přečteno.
+    /// „Přečteno“ jen pod poslední mou zprávou s `cursor <= otherLastReadCursor`.
+    private func statusText(_ item: SocialChatModel.ChatItem) -> String? {
+        guard item.message.mine else { return nil }
+        if item.id == readItemId { return "Přečteno" }
+        guard item.id == lastMineId else { return nil }
+        switch item.status {
+        case .sending: return "Odesílá se…"
+        case .sent: return "Odesláno"
+        case .failed: return nil
+        }
+    }
+
+    private var lastMineId: String? { model.messages.last { $0.message.mine }?.id }
+
+    private var readItemId: String? {
+        guard let read = model.otherLastReadCursor else { return nil }
+        return model.messages.last { $0.message.mine && $0.status == .sent && $0.message.cursor <= read }?.id
+    }
+
+    /// Prázdný nový chat: kdo to je a co napsat.
+    private var intro: some View {
+        VStack(spacing: 10) {
+            SocialAvatar(author: other, size: 72)
+            Text(other.displayName)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.white)
+            Text("@\(other.username)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.5))
+            if let error = model.error {
+                Text(error)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+            } else if model.canMessage {
+                Text("Napiš první zprávu. Třeba se domluvíte na zápas.")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 60)
+        .padding(.horizontal, 24)
+    }
+
+    // MARK: Spodní lišta
+
+    @ViewBuilder
+    private var bottomBar: some View {
+        VStack(spacing: 8) {
+            if model.incomingRequest {
+                requestBar
+            }
+            if let closed = model.closedReason {
+                barNotice(closed, icon: "bubble.left.and.exclamationmark.bubble.right")
+            } else if !model.canMessage {
+                barNotice(model.blockReason ?? "Tomuto hráči teď nelze psát.", icon: "lock.fill")
+            } else if model.loaded {
+                if let sendError = model.sendError {
+                    Text(sendError)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .transition(.opacity)
+                }
+                composer
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .animation(.snappy, value: model.sendError)
+        .animation(.snappy, value: model.incomingRequest)
+    }
+
+    private var composer: some View {
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(alignment: .bottom, spacing: 8) {
+            TextField("Zpráva", text: $text, axis: .vertical)
+                .lineLimit(1...5)
+                .font(.body)
+                .foregroundStyle(.white)
+                .tint(Theme.brand)
+                .focused($focused)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .onChange(of: text) { _, new in
+                    if new.count > Self.maxLength { text = String(new.prefix(Self.maxLength)) }
+                }
+            Button(action: send) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(empty ? .white.opacity(0.4) : .black)
+                    .frame(width: 44, height: 44)
+                    .background(empty ? AnyShapeStyle(.white.opacity(0.1)) : AnyShapeStyle(Theme.brand), in: Circle())
+            }
+            .buttonStyle(SocialTileStyle())
+            .disabled(empty)
+            .accessibilityLabel("Odeslat")
+        }
+    }
+
+    private var requestBar: some View {
+        VStack(spacing: 10) {
+            Text("\(other.displayName) ti chce poslat zprávu. Dokud žádost nepřijmeš, neuvidí, že sis ji přečetl.")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.white.opacity(0.7))
+                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                requestButton("Přijmout", prominent: true) { Task { await model.accept() } }
+                requestButton("Smazat") { Task { if await model.decline() { dismiss() } } }
+                requestButton("Zablokovat", destructive: true) { confirmBlock = other }
+            }
+        }
+        .padding(12)
+        .background(SocialCardBackground())
+    }
+
+    private func requestButton(_ title: String, prominent: Bool = false, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(prominent ? .black : (destructive ? .red : .white))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background {
+                    if prominent {
+                        Capsule().fill(Theme.brand)
+                    } else {
+                        Capsule().fill(.white.opacity(0.06)).glassEffect(.regular, in: .capsule)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(SocialTileStyle())
+    }
+
+    private func barNotice(_ text: String, icon: String) -> some View {
+        Label(text, systemImage: icon)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.6))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, 12)
+            .glassEffect(.regular, in: .capsule)
+    }
+
+    // MARK: Akce
+
+    private func send() {
+        let body = text
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        text = ""
+        sentPulse += 1
+        Task { await model.send(body) }
+    }
+
+    /// Po zablokování konverzace zmizí ze seznamu a chat se zavře.
+    private func block(_ author: SocialAuthor) {
+        Task {
+            guard await SafetyCenter.shared.setBlocked(author, true) else { return }
+            model.stop()
+            if let id = model.conversationId { SocialMessagesModel.shared.remove(id) }
+            dismiss()
+        }
+    }
+
+    private func markVisible() {
+        SocialChatModel.visibleConversationId = model.conversationId
+        SocialChatModel.visibleOtherPublicId = other.publicId
+    }
+
+    private func clearVisible() {
+        guard SocialChatModel.visibleOtherPublicId == other.publicId else { return }
+        SocialChatModel.visibleConversationId = nil
+        SocialChatModel.visibleOtherPublicId = nil
+    }
+
+    // MARK: Oddělovače
+
+    /// Zlom mezi zprávami: jiný den nebo pauza delší než 1 h.
+    static func breaks(_ message: SocialMessage, _ previous: SocialMessage?) -> Bool {
+        guard let previous else { return true }
+        let date = SocialDate.parse(message.createdAt)
+        let before = SocialDate.parse(previous.createdAt)
+        return !Calendar.current.isDate(date, inSameDayAs: before) || date.timeIntervalSince(before) > pauseGap
+    }
+
+    /// Text oddělovače před zprávou, nebo `nil`, když na sebe navazují.
+    static func separator(before message: SocialMessage, previous: SocialMessage?) -> String? {
+        guard breaks(message, previous) else { return nil }
+        return label(SocialDate.parse(message.createdAt))
+    }
+
+    /// „Dnes 14:05“, „Včera 9:30“, „pondělí 18:00“, jinak datum.
+    static func label(_ date: Date, now: Date = .now) -> String {
+        let calendar = Calendar.current
+        let time = date.formatted(.dateTime.hour().minute())
+        if calendar.isDateInToday(date) { return "Dnes \(time)" }
+        if calendar.isDateInYesterday(date) { return "Včera \(time)" }
+        if now.timeIntervalSince(date) < 6 * 86_400 {
+            return "\(date.formatted(.dateTime.weekday(.wide))) \(time)"
+        }
+        let sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
+        return date.formatted(.dateTime.day().month(.wide).year(sameYear ? .omitted : .defaultDigits).hour().minute())
+    }
+}
+
+#if DEBUG
+// MARK: - Náhledy
+
+private enum SocialChatPreviewData {
+    typealias Item = SocialChatModel.ChatItem
+
+    static func item(_ id: Int, mine: Bool, _ body: String?, ago seconds: TimeInterval, status: Item.Status = .sent) -> Item {
+        Item(message: SocialMessagesPreviewData.message(id, mine: mine, body, ago: seconds), status: status)
+    }
+
+    @MainActor static func chat() -> SocialChatModel {
+        let model = SocialChatModel(other: SocialMessagesPreviewData.anna, conversationId: "c1", api: nil)
+        model.preview([
+            item(1, mine: false, "Ahoj! Viděla jsem tvůj zápas, ta 180 na konci byla parádní.", ago: 30 * 3600),
+            item(2, mine: true, "Díky! Konečně to sedlo 🎯", ago: 30 * 3600 - 60),
+            item(3, mine: false, nil, ago: 30 * 3600 - 120),
+            item(4, mine: false, "Dáme dnes večer 501?", ago: 2 * 3600),
+            item(5, mine: true, "Jasně, v osm?", ago: 2 * 3600 - 30),
+            item(6, mine: true, "Pošlu pozvánku do online hry.", ago: 2 * 3600 - 20),
+            item(7, mine: false, "Platí 👍", ago: 600),
+            item(8, mine: true, "Super, těším se.", ago: 120),
+            item(9, mine: true, "A vezmi si své šipky 😄", ago: 60, status: .failed)
+        ], otherLastReadCursor: 8, sendError: "Zpráva obsahuje nepovolený výraz.")
+        return model
+    }
+
+    @MainActor static func request() -> SocialChatModel {
+        let other = SocialAuthor(publicId: "p-x", username: "xdarts", first: "Karel", last: "Svoboda", photo: nil)
+        let model = SocialChatModel(other: other, conversationId: "r1", api: nil)
+        model.preview([
+            item(1, mine: false, "Ahoj! Viděl jsem tvůj checkout 121, jak to trénuješ? Rád bych si někdy zahrál online.", ago: 600)
+        ], incomingRequest: true)
+        return model
+    }
+}
+
+#Preview("Chat") {
+    NavigationStack { SocialChatView(model: SocialChatPreviewData.chat()) }
+        .environment(SocialSwitch())
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Žádost") {
+    NavigationStack { SocialChatView(model: SocialChatPreviewData.request()) }
+        .environment(SocialSwitch())
+        .preferredColorScheme(.dark)
+}
+#endif

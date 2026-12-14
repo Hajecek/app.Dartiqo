@@ -145,3 +145,16 @@ final class SocialMessagesModel {
         setCounts(unread: 0, requests: 0)
     }
 }
+
+#if DEBUG
+// Jen pro #Preview: naplní seznamy ukázkovými daty (data jsou v kódu náhledu).
+extension SocialMessagesModel {
+    func preview(inbox: [SocialConversation], requests: [SocialConversation] = []) {
+        self.inbox = inbox
+        self.requests = requests
+        unread = inbox.filter(\.unread).count
+        requestCount = requests.count
+        loaded = true
+    }
+}
+#endif

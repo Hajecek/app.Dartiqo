@@ -28,6 +28,18 @@ final class SocialChatModel {
     var sendError: String?
     /// Moje zprávy po tento kurzor druhá strana přečetla.
     private(set) var otherLastReadCursor: Int?
+    /// Ztlumená konverzace (bez pushů).
+    private(set) var muted = false
+    /// Příchozí žádost: nahoře lišta Přijmout / Smazat / Zablokovat.
+    private(set) var incomingRequest = false
+    /// Moje žádost čeká na přijetí.
+    private(set) var outgoingRequest = false
+
+    /// Konverzace právě otevřená na obrazovce (nastavuje `SocialChatView`).
+    /// Push na popředí pro tuto konverzaci se potlačí (Task 8).
+    static var visibleConversationId: String?
+    /// `publicId` hráče v otevřeném chatu (i nové konverzace, která ještě nemá `id`).
+    static var visibleOtherPublicId: String?
 
     private var pollingTask: Task<Void, Never>?
     private var polling = false
@@ -125,6 +137,67 @@ final class SocialChatModel {
     private func apply(_ conversation: SocialConversation) {
         conversationId = conversation.id
         otherLastReadCursor = conversation.otherLastReadCursor
+        muted = conversation.muted
+        incomingRequest = conversation.state == .request && !conversation.outgoingRequest
+        outgoingRequest = conversation.state == .request && conversation.outgoingRequest
+    }
+
+    // MARK: Akce konverzace
+
+    /// Ztlumí nebo zruší ztlumení. Vrátí, jestli se to povedlo.
+    @discardableResult
+    func setMuted(_ on: Bool) async -> Bool {
+        guard let api, let id = conversationId else { return false }
+        let before = muted
+        muted = on
+        do {
+            try await api.setMuted(id, on: on)
+            return true
+        } catch {
+            muted = before
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Přijme příchozí žádost: konverzace se přesune do schránky.
+    func accept() async {
+        guard let api, let id = conversationId, incomingRequest else { return }
+        do {
+            try await api.accept(id)
+            incomingRequest = false
+            await SocialMessagesModel.shared.reload()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Smaže příchozí žádost. Vrátí `true`, když chat má zmizet.
+    func decline() async -> Bool {
+        guard let api, let id = conversationId else { return false }
+        do {
+            try await api.decline(id)
+            stop()
+            SocialMessagesModel.shared.remove(id)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Smaže konverzaci u mě (skryje ji). Vrátí `true`, když chat má zmizet.
+    func hide() async -> Bool {
+        guard let api, let id = conversationId else { return true }
+        do {
+            try await api.hideConversation(id)
+            stop()
+            SocialMessagesModel.shared.remove(id)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
     }
 
     private func markRead() {
@@ -223,3 +296,19 @@ final class SocialChatModel {
         }
     }
 }
+
+#if DEBUG
+// Jen pro #Preview: naplní model ukázkovými daty (data jsou v kódu náhledu).
+extension SocialChatModel {
+    func preview(_ items: [ChatItem], otherLastReadCursor: Int? = nil, incomingRequest: Bool = false,
+                 canMessage: Bool = true, blockReason: String? = nil, sendError: String? = nil) {
+        messages = items
+        self.otherLastReadCursor = otherLastReadCursor
+        self.incomingRequest = incomingRequest
+        self.canMessage = canMessage
+        self.blockReason = blockReason
+        self.sendError = sendError
+        loaded = true
+    }
+}
+#endif

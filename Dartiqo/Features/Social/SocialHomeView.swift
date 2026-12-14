@@ -42,6 +42,8 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
 struct SocialRootView: View {
     @State private var tab: SocialTab = .feed
     @State private var request: SocialComposeRequest?
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var account = DartiqoAccount.shared
 
     var body: some View {
         TabView(selection: Binding(
@@ -63,6 +65,8 @@ struct SocialRootView: View {
                 .accessibilityLabel(SocialTab.compose.title)
             }
             Tab(SocialTab.messages.title, systemImage: SocialTab.messages.icon, value: SocialTab.messages) { stack(.messages) }
+                // Konverzace s nepřečtenými zprávami (žádosti se nepočítají).
+                .badge(SocialMessagesModel.shared.unread)
             Tab(SocialTab.profile.title, systemImage: SocialTab.profile.icon, value: SocialTab.profile) { stack(.profile) }
         }
         .tint(Theme.brand)
@@ -70,10 +74,27 @@ struct SocialRootView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: request) { _, new in new != nil }
         // Push ze Social: upozornění jsou ve feedu.
         .onChange(of: SocialNotificationsModel.shared.openRequest) { _, _ in tab = .feed }
+        // Push o zprávě: záložka Zprávy otevře chat z `SocialMessagesModel.openChat`.
+        .onChange(of: SocialMessagesModel.shared.openRequest) { _, _ in tab = .messages }
+        // Číslo na záložce Zprávy hned po otevření Social a po návratu do popředí.
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            await SocialMessagesModel.shared.refreshCounts()
+        }
+        // Jiný účet nebo odhlášení: zprávy předchozího účtu nesmí zůstat (ani v odznaku).
+        .onChange(of: account.user?.publicId) { _, _ in
+            SocialMessagesModel.shared.reset()
+            Task { await SocialMessagesModel.shared.refreshCounts() }
+        }
     }
 
+    @ViewBuilder
     private func stack(_ item: SocialTab) -> some View {
-        NavigationStack { SocialHomeView(tab: item, request: $request) }
+        if item == .messages {
+            NavigationStack { SocialMessagesView() }
+        } else {
+            NavigationStack { SocialHomeView(tab: item, request: $request) }
+        }
     }
 
     /// Otevře composer ve feedu (přepne se na Social).
