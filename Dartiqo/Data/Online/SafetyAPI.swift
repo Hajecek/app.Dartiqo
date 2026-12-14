@@ -47,6 +47,8 @@ extension SocialAPI {
             _ = try await request(OK.self, "api/v1/safety/reports", body: Self.reportBody("story", id, reason, clean))
         case .profile(let publicId):
             _ = try await request(OK.self, "api/v1/safety/reports", body: Self.reportBody("profile", publicId, reason, clean))
+        case .message(let id):
+            _ = try await request(OK.self, "api/v1/safety/reports", body: Self.reportBody("message", id, reason, clean))
         }
     }
 

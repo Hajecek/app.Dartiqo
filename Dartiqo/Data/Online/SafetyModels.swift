@@ -417,6 +417,8 @@ nonisolated enum SafetyReportTarget: Hashable, Sendable {
     case story(String)
     /// `publicId` hráče.
     case profile(String)
+    /// `id` zprávy v přímé konverzaci.
+    case message(String)
 }
 
 /// Stav mého nahlášení.

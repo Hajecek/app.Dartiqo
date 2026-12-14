@@ -85,6 +85,7 @@ nonisolated extension SafetyText {
         case "comment": targetComment
         case "story": targetStory
         case "profile": targetProfile
+        case "message": targetMessage
         default: raw ?? ""
         }
     }
@@ -95,6 +96,7 @@ nonisolated extension SafetyText {
         case .comment: reportTitleComment
         case .story: reportTitleStory
         case .profile: reportTitleProfile
+        case .message: reportTitleMessage
         }
     }
 

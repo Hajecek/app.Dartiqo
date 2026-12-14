@@ -131,6 +131,7 @@ nonisolated enum SafetyText {
     static var reportTitleComment: String { String(localized: "safety.report.title.comment", defaultValue: "Nahlásit komentář", table: "Safety") }
     static var reportTitleStory: String { String(localized: "safety.report.title.story", defaultValue: "Nahlásit Story", table: "Safety") }
     static var reportTitleProfile: String { String(localized: "safety.report.title.profile", defaultValue: "Nahlásit profil", table: "Safety") }
+    static var reportTitleMessage: String { String(localized: "safety.report.title.message", defaultValue: "Nahlásit zprávu", table: "Safety") }
     static var reportQuestion: String { String(localized: "safety.report.question", defaultValue: "Co je špatně?", table: "Safety") }
     static var reportSpam: String { String(localized: "safety.report.reason.spam", defaultValue: "Spam nebo reklama", table: "Safety") }
     static var reportOffensiveLanguage: String { String(localized: "safety.report.reason.offensive_language", defaultValue: "Urážlivé výrazy", table: "Safety") }
@@ -214,4 +215,5 @@ nonisolated enum SafetyText {
     static var targetComment: String { String(localized: "safety.target.comment", defaultValue: "Komentář", table: "Safety") }
     static var targetStory: String { String(localized: "safety.target.story", defaultValue: "Story", table: "Safety") }
     static var targetProfile: String { String(localized: "safety.target.profile", defaultValue: "Profil", table: "Safety") }
+    static var targetMessage: String { String(localized: "safety.target.message", defaultValue: "Zpráva", table: "Safety") }
 }
