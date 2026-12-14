@@ -29,7 +29,10 @@ struct SocialPostCard: View {
     var onComments: () -> Void
     var onReactions: () -> Void
     var onDelete: () -> Void
-    var onReport: (SocialReportReason) -> Void
+    /// Skrýt cizí příspěvek jen pro mě (nil = menu skrytí nenabízí, např. v náhledu).
+    var onHide: (() -> Void)? = nil
+    /// Zablokovat autora (po potvrzení). nil = menu blokování nenabízí.
+    var onBlock: (() -> Void)? = nil
     /// Změna publika a komentářů u vlastního příspěvku.
     var onPrivacy: (SocialAudience, SocialCommentPolicy) -> Void = { _, _ in }
     /// Úprava vlastního příspěvku (nil = karta úpravu nenabízí, např. v náhledu).
@@ -45,6 +48,7 @@ struct SocialPostCard: View {
     @State private var pollChanging = false
     @State private var pollVoters = false
     @State private var reporting = false
+    @State private var confirmBlock: SocialAuthor?
     /// Výzva: celý žebříček a potvrzení odchodu (z menu ⋯).
     @State private var challengeBoard = false
     @State private var confirmLeave = false
@@ -67,6 +71,13 @@ struct SocialPostCard: View {
     /// „Upravit“ jen u vlastního příspěvku, u kterého server něco upravit dovolí.
     private var canEdit: Bool { post.mine && !(post.editable ?? []).isEmpty && onEdit != nil }
 
+    private var safetyRef: SafetyContentRef { SafetyContentRef(.post, post.id) }
+
+    /// Stav kontroly vlastního příspěvku (nil = schválený nebo cizí).
+    private var moderation: SafetyModeration? {
+        post.mine ? SafetyCenter.shared.moderation(for: safetyRef, fallback: post.moderation) : nil
+    }
+
     /// Krátký text bez obrázku (text, anketa, příspěvek bez médií) je velkým písmem.
     private var bigText: Bool {
         let textOnly = post.kind == .text || post.kind == .poll || post.kind == .quiz || post.kind == .thisOrThat || (post.kind == .post && (post.media ?? []).isEmpty)
@@ -80,6 +91,12 @@ struct SocialPostCard: View {
             VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 14) {
                 header
+                if moderation != nil {
+                    // Neschválený příspěvek vidí jen autor; štítek v hlavičce otevře vysvětlení.
+                    Label(SafetyText.notPublic, systemImage: "eye.slash")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
                 if post.hidden {
                     Label("Skryto po nahlášeních. Vidíš ho jen ty.", systemImage: "eye.slash")
                         .font(.system(size: 12, weight: .semibold))
@@ -205,11 +222,10 @@ struct SocialPostCard: View {
                 )
             }
         }
-        .confirmationDialog("Proč příspěvek nahlašuješ?", isPresented: $reporting, titleVisibility: .visible) {
-            ForEach(SocialReportReason.allCases) { reason in
-                Button(reason.title) { onReport(reason) }
-            }
+        .sheet(isPresented: $reporting) {
+            SafetyReportSheet(target: .post(post.id))
         }
+        .safetyBlockConfirm(author: $confirmBlock) { _ in onBlock?() }
         .sheet(isPresented: $editingPrivacy) {
             SocialAudienceSheet(audience: post.audience ?? .everyone, comments: post.commentPolicy ?? .everyone, title: "Soukromí příspěvku", confirm: "Uložit") { audience, comments, _ in
                 onPrivacy(audience, comments)
@@ -267,6 +283,9 @@ struct SocialPostCard: View {
                             .lineLimit(1)
                     }
                     .buttonStyle(.plain)
+                    if let moderation {
+                        SafetyStatusButton(ref: safetyRef, moderation: moderation)
+                    }
                 }
                 // Čas běží sám: „teď“ se po minutě změní na „před 1 min“.
                 HStack(spacing: 5) {
@@ -334,7 +353,13 @@ struct SocialPostCard: View {
                 Button("Kdo uvidí a komentuje", systemImage: "lock.shield") { editingPrivacy = true }
                 Button("Smazat příspěvek", systemImage: "trash", role: .destructive) { confirmDelete = true }
             } else {
-                Button("Nahlásit", systemImage: "flag") { reporting = true }
+                if let onHide {
+                    Button(SafetyText.hidePost, systemImage: "eye.slash", action: onHide)
+                }
+                Button(SafetyText.menuReport, systemImage: "flag") { reporting = true }
+                if onBlock != nil {
+                    Button(SafetyText.blockMenu(post.author.username), systemImage: "hand.raised", role: .destructive) { confirmBlock = post.author }
+                }
             }
         } label: {
             Image(systemName: "ellipsis")

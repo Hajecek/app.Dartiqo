@@ -117,7 +117,10 @@ struct SocialHomeView: View {
     @State private var reactionsFor: SocialPost?
     /// Při tahu dolů a obnově nápis nahoře zmizí, ať se netluče s kapkou z Dynamic Islandu.
     @State private var refreshingTitle = false
-    @State private var reportThanks = false
+    /// Safety Shield: nahlášení a zablokování cizího profilu (z menu ⋯ na profilu).
+    @State private var reportingProfile = false
+    @State private var confirmBlockProfile: SocialAuthor?
+    @State private var confirmUnblockProfile: SocialAuthor?
     /// Feed je odscrollovaný nahoře: nové příspěvky z živé aktualizace se vloží rovnou.
     @State private var atTop = true
     /// Řada Stories nad feedem (jen záložka Feed).
@@ -442,7 +445,19 @@ struct SocialHomeView: View {
         }
         // Domluvená online hra: místnost se otevře přes celou obrazovku.
         .socialOnlineCover(feed)
-        .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reportThanks) {}
+        .sheet(isPresented: $reportingProfile) {
+            SafetyReportSheet(target: .profile(profileTarget))
+        }
+        .safetyBlockConfirm(author: $confirmBlockProfile) { author in block(author) }
+        .safetyBlockConfirm(author: $confirmUnblockProfile, unblock: true) { author in
+            Task { await SafetyCenter.shared.setBlocked(author, false) }
+        }
+        // „Upravit obsah“ v listu zamítnutí otevře stávající editor (příspěvek se tím znovu nevytváří).
+        .safetyEditor(.post) { ref in Task { await editRejected(postID: ref.id) } }
+        .safetyEditor(.bio) { _ in editingBio = true }
+        .task(id: profileTarget) {
+            if isProfile, isPushed { _ = await SafetyCenter.shared.loadBlocks() }
+        }
         .alert("Social", isPresented: Binding(get: { feed.error != nil && feed.loaded && !feed.posts.isEmpty }, set: { if !$0 { feed.error = nil } })) {
             Button("OK") { feed.error = nil }
         } message: {
@@ -516,6 +531,14 @@ struct SocialHomeView: View {
             if mine {
                 Divider()
                 Button("Soukromí", systemImage: "lock.shield") { showPrivacy = true }
+            } else if let author = profile.profile?.author ?? profileAuthor {
+                Divider()
+                Button(SafetyText.menuReport, systemImage: "flag") { reportingProfile = true }
+                if SafetyCenter.shared.isBlocked(author.publicId) {
+                    Button(SafetyText.unblock, systemImage: "hand.raised.slash") { confirmUnblockProfile = author }
+                } else {
+                    Button(SafetyText.blockMenu(author.username), systemImage: "hand.raised", role: .destructive) { confirmBlockProfile = author }
+                }
             }
         } label: {
             Label("Další možnosti", systemImage: "ellipsis")
@@ -565,7 +588,8 @@ struct SocialHomeView: View {
             },
             onReactions: { reactionsFor = post },
             onDelete: { Task { await feed.delete(post) } },
-            onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } },
+            onHide: post.mine ? nil : { Task { await feed.hide(post) } },
+            onBlock: post.mine ? nil : { block(post.author) },
             onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
             onEdit: { composing = Composing(kind: post.kind, editing: post) },
             onAuthor: { openProfile(post.author) },
@@ -576,6 +600,25 @@ struct SocialHomeView: View {
     private func open(_ post: SocialPost, keyboard: Bool) {
         openWithKeyboard = keyboard
         openedPost = post.id
+    }
+
+    /// Po zablokování zmizí hráčovy příspěvky i Stories.
+    private func block(_ author: SocialAuthor) {
+        Task {
+            guard await SafetyCenter.shared.setBlocked(author, true) else { return }
+            withAnimation(.snappy) {
+                feed.removeAuthor(author.publicId)
+                stories.removeAuthor(author.publicId)
+            }
+        }
+    }
+
+    /// Neschválený příspěvek otevře v editoru s jeho obsahem (z feedu, jinak čerstvý ze serveru).
+    private func editRejected(postID: String) async {
+        var post = feed.posts.first { $0.id == postID }
+        if post == nil, let api = SocialAPI() { post = try? await api.post(postID) }
+        guard let post, post.mine else { return }
+        composing = Composing(kind: post.kind, editing: post)
     }
 
     // MARK: Profil
@@ -595,6 +638,15 @@ struct SocialHomeView: View {
                     onCompose: { composing = Composing(kind: .post) }
                 )
                 .padding(.bottom, 18)
+                if !(profile.profile?.mine ?? !isPushed), SafetyCenter.shared.isBlocked(profileTarget) {
+                    Label(SafetyText.blockedNotice, systemImage: "hand.raised.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.07), in: Capsule())
+                        .padding(.bottom, 14)
+                }
                 if profile.profile?.private == true {
                     notice(icon: "lock.fill", title: "Soukromý profil", text: "Příspěvky uvidíš, až budete kamarádi.")
                         .padding(.horizontal, 16)

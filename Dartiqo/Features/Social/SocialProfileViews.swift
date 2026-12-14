@@ -55,13 +55,18 @@ final class SocialProfileModel {
         }
     }
 
+    /// Uloží bio. Nové bio čeká na bezpečnostní kontrolu; ostatní ho uvidí až po schválení.
+    /// Chybu Safety Shield (omezení, moc rychle, zamítnuto) vysvětlí list `SafetyCenter`,
+    /// editor zůstane otevřený s textem.
     func saveBio(_ bio: String) async -> Bool {
         guard let api = SocialAPI() else { return false }
         do {
             let saved = try await api.saveBio(bio)
-            profile?.bio = saved
+            profile?.bio = saved.bio
+            SafetyCenter.shared.track(.bio, saved.moderation)
             return true
         } catch {
+            SafetyCenter.shared.handle(error, ref: .bio)
             return false
         }
     }
@@ -307,6 +312,10 @@ struct SocialProfileHeader: View {
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // Nové bio čeká na kontrolu nebo neprošlo: vidí to jen autor.
+            if profile.mine, let moderation = SafetyCenter.shared.moderation(for: .bio, fallback: nil) {
+                SafetyStatusButton(ref: .bio, moderation: moderation)
+            }
             if profile.bio.isEmpty && profile.mine {
                 Button(action: onEditBio) {
                     Label("Přidat bio", systemImage: "plus")
@@ -450,6 +459,14 @@ struct SocialPostTile: View {
             .overlay { content }
             .overlay(alignment: .bottom) { footer }
             .overlay(alignment: .topLeading) { chip }
+            .overlay(alignment: .topTrailing) {
+                // Vlastní neschválený příspěvek: štítek stavu (vidí jen autor).
+                if let kind = moderation?.chip {
+                    SafetyStatusChip(kind: kind, compact: true)
+                        .background(.black.opacity(0.4), in: Capsule())
+                        .padding(7)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
@@ -794,8 +811,13 @@ struct SocialPostTile: View {
         String(name.split(separator: " ").first ?? Substring(name))
     }
 
+    private var moderation: SafetyModeration? {
+        post.mine ? SafetyCenter.shared.moderation(for: SafetyContentRef(.post, post.id), fallback: post.moderation) : nil
+    }
+
     private var accessibility: String {
         var parts = [kind.title]
+        if let kind = moderation?.chip { parts.append(SafetyText.chip(kind)) }
         if let achievement = post.achievement, post.kind == .achievement { parts.append(achievement.title) }
         if !post.body.isEmpty { parts.append(post.body) }
         if showsAuthor { parts.append(post.author.displayName) }
@@ -1197,6 +1219,8 @@ struct SocialBioEditor: View {
             text = initial
             focused = true
         }
+        // Zamítnuté bio vysvětlí list přímo nad editorem, text zůstane k úpravě.
+        .safetyHost()
         .presentationDetents([.medium])
         .presentationBackground(.ultraThinMaterial)
         .preferredColorScheme(.dark)

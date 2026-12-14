@@ -255,6 +255,8 @@ final class SocialStoriesModel {
                     // Po `reset` nebo novém pokusu výsledek patří jinému stavu.
                     guard attempt == uploadAttempt else { return }
                     insertMine(story)
+                    // Safety Shield: Story čekající na kontrolu ukáže proužek a pak výsledek.
+                    if story.moderation != nil { SafetyCenter.shared.track(SafetyContentRef(.story, story.id), story.moderation) }
                     Self.discardFiles(of: draft)
                     pendingUpload = nil
                     upload = nil
@@ -271,6 +273,8 @@ final class SocialStoriesModel {
                     }
                     uploadRetry = 0
                     upload = .failed(error.localizedDescription)
+                    // Omezení účtu, moc rychle nebo neschválená Story: vysvětlení v listu.
+                    SafetyCenter.shared.handle(error)
                     return
                 }
             }
@@ -352,6 +356,11 @@ final class SocialStoriesModel {
             copy.allSeen = copy.stories.allSatisfy(\.seen)
             return copy
         }
+    }
+
+    /// Zablokovaný hráč zmizí z řady i se všemi Stories.
+    func removeAuthor(_ publicId: String) {
+        authors.removeAll { $0.author.publicId == publicId }
     }
 
     /// Autor s mými Stories.
