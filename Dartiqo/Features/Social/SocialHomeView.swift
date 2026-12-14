@@ -316,12 +316,8 @@ struct SocialHomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     SafetyStandingToolbarButton(standing: standing, block: SafetyCenter.shared.activePublishBlock) { showingStanding = true }
                 }
-            }
-            if !isPushed && account.user != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Nový příspěvek", systemImage: "plus") { composing = Composing(kind: .post) }
-                        .tint(.white)
-                }
+                // Štítek má vlastní barevný podklad, ne skleněnou skupinu s ⋯.
+                .sharedBackgroundVisibility(.hidden)
             }
             if account.user != nil {
                 ToolbarItem(placement: .topBarTrailing) {
