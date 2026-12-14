@@ -108,7 +108,11 @@ struct MainTabView: View {
                 .environmentObject(store)
         }
         .environment(social)
-
+        // Klepnutí na push ze Social: přepne se na sociální síť.
+        .onChange(of: SocialNotificationsModel.shared.openRequest) { _, _ in social.set(open: true) }
+        .onAppear {
+            if SocialNotificationsModel.shared.pendingOpen { social.set(open: true) }
+        }
     }
 
     private var tabs: some View {

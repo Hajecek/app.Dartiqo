@@ -9,6 +9,15 @@ final class SocialNotificationsModel {
     private(set) var unread = 0
     private(set) var loaded = false
     var error: String?
+    /// Klepnutí na push: zvýší se, Dartiqo přepne na Social a feed otevře upozornění.
+    private(set) var openRequest = 0
+    /// Push se má otevřít, feed ho ještě nepřevzal (aplikace se teprve spouští).
+    var pendingOpen = false
+
+    func requestOpen() {
+        pendingOpen = true
+        openRequest += 1
+    }
 
     func reload() async {
         guard let api = SocialAPI() else { return }

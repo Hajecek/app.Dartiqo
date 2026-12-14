@@ -85,6 +85,15 @@ import SwiftUI
 
     private func handlePush(_ type: String?, open: Bool) {
         if open { PushRegistrar.pendingRoute = nil }
+        // Social: lajk, komentář, sledování… Klepnutí otevře upozornění v Social.
+        if let type, type.hasPrefix("social.") {
+            if open {
+                store.section = .home
+                SocialNotificationsModel.shared.requestOpen()
+            }
+            Task { await SocialNotificationsModel.shared.refreshBadge() }
+            return
+        }
         guard type == "friend.request" || type == "friend.accepted" else { return }
         if open {
             store.section = .home

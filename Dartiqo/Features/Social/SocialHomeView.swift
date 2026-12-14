@@ -68,6 +68,8 @@ struct SocialRootView: View {
         .tint(Theme.brand)
         .preferredColorScheme(.dark)
         .sensoryFeedback(.impact(weight: .light), trigger: request) { _, new in new != nil }
+        // Push ze Social: upozornění jsou ve feedu.
+        .onChange(of: SocialNotificationsModel.shared.openRequest) { _, _ in tab = .feed }
     }
 
     private func stack(_ item: SocialTab) -> some View {
@@ -434,6 +436,8 @@ struct SocialHomeView: View {
         .navigationDestination(item: $openedPost) { id in postDetail(id) }
         .navigationDestination(isPresented: $showPrivacy) { SocialPrivacySettingsView() }
         .navigationDestination(isPresented: $showNotifications) { SocialNotificationsView() }
+        .onChange(of: notifications.openRequest) { _, _ in openNotificationsFromPush() }
+        .onAppear { openNotificationsFromPush() }
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
@@ -618,6 +622,13 @@ struct SocialHomeView: View {
             onOpen: inDetail ? nil : { open(post, keyboard: false) },
             menuInToolbar: inDetail
         )
+    }
+
+    /// Klepnutí na push: feed (ne profil, ne vnořená obrazovka) otevře upozornění.
+    private func openNotificationsFromPush() {
+        guard notifications.pendingOpen, showsPosts, !isProfile, !isPushed else { return }
+        notifications.pendingOpen = false
+        showNotifications = true
     }
 
     private func open(_ post: SocialPost, keyboard: Bool) {
