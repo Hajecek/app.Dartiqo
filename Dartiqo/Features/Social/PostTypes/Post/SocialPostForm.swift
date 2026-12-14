@@ -19,6 +19,18 @@ struct SocialPostForm: SocialPostTypeForm {
     /// Kolik vybraných médií se ještě načítá.
     @State private var loading = 0
     @State private var videoProblem: String?
+    /// Neořezané fotky a jejich úpravy podle id v pásu (jen v téhle relaci editoru).
+    @State private var photoSources: [UUID: UIImage] = [:]
+    @State private var photoEdits: [UUID: SocialPhotoEdit] = [:]
+    @State private var photoFormat: SocialPhotoFormat = .original
+    @State private var editing: PhotoEditSession?
+
+    /// Otevřený editor fotek: které fotky a na které začít.
+    private struct PhotoEditSession: Identifiable {
+        let id = UUID()
+        let photos: [SocialEditablePhoto]
+        let start: UUID
+    }
 
     /// Server bere nejvýš 10 médií. Moment se počítá taky.
     static let maxMedia = 10
@@ -88,7 +100,8 @@ struct SocialPostForm: SocialPostTypeForm {
                     canAdd: free > 0,
                     onAdd: { photoPicking = true },
                     onRemove: remove,
-                    onMove: move
+                    onMove: move,
+                    onEdit: { openEditor(at: $0) }
                 )
                 Text("\(draft.media.count) z \(Self.maxMedia) · přetažením změníš pořadí")
                     .font(.system(size: 12, weight: .medium))
@@ -112,6 +125,18 @@ struct SocialPostForm: SocialPostTypeForm {
             guard !picked.isEmpty else { return }
             pickerItems = []
             Task { await load(picked) }
+        }
+        .fullScreenCover(item: $editing) { session in
+            SocialPhotoEditor(
+                photos: session.photos,
+                format: photoFormat,
+                selection: session.start,
+                onDone: { photos, format, rendered in
+                    applyEdits(photos, format: format, rendered: rendered)
+                    editing = nil
+                },
+                onCancel: { editing = nil }
+            )
         }
         .sheet(isPresented: $momentPicking) {
             SocialComposerPickerSheet(title: "Tvoje Moments", onClose: { momentPicking = false }) {
@@ -164,6 +189,8 @@ struct SocialPostForm: SocialPostTypeForm {
         let removed = draft.media[index]
         ids.remove(at: index)
         draft.media.remove(at: index)
+        photoSources[id] = nil
+        photoEdits[id] = nil
         SocialMediaPrep.deleteFiles([removed])
     }
 
@@ -182,6 +209,7 @@ struct SocialPostForm: SocialPostTypeForm {
         guard !accepted.isEmpty else { return }
         loading += accepted.count
         var problems: [String] = []
+        var added: [UUID] = []
         for item in accepted {
             defer { loading -= 1 }
             if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
@@ -201,11 +229,18 @@ struct SocialPostForm: SocialPostTypeForm {
                     problems.append("Video se nepodařilo připravit.")
                 }
             } else {
-                guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = await SocialMediaPrep.photo(data) else {
+                guard let data = try? await item.loadTransferable(type: Data.self), let jpeg = await SocialMediaPrep.photo(data),
+                      let source = UIImage(data: jpeg) else {
                     problems.append("Fotku se nepodařilo načíst.")
                     continue
                 }
-                if !append(.photo(jpeg)) {
+                // Hned v aktuálním formátu (vycentrovaný výřez); editor se otevře po načtení všech.
+                let ratio = photoFormat.ratio(for: firstPhotoSize ?? source.size)
+                let cropped = SocialPhotoGeometry.render(source, edit: SocialPhotoGeometry.clamped(SocialPhotoEdit(), image: source.size, ratio: ratio), ratio: ratio) ?? jpeg
+                if append(.photo(cropped)), let id = ids.last {
+                    photoSources[id] = source
+                    added.append(id)
+                } else {
                     problems.append(Self.tooBigMessage)
                 }
             }
@@ -214,6 +249,41 @@ struct SocialPostForm: SocialPostTypeForm {
             videoProblem = first
         } else {
             failure = nil
+            if let start = added.first { openEditor(at: start) }
+        }
+    }
+
+    // MARK: Úprava fotek
+
+    /// Rozměr první fotky příspěvku (z něj bere poměr formát Originál).
+    private var firstPhotoSize: CGSize? {
+        for (id, media) in zip(ids, draft.media) {
+            if case .photo(let data) = media { return (photoSources[id] ?? UIImage(data: data))?.size }
+        }
+        return nil
+    }
+
+    /// Otevře editor se všemi fotkami příspěvku (formát je společný), na fotce `id`.
+    private func openEditor(at id: UUID) {
+        var photos: [SocialEditablePhoto] = []
+        for (itemID, media) in zip(ids, draft.media) {
+            guard case .photo(let data) = media else { continue }
+            // Koncept obnovený z úložiště zdroj nemá: upravuje se už oříznutá fotka.
+            if photoSources[itemID] == nil { photoSources[itemID] = UIImage(data: data) }
+            guard let source = photoSources[itemID] else { continue }
+            photos.append(SocialEditablePhoto(id: itemID, source: source, edit: photoEdits[itemID] ?? SocialPhotoEdit()))
+        }
+        guard photos.contains(where: { $0.id == id }) else { return }
+        editing = PhotoEditSession(photos: photos, start: id)
+    }
+
+    /// Nahradí fotky v pásu upravenými výřezy.
+    private func applyEdits(_ photos: [SocialEditablePhoto], format: SocialPhotoFormat, rendered: [UUID: Data]) {
+        photoFormat = format
+        for photo in photos {
+            photoEdits[photo.id] = photo.edit
+            guard let data = rendered[photo.id], let index = ids.firstIndex(of: photo.id), index < draft.media.count else { continue }
+            draft.media[index] = .photo(data)
         }
     }
 
