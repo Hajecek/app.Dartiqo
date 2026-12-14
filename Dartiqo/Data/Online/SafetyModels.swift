@@ -357,12 +357,20 @@ nonisolated struct SafetyAppeal: Decodable, Identifiable, Equatable, Sendable {
 
 /// `GET /api/v1/safety/me`.
 nonisolated struct SafetyStanding: Decodable, Equatable, Sendable {
+    /// Sankce, kterou by přinesl další prohřešek (`hours` nil = bez konce nebo bez zákazu).
+    struct NextSanction: Decodable, Equatable, Sendable {
+        var type: String
+        var hours: Int?
+    }
+
     var activeStrikes: Int
     var restrictions: [SafetyRestriction]
     var strikes: [SafetyStrike]
     var appeals: [SafetyAppeal]
+    var nextSanction: NextSanction?
+    var strikeExpiryDays: Int?
 
-    enum CodingKeys: String, CodingKey { case activeStrikes, restrictions, strikes, appeals }
+    enum CodingKeys: String, CodingKey { case activeStrikes, restrictions, strikes, appeals, nextSanction, strikeExpiryDays }
 
     init(activeStrikes: Int = 0, restrictions: [SafetyRestriction] = [], strikes: [SafetyStrike] = [], appeals: [SafetyAppeal] = []) {
         self.activeStrikes = activeStrikes
@@ -377,6 +385,8 @@ nonisolated struct SafetyStanding: Decodable, Equatable, Sendable {
         restrictions = (try? c.decodeIfPresent([SafetyRestriction].self, forKey: .restrictions)) ?? []
         strikes = (try? c.decodeIfPresent([SafetyStrike].self, forKey: .strikes)) ?? []
         appeals = (try? c.decodeIfPresent([SafetyAppeal].self, forKey: .appeals)) ?? []
+        nextSanction = try? c.decodeIfPresent(NextSanction.self, forKey: .nextSanction)
+        strikeExpiryDays = try? c.decodeIfPresent(Int.self, forKey: .strikeExpiryDays)
     }
 
     /// Omezení, která ještě platí (bez konce, nebo s koncem v budoucnosti).
