@@ -45,64 +45,121 @@ enum SafetyBlockTime {
     }
 }
 
-/// Karta v editoru příspěvku místo chyby: co se děje, do kdy, odpočet a cesta ke stavu účtu.
+/// Karta v editoru, když zveřejňovat nejde. Hlavní je odpočet: prstenec ukazuje, kolik zákazu
+/// už uběhlo, vedle velký zbývající čas a kdy přesně to zase půjde. Dole cesta ke stavu účtu.
 struct SafetyPublishBlockCard: View {
     var block: SafetyCenter.PublishBlock
     var onStanding: () -> Void
 
+    private var icon: String { block.kind == .accountReview ? "person.badge.clock.fill" : "hand.raised.fill" }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: block.kind == .accountReview ? "person.badge.clock.fill" : "hand.raised.fill")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.black)
-                    .frame(width: 44, height: 44)
-                    .background(Theme.warning, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(SafetyBlockTime.title(block))
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white)
-                    Text(SafetyBlockTime.body(block))
-                        .font(.system(size: 14))
-                        .foregroundStyle(.white.opacity(0.68))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if let ends = block.endsAt {
-                TimelineView(.periodic(from: .now, by: 30)) { context in
-                    HStack(spacing: 8) {
-                        Image(systemName: "hourglass")
-                        Text("Zbývá \(SafetyBlockTime.remaining(until: ends, now: context.date))")
+        VStack(alignment: .leading, spacing: 0) {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                HStack(alignment: .center, spacing: 16) {
+                    ring(now: context.date)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(heading)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.warning)
+                        Text(headline(now: context.date))
+                            .font(.system(size: block.endsAt == nil ? 20 : 26, weight: .heavy, design: .rounded))
                             .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .contentTransition(.numericText())
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(detail)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.62))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(.system(size: 13, weight: .bold))
+                    Spacer(minLength: 0)
+                }
+                .padding(18)
+            }
+
+            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+
+            Button(action: onStanding) {
+                HStack(spacing: 10) {
+                    Image(systemName: "text.cursor")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                    Text("Text si můžeš dopsat a odeslat potom.")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    HStack(spacing: 4) {
+                        Text("Stav účtu")
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .heavy))
+                    }
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.warning)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(Theme.warning.opacity(0.14), in: Capsule())
+                    .fixedSize()
                 }
+                .padding(.horizontal, 18)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
             }
-            HStack(spacing: 10) {
-                Button(action: onStanding) {
-                    Label("Stav účtu", systemImage: "shield.lefthalf.filled")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 40)
-                        .background(.white, in: Capsule())
-                }
-                .buttonStyle(SocialTileStyle())
-                Text("Text ti tu zůstane.")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stav účtu")
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.warning.opacity(0.35)))
-        .accessibilityElement(children: .combine)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color(white: 0.09))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(RadialGradient(colors: [Theme.warning.opacity(0.2), .clear], center: UnitPoint(x: 0.12, y: 0.3), startRadius: 0, endRadius: 190))
+                )
+        )
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var heading: String {
+        switch block.kind {
+        case .publishBan: "Zveřejňování pozastaveno"
+        case .accountReview: "Účet kontroluje tým"
+        case .suspension: "Účet je pozastavený"
+        }
+    }
+
+    private func headline(now: Date) -> String {
+        guard let ends = block.endsAt else { return "Do rozhodnutí týmu" }
+        return "ještě \(SafetyBlockTime.remaining(until: ends, now: now))"
+    }
+
+    private var detail: String {
+        if let ends = block.endsAt { return "Znovu \(SafetyBlockTime.when(ends))" }
+        return block.kind == .accountReview ? "Ozveme se, jakmile bude rozhodnuto." : "Bez data konce"
+    }
+
+    /// Kolik zákazu už uběhlo (0…1); bez začátku nebo konce nil.
+    private func progress(now: Date) -> Double? {
+        guard let ends = block.endsAt, let starts = block.startsAt, ends > starts else { return nil }
+        return min(1, max(0, now.timeIntervalSince(starts) / ends.timeIntervalSince(starts)))
+    }
+
+    private func ring(now: Date) -> some View {
+        let done = progress(now: now)
+        return ZStack {
+            Circle().stroke(.white.opacity(0.1), lineWidth: 5)
+            if let done {
+                Circle()
+                    .trim(from: 0, to: max(0.02, done))
+                    .stroke(Theme.warning, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            } else {
+                Circle()
+                    .stroke(Theme.warning.opacity(0.7), style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: [2, 7]))
+            }
+            Image(systemName: icon)
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(Theme.warning)
+        }
+        .frame(width: 66, height: 66)
+        .accessibilityHidden(true)
     }
 }
 

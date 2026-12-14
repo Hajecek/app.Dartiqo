@@ -30,6 +30,8 @@ final class SafetyCenter {
     struct PublishBlock: Equatable {
         var kind: SafetyRestrictionKind
         var endsAt: Date?
+        /// Začátek zákazu (pro průběh odpočtu); nil, když ho server neposlal.
+        var startsAt: Date? = nil
 
         func isActive(at now: Date = .now) -> Bool { (endsAt ?? .distantFuture) > now }
     }
@@ -255,7 +257,7 @@ final class SafetyCenter {
         let blocking = standing.activeRestrictions().filter { Self.blockingTypes.contains($0.type.lowercased()) }
         // Nejdelší zákaz (bez konce má přednost).
         let longest = blocking.max { ($0.ends ?? .distantFuture) < ($1.ends ?? .distantFuture) }
-        publishBlock = longest.map { PublishBlock(kind: $0.kind, endsAt: $0.ends) }
+        publishBlock = longest.map { PublishBlock(kind: $0.kind, endsAt: $0.ends, startsAt: SafetyDate.parse($0.startsAt)) }
     }
 
     /// Chyba z odeslání: je to zákaz zveřejňování? Pak si ho zapamatuje a vrátí `true`.
