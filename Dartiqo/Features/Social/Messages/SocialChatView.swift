@@ -220,6 +220,7 @@ struct SocialChatView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(other.displayName)
+        .accessibilityValue(SocialLastActive.text(model.lastActiveAt, now: .now) ?? "")
         .accessibilityHint("Otevře profil hráče.")
     }
 
