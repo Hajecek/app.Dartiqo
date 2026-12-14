@@ -21,7 +21,7 @@ struct SocialCommentsView: View {
     @State private var sending = false
     @State private var failure: String?
     @State private var reporting: SocialComment?
-    @State private var reported = false
+    @State private var blocking: SocialAuthor?
     /// Komentář, na který se odpovídá (hlavní nebo odpověď).
     @State private var replyingTo: SocialComment?
     /// Vlákna, kde jsou rozbalené všechny odpovědi.
@@ -49,6 +49,8 @@ struct SocialCommentsView: View {
                     .background(Color.black.ignoresSafeArea())
             }
             .preferredColorScheme(.dark)
+            // Kontrola komentáře a případné zamítnutí se ukážou přímo v listu komentářů.
+            .safetyHost()
         }
     }
 
@@ -127,14 +129,16 @@ struct SocialCommentsView: View {
                 composer
             }
         }
-        .confirmationDialog("Proč komentář nahlašuješ?", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }), titleVisibility: .visible) {
-            ForEach(SocialReportReason.allCases) { reason in
-                Button(reason.title) {
-                    if let comment = reporting { Task { await report(comment, reason) } }
-                }
+        .sheet(item: $reporting) { comment in
+            SafetyReportSheet(target: .comment(postID: post.id, commentID: comment.id))
+        }
+        .safetyBlockConfirm(author: $blocking) { author in
+            Task {
+                guard await SafetyCenter.shared.setBlocked(author, true) else { return }
+                withAnimation(.snappy) { comments.removeAll { $0.author.publicId == author.publicId } }
+                onCount(visibleCount)
             }
         }
-        .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reported) {}
         .sensoryFeedback(.impact(weight: .light), trigger: likeTick)
         .onChange(of: focusRequest) { startComment() }
         .task {
@@ -201,6 +205,10 @@ struct SocialCommentsView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.white.opacity(0.45))
                     }
+                    // Vlastní neschválený komentář vidí jen autor.
+                    if comment.mine, let moderation = moderation(of: comment) {
+                        SafetyStatusButton(ref: SafetyContentRef(.comment, comment.id), moderation: moderation, compact: reply)
+                    }
                 }
                 Text(Self.styled(comment.body))
                     .font(.system(size: reply ? 14 : 15))
@@ -247,7 +255,8 @@ struct SocialCommentsView: View {
                 }
             }
             if !comment.mine {
-                Button("Nahlásit", systemImage: "flag") { reporting = comment }
+                Button(SafetyText.menuReport, systemImage: "flag") { reporting = comment }
+                Button(SafetyText.blockMenu(comment.author.username), systemImage: "hand.raised", role: .destructive) { blocking = comment.author }
             }
         }
     }
@@ -405,14 +414,23 @@ struct SocialCommentsView: View {
         do {
             let comment = try await api.comment(post.id, id: UUID(), body: draft.trimmingCharacters(in: .whitespacesAndNewlines), parentID: parent)
             comments.append(comment)
+            // Safety Shield: čekající komentář ukáže kontrolu a pak výsledek.
+            SafetyCenter.shared.track(SafetyContentRef(.comment, comment.id), comment.moderation)
             if let root = comment.parentId { expanded.insert(root) }
             draft = ""
             replyingTo = nil
             scrollTarget = comment.id
             onCount(visibleCount)
         } catch {
+            // Omezení, moc rychle nebo neschváleno: list s vysvětlením, text zůstane v poli.
+            SafetyCenter.shared.handle(error)
             failure = error.localizedDescription
         }
+    }
+
+    /// Stav kontroly vlastního komentáře (nil = schválený).
+    private func moderation(of comment: SocialComment) -> SafetyModeration? {
+        SafetyCenter.shared.moderation(for: SafetyContentRef(.comment, comment.id), fallback: comment.moderation)
     }
 
     /// Lajk se ukáže hned, server pak vrátí skutečný počet.
@@ -447,13 +465,4 @@ struct SocialCommentsView: View {
         }
     }
 
-    private func report(_ comment: SocialComment, _ reason: SocialReportReason) async {
-        guard let api = SocialAPI() else { return }
-        do {
-            try await api.report(post.id, commentID: comment.id, reason: reason)
-            reported = true
-        } catch {
-            failure = error.localizedDescription
-        }
-    }
 }

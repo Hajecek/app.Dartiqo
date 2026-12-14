@@ -325,6 +325,33 @@ struct DartiqoAPI {
         var friendship: FriendLink?
         var relation: String?
         var record: FriendRecord?
+        /// Safety Shield: změna jména nebo fotky čeká na kontrolu (`POST /me`).
+        var moderation: SafetyProfileModeration?
+
+        enum CodingKeys: String, CodingKey {
+            case token, user, message, ids, matches, moments, people, friends, incoming, outgoing, friendship, relation, record, moderation
+        }
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            token = try c.decodeIfPresent(String.self, forKey: .token)
+            user = try c.decodeIfPresent(AccountUser.self, forKey: .user)
+            message = try c.decodeIfPresent(String.self, forKey: .message)
+            ids = try c.decodeIfPresent([String].self, forKey: .ids)
+            matches = try c.decodeIfPresent([OnlineHistoryRecord].self, forKey: .matches)
+            moments = try c.decodeIfPresent([RemoteMoment].self, forKey: .moments)
+            people = try c.decodeIfPresent([DirectoryPerson].self, forKey: .people)
+            friends = try c.decodeIfPresent([FriendLink].self, forKey: .friends)
+            incoming = try c.decodeIfPresent([FriendLink].self, forKey: .incoming)
+            outgoing = try c.decodeIfPresent([FriendLink].self, forKey: .outgoing)
+            friendship = try c.decodeIfPresent(FriendLink.self, forKey: .friendship)
+            relation = try c.decodeIfPresent(String.self, forKey: .relation)
+            record = try c.decodeIfPresent(FriendRecord.self, forKey: .record)
+            // Jiný tvar moderace (starší nebo novější server) nesmí shodit celou odpověď.
+            moderation = try? c.decodeIfPresent(SafetyProfileModeration.self, forKey: .moderation)
+        }
     }
 
     func login(identity: String, password: String, device: String) async throws -> (token: String, user: AccountUser) {
@@ -361,6 +388,19 @@ struct DartiqoAPI {
         photo: ProfilePhotoUpdate = .unchanged,
         privateProfile: Bool? = nil
     ) async throws -> AccountUser {
+        try await updateProfileModerated(first: first, last: last, username: username, email: email, photo: photo, privateProfile: privateProfile).user
+    }
+
+    /// Jako `updateProfile`, navíc vrátí moderaci jména a fotky (platí až po schválení).
+    /// Zamítnutá změna (422) vyhodí `SafetyProfileRejection`.
+    func updateProfileModerated(
+        first: String? = nil,
+        last: String? = nil,
+        username: String? = nil,
+        email: String? = nil,
+        photo: ProfilePhotoUpdate = .unchanged,
+        privateProfile: Bool? = nil
+    ) async throws -> (user: AccountUser, moderation: SafetyProfileModeration?) {
         var body: [String: Any] = [:]
         if let privateProfile { body["visibility"] = privateProfile ? "private" : "public" }
         if let first { body["first"] = first }
@@ -373,8 +413,9 @@ struct DartiqoAPI {
         case .dataURL(let value): body["photo"] = value
         }
         let data = try JSONSerialization.data(withJSONObject: body)
-        guard let user = try await send("api/v1/me", body: data).user else { throw APIError.server("Server vrátil neúplnou odpověď.") }
-        return user
+        let response = try await send("api/v1/me", body: data)
+        guard let user = response.user else { throw APIError.server("Server vrátil neúplnou odpověď.") }
+        return (user, response.moderation)
     }
 
     func logout() async {
@@ -504,6 +545,14 @@ struct DartiqoAPI {
             throw APIError.unauthorized(decoded.message ?? "Přihlášení vypršelo.")
         }
         guard (200..<300).contains(status) else {
+            let retryAfter = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+            if let safety = SafetyFailure.parse(status: status, data: data, retryAfterHeader: retryAfter) {
+                throw SocialHTTPError(status: status, message: decoded.message ?? safety.message, safety: safety)
+            }
+            // Zamítnuté jméno nebo fotka: 422 s `errors` a `moderation`.
+            if status == 422, let moderation = decoded.moderation, moderation.name != nil || moderation.photo != nil {
+                throw SafetyProfileRejection(moderation: moderation, serverMessage: decoded.message)
+            }
             throw APIError.server(decoded.message ?? "Server odpověděl chybou \(status).")
         }
         return decoded

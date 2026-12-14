@@ -787,7 +787,7 @@ struct SocialComposerView: View {
                 SocialPostCard(
                     post: previewPost,
                     onLike: { _ in }, onUnlike: {}, onReact: { _ in }, onRepost: {}, onBookmark: {},
-                    onComments: {}, onReactions: {}, onDelete: {}, onReport: { _ in }
+                    onComments: {}, onReactions: {}, onDelete: {}
                 )
                 .allowsHitTesting(false)
                 // Média ještě nejsou na serveru: karusel kreslí fotky a plakáty videí z draftu.
@@ -976,9 +976,13 @@ struct SocialComposerView: View {
             if let saved { SocialDraftStore.shared.delete(saved.id) }
             // Vlna přikryje okno ještě se composerem; ten pod ní hned zmizí. Haptiku pak dá vlna sama.
             if sendFrame != .zero { SocialSentWave.play(from: sendFrame) } else { posted += 1 }
+            // Safety Shield: čekající příspěvek ukáže kontrolu a pak výsledek.
+            SafetyCenter.shared.track(SafetyContentRef(.post, post.id), post.moderation)
             onPosted(post)
             dismiss()
         } catch {
+            // Omezení účtu, moc rychle nebo neschváleno: list s vysvětlením, text zůstane v composeru.
+            SafetyCenter.shared.handle(error)
             failure = error.localizedDescription
             sendFailed = true
         }
@@ -995,9 +999,12 @@ struct SocialComposerView: View {
             let saved = try await api.edit(id: post.id, body: changes.body, location: changes.location, audience: changes.audience, comments: changes.comments)
             posted += 1
             NotificationCenter.default.post(name: .socialPostEdited, object: saved)
+            // Upravený (třeba dřív zamítnutý) příspěvek jde znovu na kontrolu.
+            SafetyCenter.shared.track(SafetyContentRef(.post, saved.id), saved.moderation)
             onPosted(saved)
             dismiss()
         } catch {
+            SafetyCenter.shared.handle(error, ref: SafetyContentRef(.post, post.id))
             failure = error.localizedDescription
             sendFailed = true
         }

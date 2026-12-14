@@ -98,6 +98,13 @@ struct SettingsView: View {
                         SettingsLink(symbol: "lock.shield.fill", title: "Soukromí na Social", value: nil, isLast: true) { SocialPrivacySettingsView() }
                     }
                     SettingsFootnote("Kdo uvidí tvé příspěvky, kdo je smí komentovat a sdílet, soukromý profil.")
+                    // Dartiqo Safety Shield.
+                    SettingsGroup {
+                        SettingsLink(symbol: "checkmark.shield.fill", title: SafetyText.settingsStanding, value: nil) { SafetyStandingView() }
+                        SettingsLink(symbol: "hand.raised.fill", title: SafetyText.settingsBlocked, value: nil) { SafetyBlockedView() }
+                        SettingsLink(symbol: "flag.fill", title: SafetyText.settingsReports, value: nil, isLast: true) { SafetyReportsView() }
+                    }
+                    SettingsFootnote(SafetyText.settingsFootnote)
                 }
 
                 SettingsHeader("Data a nápověda")

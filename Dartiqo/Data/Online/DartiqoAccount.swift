@@ -249,13 +249,46 @@ import Combine
             photo = .dataURL("data:image/jpeg;base64,\(photoJPEG.base64EncodedString())")
         }
         do {
-            let remote = try await api.updateProfile(first: name, photo: photo)
-            await applyRemote(remote, into: appStore, forcePhoto: photoJPEG, cleared: clearPhoto)
+            let (remote, moderation) = try await api.updateProfileModerated(first: name, photo: photo)
+            // Safety Shield: nové jméno a fotka platí na webu až po schválení. Do té doby je vidí jen hráč
+            // (v telefonu zůstávají); zamítnutá změna se vrátí na to, co má účet na webu.
+            let photoPending = moderation?.photo.map { $0.state != .approved } ?? false
+            await applyRemote(remote, into: appStore, forcePhoto: photoPending ? nil : photoJPEG, cleared: clearPhoto && !photoPending)
+            if name != nil {
+                SafetyCenter.shared.track(.profileName, moderation?.name) { [weak self] result in
+                    guard result?.state.isRejected == true else { return }
+                    Task { await self?.revertProfile(into: appStore, photo: false) }
+                }
+            }
+            if photoJPEG != nil || clearPhoto {
+                SafetyCenter.shared.track(.avatar, moderation?.photo) { [weak self] result in
+                    guard result?.state.isRejected == true else { return }
+                    Task { await self?.revertProfile(into: appStore, photo: true) }
+                }
+            }
         } catch APIError.unauthorized {
             clear()
+        } catch let rejection as SafetyProfileRejection {
+            SafetyCenter.shared.handle(rejection)
+            await revertProfile(into: appStore, photo: rejection.moderation.photo != nil)
         } catch {
-            // Lokální změna zůstane; při příštím refreshi se případně srovná.
+            // Omezení účtu nebo moc rychlé změny vysvětlí list; lokální změna zůstane
+            // a při příštím refreshi se případně srovná.
+            SafetyCenter.shared.handle(error)
         }
+    }
+
+    /// Zamítnuté jméno nebo fotka: profil v telefonu se vrátí na to, co má účet na webu.
+    private func revertProfile(into appStore: AppStore, photo: Bool) async {
+        guard let api, let remote = try? await api.me() else { return }
+        persistUser(remote)
+        if photo {
+            let downloaded = remote.photo == nil ? nil : await downloadPhoto(remote.photo)
+            appStore.applyAccount(remote, photoJPEG: downloaded, replacePhoto: remote.photo == nil || downloaded != nil)
+        } else {
+            appStore.applyAccount(remote, photoJPEG: nil, replacePhoto: false)
+        }
+        appliedRevision = remote.profileRevision
     }
 
     /// Po opuštění online zápasu znovu načte % dokončených a zápasové XP z webu.
@@ -424,6 +457,7 @@ import Combine
     }
 
     private func clear() {
+        SafetyCenter.shared.reset()
         token = nil
         user = nil
         appliedRevision = 0

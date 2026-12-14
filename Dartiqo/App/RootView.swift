@@ -21,6 +21,8 @@ struct RootView: View {
                     .zIndex(1)
             }
         }
+        // Dartiqo Safety Shield: proužek kontroly, potvrzení a list s výsledkem nad celou appkou.
+        .safetyHost()
         .task {
             // Ikona se zaostří za 0,6 s a ještě chvíli ostře drží, než se rozpadne.
             try? await Task.sleep(for: .milliseconds(850))

@@ -426,14 +426,25 @@ final class SocialFeedModel {
         }
     }
 
-    func report(_ post: SocialPost, reason: SocialReportReason) async -> Bool {
-        guard let api = SocialAPI() else { return false }
-        do {
-            try await api.report(post.id, reason: reason)
-            return true
-        } catch {
-            self.error = error.localizedDescription
-            return false
+    /// Skryje cizí příspěvek jen pro mě. „Vrátit“ v potvrzení ho dá zpátky na stejné místo.
+    func hide(_ post: SocialPost) async {
+        guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        posts.remove(at: index)
+        let hidden = await SafetyCenter.shared.hide(type: "post", id: post.id) { [weak self] in
+            guard let self, !self.posts.contains(where: { $0.id == post.id }) else { return }
+            self.posts.insert(post, at: min(index, self.posts.count))
+        }
+        if !hidden, !posts.contains(where: { $0.id == post.id }) {
+            posts.insert(post, at: min(index, posts.count))
+        }
+    }
+
+    /// Po zablokování zmizí z feedu všechny příspěvky hráče (i z mezipaměti zdrojů a čekajících nových).
+    func removeAuthor(_ publicId: String) {
+        posts.removeAll { $0.author.publicId == publicId }
+        incoming.removeAll { $0.author.publicId == publicId }
+        for (key, value) in cache {
+            cache[key] = (value.posts.filter { $0.author.publicId != publicId }, value.cursor)
         }
     }
 

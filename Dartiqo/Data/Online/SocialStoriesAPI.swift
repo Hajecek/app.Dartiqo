@@ -116,6 +116,8 @@ struct SocialStory: Decodable, Identifiable, Equatable {
     var myReaction: String?
     /// Server ho posílá jen u vlastní Story.
     var viewCount: Int?
+    /// Safety Shield: stav kontroly vlastní Story (nil = schválená).
+    var moderation: SafetyModeration?
 
     var created: Date { SocialDate.parse(createdAt) }
     var expires: Date { SocialDate.parse(expiresAt) }
@@ -281,7 +283,7 @@ extension SocialStoryTrayAuthor {
 
 extension SocialStory {
     private enum CodingKeys: String, CodingKey {
-        case id, author, mine, createdAt, expiresAt, audience, background, layers, seen, myReaction, viewCount
+        case id, author, mine, createdAt, expiresAt, audience, background, layers, seen, myReaction, viewCount, moderation
     }
 
     /// Vrstvy se dekódují po jedné: poškozená vrstva se přeskočí, Story zůstane.
@@ -298,6 +300,7 @@ extension SocialStory {
         seen = (try? c.decodeIfPresent(Bool.self, forKey: .seen)) ?? false
         myReaction = (try? c.decodeIfPresent(String.self, forKey: .myReaction)) ?? nil
         viewCount = (try? c.decodeIfPresent(Int.self, forKey: .viewCount)) ?? nil
+        moderation = (try? c.decodeIfPresent(SafetyModeration.self, forKey: .moderation)) ?? nil
     }
 }
 

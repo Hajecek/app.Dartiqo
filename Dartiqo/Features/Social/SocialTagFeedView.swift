@@ -88,7 +88,6 @@ struct SocialTagFeedView: View {
     @State private var commentsFor: SocialPost?
     @State private var reactionsFor: SocialPost?
     @State private var profileFor: SocialAuthor?
-    @State private var reportThanks = false
     /// Id upravovaného vlastního příspěvku.
     @State private var editingID: String?
 
@@ -157,7 +156,6 @@ struct SocialTagFeedView: View {
         }
         // Domluvená online hra: místnost se otevře přes celou obrazovku.
         .socialOnlineCover(feed)
-        .alert("Děkujeme, nahlášení jsme přijali.", isPresented: $reportThanks) {}
         .alert("Social", isPresented: Binding(get: { feed.error != nil && feed.loaded && !feed.posts.isEmpty }, set: { if !$0 { feed.error = nil } })) {
             Button("OK") { feed.error = nil }
         } message: {
@@ -189,7 +187,11 @@ struct SocialTagFeedView: View {
             onComments: { commentsFor = post },
             onReactions: { reactionsFor = post },
             onDelete: { Task { await feed.delete(post) } },
-            onReport: { reason in Task { if await feed.report(post, reason: reason) { reportThanks = true } } },
+            onHide: post.mine ? nil : { Task { await feed.hide(post) } },
+            onBlock: post.mine ? nil : {
+                let author = post.author
+                Task { if await SafetyCenter.shared.setBlocked(author, true) { withAnimation(.snappy) { feed.removeAuthor(author.publicId) } } }
+            },
             onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
             onEdit: { editingID = post.id },
             onAuthor: { profileFor = post.author }

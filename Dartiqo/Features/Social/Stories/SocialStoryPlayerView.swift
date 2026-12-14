@@ -36,6 +36,9 @@ struct SocialStoryPlayerView: View {
     @State private var pendingLink: SocialLink?
     /// Potvrzení smazání mojí Story (koš vpravo dole) je otevřené.
     @State private var confirmDelete = false
+    /// Safety Shield: nahlášení cizí Story a potvrzení zablokování autora (přehrávač mezitím stojí).
+    @State private var reportingStory: SocialStory?
+    @State private var confirmBlock: SocialAuthor?
     @State private var deleting = false
     /// Chyba posledního pokusu o smazání (ukáže se v panelu).
     @State private var deleteError: String?
@@ -202,6 +205,17 @@ struct SocialStoryPlayerView: View {
         .onChange(of: currentStory?.id, initial: true) { _, _ in storyShown() }
         .sensoryFeedback(.impact, trigger: reactTick)
         .sensoryFeedback(.success, trigger: deleteTick)
+        .sheet(item: $reportingStory) { story in
+            SafetyReportSheet(target: .story(story.id))
+        }
+        .safetyBlockConfirm(author: $confirmBlock) { author in
+            Task {
+                guard await SafetyCenter.shared.setBlocked(author, true) else { return }
+                // Přehrávač se zavře; zablokovaný hráč pak z řady zmizí.
+                forceClose()
+                model.removeAuthor(author.publicId)
+            }
+        }
         .sheet(item: $viewersFor, onDismiss: {
             // Zavřít přehrávač, dokud se sheet ještě zavírá, UIKit může zahodit; proto až teď.
             guard let link = pendingLink else { return }
@@ -221,6 +235,7 @@ struct SocialStoryPlayerView: View {
     private var paused: Bool {
         !settled || holding || dragY > 0 || scenePhase != .active
             || pickingEmoji || viewersFor != nil || cardShown != nil || pendingLink != nil || confirmDelete || deleting
+            || reportingStory != nil || confirmBlock != nil
     }
 
     /// Autoři bez živého filtru času (Story, která vyprší během hraní, se dohraje)
@@ -368,6 +383,23 @@ struct SocialStoryPlayerView: View {
             handle(state.mutate { $0.storyRemoved(storyCounts: counts) })
         } else {
             deleteError = "Story se nepodařilo smazat. Zkontroluj připojení a zkus to znovu."
+        }
+    }
+
+    /// Skryje cizí Story jen pro mě a přejde na další.
+    private func hide(_ story: SocialStory) {
+        Task {
+            let position = (playback.authorIndex, playback.storyIndex)
+            // „Vrátit“ ji odkryje na serveru; v řadě se znovu ukáže po dalším načtení.
+            let hidden = await SafetyCenter.shared.hide(type: "story", id: story.id) {}
+            guard hidden else { return }
+            show(SafetyText.hiddenStory)
+            // Jako po smazání: model ji vyndá, přehrávač přejde na další.
+            model.remove(story.id)
+            refreshSnapshot()
+            guard !closed, (playback.authorIndex, playback.storyIndex) == position else { return }
+            let counts = storyCounts
+            handle(state.mutate { $0.storyRemoved(storyCounts: counts) })
         }
     }
 
@@ -555,7 +587,25 @@ struct SocialStoryPlayerView: View {
                 }
             }
             .buttonStyle(.plain)
+            // Vlastní Story čekající na kontrolu nebo neschválená: štítek (vidí jen autor).
+            if story.mine, let moderation = SafetyCenter.shared.moderation(for: SafetyContentRef(.story, story.id), fallback: story.moderation) {
+                SafetyStatusButton(ref: SafetyContentRef(.story, story.id), moderation: moderation)
+            }
             Spacer(minLength: 0)
+            if !story.mine {
+                Menu {
+                    Button(SafetyText.hideStory, systemImage: "eye.slash") { hide(story) }
+                    Button(SafetyText.menuReport, systemImage: "flag") { reportingStory = story }
+                    Button(SafetyText.blockMenu(author.username), systemImage: "hand.raised", role: .destructive) { confirmBlock = author }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(SafetyText.storyOptions)
+            }
             Button {
                 forceClose()
             } label: {

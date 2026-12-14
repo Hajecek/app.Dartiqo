@@ -725,6 +725,8 @@ struct SocialPost: Codable, Identifiable, Equatable {
     var editedAt: String?
     /// Co smí autor upravit (`body`, `location`, `audience`, `comments`). Jen u vlastních.
     var editable: [String]?
+    /// Safety Shield: stav kontroly. Jen autorovi a jen když příspěvek není schválený.
+    var moderation: SafetyModeration?
 
     var date: Date { SocialDate.parse(createdAt) }
 }
@@ -867,23 +869,18 @@ struct SocialComment: Codable, Identifiable, Equatable {
     var parentId: String?
     var likes: Int?
     var liked: Bool?
+    /// Safety Shield: stav kontroly. Jen autorovi a jen když komentář není schválený.
+    var moderation: SafetyModeration?
 
     var date: Date { SocialDate.parse(createdAt) }
 }
 
-enum SocialReportReason: String, CaseIterable, Identifiable {
-    case spam, abuse, inappropriate, other
+/// Důvod nahlášení příspěvku nebo komentáře: stejných 9 důvodů jako Safety Shield
+/// (server přijímá i staré `abuse` a `inappropriate`, appka je už neposílá).
+typealias SocialReportReason = SafetyReportReason
 
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .spam: "Spam nebo reklama"
-        case .abuse: "Urážky nebo obtěžování"
-        case .inappropriate: "Nevhodný obsah"
-        case .other: "Něco jiného"
-        }
-    }
+extension SafetyReportReason {
+    var title: String { SafetyText.report(self) }
 }
 
 /// Co se posílá při vytvoření příspěvku.
@@ -1011,10 +1008,15 @@ struct SocialAPI {
         return try await request(RepliesPage.self, "api/v1/social/users/\(publicId)/replies", method: "GET", query: query)
     }
 
-    private struct BioResult: Decodable { var bio: String }
+    struct BioResult: Decodable {
+        var bio: String
+        /// Safety Shield: nové bio čeká na kontrolu (nil = schválené).
+        var moderation: SafetyModeration?
+    }
 
-    func saveBio(_ bio: String) async throws -> String {
-        try await request(BioResult.self, "api/v1/social/profile", body: ["bio": bio]).bio
+    /// Uloží bio. Nové bio se ukáže ostatním až po schválení (`moderation`).
+    func saveBio(_ bio: String) async throws -> BioResult {
+        try await request(BioResult.self, "api/v1/social/profile", body: ["bio": bio])
     }
 
     /// Model jako JSON objekt (kódování karet zápasu a úspěchů pro příspěvky i Stories).
@@ -1371,9 +1373,10 @@ struct SocialAPI {
         _ = try await request(OK.self, "api/v1/social/comments/\(commentID)/delete", body: [:])
     }
 
-    func report(_ postID: String, commentID: String? = nil, reason: SocialReportReason) async throws {
+    func report(_ postID: String, commentID: String? = nil, reason: SocialReportReason, note: String? = nil) async throws {
         var body: [String: Any] = ["reason": reason.rawValue]
         if let commentID { body["commentId"] = commentID }
+        if let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty { body["note"] = note }
         _ = try await request(OK.self, "api/v1/social/posts/\(postID)/report", body: body)
     }
 
@@ -1529,7 +1532,11 @@ struct SocialAPI {
             await MainActor.run { DartiqoAccount.shared.handleUnauthorized() }
             throw APIError.unauthorized(message ?? "Přihlášení vypršelo.")
         }
-        guard (200..<300).contains(status) else { throw SocialHTTPError(status: status, message: message ?? "Server odpověděl chybou \(status).") }
+        guard (200..<300).contains(status) else {
+            let retryAfter = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+            let safety = SafetyFailure.parse(status: status, data: data, retryAfterHeader: retryAfter)
+            throw SocialHTTPError(status: status, message: message ?? "Server odpověděl chybou \(status).", safety: safety)
+        }
         return data
     }
 }
@@ -1538,11 +1545,13 @@ struct SocialAPI {
 struct SocialHTTPError: LocalizedError, Equatable {
     var status: Int
     var message: String
+    /// Safety Shield: omezení účtu, příliš rychlé publikování nebo neschválený obsah.
+    var safety: SafetyFailure? = nil
 
-    var errorDescription: String? { message }
+    var errorDescription: String? { safety?.message ?? message }
 
-    /// Přechodná chyba serveru, kterou má smysl zopakovat.
-    var isTransient: Bool { status == 0 || status == 408 || status == 429 || (500..<600).contains(status) }
+    /// Přechodná chyba serveru, kterou má smysl zopakovat. Odmítnutí Safety Shield (i 429) ne.
+    var isTransient: Bool { safety == nil && (status == 0 || status == 408 || status == 429 || (500..<600).contains(status)) }
 }
 
 // MARK: - Zápas a Moment do příspěvku
