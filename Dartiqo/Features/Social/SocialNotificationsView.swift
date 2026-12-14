@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 /// Upozornění Social: seznam a počet nepřečtených pro zvoneček v liště feedu.
 @MainActor @Observable
@@ -24,7 +25,7 @@ final class SocialNotificationsModel {
         do {
             let page = try await api.notifications()
             items = page.notifications
-            unread = page.unread
+            setUnread(page.unread)
             loaded = true
             error = nil
         } catch {
@@ -36,20 +37,26 @@ final class SocialNotificationsModel {
     /// Jen počet pro zvoneček; chyba nic nemění.
     func refreshBadge() async {
         guard let api = SocialAPI(), let page = try? await api.notifications() else { return }
-        unread = page.unread
+        setUnread(page.unread)
         if loaded { items = page.notifications }
     }
 
     /// Seznam je otevřený: na serveru přečteno, tečky v řádcích zůstanou do příštího načtení.
     func markSeen() async {
         guard unread > 0, let api = SocialAPI() else { return }
-        unread = 0
+        setUnread(0)
         try? await api.markNotificationsSeen()
+    }
+
+    /// Počet pro zvoneček i číslo na ikoně aplikace (server ho posílá i v pushi).
+    private func setUnread(_ count: Int) {
+        unread = count
+        UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
     }
 
     func reset() {
         items = []
-        unread = 0
+        setUnread(0)
         loaded = false
         error = nil
     }

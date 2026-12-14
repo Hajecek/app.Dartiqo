@@ -19,7 +19,10 @@ import SwiftUI
                     if account.isSignedIn { await pushRegistrar.registerForPushes() }
                 }
                 .onChange(of: account.user?.id) { _, _ in
+                    // Jiný účet nebo odhlášení: číslo na ikoně patřilo předchozímu.
+                    SocialNotificationsModel.shared.reset()
                     guard account.isSignedIn else { return }
+                    Task { await SocialNotificationsModel.shared.refreshBadge() }
                     Task {
                         await pushRegistrar.registerForPushes()
                         if let token = pushRegistrar.currentToken() {
@@ -66,6 +69,8 @@ import SwiftUI
                         }
                         account.startWatching(store: store)
                         store.noteReturned()
+                        // Číslo na ikoně podle skutečně nepřečtených upozornění.
+                        if account.isSignedIn { Task { await SocialNotificationsModel.shared.refreshBadge() } }
                         Task {
                             await account.refresh(into: store)
                             await account.syncMatches(store)
