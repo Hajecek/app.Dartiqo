@@ -434,40 +434,145 @@ struct SocialPostCard: View {
         )
     }
 
-    /// Srdce uprostřed karty: vyskočí, chvíli drží a rozplyne se (zvětší, rozmaže, zmizí).
+    /// Srdce uprostřed karty: nejdřív se zplácne, pružně vyskočí a dvakrát tepne;
+    /// zároveň z něj vyběhne rázová vlna a jiskry. Na konci se zmenší a odletí nahoru.
+    /// S omezeným pohybem se jen objeví a zmizí.
     private var heartBurst: some View {
-        Image(systemName: "heart.fill")
-            .font(.system(size: 110, weight: .bold))
-            .foregroundStyle(
-                LinearGradient(colors: [Color(red: 1, green: 0.93, blue: 0.45), Theme.brand, Color(red: 1, green: 0.62, blue: 0.1)], startPoint: .top, endPoint: .bottom)
-            )
-            .shadow(color: Theme.brand.opacity(0.6), radius: 24)
+        let still = reduceMotion
+        let warm = Color(red: 1, green: 0.62, blue: 0.1)
+        let pale = Color(red: 1, green: 0.97, blue: 0.6)
+        return ZStack {
+            if !still { heartSparks }
+            ZStack {
+                Image(systemName: "heart.fill")
+                    .foregroundStyle(LinearGradient(colors: [pale, Theme.brand, warm], startPoint: .top, endPoint: .bottom))
+                // Lesk vlevo nahoře, ať srdce nevypadá ploše.
+                Image(systemName: "heart.fill")
+                    .foregroundStyle(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0)], startPoint: .topLeading, endPoint: .center))
+                    .scaleEffect(0.86)
+                    .offset(x: -4, y: -5)
+                    .blendMode(.plusLighter)
+            }
+            .font(.system(size: 104, weight: .bold))
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
+            .shadow(color: Theme.brand.opacity(0.55), radius: 26)
             .keyframeAnimator(initialValue: HeartBurst(), trigger: burst) { view, value in
+                let scale = still ? 1 : value.scale
+                // Zplácnutí a protažení drží objem: co přibude na výšku, ubude na šířku.
+                let stretch = still ? 1 : sqrt(value.stretch)
                 view
-                    .scaleEffect(value.scale)
-                    .rotationEffect(.degrees(value.tilt))
-                    .blur(radius: value.blur)
+                    .scaleEffect(x: scale / stretch, y: scale * stretch, anchor: .bottom)
+                    .rotationEffect(.degrees(still ? 0 : value.tilt))
+                    .offset(y: still ? 0 : value.lift)
                     .opacity(value.opacity)
             } keyframes: { _ in
                 KeyframeTrack(\.scale) {
-                    CubicKeyframe(0.3, duration: 0.01)
-                    SpringKeyframe(1.15, duration: 0.28, spring: .bouncy)
-                    SpringKeyframe(1.0, duration: 0.18)
-                    LinearKeyframe(1.0, duration: 0.22)
-                    CubicKeyframe(1.7, duration: 0.45)
+                    LinearKeyframe(0.25, duration: 0.01)
+                    SpringKeyframe(1.12, duration: 0.24, spring: .snappy(extraBounce: 0.2))
+                    SpringKeyframe(0.97, duration: 0.12)
+                    SpringKeyframe(1.0, duration: 0.1)
+                    // Tlukot srdce.
+                    CubicKeyframe(1.09, duration: 0.09)
+                    CubicKeyframe(1.0, duration: 0.13)
+                    LinearKeyframe(1.0, duration: 0.1)
+                    CubicKeyframe(0.5, duration: 0.3)
                 }
-                KeyframeTrack(\.opacity) {
-                    LinearKeyframe(1, duration: 0.1)
-                    LinearKeyframe(1, duration: 0.6)
-                    CubicKeyframe(0, duration: 0.45)
-                }
-                KeyframeTrack(\.blur) {
-                    LinearKeyframe(0, duration: 0.7)
-                    CubicKeyframe(16, duration: 0.45)
+                KeyframeTrack(\.stretch) {
+                    LinearKeyframe(0.6, duration: 0.01)
+                    SpringKeyframe(1.2, duration: 0.15)
+                    SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
                 }
                 KeyframeTrack(\.tilt) {
-                    CubicKeyframe(-14, duration: 0.01)
-                    SpringKeyframe(0, duration: 0.4, spring: .bouncy)
+                    LinearKeyframe(-16, duration: 0.01)
+                    SpringKeyframe(0, duration: 0.5, spring: .bouncy(extraBounce: 0.1))
+                    LinearKeyframe(0, duration: 0.29)
+                    CubicKeyframe(8, duration: 0.3)
+                }
+                KeyframeTrack(\.lift) {
+                    LinearKeyframe(0, duration: 0.8)
+                    CubicKeyframe(-70, duration: 0.3)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(1, duration: 0.05)
+                    LinearKeyframe(1, duration: 0.8)
+                    CubicKeyframe(0, duration: 0.25)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Rázová vlna, záblesk a jiskry kolem srdce. Vystřelí, když srdce dosáhne vrcholu.
+    private var heartSparks: some View {
+        // Blok animace běží mimo hlavní vlákno, barvy si vezme předem.
+        let colors: [Color] = [Theme.brand, .white, Color(red: 1, green: 0.62, blue: 0.1)]
+        let brand = Theme.brand
+        return Color.clear
+            .keyframeAnimator(initialValue: SparkBurst(), trigger: burst) { _, value in
+                Canvas { context, size in
+                    let t = value.progress
+                    guard t > 0, t < 1 else { return }
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    let out = 1 - pow(1 - t, 3)
+
+                    // Měkký záblesk pod srdcem hned na začátku.
+                    let flash = max(0, 1 - t * 3.5)
+                    if flash > 0 {
+                        let r = 60 + 50 * out
+                        context.fill(
+                            Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
+                            with: .radialGradient(
+                                Gradient(colors: [brand.opacity(0.45 * flash), brand.opacity(0)]),
+                                center: center, startRadius: 0, endRadius: r
+                            )
+                        )
+                    }
+
+                    // Rázová vlna: kruh, který se rozběhne a ztenčí.
+                    let ring = 44 + 120 * out
+                    context.stroke(
+                        Path(ellipseIn: CGRect(x: center.x - ring, y: center.y - ring, width: ring * 2, height: ring * 2)),
+                        with: .color(brand.opacity(0.7 * (1 - t))),
+                        lineWidth: 1 + 7 * (1 - out)
+                    )
+
+                    // Jiskry: střídavě tečky a malá srdíčka do všech stran.
+                    let heart = context.resolve(Image(systemName: "heart.fill"))
+                    let count = 12
+                    for index in 0..<count {
+                        let jitter = sin(Double(index) * 12.9898) * 0.22
+                        let angle = Double(index) / Double(count) * 2 * .pi + jitter - .pi / 2
+                        let reach = 70 + 55 * (0.5 + 0.5 * cos(Double(index) * 4.1))
+                        let distance = 40 + reach * out
+                        // Mírná gravitace, ať jiskry na konci klesnou.
+                        let point = CGPoint(
+                            x: center.x + cos(angle) * distance,
+                            y: center.y + sin(angle) * distance + 18 * t * t
+                        )
+                        let fade = 1 - t
+                        var item = context
+                        item.opacity = fade
+                        if index % 3 == 0 {
+                            let side = 16 * (1 - 0.5 * t)
+                            item.translateBy(x: point.x, y: point.y)
+                            item.rotate(by: .radians(angle + .pi / 2))
+                            var tinted = heart
+                            tinted.shading = .color(colors[index % colors.count])
+                            item.draw(tinted, in: CGRect(x: -side / 2, y: -side / 2, width: side, height: side))
+                        } else {
+                            let dot = (index % 2 == 0 ? 6 : 4.5) * (1 - 0.6 * t)
+                            item.fill(
+                                Path(ellipseIn: CGRect(x: point.x - dot / 2, y: point.y - dot / 2, width: dot, height: dot)),
+                                with: .color(colors[index % colors.count])
+                            )
+                        }
+                    }
+                }
+            } keyframes: { _ in
+                KeyframeTrack(\.progress) {
+                    LinearKeyframe(0, duration: 0.12)
+                    LinearKeyframe(1, duration: 0.75)
                 }
             }
             .allowsHitTesting(false)
@@ -736,10 +841,17 @@ struct SocialPostCard: View {
 
 /// Hodnoty animace srdce po dvojkliku. V klidu je neviditelné.
 struct HeartBurst {
-    var scale: CGFloat = 0.3
+    var scale: CGFloat = 0.25
+    /// Poměr výška/šířka: pod 1 zplácnuté, nad 1 protažené.
+    var stretch: CGFloat = 1
+    var lift: CGFloat = 0
     var opacity: Double = 0
-    var blur: CGFloat = 0
     var tilt: Double = 0
+}
+
+/// Průběh jisker a rázové vlny (0…1). Mimo tento rozsah se nekreslí nic.
+struct SparkBurst {
+    var progress: Double = 0
 }
 
 /// Hodnoty pruhu kolem karty. `head` je čelo pruhu po obvodu (0…1+).
