@@ -45,124 +45,6 @@ enum SafetyBlockTime {
     }
 }
 
-/// Karta v editoru, když zveřejňovat nejde. Hlavní je odpočet: prstenec ukazuje, kolik zákazu
-/// už uběhlo, vedle velký zbývající čas a kdy přesně to zase půjde. Dole cesta ke stavu účtu.
-struct SafetyPublishBlockCard: View {
-    var block: SafetyCenter.PublishBlock
-    var onStanding: () -> Void
-
-    private var icon: String { block.kind == .accountReview ? "person.badge.clock.fill" : "hand.raised.fill" }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                HStack(alignment: .center, spacing: 16) {
-                    ring(now: context.date)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(heading)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.warning)
-                        Text(headline(now: context.date))
-                            .font(.system(size: block.endsAt == nil ? 20 : 26, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .contentTransition(.numericText())
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(detail)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.62))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(18)
-            }
-
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-
-            Button(action: onStanding) {
-                HStack(spacing: 10) {
-                    Image(systemName: "text.cursor")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.45))
-                    Text("Text si můžeš dopsat a odeslat potom.")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(2)
-                    Spacer(minLength: 8)
-                    HStack(spacing: 4) {
-                        Text("Stav účtu")
-                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .heavy))
-                    }
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Theme.warning)
-                    .fixedSize()
-                }
-                .padding(.horizontal, 18)
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Stav účtu")
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color(white: 0.09))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(RadialGradient(colors: [Theme.warning.opacity(0.2), .clear], center: UnitPoint(x: 0.12, y: 0.3), startRadius: 0, endRadius: 190))
-                )
-        )
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.08)))
-        .accessibilityElement(children: .contain)
-    }
-
-    private var heading: String {
-        switch block.kind {
-        case .publishBan: "Zveřejňování pozastaveno"
-        case .accountReview: "Účet kontroluje tým"
-        case .suspension: "Účet je pozastavený"
-        }
-    }
-
-    private func headline(now: Date) -> String {
-        guard let ends = block.endsAt else { return "Do rozhodnutí týmu" }
-        return "ještě \(SafetyBlockTime.remaining(until: ends, now: now))"
-    }
-
-    private var detail: String {
-        if let ends = block.endsAt { return "Znovu \(SafetyBlockTime.when(ends))" }
-        return block.kind == .accountReview ? "Ozveme se, jakmile bude rozhodnuto." : "Bez data konce"
-    }
-
-    /// Kolik zákazu už uběhlo (0…1); bez začátku nebo konce nil.
-    private func progress(now: Date) -> Double? {
-        guard let ends = block.endsAt, let starts = block.startsAt, ends > starts else { return nil }
-        return min(1, max(0, now.timeIntervalSince(starts) / ends.timeIntervalSince(starts)))
-    }
-
-    private func ring(now: Date) -> some View {
-        let done = progress(now: now)
-        return ZStack {
-            Circle().stroke(.white.opacity(0.1), lineWidth: 5)
-            if let done {
-                Circle()
-                    .trim(from: 0, to: max(0.02, done))
-                    .stroke(Theme.warning, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            } else {
-                Circle()
-                    .stroke(Theme.warning.opacity(0.7), style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: [2, 7]))
-            }
-            Image(systemName: icon)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(Theme.warning)
-        }
-        .frame(width: 66, height: 66)
-        .accessibilityHidden(true)
-    }
-}
-
 /// Úzká verze místo pole pro komentář.
 struct SafetyPublishBlockBar: View {
     var block: SafetyCenter.PublishBlock
@@ -348,5 +230,181 @@ struct SafetyComposerVerdictCard: View {
         )
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.negative.opacity(0.45)))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Celá stránka místo editoru příspěvku nebo story, když zveřejňovat nejde. Nahoře velký odpočet,
+/// pod ním co teď nejde a co jde, dole cesta ke stavu účtu a zavření.
+struct SafetyPublishBlockedScreen: View {
+    var block: SafetyCenter.PublishBlock
+    /// Co chtěl uživatel vytvořit (1. pád): „příspěvek“, „story“.
+    var subject: String
+    /// Totéž ve 4. pádě s přívlastkem: „nový příspěvek“, „novou story“.
+    var newSubject: String
+    var onClose: () -> Void
+
+    @State private var showingStanding = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            RadialGradient(colors: [Theme.warning.opacity(0.26), .clear], center: UnitPoint(x: 0.5, y: 0.22), startRadius: 0, endRadius: 360)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                HStack {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                    }
+                    .glassEffect(.regular.interactive(), in: Circle())
+                    .accessibilityLabel("Zavřít")
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+
+                ScrollView {
+                    VStack(spacing: 28) {
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            VStack(spacing: 18) {
+                                SafetyBlockRing(block: block, now: context.date, size: 148, lineWidth: 9, iconSize: 46)
+                                VStack(spacing: 8) {
+                                    Text(SafetyBlockTime.title(block))
+                                        .font(.system(size: 28, weight: .heavy))
+                                        .foregroundStyle(.white)
+                                        .multilineTextAlignment(.center)
+                                    if let ends = block.endsAt {
+                                        Text("ještě \(SafetyBlockTime.remaining(until: ends, now: context.date))")
+                                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundStyle(Theme.warning)
+                                            .contentTransition(.numericText())
+                                    }
+                                    Text(lead)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.62))
+                                        .multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .padding(.top, 24)
+
+                        abilities
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 24)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+
+                VStack(spacing: 10) {
+                    Button { showingStanding = true } label: {
+                        Label("Stav účtu", systemImage: "shield.lefthalf.filled")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .background(.white, in: Capsule())
+                    }
+                    .buttonStyle(SocialTileStyle())
+                    Button("Zavřít", action: onClose)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 12)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showingStanding) {
+            NavigationStack { SafetyStandingView() }
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var lead: String {
+        switch block.kind {
+        case .accountReview:
+            "Než tým účet projde, \(subject) nejde zveřejnit. Ozveme se, jakmile bude rozhodnuto."
+        case .publishBan, .suspension:
+            if let ends = block.endsAt {
+                "\(newSubject.prefix(1).uppercased() + newSubject.dropFirst()) můžeš přidat \(SafetyBlockTime.when(ends)). Je to kvůli opakovanému porušení Zásad komunity."
+            } else {
+                "Zveřejňování máš omezené kvůli opakovanému porušení Zásad komunity."
+            }
+        }
+    }
+
+    private var socialBlocked: Bool { block.kind == .suspension }
+
+    private var abilities: some View {
+        VStack(spacing: 0) {
+            row("Příspěvky, ankety a story", icon: "square.and.pencil", allowed: false)
+            row("Komentáře a odpovědi", icon: "bubble.left.and.bubble.right", allowed: false)
+            row("Jméno, fotka a bio", icon: "person.crop.circle", allowed: false)
+            row("Lajky, sledování a zprávy", icon: "heart", allowed: !socialBlocked)
+            row("Hraní a trénink", icon: "target", allowed: true)
+        }
+        .padding(.vertical, 6)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.08)))
+    }
+
+    private func row(_ title: String, icon: String, allowed: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(allowed ? 0.85 : 0.45))
+                .frame(width: 26)
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(allowed ? 0.92 : 0.5))
+                .strikethrough(!allowed, color: .white.opacity(0.35))
+            Spacer(minLength: 8)
+            Label(allowed ? "Můžeš" : "Nemůžeš", systemImage: allowed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(allowed ? Theme.positive : Theme.negative)
+                .fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 46)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Prstenec odpočtu: kolik zákazu už uběhlo; bez konce čárkovaný.
+struct SafetyBlockRing: View {
+    var block: SafetyCenter.PublishBlock
+    var now: Date
+    var size: CGFloat = 66
+    var lineWidth: CGFloat = 5
+    var iconSize: CGFloat = 22
+
+    private var done: Double? {
+        guard let ends = block.endsAt, let starts = block.startsAt, ends > starts else { return nil }
+        return min(1, max(0, now.timeIntervalSince(starts) / ends.timeIntervalSince(starts)))
+    }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(.white.opacity(0.1), lineWidth: lineWidth)
+            if let done {
+                Circle()
+                    .trim(from: 0, to: max(0.02, done))
+                    .stroke(Theme.warning, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            } else {
+                Circle()
+                    .stroke(Theme.warning.opacity(0.7), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: [2, lineWidth + 2]))
+            }
+            Image(systemName: block.kind == .accountReview ? "person.badge.clock.fill" : "hand.raised.fill")
+                .font(.system(size: iconSize, weight: .bold))
+                .foregroundStyle(Theme.warning)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

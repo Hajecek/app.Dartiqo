@@ -371,9 +371,25 @@ struct SocialComposerView: View {
     }
 
     var body: some View {
+        Group {
+            // Zákaz zveřejňování: místo editoru celá stránka s omezením.
+            if let publishBlock {
+                SafetyPublishBlockedScreen(block: publishBlock, subject: "příspěvek", newSubject: "nový příspěvek") { dismiss() }
+                    .toolbar(.hidden, for: .navigationBar)
+                    .toolbar(.hidden, for: .tabBar)
+                    .transition(.opacity)
+            } else {
+                composerPage
+            }
+        }
+        .animation(.snappy, value: publishBlock)
+        .task { await SafetyCenter.shared.refreshPublishBlock() }
+    }
+
+    private var composerPage: some View {
         ScrollView {
-            // Zákaz zveřejňování: karta nahoře přes celou šířku, ať ji nepřekryje klávesnice ani dok.
-            if let verdict, publishBlock == nil {
+            // Neprošlo kontrolou: karta nahoře přes celou šířku, ať ji nepřekryje klávesnice ani dok.
+            if let verdict {
                 SafetyComposerVerdictCard(
                     moderation: verdict,
                     kind: editingPost == nil ? "Příspěvek" : "Úprava",
@@ -383,13 +399,6 @@ struct SocialComposerView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 6)
                 .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-            if let publishBlock {
-                SafetyPublishBlockCard(block: publishBlock) { showingStanding = true }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 6)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
             HStack(alignment: .top, spacing: 12) {
                 avatarColumn
@@ -464,11 +473,6 @@ struct SocialComposerView: View {
             }
         }
         .task { await loadDefaultAudience() }
-        .task {
-            await SafetyCenter.shared.refreshPublishBlock()
-            // Při zákazu klávesnici schovat, ať je karta celá vidět.
-            if publishBlock != nil { editing = false }
-        }
         .sheet(item: $verdictSheet) { sheet in
             SafetySheetView(sheet: sheet)
         }
