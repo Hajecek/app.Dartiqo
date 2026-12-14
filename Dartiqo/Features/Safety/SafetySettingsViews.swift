@@ -113,6 +113,7 @@ struct SafetyStandingView: View {
             VStack(alignment: .leading, spacing: 22) {
                 if let standing {
                     hero(standing)
+                    abilities(standing)
                     restrictions(standing)
                     history(standing)
                     appeals(standing)
@@ -162,20 +163,24 @@ struct SafetyStandingView: View {
     }
 
     private func hero(_ standing: SafetyStanding) -> some View {
-        let limited = !standing.activeRestrictions().isEmpty
-        let tint = limited ? Theme.warning : Theme.positive
+        // Omezení = něco opravdu nejde. Upozornění a varování jen informují.
+        let limited = standing.activeRestrictions().contains { SafetyCenter.blockingTypes.contains($0.type.lowercased()) }
+        let warned = !limited && standing.activeStrikes > 0
+        let tint = limited || warned ? Theme.warning : Theme.positive
+        let title = limited ? SafetyText.standingLimitedTitle : warned ? "Máš aktivní prohřešek" : SafetyText.standingGoodTitle
+        let body = limited ? SafetyText.standingLimitedBody : warned ? "Všechno můžeš používat dál. Další prohřešek ale přinese přísnější sankci." : SafetyText.standingGoodBody
         return HStack(spacing: 16) {
-            Image(systemName: limited ? "exclamationmark.shield.fill" : "checkmark.shield.fill")
+            Image(systemName: limited || warned ? "exclamationmark.shield.fill" : "checkmark.shield.fill")
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(tint)
                 .frame(width: 62, height: 62)
                 .background(tint.opacity(0.16), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(limited ? SafetyText.standingLimitedTitle : SafetyText.standingGoodTitle)
+                Text(title)
                     .font(.title3.weight(.heavy))
                     .foregroundStyle(.white)
-                Text(limited ? SafetyText.standingLimitedBody : SafetyText.standingGoodBody)
+                Text(body)
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.white.opacity(0.6))
                     .fixedSize(horizontal: false, vertical: true)
@@ -195,6 +200,86 @@ struct SafetyStandingView: View {
             .accessibilityElement(children: .combine)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Co teď můžeš
+
+    /// Co hráč teď smí a co ne, a co by přinesl další prohřešek.
+    private func abilities(_ standing: SafetyStanding) -> some View {
+        let blocking = standing.activeRestrictions().filter { SafetyCenter.blockingTypes.contains($0.type.lowercased()) }
+        let block = blocking.max { ($0.ends ?? .distantFuture) < ($1.ends ?? .distantFuture) }
+        let locked = blocking.contains { ["suspension", "permanent_ban"].contains($0.type.lowercased()) }
+        let until: String = {
+            guard let block else { return "" }
+            if block.kind == .accountReview { return "Do rozhodnutí týmu" }
+            return block.ends.map { "Znovu \(SafetyBlockTime.when($0))" } ?? "Bez data konce"
+        }()
+        return SafetyGroup(title: "Co teď můžeš") {
+            ability("square.and.pencil", "Příspěvky a ankety", allowed: block == nil, until: until)
+            ability("bubble.left.and.bubble.right.fill", "Komentáře a odpovědi", allowed: block == nil, until: until)
+            ability("circle.dashed", "Story", allowed: block == nil, until: until)
+            ability("person.crop.circle", "Jméno, fotka a bio", allowed: block == nil, until: until)
+            ability("heart.fill", "Lajky, sledování a zprávy", allowed: !locked, until: until)
+            ability("target", "Hraní a trénink", allowed: true, until: "")
+            if let next = standing.nextSanction {
+                Divider().overlay(.white.opacity(0.08))
+                SafetyRow(
+                    icon: "exclamationmark.triangle.fill", tint: Theme.warning,
+                    title: "Při dalším prohřešku: \(Self.sanctionText(next))",
+                    detail: standing.strikeExpiryDays.map { "Prohřešky vyprší po \($0) dnech. Hrubé porušení znamená okamžitou kontrolu účtu." }
+                ) { EmptyView() }
+            }
+        }
+    }
+
+    private func ability(_ icon: String, _ title: String, allowed: Bool, until: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(allowed ? .white.opacity(0.8) : .white.opacity(0.35))
+                .frame(width: 34, height: 34)
+                .background(.white.opacity(allowed ? 0.08 : 0.04), in: Circle())
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(allowed ? .white : .white.opacity(0.5))
+            Spacer(minLength: 8)
+            if allowed {
+                Label("Můžeš", systemImage: "checkmark.circle.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.positive)
+            } else {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Label("Nemůžeš", systemImage: "xmark.circle.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.negative)
+                    if !until.isEmpty {
+                        Text(until)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                }
+            }
+        }
+        .labelStyle(SocialTightLabelStyle(tint: allowed ? Theme.positive : Theme.negative))
+        .accessibilityElement(children: .combine)
+    }
+
+    static func sanctionText(_ next: SafetyStanding.NextSanction) -> String {
+        switch next.type.lowercased() {
+        case "notice": return "upozornění"
+        case "warning": return "oficiální varování"
+        case "publish_ban":
+            guard let hours = next.hours else { return "zákaz zveřejňování" }
+            if hours % 24 == 0 {
+                let days = hours / 24
+                return days == 1 ? "zákaz zveřejňování na 24 h" : "zákaz zveřejňování na \(days) \(days < 5 ? "dny" : "dní")"
+            }
+            return "zákaz zveřejňování na \(hours) h"
+        case "account_review": return "kontrola účtu týmem"
+        case "suspension": return "pozastavení účtu"
+        default: return "další omezení"
+        }
     }
 
     @ViewBuilder
