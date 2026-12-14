@@ -268,6 +268,24 @@ struct SafetySheetView: View {
 
     @ViewBuilder
     private func decision(ref: SafetyContentRef?, moderation: SafetyModeration) -> some View {
+        if moderation.state.isRejected && !moderation.support {
+            RejectionScreen(
+                ref: ref,
+                moderation: moderation,
+                canEdit: moderation.canEdit && SafetyCenter.shared.canEdit(ref),
+                guidelines: SafetyCenter.shared.guidelines?.guidelinesURL,
+                onEdit: { if ref == nil { dismiss() } else { SafetyCenter.shared.edit(ref) } },
+                onAppeal: { appealing = true },
+                onGuidelines: { url in safari = SafetyWebPage(url: url) },
+                onClose: { dismiss() }
+            )
+        } else {
+            standardDecision(ref: ref, moderation: moderation)
+        }
+    }
+
+    @ViewBuilder
+    private func standardDecision(ref: SafetyContentRef?, moderation: SafetyModeration) -> some View {
         if moderation.support {
             hero(icon: "heart.fill", tint: Theme.sky, title: SafetyText.supportTitle, body: SafetyText.supportBody)
             Text(SafetyText.supportResources)
@@ -278,7 +296,7 @@ struct SafetySheetView: View {
                 .background(Theme.sky.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .fixedSize(horizontal: false, vertical: true)
         } else if moderation.state.isRejected {
-            rejection(ref: ref, moderation: moderation)
+            hero(icon: "xmark.shield.fill", tint: Theme.negative, title: SafetyText.rejectedTitle, body: SafetyText.rejectedBody)
         } else if moderation.state.isInReview {
             hero(icon: "person.badge.shield.checkmark.fill", tint: Theme.sky, title: SafetyText.reviewTitle, body: SafetyText.reviewBody)
             note(SafetyText.reviewHint)
@@ -341,59 +359,6 @@ struct SafetySheetView: View {
     }
 
     // MARK: Zamítnutí
-
-    /// Věcný přehled: co se stalo, proč, kdo to vidí a co dál. Bez ilustrace.
-    private func rejection(ref: SafetyContentRef?, moderation: SafetyModeration) -> some View {
-        let reason = moderation.reason ?? .communityGuidelines
-        let removed = moderation.state == .removed
-        let reviewable = moderation.canAppeal && moderation.appeal == nil && moderation.jobId != nil
-        return VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(removed ? SafetyText.removedTitle : SafetyText.rejectedTitle(ref?.type))
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text(SafetyText.rejectedBody)
-                    .font(.body)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            VStack(spacing: 0) {
-                factRow(icon: Self.reasonIcon(reason), tint: Theme.negative, title: SafetyText.factReason, value: SafetyText.reason(reason))
-                Divider().overlay(.white.opacity(0.08)).padding(.leading, 52)
-                factRow(icon: "eye.slash.fill", tint: .white.opacity(0.55), title: SafetyText.factVisibility, value: SafetyText.visibility(ref?.type))
-                if reviewable {
-                    Divider().overlay(.white.opacity(0.08)).padding(.leading, 52)
-                    factRow(icon: "person.fill.checkmark", tint: .white.opacity(0.55), title: SafetyText.factReview, value: SafetyText.factReviewValue)
-                }
-            }
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func factRow(icon: String, tint: Color, title: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.5))
-                Text(value)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .combine)
-    }
 
     static func reasonIcon(_ reason: SafetyReason) -> String {
         switch reason {
@@ -494,6 +459,166 @@ struct SafetySheetView: View {
         .frame(maxWidth: .infinity)
         .frame(minHeight: 50)
         .contentShape(Capsule())
+    }
+}
+
+// MARK: - Zamítnutí
+
+/// Obsah neprošel kontrolou: ikona typu obsahu s křížkem, nadpis podle typu, důvod jako štítek,
+/// a dvě cesty dál: upravit, nebo požádat člověka z týmu o schválení. Zavírá se křížkem.
+private struct RejectionScreen: View {
+    var ref: SafetyContentRef?
+    var moderation: SafetyModeration
+    var canEdit: Bool
+    var guidelines: URL?
+    var onEdit: () -> Void
+    var onAppeal: () -> Void
+    var onGuidelines: (URL) -> Void
+    var onClose: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    private var reason: SafetyReason { moderation.reason ?? .communityGuidelines }
+    private var removed: Bool { moderation.state == .removed }
+    private var canAppeal: Bool { moderation.canAppeal && moderation.appeal == nil && moderation.jobId != nil }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .frame(width: 34, height: 34)
+                        .background(.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(SafetyText.actionDismiss)
+            }
+            .padding(.top, -8)
+
+            badge
+                .padding(.top, 4)
+
+            Text(SafetyText.verdictTitle(ref?.type, removed: removed))
+                .font(.system(size: 26, weight: .bold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 22)
+                .accessibilityAddTraits(.isHeader)
+
+            Label(SafetyText.reason(reason), systemImage: SafetySheetView.reasonIcon(reason))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.negative)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Theme.negative.opacity(0.14), in: Capsule())
+                .padding(.top, 12)
+                .accessibilityLabel(SafetyText.reasonLabel(SafetyText.reason(reason)))
+
+            Text(SafetyText.verdictBody(ref?.type, canEdit: canEdit, canAppeal: canAppeal))
+                .font(.system(size: 15))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.62))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+                .padding(.horizontal, 8)
+
+            if let appeal = moderation.appeal {
+                Label(SafetyText.appeal(appeal), systemImage: appeal == .pending ? "hourglass" : appeal == .overturned ? "checkmark.seal.fill" : "seal.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(appeal == .overturned ? Theme.positive : .white.opacity(0.85))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(.white.opacity(0.07), in: Capsule())
+                    .padding(.top, 16)
+            }
+
+            VStack(spacing: 10) {
+                if canEdit {
+                    action(SafetyText.verdictEdit(ref?.type), icon: "square.and.pencil", primary: true, run: onEdit)
+                }
+                if canAppeal {
+                    action(SafetyText.actionAskApproval, icon: "person.badge.shield.checkmark", primary: !canEdit, run: onAppeal)
+                }
+                if !canEdit && !canAppeal {
+                    action(SafetyText.understood, icon: nil, primary: true, run: onClose)
+                }
+            }
+            .padding(.top, 26)
+
+            if let guidelines {
+                Button { onGuidelines(guidelines) } label: {
+                    Text(SafetyText.actionGuidelines)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .onAppear {
+            if reduceMotion { shown = true } else { withAnimation(.spring(duration: 0.55, bounce: 0.35)) { shown = true } }
+        }
+    }
+
+    /// Ikona typu obsahu v zaobleném čtverci, vpravo dole červený odznak s křížkem.
+    private var badge: some View {
+        ZStack(alignment: .bottomTrailing) {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(LinearGradient(colors: [Color.white.opacity(0.12), Color.white.opacity(0.04)], startPoint: .top, endPoint: .bottom))
+                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.12)))
+                .frame(width: 88, height: 88)
+                .overlay {
+                    Image(systemName: Self.contentIcon(ref?.type))
+                        .font(.system(size: 36, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+            Image(systemName: "xmark")
+                .font(.system(size: 15, weight: .black))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(Theme.negative, in: Circle())
+                .overlay(Circle().strokeBorder(Color(white: 0.07), lineWidth: 4))
+                .offset(x: 10, y: 10)
+                .scaleEffect(shown ? 1 : 0.2)
+                .opacity(shown ? 1 : 0)
+        }
+        .frame(width: 98, height: 98)
+        .accessibilityHidden(true)
+    }
+
+    private func action(_ title: String, icon: String?, primary: Bool, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 8) {
+                if let icon { Image(systemName: icon) }
+                Text(title)
+            }
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(primary ? Theme.onAccent : .white)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(primary ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Color.white.opacity(0.1)), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(SocialTileStyle())
+    }
+
+    static func contentIcon(_ type: SafetyContentType?) -> String {
+        switch type {
+        case .comment: "bubble.left.fill"
+        case .post: "text.rectangle.fill"
+        case .story: "circle.dashed"
+        case .bio: "text.quote"
+        case .profileName: "person.text.rectangle.fill"
+        case .avatar: "person.crop.circle.fill"
+        case nil: "doc.text.fill"
+        }
     }
 }
 
