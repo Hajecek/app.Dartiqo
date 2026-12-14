@@ -21,6 +21,16 @@ struct SocialChatView: View {
     /// Horní ukazatel načítání je vidět: chce se starší historie.
     @State private var olderVisible = false
     @State private var loadingOlder = false
+    /// Starší stránka se nenačetla: místo ukazatele „Zkusit znovu“.
+    @State private var olderFailed = false
+    /// První posun dolů po načtení doběhl; dřív se starší zprávy nenačítají.
+    @State private var initialScrolled = false
+
+    /// Poloha vůči konci a spodní odsazení (klávesnice, lišta) pro sledování „jsem dole“.
+    private struct BottomState: Equatable {
+        var atBottom: Bool
+        var inset: CGFloat
+    }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
 
@@ -52,7 +62,7 @@ struct SocialChatView: View {
         return ScrollView {
             LazyVStack(spacing: 4) {
                 if model.hasMore {
-                    ProgressView().tint(.white).padding(.vertical, 12)
+                    olderRow
                         .onAppear {
                             olderVisible = true
                             loadOlderIfNeeded()
@@ -90,10 +100,21 @@ struct SocialChatView: View {
         .scrollPosition($position)
         // Jen první zobrazení začíná dole; další posuny řídí `atBottom` a načítání starších.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .onScrollGeometryChange(for: Bool.self) { geo in
-            geo.visibleRect.maxY >= geo.contentSize.height + geo.contentInsets.bottom - Self.bottomSlack
-        } action: { _, bottom in
-            atBottom = bottom
+        .onScrollGeometryChange(for: BottomState.self) { geo in
+            BottomState(atBottom: geo.visibleRect.maxY >= geo.contentSize.height + geo.contentInsets.bottom - Self.bottomSlack,
+                        inset: geo.contentInsets.bottom)
+        } action: { old, new in
+            // Klávesnice nebo lišta změnila spodní odsazení: kdo byl dole, zůstane dole.
+            if new.inset != old.inset, old.atBottom {
+                atBottom = true
+                position.scrollTo(edge: .bottom)
+            } else {
+                atBottom = new.atBottom
+            }
+        }
+        // Klepnutí do pole: nejnovější zprávy nezajedou pod klávesnici.
+        .onChange(of: focused) { _, isFocused in
+            if isFocused, atBottom { withAnimation(.snappy) { position.scrollTo(edge: .bottom) } }
         }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
@@ -110,7 +131,10 @@ struct SocialChatView: View {
             guard !model.loaded else { return }
             await model.load()
             position.scrollTo(edge: .bottom)
-            // Krátká první stránka: horní ukazatel je hned vidět, načíst další.
+            // Počkat na první rozložení dole, ať horní ukazatel nespustí načítání předčasně.
+            try? await Task.sleep(for: .milliseconds(300))
+            initialScrolled = true
+            // Krátká první stránka: horní ukazatel je pořád vidět, načíst další.
             loadOlderIfNeeded()
         }
         .onAppear {
@@ -313,6 +337,28 @@ struct SocialChatView: View {
         return model.messages.last { $0.message.mine && $0.status == .sent && $0.message.cursor <= read }?.id
     }
 
+    /// Horní řádek starší historie: ukazatel, nebo po chybě „Zkusit znovu“.
+    @ViewBuilder
+    private var olderRow: some View {
+        if olderFailed {
+            Button {
+                olderFailed = false
+                loadOlderIfNeeded()
+            } label: {
+                Label("Starší zprávy se nenačetly. Zkusit znovu", systemImage: "arrow.clockwise")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+        } else {
+            ProgressView().tint(.white).padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
     /// Prázdný nový chat: kdo to je a co napsat.
     private var intro: some View {
         VStack(spacing: 10) {
@@ -478,7 +524,8 @@ struct SocialChatView: View {
     /// Starší zprávy, když je horní ukazatel vidět. Po načtení zůstane nahoře stejná zpráva
     /// a když stránka obrazovku nevyplní (ukazatel je pořád vidět), načte se hned další.
     private func loadOlderIfNeeded() {
-        guard model.hasMore, olderVisible, !loadingOlder, let anchor = model.messages.first?.id else { return }
+        guard initialScrolled, model.hasMore, olderVisible, !loadingOlder, !olderFailed,
+              let anchor = model.messages.first?.id else { return }
         loadingOlder = true
         Task {
             await model.loadOlder()
@@ -489,7 +536,12 @@ struct SocialChatView: View {
             try? await Task.sleep(for: .milliseconds(100))
             let progressed = model.messages.first?.id != anchor
             loadingOlder = false
-            if progressed { loadOlderIfNeeded() }
+            if progressed {
+                loadOlderIfNeeded()
+            } else if model.hasMore {
+                // Síť selhala: nečekat se zaseknutým ukazatelem, nabídnout opakování.
+                olderFailed = true
+            }
         }
     }
 
