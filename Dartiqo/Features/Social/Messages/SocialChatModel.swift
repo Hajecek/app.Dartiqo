@@ -107,7 +107,11 @@ final class SocialChatModel {
 
     /// Jedno kolo pollingu: nové zprávy od posledního kurzoru. 404 = konverzace už není.
     func poll() async {
-        guard let api, let id = conversationId, !polling else { return }
+        guard let api, !polling else { return }
+        guard let id = conversationId else {
+            await discover(api)
+            return
+        }
         polling = true
         defer { polling = false }
         do {
@@ -122,6 +126,35 @@ final class SocialChatModel {
         } catch {
             // Výpadek sítě: další kolo to zkusí znovu.
         }
+    }
+
+    /// Kolo pollingu chatu, který ještě nemá konverzaci (otevřený z profilu nebo z nové zprávy).
+    private var discoveryRound = 0
+
+    /// Bez konverzace se serveru ptá jen každé `discoveryEvery`-té kolo (kolo 3, 6, 9…, tedy po 6 s).
+    /// První kolo ne: `load()` se právě ptal.
+    static let discoveryEvery = 3
+    static func discoveryDue(round: Int) -> Bool { round > 0 && round % discoveryEvery == 0 }
+
+    /// Prázdný chat: zjistí, jestli druhý hráč mezitím nenapsal první. Když konverzace vznikla,
+    /// převezme její id (view pak přes `onChange(conversationId)` označí chat jako viditelný
+    /// a push se potlačí), načte zprávy a označí je jako přečtené.
+    private func discover(_ api: SocialAPI) async {
+        discoveryRound += 1
+        guard Self.discoveryDue(round: discoveryRound) else { return }
+        polling = true
+        defer { polling = false }
+        guard let with = try? await api.conversation(with: other.publicId) else { return }
+        canMessage = with.canMessage
+        blockReason = with.canMessage ? nil : Self.reasonText(with.reason)
+        // Mezitím mohlo id nastavit odeslání první zprávy.
+        guard conversationId == nil, let id = with.conversation?.id else { return }
+        conversationId = id
+        guard let page = try? await api.messages(id) else { return }
+        apply(page.conversation)
+        messages = Self.merge(messages, page.messages)
+        hasMore = page.hasMore
+        markRead()
     }
 
     /// Starší zprávy (scroll nahoru), po 50.

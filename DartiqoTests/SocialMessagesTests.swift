@@ -70,6 +70,12 @@ import Testing
         #expect(merged.map(\.message.id) == ["a", "b", "c"])
     }
 
+    /// Prázdný chat se na konverzaci ptá jen každé třetí kolo pollingu, první kolo ne (ptal se `load()`).
+    @Test func emptyChatDiscoveryIsThrottled() {
+        let due = (0...9).filter { SocialChatModel.discoveryDue(round: $0) }
+        #expect(due == [3, 6, 9])
+    }
+
     @Test func failedMessageStaysAtEnd() {
         let failed = SocialChatModel.ChatItem(message: msg("local-c1", Int.max, client: "c1", mine: true), status: .failed)
         let merged = SocialChatModel.merge([failed], [msg("a", 1), msg("b", 2)])
