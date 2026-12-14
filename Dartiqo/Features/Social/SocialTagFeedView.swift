@@ -80,10 +80,9 @@ extension View {
     }
 }
 
-/// Příspěvky s hashtagem, nebo uložené příspěvky: stejné karty jako feed, další stránka po dojetí na konec.
+/// Příspěvky s hashtagem: stejné karty jako feed, další stránka po dojetí na konec.
 struct SocialTagFeedView: View {
-    /// Hashtag; nil = uložené příspěvky.
-    var tag: String?
+    var tag: String
     @ObservedObject private var account = DartiqoAccount.shared
     @State private var feed: SocialFeedModel
     @State private var commentsFor: SocialPost?
@@ -95,12 +94,6 @@ struct SocialTagFeedView: View {
     init(tag: String) {
         self.tag = tag
         _feed = State(initialValue: SocialFeedModel(source: .tag(tag)))
-    }
-
-    /// Uložené příspěvky (záložky), otevřené z lišty feedu.
-    init(saved: Void = ()) {
-        self.tag = nil
-        _feed = State(initialValue: SocialFeedModel(source: .bookmarks))
     }
 
     var body: some View {
@@ -133,7 +126,7 @@ struct SocialTagFeedView: View {
         .scrollIndicators(.hidden)
         .refreshable { await feed.reload() }
         .background { SocialBackground().ignoresSafeArea() }
-        .navigationTitle(tag.map { "#\($0)" } ?? "Uložené")
+        .navigationTitle("#\(tag)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task {
@@ -211,19 +204,13 @@ struct SocialTagFeedView: View {
 
     private var empty: some View {
         VStack(spacing: 10) {
-            Image(systemName: tag == nil ? "bookmark" : "number")
+            Image(systemName: "number")
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(Theme.brand)
-            Text(tag.map { "Zatím žádné příspěvky s #\($0)" } ?? "Nic uloženého")
+            Text("Zatím žádné příspěvky s #\(tag)")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
-            if tag == nil {
-                Text("Klepni na záložku u příspěvku a najdeš ho tady.")
-                    .font(.system(size: 14, weight: .medium))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.6))
-            }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 60)

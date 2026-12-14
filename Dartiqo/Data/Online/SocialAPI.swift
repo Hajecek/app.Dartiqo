@@ -824,6 +824,34 @@ struct SocialReactionEntry: Codable, Equatable, Identifiable {
     var id: String { author.publicId }
 }
 
+/// Upozornění: kdo dal lajk, okomentoval, odpověděl, sdílel, začal sledovat nebo zmínil.
+struct SocialNotification: Decodable, Identifiable, Equatable {
+    enum Kind: String, Decodable {
+        case like, comment, reply, repost, follow, mention
+        case commentLike = "comment_like"
+        case unknown
+
+        init(from decoder: Decoder) throws {
+            self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
+    }
+
+    var id: String
+    var type: Kind
+    var actor: SocialAuthor
+    var postId: String?
+    var postKind: String?
+    var postPreview: String?
+    var commentId: String?
+    var commentPreview: String?
+    var emoji: String?
+    var hasPhoto: Bool
+    var unread: Bool
+    var at: String
+
+    var date: Date { SocialDate.parse(at) }
+}
+
 /// Hlavička profilu: počty, bio a vztah diváka k hráči.
 struct SocialProfile: Decodable, Equatable {
     var author: SocialAuthor
@@ -1337,6 +1365,20 @@ struct SocialAPI {
         }
         if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
         return try await request(LivePage.self, "api/v1/social/live", method: "GET", query: query)
+    }
+
+    // MARK: Upozornění
+
+    struct NotificationsPage: Decodable { var notifications: [SocialNotification]; var unread: Int }
+
+    func notifications() async throws -> NotificationsPage {
+        try await request(NotificationsPage.self, "api/v1/social/notifications", method: "GET")
+    }
+
+    /// Všechno do teď je přečtené.
+    func markNotificationsSeen() async throws {
+        struct Done: Decodable {}
+        _ = try await request(Done.self, "api/v1/social/notifications/seen", body: [:])
     }
 
     func bookmarks(before: Int?) async throws -> FeedPage {

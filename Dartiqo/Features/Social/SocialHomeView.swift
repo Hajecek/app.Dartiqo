@@ -104,8 +104,8 @@ struct SocialHomeView: View {
     @State private var sectionSwitchedAt = Date.distantPast
     @State private var editingBio = false
     @State private var showingStanding = false
-    /// Uložené příspěvky otevřené z lišty feedu.
-    @State private var showSaved = false
+    @State private var notifications = SocialNotificationsModel.shared
+    @State private var showNotifications = false
     @State private var profileFor: SocialAuthor?
     /// Příspěvek otevřený v detailu (z feedu nebo z mřížky profilu).
     @State private var openedPost: String?
@@ -354,9 +354,9 @@ struct SocialHomeView: View {
             }
             .sharedBackgroundVisibility(.hidden)
             if showsPosts && account.user != nil {
-                // Přidávání je v dolní liště; tady zkratka na uložené příspěvky.
+                // Přidávání je v dolní liště; tady upozornění s počtem nových.
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Uložené", systemImage: "bookmark") { showSaved = true }
+                    SocialNotificationsBell(unread: notifications.unread) { showNotifications = true }
                 }
             }
           }
@@ -377,11 +377,17 @@ struct SocialHomeView: View {
         // Živá aktualizace jen když je feed vidět a aplikace je v popředí.
         .task(id: showsPosts && scenePhase == .active) {
             guard showsPosts, scenePhase == .active else { return }
+            let bell = showsPosts && !isProfile && account.user != nil
+            if bell { await notifications.refreshBadge() }
+            var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.liveInterval)
                 guard !Task.isCancelled else { break }
                 await feed.liveTick()
                 if isProfile { await profile.load() }
+                // Zvoneček stačí obnovit jednou za pár tiků.
+                ticks += 1
+                if bell, ticks % 4 == 0 { await notifications.refreshBadge() }
             }
         }
         .onChange(of: feed.incoming.map(\.id)) { _, ids in
@@ -391,6 +397,7 @@ struct SocialHomeView: View {
             // Jiný účet nebo odhlášení: řada předchozího účtu (jeho Stories, ledger zobrazení)
             // nesmí zůstat ani při chybě nebo pozdní odpovědi dalšího načtení.
             stories.reset()
+            notifications.reset()
             guard showsPosts, !isPushed else { return }
             Task {
                 if tab == .profile {
@@ -426,7 +433,7 @@ struct SocialHomeView: View {
         }
         .navigationDestination(item: $openedPost) { id in postDetail(id) }
         .navigationDestination(isPresented: $showPrivacy) { SocialPrivacySettingsView() }
-        .navigationDestination(isPresented: $showSaved) { SocialTagFeedView(saved: ()) }
+        .navigationDestination(isPresented: $showNotifications) { SocialNotificationsView() }
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
