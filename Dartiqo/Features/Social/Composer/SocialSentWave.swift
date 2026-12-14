@@ -147,8 +147,9 @@ private struct SocialSentScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            Color.black
+        // Černá plocha dává rozměr celé obrazovky; vše ostatní je nad ní vystředěné. Záře (440 bodů)
+        // je širší než telefon: v ZStacku by ho roztáhla a potvrzení by ujelo doprava.
+        Color.black.overlay {
             LinearGradient(colors: [Theme.brand.opacity(0.22), Theme.brand.opacity(0.06), .clear], startPoint: .top, endPoint: .center)
             // Teplá záře za fajfkou.
             Circle()
@@ -158,6 +159,8 @@ private struct SocialSentScreen: View {
                 .opacity(appeared ? 1 : 0)
                 .animation(reduceMotion ? .easeOut(duration: 0.3) : .easeOut(duration: 1.4).delay(0.15), value: appeared)
                 .offset(y: -40)
+        }
+        .overlay {
             VStack(spacing: 20) {
                 ZStack {
                     Circle()
@@ -184,12 +187,14 @@ private struct SocialSentScreen: View {
                         .foregroundStyle(.white)
                     Text(subtitle)
                         .font(.system(size: 15, weight: .medium))
+                        .multilineTextAlignment(.center)
                         .foregroundStyle(.white.opacity(0.6))
                 }
                 .offset(y: appeared || reduceMotion ? 0 : 18)
                 .opacity(appeared ? 1 : 0)
                 .animation(.easeOut(duration: 0.6).delay(reduceMotion ? 0 : 0.55), value: appeared)
             }
+            .padding(.horizontal, 32)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibility)
