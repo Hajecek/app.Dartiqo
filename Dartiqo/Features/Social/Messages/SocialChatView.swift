@@ -504,6 +504,9 @@ struct SocialChatView: View {
     /// Po zablokování konverzace zmizí ze seznamu a chat se zavře.
     private func block(_ author: SocialAuthor) {
         Task {
+            // Příchozí žádost se smaže ještě před blokací (po ní by server konverzaci nenašel),
+            // aby se po odblokování znovu neobjevila.
+            if model.incomingRequest { _ = await model.decline() }
             guard await SafetyCenter.shared.setBlocked(author, true) else { return }
             model.stop()
             if let id = model.conversationId { SocialMessagesModel.shared.remove(id) }

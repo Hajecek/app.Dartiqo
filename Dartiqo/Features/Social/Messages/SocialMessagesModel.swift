@@ -86,8 +86,9 @@ final class SocialMessagesModel {
     nonisolated static func merge(_ current: [SocialConversation], page: [SocialConversation], hasMore: Bool) -> [SocialConversation] {
         guard hasMore, let oldest = page.last else { return page }
         let ids = Set(page.map(\.id))
-        // Datumy jsou ISO8601 v UTC, takže řetězcové porovnání odpovídá časovému.
-        let older = current.filter { !ids.contains($0.id) && $0.updatedAt < oldest.updatedAt }
+        // Datumy jsou ISO8601 v UTC, takže řetězcové porovnání odpovídá časovému. Shodný čas na hranici
+        // stránky (`<=`) zůstane: řádky ze stránky jsou už vyřazené podle id, duplikát tedy nevznikne.
+        let older = current.filter { !ids.contains($0.id) && $0.updatedAt <= oldest.updatedAt }
         return page + older
     }
 

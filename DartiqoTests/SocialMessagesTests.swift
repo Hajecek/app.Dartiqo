@@ -121,4 +121,35 @@ struct SocialConversationMergeTests {
         let merged = SocialMessagesModel.merge(current, page: [conv("a", "2026-12-14T10:00:00Z")], hasMore: false)
         #expect(merged.map(\.id) == ["a"])
     }
+
+    /// Načtený řádek se stejným časem jako nejstarší řádek stránky (další stránka) zůstane.
+    @Test func tieAtPageBoundaryKeepsLoadedRow() {
+        let current = [conv("a", "2026-12-14T10:00:00Z"), conv("b", "2026-12-14T09:00:00Z"), conv("c", "2026-12-14T09:00:00Z")]
+        let page = [conv("a", "2026-12-14T10:00:00Z"), conv("b", "2026-12-14T09:00:00Z")]
+        let merged = SocialMessagesModel.merge(current, page: page, hasMore: true)
+        #expect(merged.map(\.id) == ["a", "b", "c"])
+    }
+}
+
+struct SocialChatPermissionTests {
+    @Test func acceptedRequestUnlocksPendingSender() {
+        #expect(SocialChatModel.unlocksOnActive(state: .active, reason: "pending"))
+        #expect(SocialChatModel.unlocksOnActive(state: .active, reason: "declined"))
+    }
+
+    @Test func stillRequestStaysLocked() {
+        #expect(!SocialChatModel.unlocksOnActive(state: .request, reason: "pending"))
+    }
+
+    @Test func otherReasonsStayLocked() {
+        for reason in ["blocked", "private", "unavailable", "self", nil] as [String?] {
+            #expect(!SocialChatModel.unlocksOnActive(state: .active, reason: reason))
+        }
+    }
+
+    @Test func pendingAndDeclinedReasonText() {
+        #expect(SocialChatModel.reasonText("pending") == "Počkej, až hráč žádost přijme.")
+        #expect(SocialChatModel.reasonText("declined") == "Počkej, až hráč žádost přijme.")
+        #expect(SocialChatModel.reasonText("unavailable") == "Tomuto hráči teď nelze psát.")
+    }
 }

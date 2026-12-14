@@ -207,7 +207,7 @@ nonisolated enum SafetyText {
     static var blockedEmptyTitle: String { String(localized: "safety.blocked.empty.title", defaultValue: "Nikoho neblokuješ", table: "Safety") }
     static var blockedEmptyBody: String { String(localized: "safety.blocked.empty.body", defaultValue: "Zablokovat hráče můžeš na jeho profilu nebo v nabídce ⋯ u příspěvku.", table: "Safety") }
     static var reportsEmptyTitle: String { String(localized: "safety.reports.empty.title", defaultValue: "Žádná nahlášení", table: "Safety") }
-    static var reportsEmptyBody: String { String(localized: "safety.reports.empty.body", defaultValue: "Příspěvek, komentář, Story nebo profil nahlásíš v nabídce ⋯.", table: "Safety") }
+    static var reportsEmptyBody: String { String(localized: "safety.reports.empty.body", defaultValue: "Příspěvek, komentář, Story nebo profil nahlásíš v nabídce ⋯, zprávu podržením.", table: "Safety") }
     static var reportStatusInReview: String { String(localized: "safety.report.status.in_review", defaultValue: "Prověřujeme", table: "Safety") }
     static var reportStatusActionTaken: String { String(localized: "safety.report.status.action_taken", defaultValue: "Zakročili jsme", table: "Safety") }
     static var reportStatusNoViolation: String { String(localized: "safety.report.status.no_violation", defaultValue: "Bez porušení", table: "Safety") }

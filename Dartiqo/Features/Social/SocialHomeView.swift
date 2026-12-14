@@ -43,7 +43,6 @@ struct SocialRootView: View {
     @State private var tab: SocialTab = .feed
     @State private var request: SocialComposeRequest?
     @Environment(\.scenePhase) private var scenePhase
-    @ObservedObject private var account = DartiqoAccount.shared
 
     var body: some View {
         TabView(selection: Binding(
@@ -82,11 +81,6 @@ struct SocialRootView: View {
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
             await SocialMessagesModel.shared.refreshCounts()
-        }
-        // Jiný účet nebo odhlášení: zprávy předchozího účtu nesmí zůstat (ani v odznaku).
-        .onChange(of: account.user?.publicId) { _, _ in
-            SocialMessagesModel.shared.reset()
-            Task { await SocialMessagesModel.shared.refreshCounts() }
         }
     }
 

@@ -23,10 +23,12 @@ import SwiftUI
                     }
                 }
                 .onChange(of: account.user?.id) { _, _ in
-                    // Jiný účet nebo odhlášení: číslo na ikoně patřilo předchozímu.
+                    // Jiný účet nebo odhlášení: zprávy i číslo na ikoně patřily předchozímu.
+                    SocialMessagesModel.shared.reset()
                     SocialNotificationsModel.shared.reset()
                     guard account.isSignedIn else { return }
                     Task { await SocialNotificationsModel.shared.refreshBadge() }
+                    Task { await SocialMessagesModel.shared.refreshCounts() }
                     Task {
                         await pushRegistrar.registerForPushes()
                         if let token = pushRegistrar.currentToken() {

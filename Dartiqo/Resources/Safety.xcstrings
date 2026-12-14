@@ -1510,13 +1510,13 @@
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Příspěvek, komentář, Story nebo profil nahlásíš v nabídce ⋯."
+            "value": "Příspěvek, komentář, Story nebo profil nahlásíš v nabídce ⋯, zprávu podržením."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can report a post, comment, Story or profile from the ⋯ menu."
+            "value": "You can report a post, comment, Story or profile from the ⋯ menu, and a message by holding it."
           }
         }
       }

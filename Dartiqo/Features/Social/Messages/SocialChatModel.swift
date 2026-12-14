@@ -18,6 +18,8 @@ final class SocialChatModel {
     private(set) var messages: [ChatItem] = []
     private(set) var canMessage = true
     private(set) var blockReason: String?
+    /// Kód důvodu ze serveru (`pending`, `private`…); podle něj se zámek po přijetí žádosti uvolní.
+    private var blockCode: String?
     /// Konverzace zmizela (404 z pollingu).
     private(set) var closedReason: String?
     private(set) var hasMore = false
@@ -83,8 +85,7 @@ final class SocialChatModel {
         guard let api else { return }
         do {
             let with = try await api.conversation(with: other.publicId)
-            canMessage = with.canMessage
-            blockReason = with.canMessage ? nil : Self.reasonText(with.reason)
+            setPermission(with.canMessage, reason: with.reason)
             if conversationId == nil { conversationId = with.conversation?.id }
             if let id = conversationId {
                 let page = try await api.messages(id)
@@ -145,8 +146,7 @@ final class SocialChatModel {
         polling = true
         defer { polling = false }
         guard let with = try? await api.conversation(with: other.publicId) else { return }
-        canMessage = with.canMessage
-        blockReason = with.canMessage ? nil : Self.reasonText(with.reason)
+        setPermission(with.canMessage, reason: with.reason)
         // Mezitím mohlo id nastavit odeslání první zprávy.
         guard conversationId == nil, let id = with.conversation?.id else { return }
         conversationId = id
@@ -173,6 +173,22 @@ final class SocialChatModel {
         muted = conversation.muted
         incomingRequest = conversation.state == .request && !conversation.outgoingRequest
         outgoingRequest = conversation.state == .request && conversation.outgoingRequest
+        // Moje žádost mezitím přijatá: zámek „počkej na přijetí“ už neplatí.
+        if !canMessage, Self.unlocksOnActive(state: conversation.state, reason: blockCode) {
+            setPermission(true, reason: nil)
+        }
+    }
+
+    private func setPermission(_ can: Bool, reason: String?) {
+        canMessage = can
+        blockCode = can ? nil : reason
+        blockReason = can ? nil : Self.reasonText(reason)
+    }
+
+    /// Zámek kvůli čekající nebo smazané žádosti se uvolní, jakmile je konverzace aktivní.
+    /// Jiné důvody (blokace, soukromí, nedostupný hráč) ne.
+    nonisolated static func unlocksOnActive(state: SocialConversation.State, reason: String?) -> Bool {
+        state == .active && (reason == "pending" || reason == "declined")
     }
 
     // MARK: Akce konverzace
@@ -274,6 +290,10 @@ final class SocialChatModel {
             fail(clientId, message: nil)
         } catch let http as SocialHTTPError where http.status == 422 {
             fail(clientId, message: http.message)
+        } catch let http as SocialHTTPError where http.status == 403 || http.status == 429 {
+            // Omezený účet nebo příliš rychlé psaní: stejné texty jako jinde v Safety Shield.
+            fail(clientId, message: http.safety?.message
+                 ?? (http.status == 429 ? SafetyText.rateLimitedMessage(retryAfter: nil) : SafetyText.restrictedBan))
         } catch {
             fail(clientId, message: nil)
         }
@@ -321,10 +341,11 @@ final class SocialChatModel {
         pollingTask = nil
     }
 
-    private static func reasonText(_ reason: String?) -> String {
+    nonisolated static func reasonText(_ reason: String?) -> String {
         switch reason {
         case "private": return "Tomuto hráči mohou psát jen přátelé."
         case "blocked": return "Tomuto hráči nelze psát."
+        case "pending", "declined": return "Počkej, až hráč žádost přijme."
         default: return "Tomuto hráči teď nelze psát."
         }
     }
