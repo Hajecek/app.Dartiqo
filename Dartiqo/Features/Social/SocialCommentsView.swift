@@ -28,6 +28,7 @@ struct SocialCommentsView: View {
     @State private var editing: SocialComment?
     /// Zamítnutý komentář, u kterého se koš nejdřív zeptá, jestli ho autor radši neupraví.
     @State private var deletingRejected: SocialComment?
+    @State private var showingStanding = false
     /// Vlákna, kde jsou rozbalené všechny odpovědi.
     @State private var expanded: Set<String> = []
     @State private var scrollTarget: String?
@@ -153,6 +154,11 @@ struct SocialCommentsView: View {
             }
         }
         .task { await load() }
+        .task { await SafetyCenter.shared.refreshPublishBlock() }
+        .sheet(isPresented: $showingStanding) {
+            NavigationStack { SafetyStandingView() }
+                .presentationDragIndicator(.visible)
+        }
         // „Upravit“ v listu se zamítnutím otevře úpravu přímo tady v poli pro komentář.
         .alert("Smazat komentář?", isPresented: Binding(get: { deletingRejected != nil }, set: { if !$0 { deletingRejected = nil } }), presenting: deletingRejected) { comment in
             if moderation(of: comment)?.canEdit == true {
@@ -498,32 +504,38 @@ struct SocialCommentsView: View {
                 .glassEffect(.regular, in: Capsule())
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            HStack(alignment: .bottom, spacing: 10) {
-                TextField(editing != nil ? "Oprav komentář…" : replyingTo == nil ? "Napiš komentář…" : "Napiš odpověď…", text: $draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .focused($focused)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                Button {
-                    Task { await send() }
-                } label: {
-                    Group {
-                        if sending { ProgressView().tint(.black) } else { Image(systemName: editing != nil ? "checkmark" : "arrow.up") }
+            if let block = SafetyCenter.shared.activePublishBlock {
+                SafetyPublishBlockBar(block: block) { showingStanding = true }
+                    .transition(.opacity)
+            } else {
+                HStack(alignment: .bottom, spacing: 10) {
+                    TextField(editing != nil ? "Oprav komentář…" : replyingTo == nil ? "Napiš komentář…" : "Napiš odpověď…", text: $draft, axis: .vertical)
+                        .lineLimit(1...5)
+                        .focused($focused)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    Button {
+                        Task { await send() }
+                    } label: {
+                        Group {
+                            if sending { ProgressView().tint(.black) } else { Image(systemName: editing != nil ? "checkmark" : "arrow.up") }
+                        }
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 42, height: 42)
+                        .background(Theme.brand.opacity(canSend ? 1 : 0.35), in: Circle())
                     }
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.black)
-                    .frame(width: 42, height: 42)
-                    .background(Theme.brand.opacity(canSend ? 1 : 0.35), in: Circle())
+                    .disabled(!canSend)
+                    .accessibilityLabel(editing != nil ? "Uložit úpravu" : replyingTo == nil ? "Odeslat komentář" : "Odeslat odpověď")
                 }
-                .disabled(!canSend)
-                .accessibilityLabel(editing != nil ? "Uložit úpravu" : replyingTo == nil ? "Odeslat komentář" : "Odeslat odpověď")
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .animation(.snappy, value: replyingTo?.id)
         .animation(.snappy, value: editing?.id)
+        .animation(.snappy, value: SafetyCenter.shared.activePublishBlock)
     }
 
     private var canSend: Bool {
@@ -605,8 +617,10 @@ struct SocialCommentsView: View {
                 scrollTarget = updated.id
                 onCount(visibleCount)
             } catch {
-                SafetyCenter.shared.handle(error)
-                failure = error.localizedDescription
+                if SafetyCenter.shared.noteBlock(from: error) { failure = nil } else {
+                    SafetyCenter.shared.handle(error)
+                    failure = error.localizedDescription
+                }
             }
             return
         }
@@ -623,8 +637,10 @@ struct SocialCommentsView: View {
             onCount(visibleCount)
         } catch {
             // Omezení, moc rychle nebo neschváleno: list s vysvětlením, text zůstane v poli.
-            SafetyCenter.shared.handle(error)
-            failure = error.localizedDescription
+            if SafetyCenter.shared.noteBlock(from: error) { failure = nil } else {
+                SafetyCenter.shared.handle(error)
+                failure = error.localizedDescription
+            }
         }
     }
 

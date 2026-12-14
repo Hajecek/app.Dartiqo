@@ -205,8 +205,8 @@ struct SafetyStandingView: View {
                 ForEach(active) { restriction in
                     VStack(alignment: .leading, spacing: 10) {
                         SafetyRow(
-                            icon: "hand.raised.fill", tint: Theme.warning,
-                            title: SafetyText.restriction(restriction.kind),
+                            icon: Self.restrictionIcon(restriction), tint: restriction.isNoticeOnly ? .white.opacity(0.7) : Theme.warning,
+                            title: Self.restrictionTitle(restriction),
                             detail: restrictionDetail(restriction)
                         )
                         if let appeal = restriction.appeal {
@@ -236,8 +236,29 @@ struct SafetyStandingView: View {
     private func restrictionDetail(_ restriction: SafetyRestriction) -> String {
         var parts: [String] = []
         if let reason = restriction.reason { parts.append(SafetyText.reason(SafetyReason(lenient: reason))) }
-        parts.append(restriction.ends.map { SafetyText.standingEnds(SafetyText.format($0)) } ?? SafetyText.standingNoEnd)
+        // Upozornění a varování nic nezakazují, konec u nich nedává smysl.
+        if !restriction.isNoticeOnly {
+            parts.append(restriction.ends.map { SafetyText.standingEnds(SafetyText.format($0)) } ?? SafetyText.standingNoEnd)
+        }
         return parts.joined(separator: " · ")
+    }
+
+    static func restrictionTitle(_ restriction: SafetyRestriction) -> String {
+        switch restriction.type.lowercased() {
+        case "notice": "Upozornění"
+        case "warning": "Oficiální varování"
+        case "permanent_ban": "Trvalý zákaz"
+        default: SafetyText.restriction(restriction.kind)
+        }
+    }
+
+    static func restrictionIcon(_ restriction: SafetyRestriction) -> String {
+        switch restriction.type.lowercased() {
+        case "notice": "bell.fill"
+        case "warning": "exclamationmark.bubble.fill"
+        case "account_review": "person.badge.clock.fill"
+        default: "hand.raised.fill"
+        }
     }
 
     private func history(_ standing: SafetyStanding) -> some View {
