@@ -40,7 +40,13 @@ struct SocialChatView: View {
     private struct BottomState: Equatable {
         var atBottom: Bool
         var inset: CGFloat
+        /// Obsah je odscrollovaný za konec (po zmenšení obsahu nebo změně odsazení) a je co scrollovat.
+        var pastEnd: Bool
     }
+    /// Fáze scrollu: srovnání za konec jen v klidu, ne během tahu prstem (gumička) ani animace.
+    @State private var scrollPhase: ScrollPhase = .idle
+    /// Poslední geometrie hlásila „za koncem“ (srovná se, až scroll ustane).
+    @State private var pastEnd = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
 
@@ -112,18 +118,7 @@ struct SocialChatView: View {
         .scrollPosition($position)
         // Jen první zobrazení začíná dole; další posuny řídí `atBottom` a načítání starších.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .onScrollGeometryChange(for: BottomState.self) { geo in
-            BottomState(atBottom: geo.visibleRect.maxY >= geo.contentSize.height + geo.contentInsets.bottom - Self.bottomSlack,
-                        inset: geo.contentInsets.bottom)
-        } action: { old, new in
-            // Klávesnice nebo lišta změnila spodní odsazení: `atBottom` se nemění podle přechodné
-            // geometrie, kdo byl dole, zůstane dole. Z geometrie se bere jen při stejném odsazení.
-            if new.inset != old.inset {
-                if atBottom { position.scrollTo(edge: .bottom) }
-            } else {
-                atBottom = new.atBottom
-            }
-        }
+        .modifier(BottomPin(view: self))
         // Klepnutí do pole: nejnovější zprávy nezajedou pod klávesnici.
         .onChange(of: focused) { _, isFocused in
             if isFocused, atBottom { withAnimation(.snappy) { position.scrollTo(edge: .bottom) } }
@@ -184,22 +179,6 @@ struct SocialChatView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
         .sensoryFeedback(.selection, trigger: replyPulse)
-        .confirmationDialog("Smazat zprávu?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible, presenting: deleting) { item in
-            Button("Smazat jen pro mě", role: .destructive) {
-                Task { await model.hideForMe(item.message.id) }
-            }
-            if item.message.mine, !item.message.deleted {
-                Button("Smazat pro všechny", role: .destructive) {
-                    Task { await model.delete(item.message.id) }
-                }
-            }
-            Button("Zrušit", role: .cancel) {}
-        } message: { item in
-            Text(item.message.mine && !item.message.deleted
-                 ? "Smazání jen pro tebe druhý nepozná. Po smazání pro všechny uvidíte oba „Zpráva byla smazána“."
-                 : "Zpráva zmizí jen u tebe, \(other.displayName) ji uvidí dál.")
-        }
         .navigationDestination(isPresented: $showProfile) {
             SocialHomeView(tab: .profile, profileID: other.publicId, profileAuthor: other)
         }
@@ -230,6 +209,45 @@ struct SocialChatView: View {
         } message: {
             Text(model.error ?? "")
         }
+    }
+
+    /// Udržení seznamu dole (oddělené od `body` kvůli kontrole typů).
+    private struct BottomPin: ViewModifier {
+        let view: SocialChatView
+        func body(content: Content) -> some View { view.pinned(content) }
+    }
+
+    fileprivate func pinned(_ content: some View) -> some View {
+        content
+            .onScrollGeometryChange(for: BottomState.self) { geo in
+                let end = geo.contentSize.height + geo.contentInsets.bottom
+                let scrollable = geo.contentSize.height + geo.contentInsets.top + geo.contentInsets.bottom > geo.containerSize.height
+                return BottomState(atBottom: geo.visibleRect.maxY >= end - Self.bottomSlack,
+                                   inset: geo.contentInsets.bottom,
+                                   pastEnd: scrollable && geo.visibleRect.maxY > end + 1)
+            } action: { old, new in
+                // Klávesnice nebo lišta změnila spodní odsazení: `atBottom` se nemění podle přechodné
+                // geometrie, kdo byl dole, zůstane dole. Z geometrie se bere jen při stejném odsazení.
+                if new.inset != old.inset {
+                    if atBottom { pinToBottom() }
+                } else {
+                    atBottom = new.atBottom
+                }
+                pastEnd = new.pastEnd
+                // Obsah se zmenšil (smazaná bublina) nebo odsazení skočilo: bez srovnání by zůstala prázdná plocha.
+                if new.pastEnd, scrollPhase == .idle { pinToBottom() }
+            }
+            .onScrollPhaseChange { _, phase in
+                scrollPhase = phase
+                if phase == .idle, pastEnd { pinToBottom() }
+            }
+            // Zmizel řádek (smazání jen pro mě): kdo byl dole, zůstane u nejnovější zprávy.
+            .onChange(of: model.messages.count) { old, new in
+                if new < old, atBottom { pinToBottom() }
+            }
+            // Lišta odpovědi / úpravy změní výšku pole: dole zůstat i po rozložení.
+            .onChange(of: model.replyingTo?.id) { _, _ in if atBottom { pinToBottom() } }
+            .onChange(of: model.editing?.id) { _, _ in if atBottom { pinToBottom() } }
     }
 
     // MARK: Hlavička a menu
@@ -431,7 +449,7 @@ struct SocialChatView: View {
             Button("Upravit", systemImage: "pencil") { startEdit(item) }
         }
         if sent {
-            Button("Smazat", systemImage: "trash", role: .destructive) { deleting = item }
+            Button("Smazat", systemImage: "trash", role: .destructive) { askDelete(item) }
         }
         if sent, !item.message.mine, !item.message.deleted {
             Button(SafetyText.menuReport, systemImage: "flag") {
@@ -464,6 +482,23 @@ struct SocialChatView: View {
     private func scrollToOriginal(_ messageId: String) {
         guard let target = model.messages.first(where: { $0.message.id == messageId }) else { return }
         withAnimation(.snappy) { position.scrollTo(id: target.id, anchor: .center) }
+    }
+
+    /// Volba smazání až po zavření kontextového menu (jinak první klepnutí v nabídce může propadnout).
+    private func askDelete(_ item: SocialChatModel.ChatItem) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            deleting = item
+        }
+    }
+
+    /// Drží seznam u nejnovější zprávy; ještě jednou po rozložení (změna výšky pole, klávesnice).
+    private func pinToBottom() {
+        position.scrollTo(edge: .bottom)
+        Task { @MainActor in
+            await Task.yield()
+            position.scrollTo(edge: .bottom)
+        }
     }
 
     private func startReply(_ item: SocialChatModel.ChatItem) {
@@ -580,9 +615,24 @@ struct SocialChatView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .animation(.snappy, value: model.sendError)
-        .animation(.snappy, value: model.editing?.id)
-        .animation(.snappy, value: model.replyingTo?.id)
         .animation(.snappy, value: model.incomingRequest)
+        // Volba smazání ukotvená dole u pole (na iPhonu jako spodní nabídka), ne u celé obrazovky nahoře.
+        .confirmationDialog("Smazat zprávu?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { item in
+            Button("Smazat jen pro mě", role: .destructive) {
+                Task { await model.hideForMe(item.message.id) }
+            }
+            if item.message.mine, !item.message.deleted {
+                Button("Smazat pro všechny", role: .destructive) {
+                    Task { await model.delete(item.message.id) }
+                }
+            }
+            Button("Zrušit", role: .cancel) {}
+        } message: { item in
+            Text(item.message.mine && !item.message.deleted
+                 ? "Smazání jen pro tebe druhý nepozná. Po smazání pro všechny uvidíte oba „Zpráva byla smazána“."
+                 : "Zpráva zmizí jen u tebe, \(other.displayName) ji uvidí dál.")
+        }
     }
 
     /// Lišta nad polem: citace, na kterou odpovídám, nebo „Úprava zprávy“; ✕ ji zruší.
@@ -631,7 +681,8 @@ struct SocialChatView: View {
         .padding(.leading, 14)
         .frame(minHeight: 44)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        // Bez animace výšky: spodní odsazení skočí jednou a seznam se srovná dolů jedním posunem.
+        .transition(.opacity)
     }
 
     private var composer: some View {
