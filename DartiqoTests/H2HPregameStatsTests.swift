@@ -169,3 +169,15 @@ final class H2HPregameStatsTests: XCTestCase {
         XCTAssertEqual(BotLevel.get(20).matchAverage, BotDifficulty.level(20).targetAverage - 13, accuracy: 0.001)
     }
 }
+
+final class H2HCurveTests: XCTestCase {
+    func testCurvePointsSpanRectAndInvertY() {
+        let points = H2HCurve.points([0, 10], range: 0...10, in: CGRect(x: 0, y: 0, width: 100, height: 50))
+        XCTAssertEqual(points, [CGPoint(x: 0, y: 50), CGPoint(x: 100, y: 0)])
+    }
+
+    func testSinglePointSitsInTheMiddle() {
+        let points = H2HCurve.points([5], range: 0...10, in: CGRect(x: 0, y: 0, width: 100, height: 50))
+        XCTAssertEqual(points, [CGPoint(x: 50, y: 25)])
+    }
+}
