@@ -44,8 +44,6 @@ final class SocialChatModel {
     var editing: SocialMessage?
     /// Značka „změněno od“ z poslední odpovědi; polling s ní dostane upravené a smazané starší zprávy.
     private var changedSince: String?
-    /// Zprávy smazané jen pro mě: zpožděná odpověď pollingu je nevrátí.
-    private var hiddenIds: Set<String> = []
 
     /// Konverzace právě otevřená na obrazovce (nastavuje `SocialChatView`).
     /// Push na popředí pro tuto konverzaci se potlačí (Task 8).
@@ -126,7 +124,7 @@ final class SocialChatModel {
             if let id = conversationId {
                 let page = try await api.messages(id)
                 apply(page.conversation)
-                messages = Self.merge(messages, visible(page.messages))
+                messages = Self.merge(messages, page.messages)
                 hasMore = page.hasMore
                 changedSince = page.changedSince
                 markRead()
@@ -164,7 +162,7 @@ final class SocialChatModel {
             let page = try await api.messages(id, after: lastCursor, changedSince: changedSince)
             apply(page.conversation)
             let before = messages.count
-            messages = Self.merge(messages, visible(page.messages), changed: visible(page.changed))
+            messages = Self.merge(messages, page.messages, changed: page.changed)
             if let token = page.changedSince { changedSince = token }
             if page.messages.contains(where: { !$0.mine }) || messages.count > before { markRead() }
         } catch let http as SocialHTTPError where http.status == 404 {
@@ -198,16 +196,12 @@ final class SocialChatModel {
         conversationId = id
         guard let page = try? await api.messages(id) else { return }
         apply(page.conversation)
-        messages = Self.merge(messages, visible(page.messages))
+        messages = Self.merge(messages, page.messages)
         hasMore = page.hasMore
         changedSince = page.changedSince
         markRead()
     }
 
-    /// Bez zpráv smazaných jen pro mě (odpověď mohla vyrazit před smazáním).
-    private func visible(_ list: [SocialMessage]) -> [SocialMessage] {
-        hiddenIds.isEmpty ? list : list.filter { !hiddenIds.contains($0.id) }
-    }
 
     /// Starší zprávy (scroll nahoru), po 50.
     func loadOlder() async {
@@ -216,7 +210,7 @@ final class SocialChatModel {
         defer { loadingOlder = false }
         // Značka `changedSince` se tu nebere: stránka starších zpráv neříká nic o změnách novějších.
         guard let page = try? await api.messages(id, before: cursor) else { return }
-        messages = Self.merge(messages, visible(page.messages))
+        messages = Self.merge(messages, page.messages)
         hasMore = page.hasMore
     }
 
@@ -390,12 +384,25 @@ final class SocialChatModel {
         return false
     }
 
-    /// Smaže zprávu jen mně: bublina hned zmizí, při chybě se vrátí.
+    /// Zástupná bublina zprávy smazané jen pro mě: bez textu, citace a štítku. Verze je konečná,
+    /// takže ji starší odpověď pollingu (ještě s textem) nepřepíše.
+    static func hiddenPlaceholder(_ message: SocialMessage) -> SocialMessage {
+        var m = message
+        m.body = nil
+        m.replyTo = nil
+        m.edited = false
+        m.deleted = true
+        m.hiddenForMe = true
+        m.updatedAt = SocialMessage.finalVersion
+        return m
+    }
+
+    /// Smaže zprávu jen mně: bublina se hned změní na „Smazal jsi jen pro sebe“, při chybě se vrátí.
     func hideForMe(_ id: String) async {
-        guard let api, let item = messages.first(where: { $0.message.id == id && $0.status == .sent }) else { return }
+        guard let api, let i = messages.firstIndex(where: { $0.message.id == id && $0.status == .sent }) else { return }
+        let original = messages[i]
         let wasLast = messages.last { $0.status == .sent }?.message.id == id
-        hiddenIds.insert(id)
-        messages.removeAll { $0.message.id == id }
+        messages[i].message = Self.hiddenPlaceholder(original.message)
         if replyingTo?.id == id { replyingTo = nil }
         if editing?.id == id { editing = nil }
         do {
@@ -403,8 +410,8 @@ final class SocialChatModel {
             // Náhled poslední zprávy v seznamu se změnil.
             if wasLast { Task { await SocialMessagesModel.shared.reload() } }
         } catch {
-            hiddenIds.remove(id)
-            messages = Self.merge(messages, [item.message])
+            // Pole se mohlo během čekání změnit, index se hledá znovu.
+            if let j = messages.firstIndex(where: { $0.message.id == id }) { messages[j] = original }
             self.error = error.localizedDescription
         }
     }

@@ -44,6 +44,8 @@ struct SocialChatView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
 
+    /// Zástupná bublina zprávy smazané jen pro mě (i náhled v seznamu).
+    static let hiddenText = "Smazal jsi jen pro sebe"
     /// Nejdelší zpráva (stejně jako server).
     static let maxLength = 1000
     /// Jak daleko táhnout bublinu doprava, aby se odpovědělo.
@@ -328,7 +330,16 @@ struct SocialChatView: View {
     private func bubble(_ item: SocialChatModel.ChatItem) -> some View {
         let mine = item.message.mine
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        if item.message.deleted {
+        if item.message.hiddenForMe {
+            Text(Self.hiddenText)
+                .italic()
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.45))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .overlay(shape.strokeBorder(.white.opacity(0.15)))
+                .accessibilityLabel(Self.hiddenText)
+        } else if item.message.deleted {
             Text("Zpráva byla smazána")
                 .italic()
                 .font(.subheadline)
@@ -413,11 +424,12 @@ struct SocialChatView: View {
     /// Akce zprávy: kontextové menu (podržení) i akce VoiceOveru.
     @ViewBuilder
     private func messageActions(_ item: SocialChatModel.ChatItem) -> some View {
-        let sent = item.status == .sent
+        // Zástupná bublina „Smazal jsi jen pro sebe“ nemá žádné akce (ani kontextové menu).
+        let sent = item.status == .sent && !item.message.hiddenForMe
         if Self.canReply(item) {
             Button("Odpovědět", systemImage: "arrowshape.turn.up.left") { startReply(item) }
         }
-        if let body = item.message.body, !item.message.deleted {
+        if let body = item.message.body, !item.message.deleted, !item.message.hiddenForMe {
             Button("Kopírovat", systemImage: "doc.on.doc") { UIPasteboard.general.string = body }
         }
         if SocialChatModel.canEdit(item) {
@@ -434,7 +446,7 @@ struct SocialChatView: View {
     }
 
     private static func canReply(_ item: SocialChatModel.ChatItem) -> Bool {
-        item.status == .sent && !item.message.deleted && item.message.body != nil
+        item.status == .sent && !item.message.deleted && !item.message.hiddenForMe && item.message.body != nil
     }
 
     /// Tah bubliny doprava = odpověď. Začne jen vodorovný tah, svislý scroll a návrat zpět od okraje běží dál.

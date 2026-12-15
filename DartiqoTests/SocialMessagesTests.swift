@@ -186,6 +186,43 @@ import Testing
         #expect(try JSONDecoder().decode(SocialMessage.self, from: Data(json.utf8)).updatedAt == "2026-12-15T08:00:00.123Z")
     }
 
+    @Test func hiddenForMeDecodes() throws {
+        let json = #"{"id":"m1","cursor":7,"clientId":"x","mine":false,"body":null,"deleted":true,"createdAt":"2026-12-14T10:00:00Z","edited":false,"replyTo":null,"hiddenForMe":true,"updatedAt":"2026-12-15T08:00:00.123Z"}"#
+        let m = try JSONDecoder().decode(SocialMessage.self, from: Data(json.utf8))
+        #expect(m.hiddenForMe)
+        #expect(m.body == nil)
+        let old = #"{"id":"m1","cursor":7,"clientId":"x","mine":false,"body":"A","deleted":false,"createdAt":"2026-12-14T10:00:00Z"}"#
+        #expect(try JSONDecoder().decode(SocialMessage.self, from: Data(old.utf8)).hiddenForMe == false)
+    }
+
+    /// Smazání jen pro mě: bublina zůstane jako zástupná, bez textu; pozdní odpověď s textem ji nevrátí.
+    @Test func hiddenPlaceholderStaysAgainstStalePoll() {
+        var original = msg("a", 1)
+        original.edited = true
+        original.replyTo = SocialReplyPreview(id: "z", mine: true, authorName: nil, body: "q", deleted: false)
+        let placeholder = SocialChatModel.hiddenPlaceholder(original)
+        #expect(placeholder.hiddenForMe)
+        #expect(placeholder.body == nil)
+        #expect(placeholder.replyTo == nil)
+        #expect(!placeholder.edited)
+        let current = [SocialChatModel.ChatItem(message: placeholder, status: .sent),
+                       SocialChatModel.ChatItem(message: msg("b", 2), status: .sent)]
+        let merged = SocialChatModel.merge(current, [original], changed: [original])
+        #expect(merged.map(\.message.id) == ["a", "b"])
+        #expect(merged[0].message.hiddenForMe)
+        #expect(merged[0].message.body == nil)
+        #expect(!SocialChatModel.canEdit(merged[0]))
+    }
+
+    /// Smazání z jiného zařízení přijde v `changed` a nahradí normální bublinu zástupnou.
+    @Test func hiddenFromOtherDeviceReplaces() {
+        var hidden = SocialChatModel.hiddenPlaceholder(msg("a", 1))
+        hidden.updatedAt = "2026-12-15T08:00:00.123Z"
+        let merged = SocialChatModel.merge([SocialChatModel.ChatItem(message: msg("a", 1), status: .sent)], [], changed: [hidden])
+        #expect(merged[0].message.hiddenForMe)
+        #expect(merged.count == 1)
+    }
+
     @Test func canEditWithinFifteenMinutes() {
         let now = SocialDate.parse("2026-12-14T10:15:00Z")
         func item(_ created: String, mine: Bool = true, deleted: Bool = false, status: SocialChatModel.ChatItem.Status = .sent) -> SocialChatModel.ChatItem {

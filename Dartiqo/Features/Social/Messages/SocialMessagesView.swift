@@ -384,7 +384,9 @@ struct SocialConversationRow: View {
     @ViewBuilder
     private var preview: some View {
         if let last = conversation.last {
-            if last.deleted {
+            if last.hiddenForMe {
+                Text(SocialChatView.hiddenText).italic()
+            } else if last.deleted {
                 Text("Zpráva byla smazána").italic()
             } else if last.mine {
                 Text("Ty: \(last.body ?? "")")

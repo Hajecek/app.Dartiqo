@@ -20,6 +20,9 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
     /// Verze zprávy: čas poslední změny na serveru (`2026-12-15T08:00:00.123Z`, pevný formát, porovnává se
     /// jako text), `nil` u nikdy neměněné zprávy a u staršího serveru.
     var updatedAt: String? = nil
+    /// Zprávu jsem si smazal jen pro sebe: zástupná bublina „Smazal jsi jen pro sebe“, server neposílá text
+    /// (kvůli starším aplikacím je zároveň `deleted`).
+    var hiddenForMe: Bool = false
 
     /// Verze lokálně smazané zprávy: smazání autorem je konečné, žádná starší odpověď ho nepřepíše.
     static let finalVersion = "9999-12-31T23:59:59.999Z"
@@ -34,10 +37,10 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
 
 extension SocialMessage {
     private enum CodingKeys: String, CodingKey {
-        case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo, updatedAt
+        case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo, updatedAt, hiddenForMe
     }
 
-    /// Nová pole (`edited`, `replyTo`, `updatedAt`) jsou nepovinná, starší server je neposílá.
+    /// Nová pole (`edited`, `replyTo`, `updatedAt`, `hiddenForMe`) jsou nepovinná, starší server je neposílá.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -50,6 +53,7 @@ extension SocialMessage {
         edited = try c.decodeIfPresent(Bool.self, forKey: .edited) ?? false
         replyTo = try c.decodeIfPresent(SocialReplyPreview.self, forKey: .replyTo)
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
+        hiddenForMe = try c.decodeIfPresent(Bool.self, forKey: .hiddenForMe) ?? false
     }
 }
 
