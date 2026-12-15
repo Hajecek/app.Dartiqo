@@ -25,6 +25,14 @@ struct SocialChatView: View {
     @State private var olderFailed = false
     /// První posun dolů po načtení doběhl; dřív se starší zprávy nenačítají.
     @State private var initialScrolled = false
+    /// Zpráva, u které se volí „Smazat jen pro mě“ / „Smazat pro všechny“.
+    @State private var deleting: SocialChatModel.ChatItem?
+    /// Tah bubliny doprava (odpověď): která bublina a o kolik.
+    @State private var swipeId: String?
+    @State private var swipeOffset: CGFloat = 0
+    @State private var replyPulse = 0
+    /// Úprava se právě ukládá (tlačítko nejde zmáčknout dvakrát).
+    @State private var savingEdit = false
 
     /// Poloha vůči konci a spodní odsazení (klávesnice, lišta) pro sledování „jsem dole“.
     private struct BottomState: Equatable {
@@ -36,6 +44,8 @@ struct SocialChatView: View {
 
     /// Nejdelší zpráva (stejně jako server).
     static let maxLength = 1000
+    /// Jak daleko táhnout bublinu doprava, aby se odpovědělo.
+    static let replySwipeThreshold: CGFloat = 56
     /// Pauza, po které se mezi zprávy vloží časový oddělovač.
     static let pauseGap: TimeInterval = 3600
 
@@ -163,7 +173,28 @@ struct SocialChatView: View {
             guard model.messages.last?.message.mine == true || atBottom else { return }
             withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
         }
+        // Úprava skončila (uložená, zrušená, zpráva smazaná): předvyplněný text z pole zmizí.
+        .onChange(of: model.editing?.id) { old, new in
+            if old != nil, new == nil { text = "" }
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
+        .sensoryFeedback(.selection, trigger: replyPulse)
+        .confirmationDialog("Smazat zprávu?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { item in
+            Button("Smazat jen pro mě", role: .destructive) {
+                Task { await model.hideForMe(item.message.id) }
+            }
+            if item.message.mine, !item.message.deleted {
+                Button("Smazat pro všechny", role: .destructive) {
+                    Task { await model.delete(item.message.id) }
+                }
+            }
+            Button("Zrušit", role: .cancel) {}
+        } message: { item in
+            Text(item.message.mine && !item.message.deleted
+                 ? "Smazání jen pro tebe druhý nepozná. Po smazání pro všechny uvidíte oba „Zpráva byla smazána“."
+                 : "Zpráva zmizí jen u tebe, \(other.displayName) ji uvidí dál.")
+        }
         .navigationDestination(isPresented: $showProfile) {
             SocialHomeView(tab: .profile, profileID: other.publicId, profileAuthor: other)
         }
@@ -252,9 +283,24 @@ struct SocialChatView: View {
 
     private func bubbleRow(_ item: SocialChatModel.ChatItem, status: String?, groupedWithPrevious: Bool) -> some View {
         let mine = item.message.mine
+        let canReply = Self.canReply(item)
+        let offset = swipeId == item.id ? swipeOffset : 0
         return VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
             bubble(item)
-                .contextMenu { contextMenu(item) }
+                .contextMenu { messageActions(item) }
+                .accessibilityActions { messageActions(item) }
+                .offset(x: offset)
+                .background(alignment: .leading) {
+                    // Šipka odpovědi se objeví za taženou bublinou.
+                    if offset > 0 {
+                        Image(systemName: "arrowshape.turn.up.left.fill")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(.white.opacity(min(1, offset / Self.replySwipeThreshold) * 0.8))
+                            .offset(x: -28)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .gesture(replySwipe(item, enabled: canReply))
             if let status {
                 Text(status)
                     .font(.caption2.weight(.semibold))
@@ -293,34 +339,140 @@ struct SocialChatView: View {
                 .padding(.vertical, 9)
                 .overlay(shape.strokeBorder(.white.opacity(0.15)))
         } else {
-            Text(item.message.body ?? "")
-                .font(.body)
-                .foregroundStyle(mine ? .black : .white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(mine ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Color(white: 0.16)), in: shape)
-                .opacity(item.status == .sent ? 1 : 0.6)
-                .contentShape(.contextMenuPreview, shape)
-                .accessibilityLabel(mine ? "Ty: \(item.message.body ?? "")" : "\(other.displayName): \(item.message.body ?? "")")
-        }
-    }
-
-    @ViewBuilder
-    private func contextMenu(_ item: SocialChatModel.ChatItem) -> some View {
-        if let body = item.message.body, !item.message.deleted {
-            Button("Kopírovat", systemImage: "doc.on.doc") { UIPasteboard.general.string = body }
-            if item.status == .sent {
-                if item.message.mine {
-                    Button("Smazat", systemImage: "trash", role: .destructive) {
-                        Task { await model.delete(item.message.id) }
-                    }
-                } else {
-                    Button(SafetyText.menuReport, systemImage: "flag") {
-                        reporting = ReportItem(target: .message(item.message.id))
-                    }
+            VStack(alignment: .leading, spacing: 6) {
+                if let reply = item.message.replyTo {
+                    quote(reply, mine: mine)
+                }
+                Text(item.message.body ?? "")
+                    .font(.body)
+                    .foregroundStyle(mine ? .black : .white)
+                if item.message.edited {
+                    Text("upraveno")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(mine ? .black.opacity(0.5) : .white.opacity(0.45))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(mine ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Color(white: 0.16)), in: shape)
+            .opacity(item.status == .sent ? 1 : 0.6)
+            .contentShape(.contextMenuPreview, shape)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(mine ? "Ty: \(item.message.body ?? "")" : "\(other.displayName): \(item.message.body ?? "")")
+            .accessibilityValue(accessibilityValue(item.message))
+            .accessibilityActions {
+                if let reply = item.message.replyTo {
+                    Button("Přejít na citovanou zprávu") { scrollToOriginal(reply.id) }
                 }
             }
         }
+    }
+
+    /// Citace v bublině; klepnutí odscrolluje k originálu, když je načtený.
+    private func quote(_ reply: SocialReplyPreview, mine: Bool) -> some View {
+        Button { scrollToOriginal(reply.id) } label: {
+            HStack(spacing: 8) {
+                Capsule()
+                    .fill(mine ? Color.black.opacity(0.35) : Theme.brand)
+                    .frame(width: 3)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(quoteName(reply))
+                        .font(.caption.weight(.bold))
+                    Text(reply.deleted ? "Zpráva byla smazána" : (reply.body ?? ""))
+                        .font(.caption)
+                        .italic(reply.deleted)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .foregroundStyle(mine ? .black.opacity(0.7) : .white.opacity(0.7))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background((mine ? Color.black : Color.white).opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func quoteName(_ reply: SocialReplyPreview) -> String {
+        reply.mine ? "Ty" : (reply.authorName ?? other.displayName)
+    }
+
+    /// Pro VoiceOver: na co zpráva odpovídá a jestli je upravená.
+    private func accessibilityValue(_ message: SocialMessage) -> String {
+        var parts: [String] = []
+        if let reply = message.replyTo {
+            parts.append("Odpověď na \(quoteName(reply)): \(reply.deleted ? "Zpráva byla smazána" : (reply.body ?? ""))")
+        }
+        if message.edited { parts.append("upraveno") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// Akce zprávy: kontextové menu (podržení) i akce VoiceOveru.
+    @ViewBuilder
+    private func messageActions(_ item: SocialChatModel.ChatItem) -> some View {
+        let sent = item.status == .sent
+        if Self.canReply(item) {
+            Button("Odpovědět", systemImage: "arrowshape.turn.up.left") { startReply(item) }
+        }
+        if let body = item.message.body, !item.message.deleted {
+            Button("Kopírovat", systemImage: "doc.on.doc") { UIPasteboard.general.string = body }
+        }
+        if SocialChatModel.canEdit(item) {
+            Button("Upravit", systemImage: "pencil") { startEdit(item) }
+        }
+        if sent {
+            Button("Smazat", systemImage: "trash", role: .destructive) { deleting = item }
+        }
+        if sent, !item.message.mine, !item.message.deleted {
+            Button(SafetyText.menuReport, systemImage: "flag") {
+                reporting = ReportItem(target: .message(item.message.id))
+            }
+        }
+    }
+
+    private static func canReply(_ item: SocialChatModel.ChatItem) -> Bool {
+        item.status == .sent && !item.message.deleted && item.message.body != nil
+    }
+
+    /// Tah bubliny doprava = odpověď. Začne jen vodorovný tah, svislý scroll a návrat zpět od okraje běží dál.
+    private func replySwipe(_ item: SocialChatModel.ChatItem, enabled: Bool) -> ReplySwipeGesture {
+        ReplySwipeGesture(enabled: enabled) { dx in
+            let crossed = swipeOffset >= Self.replySwipeThreshold
+            swipeId = item.id
+            // Za prahem se tah tlumí.
+            let limited = max(0, dx)
+            swipeOffset = limited <= Self.replySwipeThreshold ? limited : Self.replySwipeThreshold + (limited - Self.replySwipeThreshold) * 0.2
+            if !crossed, swipeOffset >= Self.replySwipeThreshold { replyPulse += 1 }
+        } onEnded: {
+            guard swipeId == item.id else { return }
+            if swipeOffset >= Self.replySwipeThreshold { startReply(item) }
+            withAnimation(.snappy) { swipeOffset = 0 }
+            swipeId = nil
+        }
+    }
+
+    private func scrollToOriginal(_ messageId: String) {
+        guard let target = model.messages.first(where: { $0.message.id == messageId }) else { return }
+        withAnimation(.snappy) { position.scrollTo(id: target.id, anchor: .center) }
+    }
+
+    private func startReply(_ item: SocialChatModel.ChatItem) {
+        model.editing = nil
+        model.replyingTo = item.message
+        focused = true
+    }
+
+    private func startEdit(_ item: SocialChatModel.ChatItem) {
+        model.replyingTo = nil
+        model.sendError = nil
+        model.editing = item.message
+        text = item.message.body ?? ""
+        focused = true
     }
 
     /// Stav pod poslední mou zprávou: odesílá se → odesláno → přečteno.
@@ -413,6 +565,7 @@ struct SocialChatView: View {
                         .padding(.horizontal, 8)
                         .transition(.opacity)
                 }
+                composerContext
                 composer
             }
         }
@@ -420,11 +573,63 @@ struct SocialChatView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .animation(.snappy, value: model.sendError)
+        .animation(.snappy, value: model.editing?.id)
+        .animation(.snappy, value: model.replyingTo?.id)
         .animation(.snappy, value: model.incomingRequest)
+    }
+
+    /// Lišta nad polem: citace, na kterou odpovídám, nebo „Úprava zprávy“; ✕ ji zruší.
+    @ViewBuilder
+    private var composerContext: some View {
+        if let editing = model.editing {
+            contextBar(icon: "pencil", title: "Úprava zprávy", detail: editing.body ?? "", cancelLabel: "Zrušit úpravu") {
+                model.editing = nil
+                model.sendError = nil
+            }
+        } else if let reply = model.replyingTo {
+            contextBar(icon: "arrowshape.turn.up.left.fill", title: reply.mine ? "Ty" : other.displayName,
+                       detail: reply.body ?? "", cancelLabel: "Zrušit odpověď") {
+                model.replyingTo = nil
+            }
+        }
+    }
+
+    private func contextBar(icon: String, title: String, detail: String, cancelLabel: String, cancel: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(Theme.brand)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            Button(action: cancel) {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(cancelLabel)
+        }
+        .padding(.leading, 14)
+        .frame(minHeight: 44)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private var composer: some View {
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let editing = model.editing != nil
         return HStack(alignment: .bottom, spacing: 8) {
             TextField("Zpráva", text: $text, axis: .vertical)
                 .lineLimit(1...5)
@@ -440,15 +645,15 @@ struct SocialChatView: View {
                     if new.count > Self.maxLength { text = String(new.prefix(Self.maxLength)) }
                 }
             Button(action: send) {
-                Image(systemName: "arrow.up")
+                Image(systemName: editing ? "checkmark" : "arrow.up")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(empty ? .white.opacity(0.4) : .black)
                     .frame(width: 44, height: 44)
                     .background(empty ? AnyShapeStyle(.white.opacity(0.1)) : AnyShapeStyle(Theme.brand), in: Circle())
             }
             .buttonStyle(SocialTileStyle())
-            .disabled(empty)
-            .accessibilityLabel("Odeslat")
+            .disabled(empty || savingEdit)
+            .accessibilityLabel(editing ? "Uložit úpravu" : "Odeslat")
         }
     }
 
@@ -500,6 +705,16 @@ struct SocialChatView: View {
     private func send() {
         let body = text
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if model.editing != nil {
+            // Úprava: text zůstane v poli, dokud ji server nepřijme (při chybě se dá opravit).
+            guard !savingEdit else { return }
+            savingEdit = true
+            Task {
+                _ = await model.saveEdit(body)
+                savingEdit = false
+            }
+            return
+        }
         text = ""
         sentPulse += 1
         Task { await model.send(body) }
@@ -600,14 +815,60 @@ struct SocialChatView: View {
     private static let bottomSlack: CGFloat = 80
 }
 
+/// Vodorovný tah doprava na bublině (odpověď). UIKit pan začne jen při převážně vodorovném pohybu,
+/// takže svislý scroll chatu nebere; u levého okraje obrazovky nechá místo gestu „zpět“.
+struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
+    var enabled: Bool
+    var onChanged: (CGFloat) -> Void
+    var onEnded: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        context.coordinator.enabled = enabled
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.enabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began, .changed: onChanged(recognizer.translation(in: recognizer.view).x)
+        case .ended, .cancelled, .failed: onEnded()
+        default: break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var enabled = true
+        /// Šířka pásu u levého okraje, kde začíná systémové „zpět“.
+        private let edge: CGFloat = 28
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard enabled, let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            if let window = pan.view?.window, pan.location(in: window).x < edge { return false }
+            let v = pan.velocity(in: pan.view)
+            return v.x > 0 && v.x > abs(v.y) * 2
+        }
+    }
+}
+
 #if DEBUG
 // MARK: - Náhledy
 
 private enum SocialChatPreviewData {
     typealias Item = SocialChatModel.ChatItem
 
-    static func item(_ id: Int, mine: Bool, _ body: String?, ago seconds: TimeInterval, status: Item.Status = .sent) -> Item {
-        Item(message: SocialMessagesPreviewData.message(id, mine: mine, body, ago: seconds), status: status)
+    static func item(_ id: Int, mine: Bool, _ body: String?, ago seconds: TimeInterval, status: Item.Status = .sent,
+                     edited: Bool = false, replyTo: SocialReplyPreview? = nil) -> Item {
+        var message = SocialMessagesPreviewData.message(id, mine: mine, body, ago: seconds)
+        message.edited = edited
+        message.replyTo = replyTo
+        return Item(message: message, status: status)
     }
 
     @MainActor static func chat() -> SocialChatModel {
@@ -617,7 +878,8 @@ private enum SocialChatPreviewData {
             item(2, mine: true, "Díky! Konečně to sedlo 🎯", ago: 30 * 3600 - 60),
             item(3, mine: false, nil, ago: 30 * 3600 - 120),
             item(4, mine: false, "Dáme dnes večer 501?", ago: 2 * 3600),
-            item(5, mine: true, "Jasně, v osm?", ago: 2 * 3600 - 30),
+            item(5, mine: true, "Jasně, v osm?", ago: 2 * 3600 - 30, edited: true,
+                 replyTo: SocialReplyPreview(id: "m4", mine: false, authorName: nil, body: "Dáme dnes večer 501?", deleted: false)),
             item(6, mine: true, "Pošlu pozvánku do online hry.", ago: 2 * 3600 - 20),
             item(7, mine: false, "Platí 👍", ago: 600),
             item(8, mine: true, "Super, těším se.", ago: 120),

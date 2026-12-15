@@ -13,6 +13,40 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
     var body: String?
     var deleted: Bool
     var createdAt: String
+    /// Autor zprávu upravil (štítek „upraveno“). Starší server pole neposílá.
+    var edited: Bool = false
+    /// Citovaná zpráva, na kterou tahle odpovídá.
+    var replyTo: SocialReplyPreview? = nil
+}
+
+extension SocialMessage {
+    private enum CodingKeys: String, CodingKey {
+        case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo
+    }
+
+    /// Nová pole (`edited`, `replyTo`) jsou nepovinná, starší server je neposílá.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        cursor = try c.decode(Int.self, forKey: .cursor)
+        clientId = try c.decode(String.self, forKey: .clientId)
+        mine = try c.decode(Bool.self, forKey: .mine)
+        body = try c.decodeIfPresent(String.self, forKey: .body)
+        deleted = try c.decode(Bool.self, forKey: .deleted)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+        edited = try c.decodeIfPresent(Bool.self, forKey: .edited) ?? false
+        replyTo = try c.decodeIfPresent(SocialReplyPreview.self, forKey: .replyTo)
+    }
+}
+
+/// Náhled citované zprávy v odpovědi. `body` je nejvýš 140 znaků, `nil` u smazané zprávy.
+struct SocialReplyPreview: Decodable, Equatable {
+    var id: String
+    var mine: Bool
+    /// Jméno autora citované zprávy (když není moje).
+    var authorName: String?
+    var body: String?
+    var deleted: Bool
 }
 
 /// Konverzace s jedním hráčem.
@@ -82,6 +116,34 @@ extension SocialAPI {
         /// Vzestupně podle kurzoru.
         var messages: [SocialMessage]
         var hasMore: Bool
+        /// Starší zprávy upravené nebo smazané od `changedSince` z dotazu (jen nahradit existující).
+        var changed: [SocialMessage] = []
+        /// Značka pro další dotaz `changedSince`; `nil` u staršího serveru.
+        var changedSince: String?
+
+        private enum CodingKeys: String, CodingKey { case conversation, messages, hasMore, changed, changedSince }
+
+        init(conversation: SocialConversation, messages: [SocialMessage], hasMore: Bool,
+             changed: [SocialMessage] = [], changedSince: String? = nil) {
+            self.conversation = conversation
+            self.messages = messages
+            self.hasMore = hasMore
+            self.changed = changed
+            self.changedSince = changedSince
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            conversation = try c.decode(SocialConversation.self, forKey: .conversation)
+            messages = try c.decode([SocialMessage].self, forKey: .messages)
+            hasMore = try c.decode(Bool.self, forKey: .hasMore)
+            changed = try c.decodeIfPresent([SocialMessage].self, forKey: .changed) ?? []
+            changedSince = try c.decodeIfPresent(String.self, forKey: .changedSince)
+        }
+    }
+
+    struct EditResult: Decodable, Equatable {
+        var message: SocialMessage
     }
 
     struct SendResult: Decodable, Equatable {
@@ -107,16 +169,30 @@ extension SocialAPI {
     }
 
     /// Zprávy konverzace. Bez `after` posledních 50 (starší než `before`), s `after` vzestupně od kurzoru.
-    func messages(_ id: String, after: Int? = nil, before: Int? = nil) async throws -> MessagesPage {
+    /// S `changedSince` (značka z minulé odpovědi) vrátí i upravené a smazané starší zprávy v `changed`.
+    func messages(_ id: String, after: Int? = nil, before: Int? = nil, changedSince: String? = nil) async throws -> MessagesPage {
         var query: [URLQueryItem] = []
         if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
         if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
+        if let changedSince { query.append(URLQueryItem(name: "changed_since", value: changedSince)) }
         return try await request(MessagesPage.self, "api/v1/social/messages/\(id)", method: "GET", query: query)
     }
 
-    /// Odeslání zprávy. Opakování se stejným `clientId` je idempotentní.
-    func sendMessage(to publicId: String, clientId: String, body: String) async throws -> SendResult {
-        try await request(SendResult.self, "api/v1/social/messages/to/\(publicId)", body: ["body": body, "client_id": clientId])
+    /// Odeslání zprávy. Opakování se stejným `clientId` je idempotentní. `replyTo` je id citované zprávy.
+    func sendMessage(to publicId: String, clientId: String, body: String, replyTo: String? = nil) async throws -> SendResult {
+        var payload: [String: Any] = ["body": body, "client_id": clientId]
+        if let replyTo { payload["reply_to"] = replyTo }
+        return try await request(SendResult.self, "api/v1/social/messages/to/\(publicId)", body: payload)
+    }
+
+    /// Upraví moji zprávu (do 15 min od odeslání, rozhoduje server).
+    func editMessage(_ id: String, body: String) async throws -> SocialMessage {
+        try await request(EditResult.self, "api/v1/social/messages/item/\(id)/edit", body: ["body": body]).message
+    }
+
+    /// Smaže zprávu jen mně (i cizí); druhý ji vidí dál.
+    func hideMessage(_ id: String) async throws {
+        _ = try await request(OK.self, "api/v1/social/messages/item/\(id)/hide", body: [:])
     }
 
     func markRead(_ id: String) async throws {
@@ -140,7 +216,7 @@ extension SocialAPI {
         _ = try await request(OK.self, "api/v1/social/messages/\(id)/mute", body: ["on": on ? 1 : 0])
     }
 
-    /// Smaže moji zprávu (`id` zprávy, ne konverzace).
+    /// Smaže moji zprávu pro oba (`id` zprávy, ne konverzace).
     func deleteMessage(_ id: String) async throws {
         _ = try await request(OK.self, "api/v1/social/messages/item/\(id)/delete", body: [:])
     }

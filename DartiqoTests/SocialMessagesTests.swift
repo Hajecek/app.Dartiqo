@@ -35,6 +35,44 @@ import Testing
         #expect(req.box == .requests)
     }
 
+    @Test func replyAndEditedDecode() throws {
+        let json = #"""
+        {"id":"m2","cursor":8,"clientId":"x2","mine":false,"body":"Dobře","deleted":false,"createdAt":"2026-12-14T10:00:00Z",
+         "edited":true,"replyTo":{"id":"m1","mine":true,"authorName":null,"body":"Jak se máš?","deleted":false}}
+        """#
+        let m = try JSONDecoder().decode(SocialMessage.self, from: Data(json.utf8))
+        #expect(m.edited)
+        #expect(m.replyTo?.id == "m1")
+        #expect(m.replyTo?.mine == true)
+        #expect(m.replyTo?.authorName == nil)
+        #expect(m.replyTo?.body == "Jak se máš?")
+        let deletedQuote = #"{"id":"m3","cursor":9,"clientId":"x3","mine":true,"body":"A","deleted":false,"createdAt":"2026-12-14T10:00:00Z","edited":false,"replyTo":{"id":"m1","mine":false,"authorName":"Anna","body":null,"deleted":true}}"#
+        let d = try JSONDecoder().decode(SocialMessage.self, from: Data(deletedQuote.utf8))
+        #expect(d.replyTo?.deleted == true)
+        #expect(d.replyTo?.body == nil)
+        #expect(d.replyTo?.authorName == "Anna")
+    }
+
+    /// Starší server: bez `edited`, `replyTo`, `changed` a `changedSince`.
+    @Test func oldServerFieldsMissing() throws {
+        let last = #"{"id":"m1","cursor":7,"clientId":"x","mine":true,"body":"Ahoj","deleted":false,"createdAt":"2026-12-14T10:00:00Z"}"#
+        let json = #"{"ok":true,"conversation":\#(Self.conversation(last: last)),"messages":[\#(last)],"hasMore":false}"#
+        let page = try JSONDecoder().decode(SocialAPI.MessagesPage.self, from: Data(json.utf8))
+        #expect(page.messages[0].edited == false)
+        #expect(page.messages[0].replyTo == nil)
+        #expect(page.changed.isEmpty)
+        #expect(page.changedSince == nil)
+    }
+
+    @Test func changedAndTokenDecode() throws {
+        let last = #"{"id":"m1","cursor":7,"clientId":"x","mine":true,"body":null,"deleted":true,"createdAt":"2026-12-14T10:00:00Z","edited":false,"replyTo":null}"#
+        let json = #"{"ok":true,"conversation":\#(Self.conversation(last: last)),"messages":[],"hasMore":false,"changed":[\#(last)],"changedSince":"t1765706400000"}"#
+        let page = try JSONDecoder().decode(SocialAPI.MessagesPage.self, from: Data(json.utf8))
+        #expect(page.changed.map(\.id) == ["m1"])
+        #expect(page.changed[0].deleted)
+        #expect(page.changedSince == "t1765706400000")
+    }
+
     @Test func messageReportBody() {
         let body = SocialAPI.reportBody("message", "m1", .spam, nil)
         #expect(body["targetType"] as? String == "message")
@@ -74,6 +112,64 @@ import Testing
     @Test func emptyChatDiscoveryIsThrottled() {
         let due = (0...9).filter { SocialChatModel.discoveryDue(round: $0) }
         #expect(due == [3, 6, 9])
+    }
+
+    /// Upravená a smazaná starší zpráva z `changed` nahradí načtenou, nenačtenou nepřidá.
+    @Test func changedMessagesReplaceExisting() {
+        let current = [SocialChatModel.ChatItem(message: msg("a", 1), status: .sent),
+                       SocialChatModel.ChatItem(message: msg("b", 2), status: .sent)]
+        var edited = msg("a", 1)
+        edited.body = "opraveno"
+        edited.edited = true
+        var deleted = msg("b", 2)
+        deleted.body = nil
+        deleted.deleted = true
+        let merged = SocialChatModel.merge(current, [msg("c", 3)], changed: [edited, deleted, msg("old", 0)])
+        #expect(merged.map(\.message.id) == ["a", "b", "c"])
+        #expect(merged[0].message.body == "opraveno")
+        #expect(merged[0].message.edited)
+        #expect(merged[1].message.deleted)
+        #expect(merged[1].message.body == nil)
+    }
+
+    /// Opakovaný `changed` (překryv značky) nic nezdvojí a nic nerozbije.
+    @Test func changedTwiceIsIdempotent() {
+        var edited = msg("a", 1)
+        edited.edited = true
+        let once = SocialChatModel.merge([SocialChatModel.ChatItem(message: msg("a", 1), status: .sent)], [], changed: [edited])
+        let twice = SocialChatModel.merge(once, [], changed: [edited])
+        #expect(once == twice)
+        #expect(twice.count == 1)
+    }
+
+    @Test func changedDoesNotTouchSendingMessage() {
+        let pending = SocialChatModel.ChatItem(message: msg("local-c1", Int.max, client: "c1", mine: true), status: .sending)
+        let merged = SocialChatModel.merge([pending], [], changed: [msg("local-c1", 5, client: "c1", mine: true)])
+        #expect(merged == [pending])
+    }
+
+    @Test func canEditWithinFifteenMinutes() {
+        let now = SocialDate.parse("2026-12-14T10:15:00Z")
+        func item(_ created: String, mine: Bool = true, deleted: Bool = false, status: SocialChatModel.ChatItem.Status = .sent) -> SocialChatModel.ChatItem {
+            var m = SocialMessage(id: "a", cursor: 1, clientId: "c", mine: mine, body: deleted ? nil : "t", deleted: deleted, createdAt: created)
+            m.deleted = deleted
+            return SocialChatModel.ChatItem(message: m, status: status)
+        }
+        #expect(SocialChatModel.canEdit(item("2026-12-14T10:00:00Z"), now: now))
+        #expect(SocialChatModel.canEdit(item("2026-12-14T10:14:59Z"), now: now))
+        #expect(!SocialChatModel.canEdit(item("2026-12-14T09:59:59Z"), now: now))
+        #expect(!SocialChatModel.canEdit(item("2026-12-14T10:10:00Z", mine: false), now: now))
+        #expect(!SocialChatModel.canEdit(item("2026-12-14T10:10:00Z", deleted: true), now: now))
+        #expect(!SocialChatModel.canEdit(item("2026-12-14T10:10:00Z", status: .sending), now: now))
+    }
+
+    @Test func replyPreviewIsTrimmed() {
+        var long = msg("a", 1)
+        long.body = String(repeating: "x", count: 300)
+        let p = SocialChatModel.preview(of: long, otherName: "Anna")
+        #expect(p.body?.count == 140)
+        #expect(p.authorName == "Anna")
+        #expect(!p.mine)
     }
 
     @Test func failedMessageStaysAtEnd() {

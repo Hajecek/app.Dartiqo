@@ -38,6 +38,14 @@ final class SocialChatModel {
     private(set) var outgoingRequest = false
     /// Kdy byl druhý naposledy aktivní (ISO), obnovuje se s každým pollingem.
     private(set) var lastActiveAt: String?
+    /// Zpráva, na kterou odpovídám (lišta nad polem).
+    var replyingTo: SocialMessage?
+    /// Moje zpráva, kterou upravuji (lišta „Úprava zprávy“ nad polem).
+    var editing: SocialMessage?
+    /// Značka „změněno od“ z poslední odpovědi; polling s ní dostane upravené a smazané starší zprávy.
+    private var changedSince: String?
+    /// Zprávy smazané jen pro mě: zpožděná odpověď pollingu je nevrátí.
+    private var hiddenIds: Set<String> = []
 
     /// Konverzace právě otevřená na obrazovce (nastavuje `SocialChatView`).
     /// Push na popředí pro tuto konverzaci se potlačí (Task 8).
@@ -50,6 +58,8 @@ final class SocialChatModel {
     private var loadingOlder = false
 
     static let pollInterval: Duration = .seconds(2)
+    /// Upravit jde jen tolik sekund od odeslání (stejně jako server, ten rozhoduje).
+    static let editWindow: TimeInterval = 900
     static let closedText = "Konverzace už není dostupná."
 
     init(other: SocialAuthor, conversationId: String?, api: SocialAPI?) {
@@ -62,8 +72,14 @@ final class SocialChatModel {
 
     /// Sloučí příchozí zprávy do seznamu: podle `id`, jinak podle `clientId` (nahradí odesílanou).
     /// Odeslané se řadí podle `cursor`, odesílané a selhané zůstávají na konci v pořadí vzniku.
-    static func merge(_ current: [ChatItem], _ incoming: [SocialMessage]) -> [ChatItem] {
+    /// `changed` (upravené a smazané starší zprávy) jen nahradí už načtené, nové řádky nepřidává.
+    static func merge(_ current: [ChatItem], _ incoming: [SocialMessage], changed: [SocialMessage] = []) -> [ChatItem] {
         var items = current
+        for message in changed {
+            if let i = items.firstIndex(where: { $0.status == .sent && $0.message.id == message.id }) {
+                items[i].message = message
+            }
+        }
         for message in incoming {
             if let i = items.firstIndex(where: { $0.status == .sent && $0.message.id == message.id }) {
                 items[i] = ChatItem(message: message, status: .sent)
@@ -75,6 +91,19 @@ final class SocialChatModel {
         }
         let sent = items.filter { $0.status == .sent }.sorted { $0.message.cursor < $1.message.cursor }
         return sent + items.filter { $0.status != .sent }
+    }
+
+    /// Smí moji zprávu ještě upravit? Do 15 min podle místních hodin; konečně rozhoduje server.
+    static func canEdit(_ item: ChatItem, now: Date = .now) -> Bool {
+        guard item.status == .sent, item.message.mine, !item.message.deleted, item.message.body != nil else { return false }
+        return now.timeIntervalSince(SocialDate.parse(item.message.createdAt)) <= editWindow
+    }
+
+    /// Náhled zprávy pro citaci (jako server: nejvýš 140 znaků).
+    static func preview(of message: SocialMessage, otherName: String) -> SocialReplyPreview {
+        SocialReplyPreview(id: message.id, mine: message.mine, authorName: message.mine ? nil : otherName,
+                           body: message.deleted ? nil : message.body.map { String($0.prefix(140)) },
+                           deleted: message.deleted)
     }
 
     private var lastCursor: Int? { messages.last { $0.status == .sent }?.message.cursor }
@@ -92,8 +121,9 @@ final class SocialChatModel {
             if let id = conversationId {
                 let page = try await api.messages(id)
                 apply(page.conversation)
-                messages = Self.merge(messages, page.messages)
+                messages = Self.merge(messages, visible(page.messages))
                 hasMore = page.hasMore
+                changedSince = page.changedSince
                 markRead()
             }
             error = nil
@@ -118,10 +148,11 @@ final class SocialChatModel {
         polling = true
         defer { polling = false }
         do {
-            let page = try await api.messages(id, after: lastCursor)
+            let page = try await api.messages(id, after: lastCursor, changedSince: changedSince)
             apply(page.conversation)
             let before = messages.count
-            messages = Self.merge(messages, page.messages)
+            messages = Self.merge(messages, visible(page.messages), changed: visible(page.changed))
+            if let token = page.changedSince { changedSince = token }
             if page.messages.contains(where: { !$0.mine }) || messages.count > before { markRead() }
         } catch let http as SocialHTTPError where http.status == 404 {
             closedReason = Self.closedText
@@ -154,9 +185,15 @@ final class SocialChatModel {
         conversationId = id
         guard let page = try? await api.messages(id) else { return }
         apply(page.conversation)
-        messages = Self.merge(messages, page.messages)
+        messages = Self.merge(messages, visible(page.messages))
         hasMore = page.hasMore
+        changedSince = page.changedSince
         markRead()
+    }
+
+    /// Bez zpráv smazaných jen pro mě (odpověď mohla vyrazit před smazáním).
+    private func visible(_ list: [SocialMessage]) -> [SocialMessage] {
+        hiddenIds.isEmpty ? list : list.filter { !hiddenIds.contains($0.id) }
     }
 
     /// Starší zprávy (scroll nahoru), po 50.
@@ -164,8 +201,9 @@ final class SocialChatModel {
         guard let api, let id = conversationId, hasMore, !loadingOlder, let cursor = firstCursor else { return }
         loadingOlder = true
         defer { loadingOlder = false }
+        // Značka `changedSince` se tu nebere: stránka starších zpráv neříká nic o změnách novějších.
         guard let page = try? await api.messages(id, before: cursor) else { return }
-        messages = Self.merge(messages, page.messages)
+        messages = Self.merge(messages, visible(page.messages))
         hasMore = page.hasMore
     }
 
@@ -265,12 +303,14 @@ final class SocialChatModel {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
         let clientId = UUID().uuidString.lowercased()
+        let reply = replyingTo.map { Self.preview(of: $0, otherName: other.displayName) }
+        replyingTo = nil
         let local = SocialMessage(id: "local-\(clientId)", cursor: Int.max, clientId: clientId, mine: true,
                                   body: body, deleted: false,
-                                  createdAt: ISO8601DateFormatter().string(from: .now))
+                                  createdAt: ISO8601DateFormatter().string(from: .now), replyTo: reply)
         messages.append(ChatItem(message: local, status: .sending))
         sendError = nil
-        await deliver(clientId: clientId, body: body)
+        await deliver(clientId: clientId, body: body, replyTo: reply?.id)
     }
 
     /// Znovu pošle selhanou zprávu se stejným `clientId` (server je idempotentní).
@@ -279,13 +319,13 @@ final class SocialChatModel {
               let body = messages[i].message.body else { return }
         messages[i].status = .sending
         sendError = nil
-        await deliver(clientId: clientId, body: body)
+        await deliver(clientId: clientId, body: body, replyTo: messages[i].message.replyTo?.id)
     }
 
-    private func deliver(clientId: String, body: String) async {
+    private func deliver(clientId: String, body: String, replyTo: String?) async {
         guard let api else { return fail(clientId, message: nil) }
         do {
-            let result = try await api.sendMessage(to: other.publicId, clientId: clientId, body: body)
+            let result = try await api.sendMessage(to: other.publicId, clientId: clientId, body: body, replyTo: replyTo)
             apply(result.conversation)
             messages = Self.merge(messages, [result.message])
         } catch let http as SocialHTTPError where http.status == 404 {
@@ -309,6 +349,53 @@ final class SocialChatModel {
         if let message { sendError = message }
     }
 
+    /// Uloží úpravu zprávy, kterou upravuji (`editing`). Vrátí `true` při úspěchu; při chybě zůstane
+    /// režim úpravy i text a chyba je v `sendError`.
+    func saveEdit(_ text: String) async -> Bool {
+        guard let target = editing else { return false }
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return false }
+        if body == target.body {
+            editing = nil
+            return true
+        }
+        guard let api else { return false }
+        sendError = nil
+        do {
+            let saved = try await api.editMessage(target.id, body: body)
+            messages = Self.merge(messages, [], changed: [saved])
+            if editing?.id == target.id { editing = nil }
+            return true
+        } catch let http as SocialHTTPError where http.status == 422 || http.status == 404 {
+            sendError = http.message
+        } catch let http as SocialHTTPError where http.status == 403 || http.status == 429 {
+            sendError = http.safety?.message
+                ?? (http.status == 429 ? SafetyText.rateLimitedMessage(retryAfter: nil) : SafetyText.restrictedBan)
+        } catch {
+            sendError = "Úpravu se nepodařilo uložit. Zkus to znovu."
+        }
+        return false
+    }
+
+    /// Smaže zprávu jen mně: bublina hned zmizí, při chybě se vrátí.
+    func hideForMe(_ id: String) async {
+        guard let api, let item = messages.first(where: { $0.message.id == id && $0.status == .sent }) else { return }
+        let wasLast = messages.last { $0.status == .sent }?.message.id == id
+        hiddenIds.insert(id)
+        messages.removeAll { $0.message.id == id }
+        if replyingTo?.id == id { replyingTo = nil }
+        if editing?.id == id { editing = nil }
+        do {
+            try await api.hideMessage(id)
+            // Náhled poslední zprávy v seznamu se změnil.
+            if wasLast { Task { await SocialMessagesModel.shared.reload() } }
+        } catch {
+            hiddenIds.remove(id)
+            messages = Self.merge(messages, [item.message])
+            self.error = error.localizedDescription
+        }
+    }
+
     /// Smaže moji zprávu (`id` zprávy). Lokálně z ní zbyde „smazaná“ bublina.
     func delete(_ id: String) async {
         guard let api, messages.contains(where: { $0.message.id == id && $0.status == .sent }) else { return }
@@ -318,7 +405,14 @@ final class SocialChatModel {
             if let i = messages.firstIndex(where: { $0.message.id == id }) {
                 messages[i].message.deleted = true
                 messages[i].message.body = nil
+                messages[i].message.replyTo = nil
             }
+            // Citace smazané zprávy v načtených odpovědích.
+            for i in messages.indices where messages[i].message.replyTo?.id == id {
+                messages[i].message.replyTo?.body = nil
+                messages[i].message.replyTo?.deleted = true
+            }
+            if editing?.id == id { editing = nil }
         } catch {
             self.error = error.localizedDescription
         }
