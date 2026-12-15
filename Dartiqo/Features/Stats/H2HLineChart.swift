@@ -80,7 +80,8 @@ struct H2HLineChart: View {
     var opponentName: String
     var revealed: Bool
 
-    private let plotHeight: CGFloat = 100
+    /// Výška kreslicí plochy, obrazovka ji natáhne podle volného místa.
+    var plotHeight: CGFloat = 100
     private let outcomeRow: CGFloat = 20
     /// Místo vpravo pro koncové štítky, ať se nepřekrývají s posledním bodem.
     private let trailingInset: CGFloat = 6

@@ -39,7 +39,7 @@ struct HeadToHeadPregameView: View {
                             .reveal(appeared, delay: 0.9)
                     }
                     if let chart = stats.chart {
-                        chartCard(chart, stats: stats)
+                        chartCard(chart, stats: stats, plotHeight: Self.plotHeight(for: geo.size.height, stats: stats, compact: compact))
                             .reveal(appeared, delay: 1.1)
                     }
                     Spacer(minLength: 0)
@@ -76,10 +76,9 @@ struct HeadToHeadPregameView: View {
             HStack(alignment: .top, spacing: 8) {
                 player(name: myName, photo: myPhoto, bot: false, asset: nil, ring: H2HPalette.mine, badge: nil)
                     .reveal(appeared, delay: 0.45, x: -60)
-                Spacer(minLength: 0)
                 score
+                    .layoutPriority(1)
                     .reveal(appeared, delay: 0.7, scale: true)
-                Spacer(minLength: 0)
                 player(
                     name: series.opponentName,
                     photo: theirPhoto,
@@ -90,7 +89,7 @@ struct HeadToHeadPregameView: View {
                 )
                 .reveal(appeared, delay: 0.45, x: 60)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 4)
         }
         .padding(.top, 6)
         .padding(.bottom, 4)
@@ -142,7 +141,8 @@ struct HeadToHeadPregameView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
-        .frame(width: 104)
+        // Pružný sloupec: kapsle pod skóre má přednost, jméno se radši zmenší nebo zkrátí.
+        .frame(minWidth: 72, maxWidth: .infinity)
         .accessibilityHidden(true)
     }
 
@@ -253,10 +253,19 @@ struct HeadToHeadPregameView: View {
 
     // MARK: Graf
 
-    private func chartCard(_ chart: H2HChart, stats: H2HPregameStats) -> some View {
+    /// Graf zabere místo, které na obrazovce zbude, ať pod ním nezeje prázdno.
+    /// Odhad počítá s výškou hlavičky a řádků srovnání, krajní meze drží graf čitelný.
+    static func plotHeight(for height: CGFloat, stats: H2HPregameStats, compact: Bool) -> CGFloat {
+        let rows = CGFloat(compact ? stats.rows.filter { $0.kind != .first9 }.count : stats.rows.count)
+        let fixed: CGFloat = 330 + rows * 34 + (stats.winShare == nil ? 0 : 26) + (stats.gapToReference == nil ? 0 : 22)
+        return min(220, max(90, height - fixed))
+    }
+
+    private func chartCard(_ chart: H2HChart, stats: H2HPregameStats, plotHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 H2HPregameLabel(text: chartTitle(chart))
+                    .fixedSize()
                 Spacer()
                 if chart.kind != .form {
                     HStack(spacing: 8) {
@@ -265,7 +274,7 @@ struct HeadToHeadPregameView: View {
                     }
                 }
             }
-            H2HLineChart(chart: chart, opponentName: series.opponentName, revealed: chartRevealed)
+            H2HLineChart(chart: chart, opponentName: series.opponentName, revealed: chartRevealed, plotHeight: plotHeight)
             if let gap = stats.gapToReference {
                 gapLine(gap)
                     .opacity(chartRevealed ? 1 : 0)
