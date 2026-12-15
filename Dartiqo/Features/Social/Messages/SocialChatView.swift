@@ -890,13 +890,38 @@ struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
 
         /// „Zpět“ od okraje má přednost: tah začne, až systémové gesto selže.
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
-            other is UIScreenEdgePanGestureRecognizer
+            // Gesto „zpět“ celým obsahem naopak čeká na nás (níž), tady by vznikl cyklus.
+            other is UIScreenEdgePanGestureRecognizer && !Self.isContentPop(other, from: recognizer)
         }
 
         /// Pan scrollu počká na rozhodnutí tahu (při svislém pohybu selže hned v `shouldBegin`),
         /// jinak by svislý scroll view sebral i vodorovný tah.
+        /// - Pan scrollu počká na rozhodnutí tahu (při svislém pohybu selže hned v `shouldBegin`),
+        ///   jinak by svislý scroll view sebral i vodorovný tah.
+        /// - „Zpět“ tahem kdekoli po obsahu (iOS 26, `interactiveContentPopGestureRecognizer`) počká,
+        ///   až tah na bublině selže: tah doprava po bublině odpovídá, po prázdném místě dál vrací zpět.
+        ///   Okrajové „zpět“ (`interactivePopGestureRecognizer`, levých 28 pt) zůstává, tam tah nezačne.
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            other is UIPanGestureRecognizer && other.view is UIScrollView && !(other is UIScreenEdgePanGestureRecognizer)
+            if Self.isContentPop(other, from: recognizer) { return true }
+            return other is UIPanGestureRecognizer && other.view is UIScrollView && !(other is UIScreenEdgePanGestureRecognizer)
+        }
+
+        /// Je `other` gesto „zpět“ celým obsahem navigace, ve které bublina leží?
+        static func isContentPop(_ other: UIGestureRecognizer, from recognizer: UIGestureRecognizer) -> Bool {
+            guard let nav = navigationController(of: recognizer.view) else { return false }
+            return other === nav.interactiveContentPopGestureRecognizer
+        }
+
+        /// Navigace nad view (řetězec responderů hosting view → view controller → navigation controller).
+        private static func navigationController(of view: UIView?) -> UINavigationController? {
+            var responder: UIResponder? = view
+            while let current = responder {
+                if let controller = current as? UIViewController {
+                    return controller as? UINavigationController ?? controller.navigationController
+                }
+                responder = current.next
+            }
+            return nil
         }
     }
 }
