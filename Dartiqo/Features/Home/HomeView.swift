@@ -1644,6 +1644,8 @@ struct HomeTicks: View {
 
 /// Jemný rastr teček za pozdravem.
 struct HomeDots: View {
+    var color: Color = .white.opacity(0.09)
+
     var body: some View {
         Canvas { context, size in
             let spacing: CGFloat = 9
@@ -1651,7 +1653,7 @@ struct HomeDots: View {
             while y < size.height {
                 var x: CGFloat = spacing / 2
                 while x < size.width {
-                    context.fill(Path(roundedRect: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4), cornerRadius: 0.5), with: .color(.white.opacity(0.09)))
+                    context.fill(Path(roundedRect: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4), cornerRadius: 0.5), with: .color(color))
                     x += spacing
                 }
                 y += spacing
