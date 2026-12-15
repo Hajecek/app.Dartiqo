@@ -134,6 +134,9 @@ final class SocialChatModel {
             error = nil
             loaded = true
         } catch {
+            // Zrušené načtení (přepnutí záložky hned po otevření) není chyba: `loaded` zůstane false
+            // a `.task` to při dalším zobrazení zkusí znovu.
+            if Self.isCancellation(error) { return }
             if let http = error as? SocialHTTPError, http.status == 404, conversationId != nil {
                 closedReason = Self.closedText
             } else if !loaded {
@@ -141,6 +144,11 @@ final class SocialChatModel {
             }
             loaded = true
         }
+    }
+
+    /// Zrušený úkol nebo požadavek (síťová vrstva ho hlásí jako `APIError.network("zrušeno")`).
+    static func isCancellation(_ error: Error) -> Bool {
+        Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     /// Jedno kolo pollingu: nové zprávy od posledního kurzoru. 404 = konverzace už není.
