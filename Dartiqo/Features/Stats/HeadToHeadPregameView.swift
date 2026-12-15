@@ -90,7 +90,7 @@ struct HeadToHeadPregameView: View {
                 )
                 .reveal(appeared, delay: 0.45, x: 60)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 12)
         }
         .padding(.top, 6)
         .padding(.bottom, 4)
@@ -142,7 +142,7 @@ struct HeadToHeadPregameView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
-        .frame(width: 96)
+        .frame(width: 104)
         .accessibilityHidden(true)
     }
 

@@ -179,10 +179,14 @@ public struct H2HPregameStats: Equatable {
         return H2HPregameStats(isDebut: true, winShare: nil, rows: rows, chart: chart, gapToReference: gap)
     }
 
-    /// Posledních deset dokončených X01 zápasů s tebou, od nejstaršího.
+    /// Posledních deset dokončených X01 zápasů s tvými hody, od nejstaršího.
+    /// Zápasy bez uložených šipek (online, import) se přeskočí, průměr z nich nejde spočítat.
     private static func recentX01(_ all: [Match], me: UUID) -> [Match] {
         let mine = all.filter { match in
-            match.finished && match.config.mode == .x01 && match.players.contains { $0.id == me }
+            guard match.finished, match.config.mode == .x01,
+                  let index = match.players.firstIndex(where: { $0.id == me })
+            else { return false }
+            return HeadToHead.average(of: match, player: index) != nil
         }
         let sorted = mine.sorted { ($0.completedAt ?? $0.createdAt) < ($1.completedAt ?? $1.createdAt) }
         return Array(sorted.suffix(formLength))

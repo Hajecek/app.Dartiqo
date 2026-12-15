@@ -164,6 +164,22 @@ final class H2HPregameStatsTests: XCTestCase {
         XCTAssertEqual(stats.chart?.mine, (3...12).map(Double.init))
     }
 
+    func testFormSkipsNewerMatchesWithoutDarts() {
+        let other = Player(name: "Někdo")
+        let now = Date()
+        let withDarts = [
+            match(opponent: other, winner: 0, mine: 45, completed: now.addingTimeInterval(-3000)),
+            match(opponent: other, winner: 0, mine: 54, completed: now.addingTimeInterval(-2000))
+        ]
+        let withoutDarts = (1...10).map { index in
+            match(opponent: other, winner: 0, completed: now.addingTimeInterval(Double(index) * 60))
+        }
+        let empty = HeadToHead.empty(key: RivalKey(kind: .bot(5)), name: "Bot", botLevel: 5)
+        let stats = H2HPregameStats.make(series: empty, me: me, allMatches: withDarts + withoutDarts)
+        XCTAssertEqual(stats.chart?.mine, [45, 54])
+        XCTAssertFalse(stats.rows.isEmpty)
+    }
+
     func testBotMatchAverageSubtractsCheckoutCost() {
         XCTAssertEqual(BotLevel.get(1).matchAverage, BotDifficulty.level(1).targetAverage - 6, accuracy: 0.001)
         XCTAssertEqual(BotLevel.get(20).matchAverage, BotDifficulty.level(20).targetAverage - 13, accuracy: 0.001)
