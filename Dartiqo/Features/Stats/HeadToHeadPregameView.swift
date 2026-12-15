@@ -32,6 +32,8 @@ struct HeadToHeadPregameView: View {
             let compact = geo.size.height < 700
             ZStack(alignment: .top) {
                 H2HPregameBackground(shown: appeared)
+                // Na výšku se vše vejde, na šířku nebo s malou výškou jde obsah posunout a nic nezajede pod tlačítko.
+                ScrollView(.vertical) {
                 VStack(spacing: 14) {
                     hero
                     if !stats.rows.isEmpty || stats.winShare != nil {
@@ -46,8 +48,12 @@ struct HeadToHeadPregameView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
+                .padding(.bottom, 12)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.hidden)
             }
         }
         .foregroundStyle(.white)
@@ -288,8 +294,10 @@ struct HeadToHeadPregameView: View {
 
     private func chartTitle(_ chart: H2HChart) -> String {
         switch chart.kind {
-        case .averages: return "PRŮMĚR V ZÁPASECH"
-        case .record: return "VÝVOJ BILANCE"
+        case .averages:
+            return chart.mine.count >= H2HPregameStats.chartLength ? "PRŮMĚR · POSLEDNÍCH \(chart.mine.count)" : "PRŮMĚR V ZÁPASECH"
+        case .record:
+            return chart.mine.count >= H2HPregameStats.chartLength ? "BILANCE · POSLEDNÍCH \(chart.mine.count)" : "VÝVOJ BILANCE"
         case .form: return "TVŮJ PRŮMĚR · POSLEDNÍCH \(chart.mine.count)"
         }
     }
@@ -465,17 +473,21 @@ private struct H2HCompareRowView: View {
 
     var body: some View {
         let top = max(row.mine ?? 0, row.theirs ?? 0)
+        // Bez obou hodnot nejde říct, kdo je lepší: nic se nezvýrazní a tvůj pruh je neutrální.
+        let comparable = row.mine != nil && row.theirs != nil
+        let mineStrong = comparable && row.better != .theirs
+        let theirsStrong = comparable && row.better != .mine
         HStack(spacing: 10) {
-            value(row.mine, color: H2HPalette.mine, strong: row.better != .theirs, alignment: .leading)
+            value(row.mine, color: H2HPalette.mine, strong: mineStrong, alignment: .leading)
             VStack(spacing: 5) {
                 H2HPregameLabel(text: row.title)
                 HStack(spacing: 3) {
-                    bar(row.mine, top: top, color: H2HPalette.mine, strong: row.better != .theirs, anchor: .trailing)
-                    bar(row.theirs, top: top, color: H2HPalette.theirs, strong: row.better != .mine, anchor: .leading)
+                    bar(row.mine, top: top, color: comparable ? H2HPalette.mine : .white, strong: mineStrong, anchor: .trailing)
+                    bar(row.theirs, top: top, color: H2HPalette.theirs, strong: theirsStrong, anchor: .leading)
                 }
                 .frame(height: 5)
             }
-            value(row.theirs, color: H2HPalette.theirs, strong: row.better != .mine, alignment: .trailing)
+            value(row.theirs, color: H2HPalette.theirs, strong: theirsStrong, alignment: .trailing)
         }
         .padding(.vertical, 7)
     }

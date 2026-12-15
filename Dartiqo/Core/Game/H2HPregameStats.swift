@@ -60,6 +60,8 @@ public struct H2HPregameStats: Equatable {
     public var gapToReference: Double?
 
     static let formLength = 10
+    /// Víc bodů se do grafu nevejde, kroužky výsledků by se slily.
+    static let chartLength = 12
 
     public static func make(series: HeadToHead, me: UUID, allMatches: [Match]) -> H2HPregameStats {
         series.played == 0
@@ -85,7 +87,8 @@ public struct H2HPregameStats: Equatable {
                 format: .percent
             )
         ]
-        if playsX01 {
+        // Řádek 180 jen když někdo opravdu házel šipky, jinak by ukazoval prázdné 0 : 0.
+        if playsX01 && (mine.average != nil || theirs.average != nil) {
             rows.append(H2HCompareRow(
                 kind: .oneEighties,
                 title: "180",
@@ -107,7 +110,7 @@ public struct H2HPregameStats: Equatable {
     }
 
     private static func rivalryChart(series: HeadToHead, me: UUID) -> H2HChart? {
-        let averages = series.matchAverages(me: me)
+        let averages = Array(series.matchAverages(me: me).suffix(chartLength))
         if averages.count >= 2 {
             return H2HChart(
                 kind: .averages,
@@ -118,12 +121,12 @@ public struct H2HPregameStats: Equatable {
             )
         }
         guard series.played >= 2 else { return nil }
-        let points = series.formPoints(me: me)
+        let points = series.formPoints(me: me).suffix(chartLength)
         return H2HChart(
             kind: .record,
             mine: points.map { Double($0.myWins) },
             theirs: points.map { Double($0.theirWins) },
-            outcomes: series.outcomesChronological(me: me),
+            outcomes: Array(series.outcomesChronological(me: me).suffix(chartLength)),
             reference: nil
         )
     }
@@ -152,7 +155,8 @@ public struct H2HPregameStats: Equatable {
             oneEighties += visits.filter { !$0.bust && $0.credited == 180 }.count
             points += visits.reduce(0) { $0 + $1.credited }
             darts += visits.reduce(0) { $0 + $1.darts.count }
-            legs += match.states.reduce(0) { $0 + $1.legs }
+            // Stavy se po uzavření setu nulují, odehrané legy proto počítá podle návštěv.
+            legs += Set(match.visits.map(\.leg)).count
         }
         let myAverage = darts > 0 ? Double(points) * 3 / Double(darts) : nil
         let bot = series.opponentBotLevel.map(BotLevel.get)
