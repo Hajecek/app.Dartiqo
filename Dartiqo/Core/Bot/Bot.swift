@@ -25,6 +25,14 @@ public struct BotLevel: Identifiable {
     public var checkoutHigh: Int { min(99, Int((tuning.targetDoubleHit * 100).rounded()) + 2) }
     public var checkoutText: String { "\(Int((tuning.targetDoubleHit * 100).rounded())) %" }
     public var oneEightiesPerLeg: Double { tuning.oneEightiesPerLeg }
+    /// Očekávaný průměr celého zápasu. `targetAverage` je jen skórování, zavírání stojí
+    /// zhruba 6 bodů na první úrovni a 13 na dvacáté (lineárně mezi nimi).
+    public var matchAverage: Double {
+        let span = Double(max(1, BotDifficulty.count - 1))
+        return tuning.targetAverage - (6 + 7 * Double(id - 1) / span)
+    }
+    /// Úspěšnost na double v procentech.
+    public var checkoutRate: Double { tuning.targetDoubleHit * 100 }
     public var maxVisitText: String {
         let value = oneEightiesPerLeg.formatted(.number.precision(.fractionLength(oneEightiesPerLeg < 0.1 ? 2 : 1)))
         return "\(value) / leg"

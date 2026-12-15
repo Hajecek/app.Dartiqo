@@ -73,6 +73,13 @@ public struct H2HSide: Equatable {
     }
 }
 
+/// Průměr obou stran v jednom vzájemném zápase.
+public struct H2HMatchAverage: Equatable {
+    public var mine: Double
+    public var theirs: Double
+    public var outcome: H2HOutcome
+}
+
 /// Bilance tebe proti jednomu soupeři.
 public struct HeadToHead: Identifiable {
     public var key: RivalKey
@@ -146,6 +153,27 @@ public struct HeadToHead: Identifiable {
             }
             return H2HFormPoint(id: index, game: index + 1, myWins: mine, theirWins: theirs)
         }
+    }
+
+    /// Průměr obou stran v každém X01 zápase, kde oba hodili aspoň jednu šipku. Od nejstaršího.
+    public func matchAverages(me: UUID) -> [H2HMatchAverage] {
+        matches.reversed().compactMap { match in
+            guard match.config.mode == .x01,
+                  let mine = index(in: match, me: me, mine: true),
+                  let theirs = index(in: match, me: me, mine: false),
+                  let myAverage = Self.average(of: match, player: mine),
+                  let theirAverage = Self.average(of: match, player: theirs)
+            else { return nil }
+            return H2HMatchAverage(mine: myAverage, theirs: theirAverage, outcome: outcome(of: match, me: me))
+        }
+    }
+
+    /// Tříšipkový průměr jednoho hráče v zápase, nil bez šipek.
+    static func average(of match: Match, player: Int) -> Double? {
+        let visits = match.visits.filter { $0.player == player }
+        let darts = visits.reduce(0) { $0 + $1.darts.count }
+        guard darts > 0 else { return nil }
+        return Double(visits.reduce(0) { $0 + $1.credited }) * 3 / Double(darts)
     }
 
     public func scoreLine(of match: Match, me: UUID) -> String {
