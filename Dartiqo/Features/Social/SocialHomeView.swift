@@ -153,6 +153,8 @@ struct SocialHomeView: View {
     @State private var confirmUnblockProfile: SocialAuthor?
     /// Feed je odscrollovaný nahoře: nové příspěvky z živé aktualizace se vloží rovnou.
     @State private var atTop = true
+    /// Avatar profilu se při scrollu nahoru vsákne do Dynamic Islandu.
+    @State private var islandMerge = IslandAvatarMerge()
     /// Řada Stories nad feedem (jen záložka Feed).
     @State private var stories = SocialStoriesModel()
     /// Otevřený builder nové Story.
@@ -294,6 +296,15 @@ struct SocialHomeView: View {
                 }
             }
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: feed.incoming.isEmpty)
+            .islandAvatarScroll(islandMerge)
+            .overlay {
+                if isProfile, account.user != nil {
+                    IslandAvatarOverlay(merge: islandMerge) {
+                        SocialProfileAvatar(profile: profile.profile,
+                                            author: profile.profile?.author ?? profileAuthor ?? (isPushed ? nil : me))
+                    }
+                }
+            }
             .scrollEdgeEffectHidden(true, for: .top)
             .islandRefresh(active: $refreshingTitle, fill: false) {
                 async let account: Void = DartiqoAccount.shared.refresh(into: store)
@@ -694,7 +705,8 @@ struct SocialHomeView: View {
                     model: profile,
                     fallback: profileAuthor ?? (isPushed ? nil : me),
                     onEditBio: { editingBio = true },
-                    onCompose: { composing = Composing(kind: .post) }
+                    onCompose: { composing = Composing(kind: .post) },
+                    islandMerge: islandMerge
                 )
                 .padding(.bottom, 18)
                 if !(profile.profile?.mine ?? !isPushed), SafetyCenter.shared.isBlocked(profileTarget) {

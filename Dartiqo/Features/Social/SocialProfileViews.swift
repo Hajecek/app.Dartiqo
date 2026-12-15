@@ -230,6 +230,8 @@ struct SocialProfileHeader: View {
     var fallback: SocialAuthor?
     var onEditBio: () -> Void
     var onCompose: () -> Void
+    /// Avatar se při scrollu nahoru vsákne do Dynamic Islandu.
+    var islandMerge: IslandAvatarMerge?
 
     private var profile: SocialProfile? { model.profile }
     private var author: SocialAuthor? { profile?.author ?? fallback }
@@ -238,6 +240,7 @@ struct SocialProfileHeader: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 18) {
                 SocialProfileAvatar(profile: profile, author: author)
+                    .islandAvatarAnchor(islandMerge)
                     .padding(.bottom, 12)
                 VStack(alignment: .leading, spacing: 10) {
                     Text(author?.displayName ?? " ")

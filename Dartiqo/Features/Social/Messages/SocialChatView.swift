@@ -180,12 +180,8 @@ struct SocialChatView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
         .sensoryFeedback(.selection, trigger: replyPulse)
-        // Hlavička chatu otevře info o hráči (avatar, akce, údaje); celý profil je odtamtud o klepnutí dál.
         .navigationDestination(isPresented: $showProfile) {
-            SocialChatInfoView(model: model) { author in
-                showProfile = false
-                block(author)
-            }
+            SocialHomeView(tab: .profile, profileID: other.publicId, profileAuthor: other)
         }
         .sheet(item: $reporting) { item in
             SafetyReportSheet(target: item.target)
