@@ -163,56 +163,12 @@ struct SocialProfileBackground: View {
 
 // MARK: Hlavička
 
-/// Hlavička profilu: fotka vlevo, jméno a počty vpravo, pod tím bio a tlačítka.
-struct SocialProfileHeader: View {
-    var model: SocialProfileModel
-    /// Záloha, než se načte profil ze serveru (jméno a fotka z feedu nebo z účtu).
-    var fallback: SocialAuthor?
-    var onEditBio: () -> Void
-    var onCompose: () -> Void
-
-
-    private var profile: SocialProfile? { model.profile }
-    private var author: SocialAuthor? { profile?.author ?? fallback }
+/// Fotka profilu s prstenem, odznakem kamaráda a lajky. Stejná je i v kopii, která se vsákne do ostrůvku.
+struct SocialProfileAvatar: View {
+    var profile: SocialProfile?
+    var author: SocialAuthor?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 18) {
-                avatar
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(author?.displayName ?? " ")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if let profile {
-                        stats(profile)
-                        if !profile.mine {
-                            HStack(spacing: 8) {
-                                SocialFollowPill(model: model)
-                                SocialMessagePill(profile: profile)
-                            }
-                        }
-                    } else {
-                        ProgressView().tint(.white)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            if let profile {
-                details(profile)
-            } else if let error = model.error {
-                Text(error)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var avatar: some View {
         ZStack {
             ZStack {
                 Circle()
@@ -248,7 +204,7 @@ struct SocialProfileHeader: View {
                 HStack(spacing: 4) {
                     Image(systemName: "heart.fill")
                         .font(.system(size: 11, weight: .black))
-                    Text(Self.count(profile.likes))
+                    Text(SocialProfileHeader.count(profile.likes))
                         .font(.system(size: 13, weight: .heavy).monospacedDigit())
                         .contentTransition(.numericText(value: Double(profile.likes)))
                 }
@@ -259,12 +215,66 @@ struct SocialProfileHeader: View {
                 .overlay(Capsule().strokeBorder(Color(red: 0.055, green: 0.06, blue: 0.07), lineWidth: 3))
                 .offset(y: 10)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(profile.likes) \(Self.plural(profile.likes, "lajk", "lajky", "lajků")) za příspěvky")
+                .accessibilityLabel("\(profile.likes) \(SocialProfileHeader.plural(profile.likes, "lajk", "lajky", "lajků")) za příspěvky")
                 .transition(.scale.combined(with: .opacity))
             }
         }
-        .padding(.bottom, 12)
     }
+}
+
+
+/// Hlavička profilu: fotka vlevo, jméno a počty vpravo, pod tím bio a tlačítka.
+struct SocialProfileHeader: View {
+    var model: SocialProfileModel
+    /// Záloha, než se načte profil ze serveru (jméno a fotka z feedu nebo z účtu).
+    var fallback: SocialAuthor?
+    var onEditBio: () -> Void
+    var onCompose: () -> Void
+    /// Avatar se při scrollu nahoru vsákne do Dynamic Islandu.
+    var islandMerge: IslandAvatarMerge?
+
+    private var profile: SocialProfile? { model.profile }
+    private var author: SocialAuthor? { profile?.author ?? fallback }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 18) {
+                SocialProfileAvatar(profile: profile, author: author)
+                    .islandAvatarAnchor(islandMerge)
+                    .padding(.bottom, 12)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(author?.displayName ?? " ")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    if let profile {
+                        stats(profile)
+                        if !profile.mine {
+                            HStack(spacing: 8) {
+                                SocialFollowPill(model: model)
+                                SocialMessagePill(profile: profile)
+                            }
+                        }
+                    } else {
+                        ProgressView().tint(.white)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            if let profile {
+                details(profile)
+            } else if let error = model.error {
+                Text(error)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
 
     /// Příspěvky, sledující a sledovaní: jen čísla a popisky vedle sebe.
     /// Sledující a sledovaní otevřou seznam.

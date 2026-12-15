@@ -29,6 +29,8 @@ struct ProfileView: View {
     @State private var avatarFrame: CGRect = .zero
     /// Čísla do řádků, spočítaná jednou při otevření.
     @State private var summary: ProfileSummary?
+    /// Avatar se při scrollu nahoru vsákne do Dynamic Islandu.
+    @State private var islandMerge = IslandAvatarMerge()
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -45,7 +47,8 @@ struct ProfileView: View {
                             store.tapHaptic()
                             showAvatar = true
                         },
-                        onAvatarFrame: { avatarFrame = $0 }
+                        onAvatarFrame: { avatarFrame = $0 },
+                        islandMerge: islandMerge
                     )
                         .padding(.bottom, 34)
                     ProfileRows(summary: summary ?? zoom.summary ?? .empty)
@@ -60,8 +63,13 @@ struct ProfileView: View {
             } action: { _, top in
                 atTop = top
             }
+            .islandAvatarScroll(islandMerge)
             .scrollDisabled(zoom.dragging)
             .simultaneousGesture(dismissDrag)
+
+            IslandAvatarOverlay(merge: islandMerge) {
+                ProfileGlassBadge(size: 110, lit: lit)
+            }
 
             if showAvatar {
                 AvatarPicker(isPresented: $showAvatar, source: avatarFrame)
@@ -156,6 +164,7 @@ private struct ProfileHero: View {
     var pulsing: Bool
     var onAvatarTap: () -> Void = {}
     var onAvatarFrame: (CGRect) -> Void = { _ in }
+    var islandMerge: IslandAvatarMerge?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -166,6 +175,7 @@ private struct ProfileHero: View {
                     .frame(width: 110, height: 110)
                 Button(action: onAvatarTap) {
                     ProfileGlassBadge(size: 110, lit: lit)
+                        .islandAvatarAnchor(islandMerge)
                         .contentShape(Circle())
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onAvatarFrame($0) }
                 }
