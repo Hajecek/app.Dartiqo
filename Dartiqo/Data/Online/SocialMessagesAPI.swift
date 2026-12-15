@@ -17,14 +17,27 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
     var edited: Bool = false
     /// Citovaná zpráva, na kterou tahle odpovídá.
     var replyTo: SocialReplyPreview? = nil
+    /// Verze zprávy: čas poslední změny na serveru (`2026-12-15T08:00:00.123Z`, pevný formát, porovnává se
+    /// jako text), `nil` u nikdy neměněné zprávy a u staršího serveru.
+    var updatedAt: String? = nil
+
+    /// Verze lokálně smazané zprávy: smazání autorem je konečné, žádná starší odpověď ho nepřepíše.
+    static let finalVersion = "9999-12-31T23:59:59.999Z"
+
+    /// Smí `incoming` nahradit `current`? Novější nebo stejná verze ano; bez verze jen neverzovanou.
+    static func isSameOrNewer(_ incoming: SocialMessage, than current: SocialMessage) -> Bool {
+        guard let mine = current.updatedAt else { return true }
+        guard let theirs = incoming.updatedAt else { return false }
+        return theirs >= mine
+    }
 }
 
 extension SocialMessage {
     private enum CodingKeys: String, CodingKey {
-        case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo
+        case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo, updatedAt
     }
 
-    /// Nová pole (`edited`, `replyTo`) jsou nepovinná, starší server je neposílá.
+    /// Nová pole (`edited`, `replyTo`, `updatedAt`) jsou nepovinná, starší server je neposílá.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -36,6 +49,7 @@ extension SocialMessage {
         createdAt = try c.decode(String.self, forKey: .createdAt)
         edited = try c.decodeIfPresent(Bool.self, forKey: .edited) ?? false
         replyTo = try c.decodeIfPresent(SocialReplyPreview.self, forKey: .replyTo)
+        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
     }
 }
 

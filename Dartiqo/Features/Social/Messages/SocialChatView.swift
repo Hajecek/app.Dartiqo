@@ -33,6 +33,8 @@ struct SocialChatView: View {
     @State private var replyPulse = 0
     /// Úprava se právě ukládá (tlačítko nejde zmáčknout dvakrát).
     @State private var savingEdit = false
+    /// Rozepsaný text před vstupem do úpravy; po zrušení nebo uložení úpravy se vrátí do pole.
+    @State private var draftBeforeEdit: String?
 
     /// Poloha vůči konci a spodní odsazení (klávesnice, lišta) pro sledování „jsem dole“.
     private struct BottomState: Equatable {
@@ -173,9 +175,12 @@ struct SocialChatView: View {
             guard model.messages.last?.message.mine == true || atBottom else { return }
             withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
         }
-        // Úprava skončila (uložená, zrušená, zpráva smazaná): předvyplněný text z pole zmizí.
+        // Úprava skončila (uložená, zrušená, zpráva smazaná): místo předvyplněného textu se vrátí rozepsaný.
         .onChange(of: model.editing?.id) { old, new in
-            if old != nil, new == nil { text = "" }
+            if old != nil, new == nil {
+                text = draftBeforeEdit ?? ""
+                draftBeforeEdit = nil
+            }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
         .sensoryFeedback(.selection, trigger: replyPulse)
@@ -470,6 +475,8 @@ struct SocialChatView: View {
     private func startEdit(_ item: SocialChatModel.ChatItem) {
         model.replyingTo = nil
         model.sendError = nil
+        // Rozepsaný text se schová jen při prvním vstupu do úpravy (ne při přepnutí na jinou zprávu).
+        if model.editing == nil { draftBeforeEdit = text }
         model.editing = item.message
         text = item.message.body ?? ""
         focused = true
@@ -815,8 +822,12 @@ struct SocialChatView: View {
     private static let bottomSlack: CGFloat = 80
 }
 
-/// Vodorovný tah doprava na bublině (odpověď). UIKit pan začne jen při převážně vodorovném pohybu,
-/// takže svislý scroll chatu nebere; u levého okraje obrazovky nechá místo gestu „zpět“.
+/// Vodorovný tah doprava na bublině (odpověď). UIKit pan začne jen při převážně vodorovném pohybu doprava.
+/// Soužití s ostatními gesty:
+/// - svislý scroll: pan chatu čeká jen na rozhodnutí tohoto gesta (to při svislém pohybu hned selže)
+///   a tah se zruší, jakmile po prvních ~10 pt převládne svislý pohyb;
+/// - „zpět“ od levého okraje: systémové gesto vyhrává (u okraje tah nezačne a čeká se na jeho selhání);
+/// - podržení (kontextové menu) a klepnutí na citaci: bez pohybu tah vůbec nezačne.
 struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
     var enabled: Bool
     var onChanged: (CGFloat) -> Void
@@ -827,6 +838,7 @@ struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
         pan.delegate = context.coordinator
+        pan.maximumNumberOfTouches = 1
         context.coordinator.enabled = enabled
         return pan
     }
@@ -837,7 +849,15 @@ struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         switch recognizer.state {
-        case .began, .changed: onChanged(recognizer.translation(in: recognizer.view).x)
+        case .began, .changed:
+            let t = recognizer.translation(in: recognizer.view)
+            if Coordinator.verticalTakesOver(t) {
+                // Zrušení: stav přejde na .cancelled a akce se zavolá znovu (onEnded).
+                recognizer.isEnabled = false
+                recognizer.isEnabled = true
+                return
+            }
+            onChanged(t.x)
         case .ended, .cancelled, .failed: onEnded()
         default: break
         }
@@ -846,13 +866,37 @@ struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var enabled = true
         /// Šířka pásu u levého okraje, kde začíná systémové „zpět“.
-        private let edge: CGFloat = 28
+        static let edge: CGFloat = 28
+        /// Po kolika bodech pohybu se rozhoduje, jestli převládl svislý směr.
+        static let decideAfter: CGFloat = 10
+
+        /// Svislý pohyb převládl (po prvních ~10 pt): tah na odpověď se ruší.
+        static func verticalTakesOver(_ t: CGPoint) -> Bool {
+            hypot(t.x, t.y) >= decideAfter && abs(t.y) > abs(t.x)
+        }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard enabled, let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            if let window = pan.view?.window, pan.location(in: window).x < edge { return false }
+            if let window = pan.view?.window, pan.location(in: window).x < Self.edge { return false }
             let v = pan.velocity(in: pan.view)
             return v.x > 0 && v.x > abs(v.y) * 2
+        }
+
+        /// Nikdy současně s jiným gestem (scroll, zpět, kontextové menu).
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            false
+        }
+
+        /// „Zpět“ od okraje má přednost: tah začne, až systémové gesto selže.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            other is UIScreenEdgePanGestureRecognizer
+        }
+
+        /// Pan scrollu počká na rozhodnutí tahu (při svislém pohybu selže hned v `shouldBegin`),
+        /// jinak by svislý scroll view sebral i vodorovný tah.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView && !(other is UIScreenEdgePanGestureRecognizer)
         }
     }
 }

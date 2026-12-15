@@ -73,16 +73,21 @@ final class SocialChatModel {
     /// Sloučí příchozí zprávy do seznamu: podle `id`, jinak podle `clientId` (nahradí odesílanou).
     /// Odeslané se řadí podle `cursor`, odesílané a selhané zůstávají na konci v pořadí vzniku.
     /// `changed` (upravené a smazané starší zprávy) jen nahradí už načtené, nové řádky nepřidává.
+    /// Načtenou zprávu nahradí jen stejná nebo novější verze (`updatedAt`): starší odpověď pollingu,
+    /// která vyrazila před mou úpravou nebo smazáním, je nepřepíše.
     static func merge(_ current: [ChatItem], _ incoming: [SocialMessage], changed: [SocialMessage] = []) -> [ChatItem] {
         var items = current
         for message in changed {
-            if let i = items.firstIndex(where: { $0.status == .sent && $0.message.id == message.id }) {
+            if let i = items.firstIndex(where: { $0.status == .sent && $0.message.id == message.id }),
+               SocialMessage.isSameOrNewer(message, than: items[i].message) {
                 items[i].message = message
             }
         }
         for message in incoming {
             if let i = items.firstIndex(where: { $0.status == .sent && $0.message.id == message.id }) {
-                items[i] = ChatItem(message: message, status: .sent)
+                if SocialMessage.isSameOrNewer(message, than: items[i].message) {
+                    items[i] = ChatItem(message: message, status: .sent)
+                }
             } else if let i = items.firstIndex(where: { $0.status != .sent && $0.message.clientId == message.clientId }) {
                 items[i] = ChatItem(message: message, status: .sent)
             } else if !items.contains(where: { $0.message.id == message.id }) {
@@ -406,6 +411,7 @@ final class SocialChatModel {
                 messages[i].message.deleted = true
                 messages[i].message.body = nil
                 messages[i].message.replyTo = nil
+                messages[i].message.updatedAt = SocialMessage.finalVersion
             }
             // Citace smazané zprávy v načtených odpovědích.
             for i in messages.indices where messages[i].message.replyTo?.id == id {

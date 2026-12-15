@@ -148,6 +148,44 @@ import Testing
         #expect(merged == [pending])
     }
 
+    /// Starší odpověď pollingu (nižší nebo žádná verze) nepřepíše novější lokální úpravu ani smazání.
+    @Test func olderVersionDoesNotOverwriteNewer() {
+        var local = msg("a", 1)
+        local.body = "nové"
+        local.edited = true
+        local.updatedAt = "2026-12-15T08:00:05.000Z"
+        var stale = msg("a", 1)
+        stale.updatedAt = "2026-12-15T08:00:01.000Z"
+        let unversioned = msg("a", 1)
+        let current = [SocialChatModel.ChatItem(message: local, status: .sent)]
+        #expect(SocialChatModel.merge(current, [], changed: [stale])[0].message.body == "nové")
+        #expect(SocialChatModel.merge(current, [stale])[0].message.body == "nové")
+        #expect(SocialChatModel.merge(current, [unversioned])[0].message.body == "nové")
+        var newer = msg("a", 1)
+        newer.body = "ještě novější"
+        newer.updatedAt = "2026-12-15T08:00:09.000Z"
+        #expect(SocialChatModel.merge(current, [], changed: [newer])[0].message.body == "ještě novější")
+        var same = local
+        same.body = "stejná verze"
+        #expect(SocialChatModel.merge(current, [same])[0].message.body == "stejná verze")
+    }
+
+    @Test func versionNilSafety() {
+        var versioned = msg("a", 1)
+        versioned.updatedAt = "2026-12-15T08:00:00.000Z"
+        #expect(SocialMessage.isSameOrNewer(versioned, than: msg("a", 1)))
+        #expect(SocialMessage.isSameOrNewer(msg("a", 1), than: msg("a", 1)))
+        #expect(!SocialMessage.isSameOrNewer(msg("a", 1), than: versioned))
+        var deleted = msg("a", 1)
+        deleted.updatedAt = SocialMessage.finalVersion
+        #expect(!SocialMessage.isSameOrNewer(versioned, than: deleted))
+    }
+
+    @Test func updatedAtDecodes() throws {
+        let json = #"{"id":"m1","cursor":7,"clientId":"x","mine":true,"body":"A","deleted":false,"createdAt":"2026-12-14T10:00:00Z","updatedAt":"2026-12-15T08:00:00.123Z"}"#
+        #expect(try JSONDecoder().decode(SocialMessage.self, from: Data(json.utf8)).updatedAt == "2026-12-15T08:00:00.123Z")
+    }
+
     @Test func canEditWithinFifteenMinutes() {
         let now = SocialDate.parse("2026-12-14T10:15:00Z")
         func item(_ created: String, mine: Bool = true, deleted: Bool = false, status: SocialChatModel.ChatItem.Status = .sent) -> SocialChatModel.ChatItem {
