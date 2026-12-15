@@ -40,18 +40,7 @@ struct SocialChatView: View {
     private struct BottomState: Equatable {
         var atBottom: Bool
         var inset: CGFloat
-        /// Obsah je odscrollovaný za konec (po zmenšení obsahu nebo změně odsazení) a je co scrollovat.
-        var pastEnd: Bool
-        /// `y` pro `scrollTo(y:)`, při kterém je nejnovější zpráva přesně nad polem; `nil` = není co scrollovat.
-        /// (`scrollTo(y:)` počítá od začátku obsahu: offset = y − horní odsazení, maximum = obsah − kontejner.)
-        var bottomY: CGFloat?
     }
-    /// Poslední spočítané `bottomY` (pro `pinToBottom`).
-    @State private var bottomY: CGFloat?
-    /// Fáze scrollu: srovnání za konec jen v klidu, ne během tahu prstem (gumička) ani animace.
-    @State private var scrollPhase: ScrollPhase = .idle
-    /// Poslední geometrie hlásila „za koncem“ (srovná se, až scroll ustane).
-    @State private var pastEnd = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
 
@@ -116,19 +105,16 @@ struct SocialChatView: View {
                     }
                 }
             }
-            .scrollTargetLayout()
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
         .scrollPosition($position)
-        // Jen první zobrazení začíná dole; další posuny řídí `atBottom` a načítání starších.
+        // Jen první zobrazení začíná dole; další posuny řídí `atBottom`, nová zpráva a načítání starších.
+        // Bez `scrollTargetLayout` a bez kotvy `.sizeChanges`: sledování id cílů scrollu po změně obsahu
+        // (smazaný řádek, klávesnice) posunulo seznam o spodní odsazení za konec a o 12 pt do strany.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .modifier(BottomPin(view: self))
-        // Klepnutí do pole: nejnovější zprávy nezajedou pod klávesnici.
-        .onChange(of: focused) { _, isFocused in
-            // Bez `scrollTo(edge:)`: s klávesnicí v pohybu přejel za konec; srovnání pak řeší změna odsazení.
-            if isFocused, atBottom { pinToBottom() }
-        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .modifier(BottomTracking(view: self))
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
@@ -217,46 +203,26 @@ struct SocialChatView: View {
         }
     }
 
-    /// Udržení seznamu dole (oddělené od `body` kvůli kontrole typů).
-    private struct BottomPin: ViewModifier {
+    /// Sledování „jsem dole“ (oddělené od `body` kvůli kontrole typů).
+    private struct BottomTracking: ViewModifier {
         let view: SocialChatView
-        func body(content: Content) -> some View { view.pinned(content) }
+        func body(content: Content) -> some View { view.tracked(content) }
     }
 
-    fileprivate func pinned(_ content: some View) -> some View {
+    fileprivate func tracked(_ content: some View) -> some View {
         content
             .onScrollGeometryChange(for: BottomState.self) { geo in
-                let end = geo.contentSize.height + geo.contentInsets.bottom
-                let scrollable = geo.contentSize.height + geo.contentInsets.top + geo.contentInsets.bottom > geo.containerSize.height
-                return BottomState(atBottom: geo.visibleRect.maxY >= end - Self.bottomSlack,
-                                   inset: geo.contentInsets.bottom,
-                                   pastEnd: scrollable && geo.visibleRect.maxY > end + 1,
-                                   bottomY: scrollable ? (geo.contentSize.height - geo.containerSize.height).rounded() : nil)
+                BottomState(atBottom: geo.visibleRect.maxY >= geo.contentSize.height + geo.contentInsets.bottom - Self.bottomSlack,
+                            inset: geo.contentInsets.bottom)
             } action: { old, new in
-                // Klávesnice nebo lišta změnila spodní odsazení: `atBottom` se nemění podle přechodné
-                // geometrie, kdo byl dole, zůstane dole. Z geometrie se bere jen při stejném odsazení.
-                if new.inset != old.inset {
-                    if atBottom { pinToBottom() }
-                } else {
+                // Klávesnice nebo lišta změnila spodní odsazení: `atBottom` se nemění podle přechodné geometrie.
+                // Kdo byl dole, zůstane dole i s klávesnicí nebo lištou odpovědi / úpravy.
+                if new.inset == old.inset {
                     atBottom = new.atBottom
+                } else if atBottom {
+                    position.scrollTo(edge: .bottom)
                 }
-                bottomY = new.bottomY
-                pastEnd = new.pastEnd
-                // Obsah se zmenšil (smazaná bublina) nebo klávesnice po zavření kontextového menu započítala spodní
-                // odsazení dvakrát: bez srovnání na skutečné maximum by zůstala prázdná plocha.
-                if new.pastEnd, scrollPhase == .idle { pinToBottom() }
             }
-            .onScrollPhaseChange { _, phase in
-                scrollPhase = phase
-                if phase == .idle, pastEnd { pinToBottom() }
-            }
-            // Zmizel řádek (smazání jen pro mě): kdo byl dole, zůstane u nejnovější zprávy.
-            .onChange(of: model.messages.count) { old, new in
-                if new < old, atBottom { pinToBottom() }
-            }
-            // Lišta odpovědi / úpravy změní výšku pole: dole zůstat i po rozložení.
-            .onChange(of: model.replyingTo?.id) { _, _ in if atBottom { pinToBottom() } }
-            .onChange(of: model.editing?.id) { _, _ in if atBottom { pinToBottom() } }
     }
 
     // MARK: Hlavička a menu
@@ -498,26 +464,6 @@ struct SocialChatView: View {
         Task {
             try? await Task.sleep(for: .milliseconds(350))
             deleting = item
-        }
-    }
-
-    /// Drží seznam u nejnovější zprávy; ještě jednou po rozložení (změna výšky pole, klávesnice).
-    /// Explicitní `y` ze skutečné geometrie místo `scrollTo(edge: .bottom)`: to se při klávesnici po zavření
-    /// kontextového menu posunulo o celé spodní odsazení za konec a opakované volání stejné hrany nic nezměnilo.
-    private func pinToBottom() {
-        guard let y = bottomY else {
-            position.scrollTo(edge: .bottom)
-            Task { @MainActor in
-                await Task.yield()
-                position.scrollTo(edge: .bottom)
-            }
-            return
-        }
-        // Stejný cíl jako minule by byl beze změny (scroll by se nepohnul), proto nejdřív o bod vedle.
-        position.scrollTo(y: position.point?.y == y ? y - 1 : y)
-        Task { @MainActor in
-            await Task.yield()
-            position.scrollTo(y: bottomY ?? y)
         }
     }
 
