@@ -40,7 +40,12 @@ struct SocialChatView: View {
     private struct BottomState: Equatable {
         var atBottom: Bool
         var inset: CGFloat
+        var container: CGFloat
     }
+    /// „Dole“ podle poslední geometrie; do `atBottom` se převezme jen po scrollu prstem.
+    @State private var geometryAtBottom = true
+    /// Odložené srovnání dolů po změně rozložení (klávesnice, lišta, kontextové menu).
+    @State private var pinTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
 
@@ -117,16 +122,6 @@ struct SocialChatView: View {
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .modifier(BottomTracking(view: self))
-        // Klepnutí do pole: kdo byl dole, zůstane u nejnovější zprávy i s klávesnicí. Klávesnice nejdřív
-        // zmenší plochu (přechodná geometrie by `atBottom` shodila), proto se stav vezme hned a posun
-        // proběhne až po dojetí klávesnice.
-        .onChange(of: focused) { _, isFocused in
-            guard isFocused, atBottom else { return }
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(400))
-                withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
-            }
-        }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
@@ -144,6 +139,7 @@ struct SocialChatView: View {
             // jinak by se starší zprávy nikdy nenačetly.
             guard !initialScrolled else { return }
             position.scrollTo(edge: .bottom)
+            atBottom = true
             // Počkat na první rozložení dole, ať horní ukazatel nespustí načítání předčasně.
             try? await Task.sleep(for: .milliseconds(300))
             initialScrolled = true
@@ -173,6 +169,7 @@ struct SocialChatView: View {
         .onChange(of: model.messages.last?.id) { _, _ in
             guard model.messages.last?.message.mine == true || atBottom else { return }
             withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
+            atBottom = true
         }
         // Úprava skončila (uložená, zrušená, zpráva smazaná): místo předvyplněného textu se vrátí rozepsaný.
         .onChange(of: model.editing?.id) { old, new in
@@ -225,16 +222,37 @@ struct SocialChatView: View {
         content
             .onScrollGeometryChange(for: BottomState.self) { geo in
                 BottomState(atBottom: geo.visibleRect.maxY >= geo.contentSize.height + geo.contentInsets.bottom - Self.bottomSlack,
-                            inset: geo.contentInsets.bottom)
+                            inset: geo.contentInsets.bottom,
+                            container: geo.containerSize.height)
             } action: { old, new in
-                // Klávesnice nebo lišta změnila spodní odsazení: `atBottom` se nemění podle přechodné geometrie.
-                // Kdo byl dole, zůstane dole i s klávesnicí nebo lištou odpovědi / úpravy.
-                if new.inset == old.inset {
-                    atBottom = new.atBottom
-                } else if atBottom {
-                    position.scrollTo(edge: .bottom)
+                geometryAtBottom = new.atBottom
+                // Klávesnice (i návrat po kontextovém menu), lišta odpovědi / úpravy: `atBottom` se podle
+                // přechodné geometrie nemění; kdo byl dole, srovná se dolů, až se rozložení usadí.
+                if (new.inset != old.inset || new.container != old.container), atBottom {
+                    pinAfterLayout()
                 }
             }
+            // `atBottom` jen ze scrollu prstem: když tah nebo dojezd skončí, převezme se poloha z geometrie.
+            .onScrollPhaseChange { old, new in
+                if new == .idle, old == .interacting || old == .decelerating {
+                    atBottom = geometryAtBottom
+                }
+                if new == .interacting { pinTask?.cancel() }
+            }
+    }
+
+    /// Srovná seznam dolů po změně rozložení: hned v dalším kole a ještě jednou po 300 ms (po dojetí
+    /// klávesnice), bez animace. Další změna rozložení odpočet spustí znovu.
+    private func pinAfterLayout() {
+        pinTask?.cancel()
+        pinTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled, atBottom else { return }
+            position.scrollTo(edge: .bottom)
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, atBottom else { return }
+            position.scrollTo(edge: .bottom)
+        }
     }
 
     // MARK: Hlavička a menu
@@ -479,6 +497,11 @@ struct SocialChatView: View {
     private func scrollToOriginal(_ messageId: String) {
         guard let target = model.messages.first(where: { $0.message.id == messageId }) else { return }
         withAnimation(.snappy) { position.scrollTo(id: target.id, anchor: .center) }
+        // Programový posun mění polohu bez fáze „prstem“: stav „dole“ se převezme po dojetí.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            atBottom = geometryAtBottom
+        }
     }
 
     /// Volba smazání až po zavření kontextového menu (jinak první klepnutí v nabídce může propadnout).
