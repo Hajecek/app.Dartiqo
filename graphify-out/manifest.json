@@ -2700,27 +2700,27 @@
     "semantic_hash": ""
   },
   "Dartiqo/Core/Game/H2HPregameStats.swift": {
-    "mtime": 1797362741.5732408,
-    "seen": 1797363195.891171,
-    "ast_hash": "43a2b0d1f3533eb7fb60d697d2b60889",
+    "mtime": 1797364364.991072,
+    "seen": 1797364910.5960078,
+    "ast_hash": "089abfe44f825763fff7a548e3c029af",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Stats/H2HLineChart.swift": {
-    "mtime": 1797362956.3923857,
-    "seen": 1797363195.89127,
-    "ast_hash": "4ec9e1de8da5fa2ae9b3ebd13efc8062",
+    "mtime": 1797363617.6309521,
+    "seen": 1797364081.900697,
+    "ast_hash": "63f18d3515b7942a290ebefb91ea7295",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Stats/HeadToHeadPregameView.swift": {
-    "mtime": 1797363169.4579155,
-    "seen": 1797363195.89127,
-    "ast_hash": "767599420f3b709b59f777e69b5ad370",
+    "mtime": 1797364788.5268075,
+    "seen": 1797364910.5961118,
+    "ast_hash": "81773e684a90be534ae08257a2afe1d2",
     "semantic_hash": ""
   },
   "DartiqoTests/H2HPregameStatsTests.swift": {
-    "mtime": 1797362906.5277083,
-    "seen": 1797363195.891285,
-    "ast_hash": "338cd37a2f83bd5be1e1942d7db89845",
+    "mtime": 1797364325.6347508,
+    "seen": 1797364910.5961301,
+    "ast_hash": "c10a9b1f4edf1b4d6ba4e43695eab3c2",
     "semantic_hash": ""
   },
   "docs/superpowers/plans/2026-12-15-h2h-pregame-redesign.md": {
