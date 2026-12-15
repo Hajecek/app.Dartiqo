@@ -117,6 +117,16 @@ struct SocialChatView: View {
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .modifier(BottomTracking(view: self))
+        // Klepnutí do pole: kdo byl dole, zůstane u nejnovější zprávy i s klávesnicí. Klávesnice nejdřív
+        // zmenší plochu (přechodná geometrie by `atBottom` shodila), proto se stav vezme hned a posun
+        // proběhne až po dojetí klávesnice.
+        .onChange(of: focused) { _, isFocused in
+            guard isFocused, atBottom else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
+            }
+        }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
