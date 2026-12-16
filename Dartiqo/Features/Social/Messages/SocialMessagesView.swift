@@ -112,18 +112,31 @@ struct SocialMessagesView: View {
             .sharedBackgroundVisibility(.hidden)
             if signedIn {
                 ToolbarItem(placement: .topBarTrailing) {
+                    // Plusko: klepnutím volba, jestli napsat jednomu hráči, nebo založit skupinu.
                     Menu {
-                        Button("Nová zpráva", systemImage: "square.and.pencil") { composing = true }
-                        Button("Nová skupina", systemImage: "person.3") { creatingGroup = true }
+                        Button { composing = true } label: {
+                            Label {
+                                Text("Nová zpráva")
+                                Text("Napiš jednomu hráči")
+                            } icon: {
+                                Image(systemName: "bubble.left.and.text.bubble.right")
+                            }
+                        }
+                        Button { creatingGroup = true } label: {
+                            Label {
+                                Text("Nová skupina")
+                                Text("Chat s více přáteli")
+                            } icon: {
+                                Image(systemName: "person.3")
+                            }
+                        }
                     } label: {
-                        Image(systemName: "square.and.pencil")
-                            .font(.system(size: 17, weight: .semibold))
-                    } primaryAction: {
-                        composing = true
+                        Image(systemName: "plus")
+                            .font(.system(size: 18, weight: .bold))
                     }
                     .tint(.white)
-                    .accessibilityLabel("Nová zpráva")
-                    .accessibilityHint("Podržením založíš skupinu.")
+                    .accessibilityLabel("Nová konverzace")
+                    .accessibilityHint("Vybereš novou zprávu, nebo novou skupinu.")
                 }
             }
         }
