@@ -139,9 +139,9 @@ struct HomeView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             .sharedBackgroundVisibility(.hidden)
-            // Ikona vedle avataru: klepnutím se rozbalí animovaný detail výher a levelu.
+            // Pohár vedle avataru: Turnaje (skutečné turnaje, mapa, moje účast).
             ToolbarItem(placement: .topBarTrailing) {
-                HomeStatsButton()
+                HomeTournamentsButton()
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
@@ -2050,152 +2050,23 @@ private struct HomePressStyle: ButtonStyle {
     }
 }
 
-/// Číslo, které při animaci plynule naběhne. Bez hodnoty ukáže pomlčku.
-/// Skleněné kolečko s pohárem v liště; po klepnutí vyjede z něj bublina s výhrami, levelem a formou.
-private struct HomeStatsButton: View {
+/// Skleněné kolečko s pohárem v liště: proklik do Turnajů.
+private struct HomeTournamentsButton: View {
     @EnvironmentObject private var store: AppStore
-    @State private var open = false
 
     var body: some View {
-        Button {
-            store.tapHaptic()
-            open = true
+        NavigationLink {
+            TournamentHubView()
         } label: {
             Image(systemName: "trophy.fill")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.white)
-                .symbolEffect(.bounce, value: open)
                 .frame(width: 44, height: 44)
                 .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Výhry a level")
-        .popover(isPresented: $open, arrowEdge: .top) {
-            HomeStatsDetail()
-                .presentationCompactAdaptation(.popover)
-        }
-    }
-}
-
-/// Detail v bublině: dva kroužky (úspěšnost a postup v levelu), které se při otevření dotočí,
-/// čísla naběhnou od nuly a forma z posledních zápasů naskáče tečku po tečce.
-private struct HomeStatsDetail: View {
-    @EnvironmentObject private var store: AppStore
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown: Double = 0
-    @State private var dots = 0
-
-    private static let loss = Color(red: 1, green: 0.36, blue: 0.33)
-
-    var body: some View {
-        let played = store.matches.count
-        let wins = store.wins
-        let rate = played > 0 ? Double(wins) / Double(played) : 0
-        let progress = store.levelProgress
-        let form = recentForm
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 14) {
-                ringCard(
-                    fraction: rate,
-                    color: Theme.brand,
-                    value: CountingNumber(value: rate * 100 * shown, format: "%.0f", suffix: " %"),
-                    label: "VÝHRY",
-                    detail: "\(wins) z \(played) zápasů"
-                )
-                ringCard(
-                    fraction: progress.fraction,
-                    color: .white,
-                    value: CountingNumber(value: Double(store.level) * shown, format: "%.0f"),
-                    label: "LEVEL",
-                    detail: "\(progress.intoLevel) / \(progress.needed) XP"
-                )
-            }
-            if !form.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("FORMA · POSLEDNÍCH \(form.count)")
-                        .font(.system(size: 10, weight: .bold))
-                        .kerning(1)
-                        .foregroundStyle(.white.opacity(0.5))
-                    HStack(spacing: 6) {
-                        ForEach(Array(form.enumerated()), id: \.offset) { index, won in
-                            Text(won ? "V" : "P")
-                                .font(.system(size: 10, weight: .black))
-                                .foregroundStyle(won ? .black : .white)
-                                .frame(width: 20, height: 20)
-                                .background(Circle().fill(won ? Theme.brand : Self.loss))
-                                .scaleEffect(index < dots ? 1 : 0.2)
-                                .opacity(index < dots ? 1 : 0)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(20)
-        .frame(width: 300)
-        .environment(\.colorScheme, .dark)
-        .onAppear(perform: animateIn)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Výhry \(wins) z \(played) zápasů, level \(store.level), \(progress.intoLevel) z \(progress.needed) XP")
-    }
-
-    private func ringCard(fraction: Double, color: Color, value: CountingNumber, label: String, detail: String) -> some View {
-        VStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .stroke(Color.white.opacity(0.1), lineWidth: 7)
-                Circle()
-                    .trim(from: 0, to: max(0.001, min(1, fraction)) * shown)
-                    .stroke(color, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: color.opacity(0.45), radius: 6)
-                VStack(spacing: 0) {
-                    value
-                        .font(.system(size: 20, weight: .black).width(.expanded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text(label)
-                        .font(.system(size: 9, weight: .bold))
-                        .kerning(1)
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-                .padding(.horizontal, 12)
-            }
-            .frame(width: 104, height: 104)
-            Text(detail)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.7))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    /// Posledních až 10 rozhodnutých zápasů, od nejstaršího: true = výhra.
-    private var recentForm: [Bool] {
-        guard let me = store.profile?.id else { return [] }
-        return store.matches
-            .filter { $0.countsForCompetitiveRecord && $0.winner != nil }
-            .sorted { $0.createdAt < $1.createdAt }
-            .suffix(10)
-            .map { match in match.winner.map { match.players[$0].id == me } ?? false }
-    }
-
-    private func animateIn() {
-        if reduceMotion {
-            shown = 1
-            dots = 10
-            return
-        }
-        withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 1.1).delay(0.15)) { shown = 1 }
-        for index in 0..<10 {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.55).delay(0.35 + Double(index) * 0.05)) {
-                dots = index + 1
-            }
-        }
+        .simultaneousGesture(TapGesture().onEnded { store.tapHaptic() })
+        .accessibilityLabel("Turnaje")
     }
 }
 
@@ -2317,6 +2188,7 @@ private struct HomeAverageTrend: View {
     }
 }
 
+/// Číslo, které při animaci plynule naběhne. Bez hodnoty ukáže pomlčku.
 struct CountingNumber: View, Animatable {
     var value: Double?
     var format: String
