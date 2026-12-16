@@ -36,53 +36,31 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 14)
                 VStack(spacing: 14) {
-                    Button {
-                        store.tapHaptic()
-                        openLocalSetup = true
-                    } label: {
-                        Text("Hrát lokálně")
-                            .font(.system(size: 19, weight: .bold).width(.expanded))
-                            .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 60)
-                            .background(Color.white, in: Capsule())
-                    }
-                    .buttonStyle(HomePressStyle())
-                    HStack(spacing: 12) {
-                        Button {
-                            store.tapHaptic(.medium)
-                            showQuickPlay = true
-                        } label: {
-                            Label("Rychlá hra", systemImage: "plus")
-                                .font(.system(size: 17, weight: .bold).width(.expanded))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 60)
-                                .background(Color(white: 0.12), in: Capsule())
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                    // Klepnutí: nastavení lokální hry. Podržení: rychlá hra.
+                    Text("Hrát lokálně")
+                        .font(.system(size: 19, weight: .bold).width(.expanded))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 60)
+                        .background(Color.white, in: Capsule())
+                        .contentShape(Capsule())
+                        .overlay {
+                            TapOrHoldOverlay(
+                                onTap: {
+                                    store.tapHaptic()
+                                    openLocalSetup = true
+                                },
+                                onLongPress: {
+                                    store.tapHaptic(.medium)
+                                    showQuickPlay = true
+                                }
+                            )
                         }
-                        .buttonStyle(HomePressStyle())
-
-                        // Moje hry hned pod rukou: celá historie zápasů a tréninků.
-                        NavigationLink {
-                            HistoryView()
-                        } label: {
-                            Label("Moje hry", systemImage: "clock.arrow.circlepath")
-                                .font(.system(size: 17, weight: .bold).width(.expanded))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 60)
-                                .background(Color(white: 0.12), in: Capsule())
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
-                        }
-                        .buttonStyle(HomePressStyle())
-                        .simultaneousGesture(TapGesture().onEnded { store.tapHaptic() })
-                        .accessibilityHint("Otevře historii zápasů a tréninků")
-                    }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("Podrž pro rychlou hru")
+                        .accessibilityAction(.default) { openLocalSetup = true }
+                        .accessibilityAction(named: "Rychlá hra") { showQuickPlay = true }
                     // Rozehraná kariéra hned pod hlavními tlačítky, ať je na očích bez scrollování.
                     if let activeCareer {
                         HomeCareerCard(career: activeCareer, reload: loadActiveCareer)
