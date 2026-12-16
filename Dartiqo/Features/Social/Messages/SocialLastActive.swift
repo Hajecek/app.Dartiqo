@@ -15,19 +15,28 @@ enum SocialLastActive {
         return self.iso.date(from: iso)
     }
 
-    /// Aktivní během posledních 6 minut (zelená tečka).
-    static func isNow(_ iso: String?, now: Date) -> Bool {
+    /// Aktivní teď (zelená tečka). S `activeNow` (nový server) rozhoduje server: aplikace je otevřená.
+    /// Bez něj: posledních 6 minut.
+    static func isNow(_ iso: String?, activeNow: Bool? = nil, now: Date) -> Bool {
         guard let date = date(iso) else { return false }
+        if let activeNow { return activeNow }
         return now.timeIntervalSince(date) < nowWindow
     }
 
     /// „Aktivní teď“, „Aktivní před 12 min“, „Aktivní před 3 h“, „Aktivní včera“, „Aktivní před 4 dny“.
     /// Neznámé nebo starší než 7 dní: `nil` (hlavička pak ukáže @username).
-    static func text(_ iso: String?, now: Date, calendar: Calendar = .current) -> String? {
+    /// S `activeNow == false` je `iso` chvíle odchodu do pozadí a čas se počítá přesně od ní
+    /// („Aktivní před chvílí“ první minutu).
+    static func text(_ iso: String?, activeNow: Bool? = nil, now: Date, calendar: Calendar = .current) -> String? {
         guard let date = date(iso) else { return nil }
         // Čas ze serveru může být kvůli hodinám zařízení mírně „v budoucnu“.
         let seconds = max(0, now.timeIntervalSince(date))
-        if seconds < nowWindow { return "Aktivní teď" }
+        if let activeNow {
+            if activeNow { return "Aktivní teď" }
+            if seconds < 60 { return "Aktivní před chvílí" }
+        } else if seconds < nowWindow {
+            return "Aktivní teď"
+        }
         if seconds < 3600 { return "Aktivní před \(Int(seconds / 60)) min" }
         if seconds < 86_400 { return "Aktivní před \(Int(seconds / 3600)) h" }
         guard seconds <= Double(maxDays) * 86_400 else { return nil }

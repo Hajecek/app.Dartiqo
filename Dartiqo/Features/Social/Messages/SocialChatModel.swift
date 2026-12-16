@@ -42,6 +42,8 @@ final class SocialChatModel {
     private(set) var outgoingRequest = false
     /// Kdy byl druhý naposledy aktivní (ISO), obnovuje se s každým pollingem.
     private(set) var lastActiveAt: String?
+    /// Druhý má aplikaci otevřenou (`nil`: starší server).
+    private(set) var activeNow: Bool?
     /// Cizí zprávy, které přišly do otevřeného chatu a ještě se neukázaly s animací.
     private(set) var arrivedIds: Set<String> = []
     /// Počítadlo příchodů (pro ťuknutí).
@@ -286,6 +288,7 @@ final class SocialChatModel {
         conversationId = conversation.id
         otherLastReadCursor = conversation.otherLastReadCursor
         lastActiveAt = conversation.lastActiveAt
+        activeNow = conversation.activeNow
         muted = conversation.muted
         incomingRequest = conversation.state == .request && !conversation.outgoingRequest
         outgoingRequest = conversation.state == .request && conversation.outgoingRequest

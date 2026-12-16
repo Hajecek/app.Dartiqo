@@ -318,7 +318,7 @@ struct SocialConversationRow: View {
                 .overlay(alignment: .bottomTrailing) {
                     if conversation.lastActiveAt != nil {
                         TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
-                            if SocialLastActive.isNow(conversation.lastActiveAt, now: context.date) {
+                            if SocialLastActive.isNow(conversation.lastActiveAt, activeNow: conversation.activeNow, now: context.date) {
                                 Circle()
                                     .fill(Theme.positive)
                                     .frame(width: 14, height: 14)

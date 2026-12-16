@@ -431,9 +431,9 @@ struct SocialChatView: View {
                                 .transition(.push(from: .bottom))
                         } else {
                             TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
-                                let active = SocialLastActive.text(model.lastActiveAt, now: context.date)
+                                let active = SocialLastActive.text(model.lastActiveAt, activeNow: model.activeNow, now: context.date)
                                 Text(active ?? "@\(other.username)")
-                                    .foregroundStyle(SocialLastActive.isNow(model.lastActiveAt, now: context.date) ? Theme.positive : .white.opacity(0.5))
+                                    .foregroundStyle(SocialLastActive.isNow(model.lastActiveAt, activeNow: model.activeNow, now: context.date) ? Theme.positive : .white.opacity(0.5))
                             }
                             .transition(.push(from: .bottom))
                         }
@@ -447,7 +447,7 @@ struct SocialChatView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(other.displayName)
-        .accessibilityValue(model.presence.typing ? "píše" : model.presence.inChat ? "V chatu" : (SocialLastActive.text(model.lastActiveAt, now: .now) ?? ""))
+        .accessibilityValue(model.presence.typing ? "píše" : model.presence.inChat ? "V chatu" : (SocialLastActive.text(model.lastActiveAt, activeNow: model.activeNow, now: .now) ?? ""))
         .accessibilityHint("Otevře profil hráče.")
     }
 

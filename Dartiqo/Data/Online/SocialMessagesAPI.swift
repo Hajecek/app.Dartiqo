@@ -231,6 +231,8 @@ struct SocialConversation: Decodable, Identifiable, Equatable {
     /// Kdy byl druhý hráč naposledy v aplikaci (ISO 8601 UTC). `nil`: žádost, vypnuté u kohokoli z nás,
     /// neznámé, nebo starší server.
     var lastActiveAt: String?
+    /// Aplikaci má teď otevřenou; jinak je `lastActiveAt` chvíle, kdy odešla do pozadí. `nil`: starší server.
+    var activeNow: Bool? = nil
 }
 
 // MARK: - API
@@ -339,6 +341,11 @@ extension SocialAPI {
         if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
         if let changedSince { query.append(URLQueryItem(name: "changed_since", value: changedSince)) }
         return try await request(MessagesPage.self, "api/v1/social/messages/\(id)", method: "GET", query: query)
+    }
+
+    /// Aplikace je v popředí (hlásí se při otevření a každou minutu), nebo odešla do pozadí.
+    func reportActivity(foreground: Bool) async throws {
+        _ = try await request(OK.self, "api/v1/social/activity", body: ["state": foreground ? "foreground" : "background"])
     }
 
     /// Jsem v chatu a píšu / přestal jsem psát (`typing`), nebo chat zavírám (`leave`).

@@ -19,6 +19,7 @@ import SwiftUI
                     if account.isSignedIn {
                         // Odznak Zpráv správně hned, i když záložka Zprávy ještě nebyla otevřená.
                         Task { await SocialMessagesModel.shared.refreshCounts() }
+                        if scenePhase == .active { SocialActivityReporter.shared.foreground() }
                         await pushRegistrar.registerForPushes()
                     }
                 }
@@ -26,7 +27,10 @@ import SwiftUI
                     // Jiný účet nebo odhlášení: zprávy i číslo na ikoně patřily předchozímu.
                     SocialMessagesModel.shared.reset()
                     SocialNotificationsModel.shared.reset()
+                    // Aktivita patří přihlášenému účtu: po změně hlásit znovu od začátku.
+                    SocialActivityReporter.shared.stop()
                     guard account.isSignedIn else { return }
+                    if scenePhase == .active { SocialActivityReporter.shared.foreground() }
                     Task { await SocialNotificationsModel.shared.refreshBadge() }
                     Task { await SocialMessagesModel.shared.refreshCounts() }
                     Task {
@@ -77,6 +81,7 @@ import SwiftUI
                         store.noteReturned()
                         // Číslo na ikoně podle skutečně nepřečtených upozornění.
                         if account.isSignedIn {
+                            SocialActivityReporter.shared.foreground()
                             Task { await SocialNotificationsModel.shared.refreshBadge() }
                             Task { await SocialMessagesModel.shared.refreshCounts() }
                         }
@@ -86,6 +91,7 @@ import SwiftUI
                         }
                     }
                     if phase == .background {
+                        SocialActivityReporter.shared.background()
                         account.stopWatching()
                         store.noteLeftForeground()
                         store.flushSave()
