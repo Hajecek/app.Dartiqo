@@ -587,26 +587,23 @@ struct SocialChatView: View {
                 if let reply = item.message.replyTo {
                     quote(reply, mine: mine)
                 }
-                if item.message.edited {
-                    // Značka sedí vpravo na posledním řádku; neviditelná kopie jí v textu drží místo
-                    // (nevejde-li se, text ji odsune na nový řádek).
-                    Text("\(Text(item.message.body ?? ""))\(Text(SocialChatEditedMark.placeholder).font(SocialChatEditedMark.font).foregroundStyle(.clear))")
-                        .font(.body)
-                        .foregroundStyle(mine ? .black : .white)
-                        // Na stejné účaří jako poslední řádek textu.
-                        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .lastTextBaseline)) {
-                            SocialChatEditedMark(mine: mine)
-                        }
-                } else {
-                    Text(item.message.body ?? "")
-                        .font(.body)
-                        .foregroundStyle(mine ? .black : .white)
-                }
+                Text(item.message.body ?? "")
+                    .font(.body)
+                    .foregroundStyle(mine ? .black : .white)
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .background(mine ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Color(white: 0.16)), in: shape)
+            // Upravená zpráva: lehký odznak visící na spodním okraji bubliny (jako reakce).
+            .overlay(alignment: mine ? .bottomTrailing : .bottomLeading) {
+                if item.message.edited {
+                    SocialChatEditedBadge(mine: mine)
+                        .offset(x: mine ? -12 : 12, y: SocialChatEditedBadge.overhang)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                }
+            }
+            .padding(.bottom, item.message.edited ? SocialChatEditedBadge.overhang : 0)
             .opacity(item.status == .sent ? 1 : 0.6)
             .contentShape(.contextMenuPreview, shape)
             .accessibilityElement(children: .ignore)
@@ -668,7 +665,7 @@ struct SocialChatView: View {
         // Zástupná bublina „Smazal jsi jen pro sebe“ nemá žádné akce (ani kontextové menu).
         let sent = item.status == .sent && !item.message.hiddenForMe
         // Upravená zpráva: nahoře v nabídce kdy (jen informace, ne akce).
-        if item.message.edited, !item.message.deleted, let edited = SocialChatEditedMark.editedAt(item.message) {
+        if item.message.edited, !item.message.deleted, let edited = SocialChatEditedBadge.editedAt(item.message) {
             Section {
                 Label("Upraveno \(Self.label(edited).lowercasedFirst)", systemImage: "pencil")
             }

@@ -105,22 +105,28 @@ struct SocialChatEditingHighlight: ViewModifier {
     }
 }
 
-/// Značka upravené zprávy v bublině: malá tužka a „upraveno“ vpravo na posledním řádku textu.
-struct SocialChatEditedMark: View {
+/// Lehký odznak upravené zprávy: kapsle s tužkou a „upraveno“, visí přes spodní okraj bubliny.
+struct SocialChatEditedBadge: View {
     var mine: Bool
 
-    static let font = Font.caption2.weight(.semibold)
-    /// Neviditelná výplň na konci textu, šířka zhruba jako značka i s mezerou.
-    static let placeholder = "\u{2003}\u{2002}upraveno"
+    /// O kolik odznak přesahuje pod bublinu (řádek si na to nechá místo).
+    static let overhang: CGFloat = 11
 
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: "pencil")
-                .font(.system(size: 9, weight: .heavy))
+                .font(.system(size: 8, weight: .heavy))
             Text("upraveno")
-                .font(Self.font)
+                .font(.system(size: 10, weight: .semibold))
         }
-        .foregroundStyle(mine ? .black.opacity(0.5) : .white.opacity(0.45))
+        .foregroundStyle(mine ? Theme.brand : .white.opacity(0.7))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Color(white: 0.1), in: Capsule())
+        .overlay(Capsule().strokeBorder(mine ? Theme.brand.opacity(0.35) : .white.opacity(0.14), lineWidth: 1))
+        // Okraj v barvě pozadí chatu odsadí odznak od bubliny.
+        .padding(2)
+        .background(Color(white: 0.05), in: Capsule())
         .accessibilityHidden(true)
     }
 
