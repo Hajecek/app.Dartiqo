@@ -345,6 +345,25 @@ extension SocialAPI {
         return try await request(MessagesPage.self, "api/v1/social/messages/\(id)", method: "GET", query: query)
     }
 
+    /// Stránka zpráv od nejnovějších (fotky a videa konverzace, výsledky hledání).
+    struct MessageList: Decodable, Equatable {
+        var messages: [SocialMessage]
+        var hasMore: Bool
+    }
+
+    /// Fotky a videa, která si hráči v konverzaci poslali (profil chatu), od nejnovějších.
+    func conversationMedia(_ id: String, before: Int? = nil) async throws -> MessageList {
+        let query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+        return try await request(MessageList.self, "api/v1/social/messages/\(id)/media", method: "GET", query: query)
+    }
+
+    /// Hledání v textu a popiscích zpráv konverzace, od nejnovějších (kratší dotaz než 2 znaky nic nenajde).
+    func searchMessages(_ id: String, query text: String, before: Int? = nil) async throws -> MessageList {
+        var query = [URLQueryItem(name: "q", value: text)]
+        if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
+        return try await request(MessageList.self, "api/v1/social/messages/\(id)/search", method: "GET", query: query)
+    }
+
     /// Aplikace je v popředí (hlásí se při otevření a každou minutu), nebo odešla do pozadí.
     func reportActivity(foreground: Bool) async throws {
         _ = try await request(OK.self, "api/v1/social/activity", body: ["state": foreground ? "foreground" : "background"])

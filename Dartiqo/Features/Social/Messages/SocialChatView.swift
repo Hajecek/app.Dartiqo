@@ -12,7 +12,12 @@ struct SocialChatView: View {
     @State private var reporting: ReportItem?
     @State private var confirmBlock: SocialAuthor?
     @State private var confirmDelete = false
-    @State private var showProfile = false
+    /// Profil chatu (hlavička, profilovka u zprávy).
+    @State private var showInfo = false
+    /// Zpráva vybraná v hledání: po návratu z profilu chatu se na ni odscrolluje.
+    @State private var pendingJump: SocialMessage?
+    /// Zpráva, na kterou se právě skočilo, krátce svítí.
+    @State private var flashId: String?
     @State private var sentPulse = 0
     @State private var confirmDecline = false
     /// Chat je opravdu vidět (ne zakrytý profilem nebo jinou záložkou).
@@ -246,8 +251,16 @@ struct SocialChatView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
         .sensoryFeedback(.selection, trigger: replyPulse)
-        .navigationDestination(isPresented: $showProfile) {
-            SocialHomeView(tab: .profile, profileID: other.publicId, profileAuthor: other)
+        .navigationDestination(isPresented: $showInfo) {
+            SocialChatInfoView(model: model, other: other) { message in
+                pendingJump = message
+                showInfo = false
+            }
+        }
+        .onChange(of: showInfo) { _, open in
+            guard !open, let message = pendingJump else { return }
+            pendingJump = nil
+            Task { await jump(to: message) }
         }
         .sheet(item: $reporting) { item in
             SafetyReportSheet(target: item.target)
@@ -412,7 +425,7 @@ struct SocialChatView: View {
     // MARK: Hlavička a menu
 
     private var header: some View {
-        Button { showProfile = true } label: {
+        Button { showInfo = true } label: {
             HStack(spacing: 6) {
                 SocialChatPresenceAvatar(author: other, size: 30, inChat: model.presence.inChat)
                 VStack(alignment: .leading, spacing: 0) {
@@ -487,7 +500,7 @@ struct SocialChatView: View {
         return VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
             HStack(alignment: .bottom, spacing: SocialChatSenderAvatar.gap) {
                 if !mine {
-                    Button { showProfile = true } label: {
+                    Button { showInfo = true } label: {
                         SocialChatSenderAvatar(author: other, visible: showsAvatar)
                     }
                     .buttonStyle(.plain)
@@ -502,6 +515,7 @@ struct SocialChatView: View {
                 }
             bubble(item)
                 .modifier(SocialChatEditingHighlight(active: model.editing?.id == item.message.id))
+                .modifier(SocialChatFlash(active: flashId == item.message.id))
                 .contextMenu { messageActions(item) }
                 .accessibilityActions { messageActions(item) }
                 .offset(x: offset)
@@ -730,6 +744,19 @@ struct SocialChatView: View {
             try? await Task.sleep(for: .milliseconds(450))
             atBottom = geometryAtBottom
         }
+    }
+
+    /// Skok na zprávu z hledání: po návratu do chatu dotáhne starší stránky, odscrolluje a zprávu rozsvítí.
+    private func jump(to message: SocialMessage) async {
+        // Počkat, až dojede animace návratu.
+        try? await Task.sleep(for: .milliseconds(450))
+        guard await model.reveal(cursor: message.cursor) else { return }
+        try? await Task.sleep(for: .milliseconds(80))
+        scrollToOriginal(message.id)
+        try? await Task.sleep(for: .milliseconds(350))
+        withAnimation(.snappy) { flashId = message.id }
+        try? await Task.sleep(for: .milliseconds(1300))
+        withAnimation(.easeOut(duration: 0.5)) { if flashId == message.id { flashId = nil } }
     }
 
     /// Volba smazání až po zavření kontextového menu (jinak první klepnutí v nabídce může propadnout).

@@ -340,6 +340,24 @@ final class SocialChatModel {
         hasMore = page.hasMore
     }
 
+    /// Načítá starší stránky, dokud v seznamu není zpráva s kurzorem `cursor` (skok z hledání).
+    /// Vrátí, jestli tam je.
+    func reveal(cursor: Int) async -> Bool {
+        for _ in 0..<60 {
+            if messages.contains(where: { $0.message.cursor == cursor }) { return true }
+            guard hasMore, let first = firstCursor, first > cursor else { return false }
+            if loadingOlder {
+                try? await Task.sleep(for: .milliseconds(150))
+                continue
+            }
+            let before = messages.count
+            await loadOlder()
+            // Stránka se nenačetla (síť): dál nezkoušet.
+            if messages.count == before, !loadingOlder { return false }
+        }
+        return messages.contains { $0.message.cursor == cursor }
+    }
+
     private func apply(_ conversation: SocialConversation) {
         conversationId = conversation.id
         otherLastReadCursor = conversation.otherLastReadCursor
