@@ -17,16 +17,26 @@ struct SocialGroupHubView: View {
     @State private var error: String?
     @State private var busy: Set<String> = []
     @State private var creating = false
-    @State private var adding = false
-    @State private var renaming = false
-    @State private var newTitle = ""
+    /// Úprava skupiny (členové, název, fotka).
+    @State private var groupEdit: SocialGroupEdit?
     @State private var confirmLeave = false
     @State private var confirmCancel = false
     @State private var scheduling: SocialLeagueFixture?
-    @State private var tab: Tab = .league
+    @State private var tab: Tab
     @State private var donePulse = 0
 
     enum Tab: Hashable { case league, members }
+
+    init(conversationId: String, startTab: Tab = .league,
+         onGroupChanged: @escaping (SocialConversation) -> Void,
+         onLeft: @escaping () -> Void,
+         onPlay: @escaping (String) -> Void) {
+        self.conversationId = conversationId
+        self.onGroupChanged = onGroupChanged
+        self.onLeft = onLeft
+        self.onPlay = onPlay
+        _tab = State(initialValue: startTab)
+    }
 
     private var api: SocialAPI? { SocialAPI() }
 
@@ -65,22 +75,14 @@ struct SocialGroupHubView: View {
                 await createLeague(draft)
             }
         }
-        .sheet(isPresented: $adding) {
-            SocialFriendPickerSheet(title: "Přidat členy", confirm: "Přidat",
-                                    excluded: Set(hub?.group.members.map(\.id) ?? []),
-                                    limit: max(0, (hub?.group.maxMembers ?? 32) - (hub?.group.memberCount ?? 0))) { picked in
-                await addMembers(picked)
-            }
+        .socialGroupEditor(conversationId: conversationId, group: hub?.group, edit: $groupEdit) { conversation in
+            onGroupChanged(conversation)
+            Task { await load() }
         }
         .sheet(item: $scheduling) { fixture in
             SocialLeagueScheduleSheet(fixture: fixture) { date in
                 await schedule(fixture, date)
             }
-        }
-        .alert("Přejmenovat skupinu", isPresented: $renaming) {
-            TextField("Název", text: $newTitle)
-            Button("Uložit") { Task { await rename() } }
-            Button("Zrušit", role: .cancel) {}
         }
         .socialConfirm(isPresented: $confirmLeave, icon: "rectangle.portrait.and.arrow.right", title: "Opustit skupinu?",
                        message: "Přestaneš dostávat zprávy skupiny a vypadneš z ligy, která ještě nezačala.", confirm: "Opustit") {
@@ -319,6 +321,49 @@ struct SocialGroupHubView: View {
     @ViewBuilder
     private func memberSections(_ group: SocialGroupInfo) -> some View {
         Section {
+            VStack(spacing: 10) {
+                SocialGroupAvatar(title: group.title, photo: group.avatar, size: 88)
+                    .overlay(alignment: .bottomTrailing) {
+                        if group.isAdmin {
+                            Button { groupEdit = .photo } label: {
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.black)
+                                    .frame(width: 32, height: 32)
+                                    .background(Theme.brand, in: Circle())
+                                    .overlay(Circle().strokeBorder(.black, lineWidth: 2.5))
+                            }
+                            .buttonStyle(.plain)
+                            .offset(x: 8, y: 8)
+                            .accessibilityLabel(group.avatar == nil ? "Nastavit fotku skupiny" : "Změnit fotku skupiny")
+                        }
+                    }
+                Text(group.title)
+                    .font(.title3.weight(.bold))
+                    .multilineTextAlignment(.center)
+                Text(SocialLeagueFormat.members(group.memberCount))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+                if group.isAdmin {
+                    HStack(spacing: 10) {
+                        headerButton("Přidat", icon: "person.badge.plus", disabled: group.memberCount >= group.maxMembers) { groupEdit = .addMembers }
+                        headerButton("Název", icon: "pencil") { groupEdit = .rename }
+                        headerButton("Fotka", icon: "photo") { groupEdit = .photo }
+                    }
+                    .padding(.top, 4)
+                    if group.avatar != nil {
+                        Button("Odebrat fotku", role: .destructive) { groupEdit = .removePhoto }
+                            .font(.footnote.weight(.semibold))
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Theme.negative)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .listRowBackground(Color.clear)
+        }
+        Section {
             ForEach(group.members) { member in
                 HStack(spacing: 12) {
                     SocialAvatar(author: member.player, size: 40)
@@ -355,15 +400,6 @@ struct SocialGroupHubView: View {
             if group.isAdmin { Text("Podrž člena pro správu role nebo ho odeber tažením doleva.") }
         }
         Section {
-            if group.isAdmin, group.memberCount < group.maxMembers {
-                Button { adding = true } label: { Label("Přidat členy", systemImage: "person.badge.plus") }
-            }
-            if group.isAdmin {
-                Button {
-                    newTitle = group.title
-                    renaming = true
-                } label: { Label("Přejmenovat skupinu", systemImage: "pencil") }
-            }
             Button(role: .destructive) { confirmLeave = true } label: {
                 Label("Opustit skupinu", systemImage: "rectangle.portrait.and.arrow.right")
             }
@@ -389,6 +425,25 @@ struct SocialGroupHubView: View {
     private func canRemove(_ member: SocialGroupInfo.Member, group: SocialGroupInfo) -> Bool {
         guard !member.me, member.role != .owner, group.isAdmin else { return false }
         return member.role == .member || group.role == .owner
+    }
+
+    /// Tlačítko úprav pod fotkou skupiny (Přidat, Název, Fotka).
+    private func headerButton(_ title: String, icon: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                Text(title)
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
     }
 
     private func hint(_ text: String) -> some View {
@@ -476,18 +531,6 @@ struct SocialGroupHubView: View {
         }
     }
 
-    private func addMembers(_ picked: [SocialAuthor]) async -> String? {
-        guard let api else { return "Nejsi přihlášený." }
-        do {
-            let conversation = try await api.addGroupMembers(conversationId, members: picked.map(\.publicId))
-            onGroupChanged(conversation)
-            await load()
-            return nil
-        } catch {
-            return (error as? SocialHTTPError)?.message ?? error.localizedDescription
-        }
-    }
-
     private func remove(_ member: SocialGroupInfo.Member) async {
         guard let api else { return }
         await perform(member.id) {
@@ -500,15 +543,6 @@ struct SocialGroupHubView: View {
         guard let api else { return }
         await perform(member.id) {
             onGroupChanged(try await api.setGroupRole(conversationId, publicId: member.id, admin: admin))
-        }
-        await load()
-    }
-
-    private func rename() async {
-        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let api, !title.isEmpty else { return }
-        await perform("rename") {
-            onGroupChanged(try await api.renameGroup(conversationId, title: title))
         }
         await load()
     }

@@ -533,31 +533,96 @@ struct SocialChatWatchCard: View {
 
 // MARK: - Skupina
 
-/// Avatar skupiny: dva členové přes sebe (jeden, když je ve skupině jen jeden další).
+/// Avatar skupiny: zaoblený čtverec (hráč má kruh), takže skupina je na první pohled jiná než chat 1:1.
+/// Fotka skupiny, když ji správce nastavil; jinak barevná dlaždice s iniciálami názvu.
+/// `badge` přidá do rohu odznak se dvěma postavami (seznam konverzací).
 struct SocialGroupAvatar: View {
-    let members: [SocialAuthor]
+    var title: String = ""
+    var photo: String? = nil
     var size: CGFloat = 44
+    var badge = false
+
+    @State private var image: UIImage?
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: size * 0.3, style: .continuous) }
 
     var body: some View {
-        let shown = Array(members.prefix(2))
         ZStack {
-            if shown.count < 2, let first = shown.first {
-                SocialAvatar(author: first, size: size)
-            } else if shown.count == 2 {
-                SocialAvatar(author: shown[1], size: size * 0.68)
-                    .offset(x: size * 0.16, y: -size * 0.16)
-                SocialAvatar(author: shown[0], size: size * 0.68)
-                    .overlay(Circle().strokeBorder(Color(white: 0.08), lineWidth: max(1.5, size * 0.04)))
-                    .offset(x: -size * 0.16, y: size * 0.16)
+            if let image = image ?? cached {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
             } else {
-                Image(systemName: "person.3.fill")
-                    .font(.system(size: size * 0.38))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .frame(width: size, height: size)
-                    .background(.white.opacity(0.12), in: Circle())
+                tile
             }
         }
         .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 1))
+        .overlay(alignment: .bottomTrailing) {
+            if badge {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: size * 0.17, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: size * 0.4, height: size * 0.4)
+                    .background(Theme.brand, in: Circle())
+                    .overlay(Circle().strokeBorder(.black, lineWidth: max(2, size * 0.045)))
+                    .offset(x: size * 0.1, y: size * 0.1)
+            }
+        }
+        .task(id: photo) {
+            guard let photo else {
+                image = nil
+                return
+            }
+            if let data = await SocialMediaCache.shared.messageImage(path: photo) {
+                image = UIImage(data: data)
+            }
+        }
         .accessibilityHidden(true)
     }
+
+    /// Fotka už v mezipaměti: ukáže se hned, bez probliknutí dlaždice.
+    private var cached: UIImage? {
+        guard let photo, let data = SocialMediaCache.shared.cachedMessageImage(path: photo) else { return nil }
+        return UIImage(data: data)
+    }
+
+    private var tile: some View {
+        let colors = Self.palette[Self.seed(title) % Self.palette.count]
+        return ZStack {
+            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let initials = Self.initials(title) {
+                Text(initials)
+                    .font(.system(size: size * (initials.count > 1 ? 0.36 : 0.42), weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .minimumScaleFactor(0.5)
+            } else {
+                Image(systemName: "person.3.fill")
+                    .font(.system(size: size * 0.32))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+        }
+    }
+
+    /// Dvě písmena: první dvou slov názvu („Úterní šipky“ → ÚŠ), u jednoho slova jedno.
+    static func initials(_ title: String) -> String? {
+        let words = title.split(whereSeparator: { $0.isWhitespace }).compactMap { word in word.first { $0.isLetter || $0.isNumber } }
+        guard !words.isEmpty else { return nil }
+        return String(words.prefix(2)).uppercased()
+    }
+
+    /// Stálá barva podle názvu (stejná skupina má vždy stejnou dlaždici).
+    static func seed(_ title: String) -> Int {
+        title.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
+    }
+
+    private static let palette: [[Color]] = [
+        [Color(red: 0.16, green: 0.45, blue: 0.95), Color(red: 0.10, green: 0.25, blue: 0.62)],
+        [Color(red: 0.55, green: 0.30, blue: 0.95), Color(red: 0.32, green: 0.16, blue: 0.62)],
+        [Color(red: 0.05, green: 0.66, blue: 0.62), Color(red: 0.02, green: 0.38, blue: 0.40)],
+        [Color(red: 0.96, green: 0.45, blue: 0.20), Color(red: 0.70, green: 0.22, blue: 0.10)],
+        [Color(red: 0.90, green: 0.25, blue: 0.48), Color(red: 0.58, green: 0.10, blue: 0.30)],
+        [Color(red: 0.25, green: 0.70, blue: 0.35), Color(red: 0.10, green: 0.42, blue: 0.20)],
+    ]
 }

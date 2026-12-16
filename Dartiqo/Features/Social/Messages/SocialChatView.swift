@@ -23,6 +23,8 @@ struct SocialChatView: View {
     @State private var sentPulse = 0
     @State private var confirmDecline = false
     @State private var confirmLeave = false
+    /// Úprava skupiny z menu ⋯ (členové, název, fotka).
+    @State private var groupEdit: SocialGroupEdit?
     /// Chat je opravdu vidět (ne zakrytý profilem nebo jinou záložkou).
     @State private var onScreen = false
     /// Uživatel je dole (u nejnovější zprávy): příchozí zprávy ho tam drží.
@@ -205,8 +207,13 @@ struct SocialChatView: View {
             guard !initialScrolled else { return }
             position.scrollTo(edge: .bottom)
             atBottom = true
+            // Líný seznam zná napoprvé jen odhadnuté výšky; když jsou dole velké karty (liga, checkout)
+            // nižší, než odhad, první posun skončí za koncem a chat je prázdný. Po rozložení znovu dolů.
+            await Task.yield()
+            position.scrollTo(edge: .bottom)
             // Počkat na první rozložení dole, ať horní ukazatel nespustí načítání předčasně.
             try? await Task.sleep(for: .milliseconds(300))
+            if atBottom { position.scrollTo(edge: .bottom) }
             initialScrolled = true
             // Krátká první stránka: horní ukazatel je pořád vidět, načíst další.
             loadOlderIfNeeded()
@@ -291,7 +298,7 @@ struct SocialChatView: View {
         .sensoryFeedback(.selection, trigger: replyPulse)
         .navigationDestination(isPresented: $showInfo) {
             if model.isGroup {
-                groupHub
+                groupHub(.members)
             } else {
             SocialChatInfoView(model: model, other: other, onJump: { message in
                 pendingJump = message
@@ -301,7 +308,7 @@ struct SocialChatView: View {
         }
         .navigationDestination(isPresented: $showHub) {
             if model.isGroup {
-                groupHub
+                groupHub(.league)
             } else if let id = model.conversationId {
                 SocialChatHubView(conversationId: id, other: other, onChallenge: { challengeFromHub() },
                                   onBattle: { battle, action in await model.battle(battle, action) },
@@ -349,6 +356,9 @@ struct SocialChatView: View {
             confirm: "Opustit"
         ) {
             Task { if await model.leaveGroup() { dismiss() } }
+        }
+        .socialGroupEditor(conversationId: model.conversationId, group: model.group, edit: $groupEdit) { conversation in
+            model.applyGroup(conversation)
         }
         .socialConfirm(
             isPresented: $confirmDecline,
@@ -545,7 +555,7 @@ struct SocialChatView: View {
     private var groupHeader: some View {
         Button { showHub = true } label: {
             HStack(spacing: 6) {
-                SocialGroupAvatar(members: model.group?.others ?? [other], size: 30)
+                SocialGroupAvatar(title: model.group?.title ?? "", photo: model.group?.avatar, size: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.group?.title ?? "Skupina")
                         .font(.subheadline.weight(.bold))
@@ -575,11 +585,11 @@ struct SocialChatView: View {
         .accessibilityHint("Otevře League Hub a členy skupiny.")
     }
 
-    /// League Hub skupiny (z hlavičky, tlačítka i karty).
+    /// League Hub skupiny (z hlavičky, tlačítka i karty), z menu „Členové“ rovnou na členech.
     @ViewBuilder
-    private var groupHub: some View {
+    private func groupHub(_ tab: SocialGroupHubView.Tab) -> some View {
         if let id = model.conversationId {
-            SocialGroupHubView(conversationId: id,
+            SocialGroupHubView(conversationId: id, startTab: tab,
                                onGroupChanged: { model.applyGroup($0) },
                                onLeft: {
                                    Task {
@@ -703,12 +713,17 @@ struct SocialChatView: View {
     private var menu: some View {
         Menu {
             if model.isGroup {
-                Button(model.muted ? "Zrušit ztlumení" : "Ztlumit",
-                       systemImage: model.muted ? "bell" : "bell.slash") {
-                    Task { await model.setMuted(!model.muted) }
+                Section {
+                    Button("Členové skupiny", systemImage: "person.3") { showInfo = true }
+                    SocialGroupEditMenuItems(group: model.group, edit: $groupEdit)
                 }
-                Button("League Hub", systemImage: "trophy") { showHub = true }
-                Divider()
+                Section {
+                    Button("League Hub", systemImage: "trophy") { showHub = true }
+                    Button(model.muted ? "Zrušit ztlumení" : "Ztlumit",
+                           systemImage: model.muted ? "bell" : "bell.slash") {
+                        Task { await model.setMuted(!model.muted) }
+                    }
+                }
                 Button("Opustit skupinu", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                     confirmLeave = true
                 }
@@ -1164,7 +1179,7 @@ struct SocialChatView: View {
     private var intro: some View {
         VStack(spacing: 10) {
             if model.isGroup {
-                SocialGroupAvatar(members: model.group?.others ?? [other], size: 72)
+                SocialGroupAvatar(title: model.group?.title ?? "", photo: model.group?.avatar, size: 72)
             } else {
                 SocialAvatar(author: other, size: 72)
             }

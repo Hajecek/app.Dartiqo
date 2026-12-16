@@ -28,6 +28,8 @@ struct SocialGroupInfo: Decodable, Equatable, Hashable {
     }
 
     var title: String
+    /// Fotka skupiny (adresa API, jen pro členy; mění se s každou novou fotkou). `nil` = bez fotky.
+    var avatar: String? = nil
     var members: [Member]
     var memberCount: Int
     /// Moje role (`nil` = už nejsem člen).
@@ -435,6 +437,16 @@ extension SocialAPI {
 
     func renameGroup(_ id: String, title: String) async throws -> SocialConversation {
         try await request(ConversationResult.self, "api/v1/social/groups/\(id)/rename", body: ["title": title]).conversation
+    }
+
+    /// Nová fotka skupiny (JPEG); server ji ořízne na čtverec.
+    func setGroupAvatar(_ id: String, photo: Data) async throws -> SocialConversation {
+        try await multipart(ConversationResult.self, "api/v1/social/groups/\(id)/avatar", fields: [],
+                            files: [MultipartFile(name: "photo", filename: "group.jpg", mime: "image/jpeg", source: .data(photo))]).conversation
+    }
+
+    func removeGroupAvatar(_ id: String) async throws -> SocialConversation {
+        try await request(ConversationResult.self, "api/v1/social/groups/\(id)/avatar/remove", body: [:]).conversation
     }
 
     func leaveGroup(_ id: String) async throws {
