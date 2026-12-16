@@ -296,7 +296,7 @@ struct TournamentChipLabel: View {
     var menu = true
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             if let dot {
                 Circle().fill(dot).frame(width: 8, height: 8)
             } else if let icon {
@@ -305,16 +305,32 @@ struct TournamentChipLabel: View {
             Text(title).lineLimit(1)
             if menu {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
-                    .opacity(0.6)
+                    .font(.system(size: 8, weight: .heavy))
+                    .opacity(0.55)
             }
         }
-        .font(.subheadline.weight(.semibold))
+        .font(.footnote.weight(.semibold))
         .padding(.horizontal, 12)
-        .frame(height: 34)
+        .frame(height: 36)
         .foregroundStyle(active ? Theme.onAccent : .primary)
-        .background(active ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(TournamentStyle.cell), in: Capsule())
+        .glassEffect(active ? .regular.tint(Theme.accentFill).interactive() : .regular.interactive(), in: Capsule())
         .contentShape(Capsule())
+    }
+}
+
+/// Čip termínu: Kdykoli / Tento víkend / Tento týden / Tento měsíc / Nově přidané.
+struct TournamentWhenMenu: View {
+    @Binding var when: TournamentFilter.When
+    var body: some View {
+        Menu {
+            Picker("Kdy", selection: $when) {
+                ForEach(TournamentFilter.When.allCases) { Text($0.title).tag($0) }
+            }
+        } label: {
+            TournamentChipLabel(title: when == .any ? "Kdykoli" : when.title, icon: "calendar", active: when != .any)
+        }
+        .accessibilityLabel("Kdy")
+        .accessibilityValue(when.title)
     }
 }
 
