@@ -15,10 +15,15 @@ enum SocialSentWave {
     /// Co potvrzení pod vlnou říká.
     enum Kind {
         case post, story
+        /// Bez potvrzení: vlna odnese obrazovku a odkryje živou aplikaci pod sebou (návrat ze zápasu
+        /// na Domů). Okno vlny nebere dotyky, ať jde na Domů hned ťukat.
+        case reveal
     }
 
-    /// - Parameter source: rámeček tlačítka v souřadnicích okna (`.global`).
-    static func play(from source: CGRect, kind: Kind = .post) {
+    /// - Parameters:
+    ///   - source: rámeček tlačítka v souřadnicích okna (`.global`).
+    ///   - onLaunch: zavolá se, jakmile vlna opustí tlačítko.
+    static func play(from source: CGRect, kind: Kind = .post, onLaunch: (() -> Void)? = nil) {
         guard window == nil,
               let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
@@ -32,13 +37,14 @@ enum SocialSentWave {
         let overlay = UIWindow(windowScene: scene)
         overlay.windowLevel = .alert + 1
         overlay.backgroundColor = .clear
-        let host = UIHostingController(rootView: SocialSentWaveView(snapshot: snapshot, source: source, kind: kind) {
+        let host = UIHostingController(rootView: SocialSentWaveView(snapshot: snapshot, source: source, kind: kind, onLaunch: onLaunch) {
             window?.isHidden = true
             window = nil
         })
         host.view.backgroundColor = .clear
         host.safeAreaRegions = []
         overlay.rootViewController = host
+        overlay.isUserInteractionEnabled = kind != .reveal
         overlay.isHidden = false
         window = overlay
     }
@@ -48,6 +54,7 @@ private struct SocialSentWaveView: View {
     let snapshot: UIImage
     let source: CGRect
     let kind: SocialSentWave.Kind
+    var onLaunch: (() -> Void)?
     let onDone: () -> Void
 
     @State private var revealed = false
@@ -111,7 +118,11 @@ private struct SocialSentWaveView: View {
                 .resizable()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } revealed: {
-            SocialSentScreen(appeared: launched, kind: kind)
+            if kind == .reveal {
+                Color.clear
+            } else {
+                SocialSentScreen(appeared: launched, kind: kind)
+            }
         }
         .ignoresSafeArea()
         .opacity(shown ? 1 : 0)
@@ -119,6 +130,9 @@ private struct SocialSentWaveView: View {
         // Lehké ťuknutí při nádechu k tlačítku, úspěch ve chvíli, kdy vlna vyrazí.
         .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: revealed)
         .sensoryFeedback(.success, trigger: launched)
+        .onChange(of: launched) { _, now in
+            if now { onLaunch?() }
+        }
         .task {
             // Vlna si první snímek předkreslí (shadery, text); spuštění hned by ho zaseklo.
             try? await Task.sleep(for: .milliseconds(200))

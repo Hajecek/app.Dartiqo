@@ -62,12 +62,14 @@ struct MatchExitNotice: Identifiable, Equatable {
 struct MatchLeaveSheet: View {
     let game: Match
     let haptics: Bool
-    var onSave: () -> Void
+    /// Dostane rámeček tlačítka „Uložit a odejít“ (`.global`), odkud vyrazí vlna.
+    var onSave: (CGRect) -> Void
     var onDelete: () -> Void
     var onContinue: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var saving: SaveState = .idle
+    @State private var saveFrame: CGRect = .zero
     @State private var confirmDelete = false
 
     private enum SaveState { case idle, saving, saved }
@@ -223,6 +225,7 @@ struct MatchLeaveSheet: View {
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.tint(MatchColors.finish).interactive(), in: Capsule())
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { saveFrame = $0 }
             .disabled(saving != .idle)
 
             Button(action: onContinue) {
@@ -264,7 +267,7 @@ struct MatchLeaveSheet: View {
             try? await Task.sleep(nanoseconds: fast ? 150_000_000 : 320_000_000)
             withAnimation(.snappy(duration: 0.25)) { saving = .saved }
             try? await Task.sleep(nanoseconds: fast ? 200_000_000 : 380_000_000)
-            onSave()
+            onSave(saveFrame)
         }
     }
 }

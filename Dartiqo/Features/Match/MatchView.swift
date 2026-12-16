@@ -354,7 +354,7 @@ struct MatchView: View {
                     MatchLeaveSheet(
                         game: game,
                         haptics: store.data.haptics,
-                        onSave: saveAndLeave,
+                        onSave: { saveAndLeave(from: $0) },
                         onDelete: deleteAndLeave,
                         onContinue: { showLeave = false }
                     )
@@ -3696,14 +3696,34 @@ struct MatchView: View {
             UIView.setAnimationsEnabled(true)
         }
     }
-    /// Uloží zápas a hned odjede na Domů. Potvrzení vyteče z Dynamic Islandu na Domů.
-    private func saveAndLeave() {
+    /// Uloží zápas a odnese ho vlnou jako po přidání příspěvku: vlna vyrazí od tlačítka a odkryje
+    /// rovnou Domů (beze změny, nic se nepřenačte). Pak z Dynamic Islandu vyteče potvrzení.
+    private func saveAndLeave(from source: CGRect? = nil) {
         guard !leavingHome else { return }
         leavingHome = true
         flushClock()
         leavingSnapshot = activeMatch
         let notice = activeMatch.map(MatchExitNotice.init(saved:))
-        leave(notice: notice)
+        let bounds = UIScreen.main.bounds
+        let origin = source.flatMap { $0 == .zero ? nil : $0 }
+            ?? CGRect(x: bounds.midX - 80, y: bounds.maxY - 130, width: 160, height: 54)
+        let store = store
+        // Vlna si pořídí snímek zápasu a běží ve vlastním okně nad vším; zápas pod ní hned zmizí.
+        SocialSentWave.play(from: origin, kind: .reveal) {
+            Task { @MainActor in
+                // Ostrůvek se pohne, až vlna přejde horní okraj.
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                store.exitNotice = notice
+            }
+        }
+        var quiet = Transaction(animation: nil)
+        quiet.disablesAnimations = true
+        withTransaction(quiet) {
+            showLeave = false
+            store.closeHomeWizards()
+            store.returnHomeFromMatch()
+            dismiss()
+        }
     }
 
     private func deleteAndLeave() {
