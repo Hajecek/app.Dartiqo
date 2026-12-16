@@ -6,6 +6,7 @@ struct TournamentHubView: View {
     private let model = TournamentHubModel.shared
     @State private var sheet: Sheet?
     @State private var searching = false
+    @State private var barHeight: CGFloat = 0
 
     enum Sheet: String, Identifiable {
         case finder, radar, scan, link, manual
@@ -14,23 +15,28 @@ struct TournamentHubView: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(spacing: 0) {
-            header
-            Group {
-                switch model.tab {
-                case .list: TournamentFeed(searching: $searching, open: { sheet = $0 })
-                case .map: TournamentMapTab()
-                case .mine: TournamentMineTab()
-                }
+        Group {
+            switch model.tab {
+            case .list: TournamentFeed(searching: $searching, open: { sheet = $0 })
+            case .map: TournamentMapTab().safeAreaPadding(.top, barHeight)
+            case .mine: TournamentMineTab()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Seznam a Moje: lišta s rozmazaným okrajem, obsah pod ní scrolluje. Mapa: jen plovoucí ovládání, mapa celá ostrá.
+        .safeAreaBar(edge: .top) { if model.tab != .map { bar } }
+        .overlay(alignment: .top) { if model.tab == .map { bar } }
         .screen()
         .navigationTitle("Turnaje")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            ToolbarItem(placement: .principal) {
+                Text("TURNAJE")
+                    .font(TournamentStyle.display(19))
+                    .kerning(-0.6)
+                    .accessibilityAddTraits(.isHeader)
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if model.tab == .list {
                     Button(searching ? "Zavřít hledání" : "Hledat", systemImage: searching ? "xmark" : "magnifyingglass") {
@@ -59,27 +65,17 @@ struct TournamentHubView: View {
             case .manual: TournamentSubmitView(start: .manual)
             }
         }
+        .scrollEdgeEffectHidden(model.tab == .map, for: .top)
+        .toolbarBackgroundVisibility(model.tab == .map ? .hidden : .automatic, for: .navigationBar)
         .task {
             await model.loadMeta()
             if model.home == nil { await model.loadHome() }
         }
     }
 
-    private var header: some View {
-        @Bindable var model = model
-        return VStack(alignment: .leading, spacing: 14) {
-            Text("TURNAJE")
-                .font(TournamentStyle.display(32))
-                .kerning(-1.2)
-                .accessibilityAddTraits(.isHeader)
-            Picker("Část", selection: $model.tab.animation(.snappy)) {
-                ForEach(TournamentHubModel.Tab.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: model.tab) { _, tab in if tab != .list { searching = false } }
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
+    private var bar: some View {
+        TournamentHubBar(searching: $searching)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
     }
 }
 
@@ -90,8 +86,6 @@ struct TournamentFeed: View {
     var open: (TournamentHubView.Sheet) -> Void
 
     private let model = TournamentHubModel.shared
-    @FocusState private var searchFocused: Bool
-    @State private var showFilters = false
     @State private var items: [Tournament] = []
     @State private var next: Int?
     @State private var loading = false
@@ -105,17 +99,11 @@ struct TournamentFeed: View {
         return f
     }
 
-    private var otherFilters: Int {
-        let f = model.filter
-        return f.activeCount - (f.type != nil ? 1 : 0) - (f.radius != nil ? 1 : 0)
-    }
-
     var body: some View {
         @Bindable var model = model
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
-                if searching { searchBar }
-                chips
+                if searching, model.filter.text.isEmpty { askAI }
                 list
                 if loaded, model.home?.radarEnabled == false, !searching {
                     radarCard
@@ -128,7 +116,9 @@ struct TournamentFeed: View {
                 }
             }
             .padding(.horizontal, 16)
+            .padding(.top, 6)
             .padding(.bottom, 24)
+            .animation(.snappy, value: searching)
         }
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await load(reset: true) }
@@ -139,68 +129,29 @@ struct TournamentFeed: View {
             }
             await load(reset: true)
         }
-        .onChange(of: searching) { _, on in searchFocused = on }
         .onAppear { if model.location.allowed && model.location.coordinate == nil { model.location.request() } }
-        .sheet(isPresented: $showFilters) { TournamentFilterSheet(filter: $model.filter) }
     }
 
-    private var searchBar: some View {
-        @Bindable var model = model
-        return VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Název, město, hospoda…", text: $model.filter.text)
-                    .focused($searchFocused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                if !model.filter.text.isEmpty {
-                    Button("Smazat", systemImage: "xmark.circle.fill") { model.filter.text = "" }
-                        .labelStyle(.iconOnly)
-                        .foregroundStyle(.secondary)
+    private var askAI: some View {
+        Button { open(.finder) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Theme.onAccent)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.accentFill, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Zeptej se AI").font(.subheadline.weight(.semibold))
+                    Text("„steel turnaj o víkendu do 50 km“").font(.caption).foregroundStyle(.secondary)
                 }
+                Spacer()
+                TournamentDisclosure()
             }
-            .padding(.horizontal, 14)
-            .frame(height: 44)
-            .background(TournamentStyle.cell, in: Capsule())
-            if model.filter.text.isEmpty {
-                Button { open(.finder) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "sparkles")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Theme.onAccent)
-                            .frame(width: 32, height: 32)
-                            .background(Theme.accentFill, in: Circle())
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Zeptej se AI").font(.subheadline.weight(.semibold))
-                            Text("„steel turnaj o víkendu do 50 km“").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        TournamentDisclosure()
-                    }
-                    .padding(12)
-                    .background(TournamentStyle.cell, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
+            .padding(12)
+            .background(TournamentStyle.cell, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
+        .buttonStyle(.plain)
         .transition(.move(edge: .top).combined(with: .opacity))
-    }
-
-    private var chips: some View {
-        @Bindable var model = model
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                TournamentRadiusMenu(radius: $model.filter.radius)
-                TournamentTypeMenu(type: $model.filter.type)
-                Button { showFilters = true } label: {
-                    TournamentChipLabel(title: otherFilters > 0 ? "Filtry · \(otherFilters)" : "Filtry",
-                                        icon: "line.3.horizontal.decrease", active: otherFilters > 0, menu: false)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(otherFilters > 0 ? "Filtry, aktivní \(otherFilters)" : "Filtry")
-            }
-        }
-        .scrollClipDisabled()
     }
 
     @ViewBuilder private var list: some View {
@@ -286,6 +237,146 @@ struct TournamentFeed: View {
             self.error = error.localizedDescription
         }
         loaded = true
+    }
+}
+
+// MARK: - Plovoucí lišta: části, hledání a filtry
+
+/// Skleněná lišta pod navigací: Turnaje · Mapa · Moje, hledání a filtry. Obsah (seznam i mapa) teče pod ní.
+struct TournamentHubBar: View {
+    @Binding var searching: Bool
+    private let model = TournamentHubModel.shared
+    @FocusState private var searchFocused: Bool
+    @State private var showFilters = false
+
+    /// Filtry mimo čipy (Kdy, Okolí, Typ): ukážou se jako počet na „Filtry“.
+    private var otherFilters: Int {
+        let f = model.filter
+        return f.activeCount - (f.type != nil ? 1 : 0) - (f.radius != nil ? 1 : 0) - (f.when != .any ? 1 : 0)
+    }
+
+    private var anyFilter: Bool { model.filter.activeCount > 0 }
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(spacing: 10) {
+            TournamentSegments(tab: $model.tab)
+            if model.tab == .list, searching { searchField }
+            if model.tab != .mine { chips }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .animation(.snappy, value: searching)
+        .animation(.snappy, value: model.tab)
+        .onChange(of: searching) { _, on in searchFocused = on }
+        .onChange(of: model.tab) { _, tab in if tab != .list { searching = false } }
+        .sheet(isPresented: $showFilters) { TournamentFilterSheet(filter: $model.filter) }
+    }
+
+    private var searchField: some View {
+        @Bindable var model = model
+        return HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Název, město, hospoda…", text: $model.filter.text)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+            if !model.filter.text.isEmpty {
+                Button("Smazat", systemImage: "xmark.circle.fill") { model.filter.text = "" }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    private var chips: some View {
+        @Bindable var model = model
+        return ScrollView(.horizontal, showsIndicators: false) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button { showFilters = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(otherFilters > 0 ? Theme.onAccent : .primary)
+                            .frame(width: 36, height: 36)
+                            .glassEffect(otherFilters > 0 ? .regular.tint(Theme.accentFill).interactive() : .regular.interactive(), in: Circle())
+                            .overlay(alignment: .topTrailing) {
+                                if otherFilters > 0 {
+                                    Text("\(otherFilters)")
+                                        .font(.caption2.weight(.heavy))
+                                        .foregroundStyle(.white)
+                                        .frame(minWidth: 16, minHeight: 16)
+                                        .background(Color.black, in: Circle())
+                                        .offset(x: 3, y: -3)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(otherFilters > 0 ? "Další filtry, aktivní \(otherFilters)" : "Další filtry")
+                    if anyFilter {
+                        Button {
+                            withAnimation(.snappy) {
+                                var fresh = TournamentFilter()
+                                fresh.text = model.filter.text
+                                model.filter = fresh
+                            }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12, weight: .bold))
+                                .frame(width: 36, height: 36)
+                                .glassEffect(.regular.interactive(), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Zrušit filtry")
+                        .transition(.scale.combined(with: .opacity))
+                    }
+                    TournamentWhenMenu(when: $model.filter.when)
+                    TournamentRadiusMenu(radius: $model.filter.radius)
+                    TournamentTypeMenu(type: $model.filter.type)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .scrollClipDisabled()
+        .animation(.snappy, value: anyFilter)
+    }
+}
+
+/// Přepínač částí Hubu ve stylu aplikace: skleněná kapsle se žlutým výběrem.
+struct TournamentSegments: View {
+    @Binding var tab: TournamentHubModel.Tab
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(TournamentHubModel.Tab.allCases) { t in
+                Button {
+                    withAnimation(.snappy) { tab = t }
+                } label: {
+                    Text(t.title)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(tab == t ? Theme.onAccent : .primary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background {
+                            if tab == t {
+                                Capsule().fill(Theme.accentFill).matchedGeometryEffect(id: "segment", in: ns)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == t ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .glassEffect(.regular, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Část")
     }
 }
 
@@ -375,6 +466,7 @@ struct TournamentFilterSheet: View {
                         fresh.text = filter.text
                         fresh.type = filter.type
                         fresh.radius = filter.radius
+                        fresh.when = filter.when
                         filter = fresh
                     }
                 }

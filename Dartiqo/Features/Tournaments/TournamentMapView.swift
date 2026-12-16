@@ -2,11 +2,12 @@ import SwiftUI
 import MapKit
 
 /// Mapa turnajů: piny podle typu šipek (STEEL modrá, SOFT růžová, oba fialová), shlukování,
-/// okruh kolem mě (10–250 km nebo bez omezení). Turnaje se načítají podle výřezu mapy.
+/// okruh kolem mě (10–250 km nebo bez omezení). Mapa jde přes celou obrazovku pod navigaci a lištu
+/// s filtry (stejné filtry jako seznam). Turnaje se načítají podle výřezu mapy.
 struct TournamentMapTab: View {
     private let model = TournamentHubModel.shared
-    @State private var type: TournamentDartType?
-    @State private var radius: Int?
+    private var type: TournamentDartType? { model.filter.type }
+    private var radius: Int? { model.filter.radius }
     @State private var items: [Tournament] = []
     @State private var withoutLocation = 0
     @State private var box: TournamentBox?
@@ -20,19 +21,18 @@ struct TournamentMapTab: View {
         ZStack(alignment: .top) {
             TournamentMKMap(items: items, center: model.location.coordinate, radiusKm: radius, recenter: recenter,
                             onRegion: { box = $0 }, onSelect: { selected = $0 })
-                .ignoresSafeArea(edges: .bottom)
+                .scrollEdgeEffectHidden(true, for: .all)
+                .ignoresSafeArea()
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    TournamentRadiusMenu(radius: $radius)
-                    TournamentTypeMenu(type: $type)
+                    legend
                     Spacer(minLength: 0)
                     if loading {
                         ProgressView()
-                            .frame(width: 34, height: 34)
+                            .frame(width: 32, height: 32)
                             .glassEffect(.regular, in: Circle())
                     }
                 }
-                legend
                 if let error {
                     Text(error)
                         .font(.caption)
@@ -78,7 +78,7 @@ struct TournamentMapTab: View {
             }
         }
         .navigationDestination(item: $open) { t in TournamentDetailView(id: t.id, preview: t) }
-        .task(id: TaskKey(box: box, type: type, radius: radius, here: model.location.coordinate)) {
+        .task(id: TaskKey(box: box, filter: mapFilter, here: model.location.coordinate)) {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             await load()
@@ -88,9 +88,20 @@ struct TournamentMapTab: View {
 
     private struct TaskKey: Equatable {
         var box: TournamentBox?
-        var type: TournamentDartType?
-        var radius: Int?
+        var filter: TournamentFilter
         var here: TournamentCoordinate?
+    }
+
+    /// Filtry seznamu bez textu hledání; okruh platí jen se známou polohou.
+    private var mapFilter: TournamentFilter {
+        var f = model.filter
+        f.text = ""
+        if let here = model.location.coordinate, f.radius != nil {
+            f.near = here
+        } else {
+            f.radius = nil
+        }
+        return f
     }
 
     private var legend: some View {
@@ -115,14 +126,8 @@ struct TournamentMapTab: View {
         guard let api = model.api, let box else { return }
         loading = true
         defer { loading = false }
-        var filter = TournamentFilter()
-        filter.type = type
-        if let here = model.location.coordinate, radius != nil {
-            filter.near = here
-            filter.radius = radius
-        }
         do {
-            let page = try await api.map(box: box, filter: filter)
+            let page = try await api.map(box: box, filter: mapFilter)
             items = page.items
             withoutLocation = page.withoutLocation
             error = nil
