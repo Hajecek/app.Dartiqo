@@ -147,6 +147,20 @@ struct MainTabView: View {
             }
         }
         .overlay { ProfileZoomHost() }
+        .overlay(alignment: .top) {
+            if let notice = store.exitNotice {
+                MatchExitToast(notice: notice) {
+                    store.exitNotice = nil
+                    store.tapHaptic()
+                    resumeMatch = true
+                } onClose: {
+                    if store.exitNotice?.id == notice.id { store.exitNotice = nil }
+                }
+                .id(notice.id)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea(edges: .top)
+            }
+        }
         .environment(profileZoom)
         .fullScreenCover(isPresented: $resumeMatch) {
             NavigationStack { MatchView() }

@@ -58,6 +58,8 @@ struct MatchView: View {
     @State private var multiplier = 1
     @State private var paused = false
     @State private var showLeave = false
+    /// Výška listu „Přerušit zápas?“ podle obsahu (počet hráčů).
+    @State private var leaveSheetHeight: CGFloat = 480
     @State private var showLog = false
     @State private var showProgress = false
     @State private var showSettings = false
@@ -110,6 +112,8 @@ struct MatchView: View {
     /// Výběr startéra před rozhodujícím legem (např. 3:3).
     @State private var showDecidingStarter = false
     @State private var leavingHome = false
+    /// Poslední stav zápasu při odchodu. Dohraný nebo vymazaný zápas ve storu zmizí dřív, než obrazovka sjede dolů.
+    @State private var leavingSnapshot: Match?
     /// Začátek právě běžícího úseku hry. Stopky stojí při pauze, mimo hru a na pozadí.
     @State private var clockStart: Date?
     /// Poslední hod, zápis nebo krok ve hře. Po dvou minutách ticha se zápas sám pozastaví.
@@ -235,9 +239,7 @@ struct MatchView: View {
     private var matchCanvas: some View {
         ZStack {
             Group {
-                if leavingHome {
-                    MatchSavedSplash(game: activeMatch)
-                } else if let game = activeMatch {
+                if let game = activeMatch ?? leavingSnapshot {
                     if game.finished && !isHoldingVisit {
                         result(game)
                             .transition(.opacity)
@@ -251,6 +253,7 @@ struct MatchView: View {
                 }
             }
             .safeAreaPadding(.top, ceremonyChromeGap)
+            .allowsHitTesting(!leavingHome)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MatchColors.background)
@@ -275,13 +278,13 @@ struct MatchView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { if !leavingHome { matchToolbar } }
+        .toolbar { matchToolbar }
         .toolbarBackground(MatchColors.background, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .preferredColorScheme(.dark)
         .tint(.white)
-        .toolbar(leavingHome || hidesMatchChrome ? .hidden : .automatic, for: .navigationBar)
-        .statusBarHidden(hidesMatchChrome || leavingHome)
+        .toolbar(hidesMatchChrome ? .hidden : .automatic, for: .navigationBar)
+        .statusBarHidden(hidesMatchChrome)
         .transaction(value: hidesMatchChrome) { transaction in
             transaction.animation = nil
             transaction.disablesAnimations = true
@@ -340,15 +343,23 @@ struct MatchView: View {
     }
     private var matchPrompts: some View {
         matchCovers
-            .alert("Přerušit zápas?", isPresented: $showLeave) {
-                Button("Uložit a odejít") { saveAndLeave() }
-                Button("Vymazat zápas", role: .destructive) {
-                    activeMatch = nil
-                    store.returnHome()
-                    dismiss()
+            .sheet(isPresented: $showLeave) {
+                if let game = activeMatch {
+                    MatchLeaveSheet(
+                        game: game,
+                        haptics: store.data.haptics,
+                        onSave: saveAndLeave,
+                        onDelete: deleteAndLeave,
+                        onContinue: { showLeave = false }
+                    )
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { leaveSheetHeight = $0 }
+                    .presentationDetents([.height(leaveSheetHeight)])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(MatchColors.background)
+                    .presentationCornerRadius(34)
+                    .preferredColorScheme(.dark)
                 }
-                Button("Zrušit", role: .cancel) {}
-            } message: { Text("Ukládá se i rozehrané kolo po jedné nebo dvou šipkách.") }
+            }
             .confirmationDialog("Kolik šipek jsi použil na zavření?", isPresented: $finishPrompt, titleVisibility: .visible) {
                 ForEach(1...3, id: \.self) { count in Button("\(count) šipky · správné zavření") { submitTotal(darts: count) } }
                 Button("Zrušit", role: .cancel) {}
@@ -3679,16 +3690,28 @@ struct MatchView: View {
             UIView.setAnimationsEnabled(true)
         }
     }
+    /// Uloží zápas a hned odjede na Domů. Potvrzení ukáže banner nahoře na Domů.
     private func saveAndLeave() {
         guard !leavingHome else { return }
         leavingHome = true
         flushClock()
-        let wait = MatchSavedSplash.hold(reduceMotion: reduceMotion)
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-            store.returnHome()
-            dismiss()
-        }
+        leavingSnapshot = activeMatch
+        let notice = activeMatch.map(MatchExitNotice.init(saved:))
+        showLeave = false
+        store.returnHome()
+        store.exitNotice = notice
+        dismiss()
+    }
+
+    private func deleteAndLeave() {
+        guard !leavingHome else { return }
+        leavingHome = true
+        leavingSnapshot = activeMatch
+        showLeave = false
+        activeMatch = nil
+        store.returnHome()
+        store.exitNotice = .deleted
+        dismiss()
     }
 
     private func leaveToHome() {
@@ -4931,305 +4954,6 @@ private struct MatchShareButton: View {
                 .environmentObject(store)
             }
         }
-    }
-}
-
-/// Obrazovka po uložení: kreslená fajfka, shrnutí zápasu (režim, skóre, průměry), pak návrat domů.
-private struct MatchSavedSplash: View {
-    /// Zápas v okamžiku uložení. Bez něj se ukáže jen potvrzení.
-    let game: Match?
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var ring: CGFloat = 0
-    @State private var checked = false
-    @State private var shown = false
-    @State private var rows = false
-    @State private var glow = false
-    @State private var progress: CGFloat = 0
-
-    /// Délka obrazovky. `saveAndLeave` na ni čeká, ať ukazatel doběhne před odchodem.
-    static func hold(reduceMotion: Bool) -> TimeInterval {
-        reduceMotion ? 1.1 : 1.9
-    }
-
-    private struct Row: Identifiable {
-        let id: Int
-        let name: String
-        let score: Int
-        let detail: String?
-        let winner: Bool
-    }
-
-    private var usesSets: Bool { (game?.config.setsToWin ?? 1) > 1 }
-
-    private var summaryRows: [Row] {
-        guard let game else { return [] }
-        let x01 = game.config.mode == .x01
-        return game.players.indices.prefix(4).map { index in
-            let state = game.states.indices.contains(index) ? game.states[index] : nil
-            var parts: [String] = []
-            if x01, !game.finished, let state { parts.append("zbývá \(state.remaining)") }
-            if x01, game.thrownDarts(for: index) > 0 {
-                parts.append("Ø " + game.average(for: index).formatted(.number.precision(.fractionLength(1))))
-            }
-            return Row(
-                id: index,
-                name: game.players[index].name,
-                score: usesSets ? (state?.sets ?? 0) : (state?.legs ?? 0),
-                detail: parts.isEmpty ? nil : parts.joined(separator: " · "),
-                winner: game.finished && game.winner == index
-            )
-        }
-    }
-
-    private var kicker: String? {
-        guard let game else { return nil }
-        var parts = [game.config.mode.title]
-        if game.config.mode == .x01 {
-            parts.append("\(game.config.startingScore)")
-            parts.append(game.config.outRule.title)
-        }
-        return parts.joined(separator: " · ").uppercased()
-    }
-
-    private var title: String {
-        guard let game else { return "Hra uložena" }
-        return game.finished ? "Zápas uložen" : "Rozehraná hra uložena"
-    }
-
-    var body: some View {
-        ZStack {
-            backdrop
-            VStack(spacing: 0) {
-                Spacer(minLength: 24)
-                emblem
-                    .padding(.bottom, 28)
-                header
-                    .opacity(shown ? 1 : 0)
-                    .offset(y: shown || reduceMotion ? 0 : 10)
-                if !summaryRows.isEmpty {
-                    summary
-                        .padding(.top, 26)
-                }
-                Spacer(minLength: 24)
-                footer
-            }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 12)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
-        .onAppear(perform: play)
-    }
-
-    private var accessibilityText: String {
-        let scores = summaryRows.map { "\($0.name) \($0.score)" }.joined(separator: ", ")
-        return [title, scores, "Vracím tě na Domů."].filter { !$0.isEmpty }.joined(separator: ". ")
-    }
-
-    // MARK: Pozadí
-
-    private var backdrop: some View {
-        ZStack {
-            MatchColors.background
-            RadialGradient(
-                colors: [MatchColors.green.opacity(glow ? 0.34 : 0.22), .clear],
-                center: UnitPoint(x: 0.5, y: 0.22),
-                startRadius: 10,
-                endRadius: 420
-            )
-            LinearGradient(
-                colors: [.clear, Color.black.opacity(0.45)],
-                startPoint: .center,
-                endPoint: .bottom
-            )
-        }
-        .ignoresSafeArea()
-    }
-
-    // MARK: Fajfka
-
-    private var emblem: some View {
-        ZStack {
-            Circle()
-                .fill(MatchColors.green.opacity(0.22))
-                .frame(width: 140, height: 140)
-                .blur(radius: 34)
-                .opacity(checked ? 1 : 0)
-            Circle()
-                .stroke(Color.white.opacity(0.08), lineWidth: 4)
-                .frame(width: 112, height: 112)
-            Circle()
-                .trim(from: 0, to: ring)
-                .stroke(MatchColors.green, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .frame(width: 112, height: 112)
-                .shadow(color: MatchColors.green.opacity(0.6), radius: 6)
-            Image(systemName: "checkmark")
-                .font(.system(size: 34, weight: .heavy))
-                .foregroundStyle(.white)
-                .frame(width: 74, height: 74)
-                .glassEffect(.regular.tint(MatchColors.green), in: Circle())
-                .scaleEffect(checked || reduceMotion ? 1 : 0.4)
-                .opacity(checked ? 1 : 0)
-        }
-        .frame(width: 120, height: 120)
-        .accessibilityHidden(true)
-    }
-
-    // MARK: Nadpis
-
-    private var header: some View {
-        VStack(spacing: 8) {
-            if let kicker {
-                Text(kicker)
-                    .font(AppFont.caption(12, weight: .semibold))
-                    .tracking(1.4)
-                    .foregroundStyle(MatchColors.green)
-            }
-            Text(title)
-                .font(AppFont.title(30, weight: .bold))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-            if let game, game.playedDuration >= 60 {
-                Label(Duration.seconds(game.playedDuration).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)), systemImage: "clock")
-                    .font(AppFont.caption(13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .labelStyle(.titleAndIcon)
-            }
-        }
-    }
-
-    // MARK: Shrnutí
-
-    private var summary: some View {
-        let list = summaryRows
-        let extra = (game?.players.count ?? 0) - list.count
-        return VStack(spacing: 0) {
-            HStack {
-                Text("Hráči")
-                Spacer()
-                Text(usesSets ? "Sety" : "Legy")
-            }
-            .font(AppFont.caption(11, weight: .semibold))
-            .textCase(.uppercase)
-            .tracking(1)
-            .foregroundStyle(.white.opacity(0.45))
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 6)
-
-            ForEach(Array(list.enumerated()), id: \.element.id) { offset, row in
-                if offset > 0 {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.07))
-                        .frame(height: 1)
-                        .padding(.horizontal, 20)
-                }
-                playerRow(row)
-                    .opacity(rows ? 1 : 0)
-                    .offset(y: rows || reduceMotion ? 0 : 8)
-                    .animation(
-                        reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.2).delay(Double(offset) * 0.07),
-                        value: rows
-                    )
-            }
-
-            if extra > 0 {
-                Text("+ \(extra) další")
-                    .font(AppFont.caption(12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .padding(.bottom, 12)
-            }
-        }
-        .padding(.bottom, 4)
-        .frame(maxWidth: .infinity)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .opacity(shown ? 1 : 0)
-        .scaleEffect(shown || reduceMotion ? 1 : 0.96)
-    }
-
-    private func playerRow(_ row: Row) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(row.winner ? MatchColors.amber.opacity(0.22) : Color.white.opacity(0.08))
-                if row.winner {
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(MatchColors.amber)
-                } else {
-                    Text(String(row.name.prefix(1)).uppercased())
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.75))
-                }
-            }
-            .frame(width: 36, height: 36)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.name)
-                    .font(AppFont.body(17, weight: row.winner ? .semibold : .medium))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                if let detail = row.detail {
-                    Text(detail)
-                        .font(AppFont.caption(13, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            Text("\(row.score)")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(row.winner ? MatchColors.green : .white.opacity(0.85))
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-    }
-
-    // MARK: Odchod
-
-    private var footer: some View {
-        VStack(spacing: 12) {
-            Label("Vracím tě na Domů", systemImage: "house.fill")
-                .font(AppFont.body(15, weight: .medium))
-                .foregroundStyle(.white.opacity(0.7))
-                .labelStyle(.titleAndIcon)
-            Capsule()
-                .fill(Color.white.opacity(0.1))
-                .overlay(alignment: .leading) {
-                    GeometryReader { geo in
-                        Capsule()
-                            .fill(MatchColors.green)
-                            .frame(width: max(4, geo.size.width * progress))
-                            .shadow(color: MatchColors.green.opacity(0.6), radius: 4)
-                    }
-                }
-                .frame(width: 140, height: 4)
-                .accessibilityHidden(true)
-        }
-        .opacity(shown ? 1 : 0)
-    }
-
-    private func play() {
-        let motion = reduceMotion
-        let hold = Self.hold(reduceMotion: motion)
-        if motion {
-            ring = 1; checked = true; shown = true; rows = true
-        } else {
-            withAnimation(.easeOut(duration: 0.42)) { ring = 1 }
-            withAnimation(.spring(duration: 0.4, bounce: 0.45).delay(0.28)) { checked = true }
-            withAnimation(.easeOut(duration: 0.38).delay(0.18)) { shown = true }
-            withAnimation(.default.delay(0.34)) { rows = true }
-            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) { glow = true }
-        }
-        let fill = max(0.35, hold - 0.2)
-        withAnimation(.linear(duration: fill)) { progress = 1 }
     }
 }
 

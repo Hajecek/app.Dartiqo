@@ -183,6 +183,8 @@ enum InactivityLock {
     @Published var localSetupCoversBar = false
     /// Nová hodnota zavře zápas i průvodce a vrátí čistou domovskou obrazovku.
     @Published private(set) var homeGeneration = 0
+    /// Potvrzení po odchodu ze zápasu (uloženo / vymazáno). Domů ho ukáže jako banner.
+    @Published var exitNotice: MatchExitNotice?
     /// Namluvené hlášky aktuálního profilu.
     let commentary = CommentaryLibrary()
     /// Posune seznamy nahrávek po uložení nebo smazání.
