@@ -554,6 +554,7 @@ final class SocialChatModel {
         case .invite(_, let rules): .invite(rules)
         case .achievement(let achievement): .achievement(achievement)
         case .match(let match): .match(match)
+        case .tournament(let share): .tournament(share)
         // Karty, které počítá server (výzva, checkout, statistiky), do odpovědi ukazují lokální náhled z `outgoing`.
         case .battle, .checkout, .statistics, .duel, .watch: nil
         }

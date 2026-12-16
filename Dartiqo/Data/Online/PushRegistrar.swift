@@ -161,7 +161,8 @@ final class PushRegistrar: NSObject, UIApplicationDelegate, UNUserNotificationCe
             type: value("type"),
             conversationId: value("conversationId"),
             // Server ho dnes neposílá; kdyby přibyl, potlačí push i v nové konverzaci bez id.
-            senderPublicId: value("publicId") ?? value("senderPublicId")
+            senderPublicId: value("publicId") ?? value("senderPublicId"),
+            tournamentId: value("tournamentId")
         )
     }
 }
@@ -171,6 +172,8 @@ nonisolated struct PushRoute: Sendable, Equatable {
     var type: String?
     var conversationId: String?
     var senderPublicId: String?
+    /// Turnaj z Tournament Hubu (`tournament.*`).
+    var tournamentId: String?
 
     /// `social.message` i `social.message_request`.
     var isMessage: Bool { type?.hasPrefix("social.message") == true }
@@ -180,20 +183,23 @@ nonisolated struct PushRoute: Sendable, Equatable {
         if let type { info["type"] = type }
         if let conversationId { info["conversationId"] = conversationId }
         if let senderPublicId { info["senderPublicId"] = senderPublicId }
+        if let tournamentId { info["tournamentId"] = tournamentId }
         return info
     }
 
-    init(type: String?, conversationId: String? = nil, senderPublicId: String? = nil) {
+    init(type: String?, conversationId: String? = nil, senderPublicId: String? = nil, tournamentId: String? = nil) {
         self.type = type
         self.conversationId = conversationId
         self.senderPublicId = senderPublicId
+        self.tournamentId = tournamentId
     }
 
     init(userInfo: [AnyHashable: Any]?) {
         self.init(
             type: userInfo?["type"] as? String,
             conversationId: userInfo?["conversationId"] as? String,
-            senderPublicId: userInfo?["senderPublicId"] as? String
+            senderPublicId: userInfo?["senderPublicId"] as? String,
+            tournamentId: userInfo?["tournamentId"] as? String
         )
     }
 }

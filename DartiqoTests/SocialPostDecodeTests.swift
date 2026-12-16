@@ -33,7 +33,7 @@ import UIKit
             let data = try JSONEncoder().encode([kind])
             #expect(try JSONDecoder().decode([SocialPostKind].self, from: data) == [kind])
         }
-        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post,achievement,this_or_that,quiz,challenge,find_opponent,duel")
+        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post,achievement,this_or_that,quiz,challenge,find_opponent,duel,tournament")
         #expect(SocialPostKind(rawValue: "quiz") == .quiz)
         #expect(SocialPostKind(rawValue: "this_or_that") == .thisOrThat)
     }

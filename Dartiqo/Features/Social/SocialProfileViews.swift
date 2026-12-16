@@ -772,6 +772,7 @@ struct SocialPostTile: View {
         case .challenge: ("Výzva", "flag.checkered")
         case .findOpponent: ("Hledám soupeře", "person.2.fill")
         case .duel: ("Daily Duel", "target")
+        case .tournament: ("Turnaj", "flag.2.crossed.fill")
         case .moment: post.moment?.hasVideo == true ? ("Video", "play.fill") : ("Moment", "sparkles")
         case .photo: ("Fotka", "photo.fill")
         case .post:
@@ -983,6 +984,7 @@ struct SocialReplyCard: View {
         case .challenge: return "Výzva"
         case .findOpponent: return "Hledám soupeře"
         case .duel: return reply.post.duel.map { "Daily Duel · \($0.challenge.title)" } ?? "Daily Duel"
+        case .tournament: return reply.post.tournament.map { "Turnaj · \($0.title)" } ?? "Turnaj"
         case .text, .post, .unknown: return "Příspěvek"
         }
     }
@@ -999,6 +1001,7 @@ struct SocialReplyCard: View {
         case .challenge: "flag.checkered"
         case .findOpponent: "person.2.fill"
         case .duel: "target"
+        case .tournament: "flag.2.crossed.fill"
         case .text, .post, .unknown: "text.bubble.fill"
         }
     }
