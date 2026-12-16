@@ -42,6 +42,12 @@ final class SocialChatModel {
     private(set) var outgoingRequest = false
     /// Kdy byl druhý naposledy aktivní (ISO), obnovuje se s každým pollingem.
     private(set) var lastActiveAt: String?
+    /// Druhý hráč má chat otevřený a případně píše (z každé odpovědi pollingu).
+    private(set) var presence = SocialAPI.ChatPresence()
+    /// Kdy jsem naposledy poslal „píšu“ (`nil` = nepíšu).
+    private var typingSentAt: Date?
+    /// Jak často při psaní obnovit „píšu“ (server ho drží 6 s).
+    static let typingRefresh: TimeInterval = 3
     /// Zpráva, na kterou odpovídám (lišta nad polem).
     var replyingTo: SocialMessage?
     /// Moje zpráva, kterou upravuji (lišta „Úprava zprávy“ nad polem).
@@ -129,6 +135,7 @@ final class SocialChatModel {
             if let id = conversationId {
                 let page = try await api.messages(id)
                 apply(page.conversation)
+                presence = page.presence
                 messages = Self.merge(messages, page.messages)
                 hasMore = page.hasMore
                 changedSince = page.changedSince
@@ -166,6 +173,7 @@ final class SocialChatModel {
         do {
             let page = try await api.messages(id, after: lastCursor, changedSince: changedSince)
             apply(page.conversation)
+            presence = page.presence
             let before = messages.count
             messages = Self.merge(messages, page.messages, changed: page.changed)
             if let token = page.changedSince { changedSince = token }
@@ -201,11 +209,49 @@ final class SocialChatModel {
         conversationId = id
         guard let page = try? await api.messages(id) else { return }
         apply(page.conversation)
+        presence = page.presence
         messages = Self.merge(messages, page.messages)
         hasMore = page.hasMore
         changedSince = page.changedSince
         markRead()
     }
+
+    // MARK: V chatu a píše
+
+    /// Text v poli se změnil: neprázdný = píšu (obnoví se nejvýš jednou za `typingRefresh`),
+    /// prázdný = přestal jsem psát (pošle se jen jednou).
+    func typingChanged(_ text: String) {
+        guard let api, let id = conversationId, canMessage else { return }
+        let typing = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if typing {
+            if let sent = typingSentAt, Date.now.timeIntervalSince(sent) < Self.typingRefresh { return }
+            typingSentAt = .now
+            Task { try? await api.chatPresence(id, typing: true) }
+        } else if typingSentAt != nil {
+            typingSentAt = nil
+            Task { try? await api.chatPresence(id, typing: false) }
+        }
+    }
+
+    /// Chat se zavřel nebo šel do pozadí: druhý hráč hned uvidí, že tu nejsem (nečeká na vypršení).
+    func leave() {
+        typingSentAt = nil
+        presence = SocialAPI.ChatPresence()
+        leaveRound += 1
+        let round = leaveRound
+        guard let api, let id = conversationId else { return }
+        // Až po doběhnutí dotazu, který už je na cestě: ten by na serveru přítomnost hned zase zapsal.
+        // Chat se mezitím znovu otevřel (polling běží) = neodcházím. Zavřený chat (model pryč) odchod pošle.
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.leaveDelay)
+            if let self, self.leaveRound != round || self.pollingTask != nil { return }
+            try? await api.chatPresence(id, leave: true)
+        }
+    }
+
+    /// Kolikátý odchod z chatu (starší čekající odchod se po novém otevření neodešle).
+    private var leaveRound = 0
+    static let leaveDelay: Duration = .milliseconds(800)
 
 
     /// Starší zprávy (scroll nahoru), po 50.

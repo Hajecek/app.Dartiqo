@@ -255,6 +255,12 @@ extension SocialAPI {
         var reason: String?
     }
 
+    /// Druhý hráč má chat právě otevřený a případně píše (jen přijatá konverzace a když to mají zapnuté oba).
+    struct ChatPresence: Decodable, Equatable {
+        var inChat = false
+        var typing = false
+    }
+
     struct MessagesPage: Decodable, Equatable {
         var conversation: SocialConversation
         /// Vzestupně podle kurzoru.
@@ -264,16 +270,19 @@ extension SocialAPI {
         var changed: [SocialMessage] = []
         /// Značka pro další dotaz `changedSince`; `nil` u staršího serveru.
         var changedSince: String?
+        /// Je druhý hráč v chatu a píše? Starší server ji neposílá (= nic).
+        var presence = ChatPresence()
 
-        private enum CodingKeys: String, CodingKey { case conversation, messages, hasMore, changed, changedSince }
+        private enum CodingKeys: String, CodingKey { case conversation, messages, hasMore, changed, changedSince, presence }
 
         init(conversation: SocialConversation, messages: [SocialMessage], hasMore: Bool,
-             changed: [SocialMessage] = [], changedSince: String? = nil) {
+             changed: [SocialMessage] = [], changedSince: String? = nil, presence: ChatPresence = ChatPresence()) {
             self.conversation = conversation
             self.messages = messages
             self.hasMore = hasMore
             self.changed = changed
             self.changedSince = changedSince
+            self.presence = presence
         }
 
         init(from decoder: Decoder) throws {
@@ -283,6 +292,7 @@ extension SocialAPI {
             hasMore = try c.decode(Bool.self, forKey: .hasMore)
             changed = try c.decodeIfPresent([SocialMessage].self, forKey: .changed) ?? []
             changedSince = try c.decodeIfPresent(String.self, forKey: .changedSince)
+            presence = (try? c.decodeIfPresent(ChatPresence.self, forKey: .presence)) ?? ChatPresence()
         }
     }
 
@@ -329,6 +339,12 @@ extension SocialAPI {
         if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
         if let changedSince { query.append(URLQueryItem(name: "changed_since", value: changedSince)) }
         return try await request(MessagesPage.self, "api/v1/social/messages/\(id)", method: "GET", query: query)
+    }
+
+    /// Jsem v chatu a píšu / přestal jsem psát (`typing`), nebo chat zavírám (`leave`).
+    func chatPresence(_ id: String, typing: Bool = false, leave: Bool = false) async throws {
+        _ = try await request(OK.self, "api/v1/social/messages/\(id)/presence",
+                              body: ["typing": typing ? "1" : "0", "leave": leave ? "1" : "0"])
     }
 
     /// Odeslání zprávy. Opakování se stejným `clientId` je idempotentní. `replyTo` je id citované zprávy.

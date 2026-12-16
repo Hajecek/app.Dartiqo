@@ -62,6 +62,9 @@ struct SocialChatView: View {
     @State private var mediaTarget: SocialChatMediaTarget?
     /// Lobby online zápasu otevřené z pozvánky.
     @State private var onlineStart: OnlineStart?
+    /// Oznámení „… je v chatu“ po příchodu druhého hráče.
+    @State private var arrived = false
+    @State private var arrivedTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
 
@@ -127,7 +130,14 @@ struct SocialChatView: View {
                                   groupedWithPrevious: previous?.message.mine == item.message.mine && !Self.breaks(item.message, previous?.message))
                     }
                 }
+                if model.presence.typing {
+                    SocialChatTypingBubble(name: other.displayName)
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity),
+                            removal: .scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity)))
+                }
             }
+            .animation(.spring(response: 0.4, dampingFraction: 0.7), value: model.presence.typing)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
@@ -181,6 +191,34 @@ struct SocialChatView: View {
             }
         }
         .onChange(of: model.conversationId) { _, _ in if onScreen { markVisible() } }
+        .overlay(alignment: .top) {
+            if arrived {
+                SocialChatArrivalBanner(author: other)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.85, anchor: .top)))
+            }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.75), value: arrived)
+        // Druhý hráč přišel do chatu: krátké oznámení nahoře a jemné ťuknutí.
+        .onChange(of: model.presence.inChat) { was, now in
+            guard now, !was else {
+                if !now { arrived = false }
+                return
+            }
+            arrived = true
+            arrivedTask?.cancel()
+            arrivedTask = Task {
+                try? await Task.sleep(for: .seconds(2.5))
+                guard !Task.isCancelled else { return }
+                arrived = false
+            }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: model.presence.inChat) { _, now in now }
+        // Druhý začal psát: když jsem dole, posunout, ať je bublina vidět.
+        .onChange(of: model.presence.typing) { _, typing in
+            guard typing, atBottom else { return }
+            withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
+        }
         // Nová zpráva dole: moje vždy posune dolů, cizí jen když jsem už dole (čtení historie neruší).
         .onChange(of: model.messages.last?.id) { _, _ in
             guard model.messages.last?.message.mine == true || atBottom else { return }
@@ -363,27 +401,44 @@ struct SocialChatView: View {
 
     private var header: some View {
         Button { showProfile = true } label: {
-            HStack(spacing: 8) {
-                SocialAvatar(author: other, size: 30)
+            HStack(spacing: 6) {
+                SocialChatPresenceAvatar(author: other, size: 30, inChat: model.presence.inChat)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(other.displayName)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
-                        let active = SocialLastActive.text(model.lastActiveAt, now: context.date)
-                        Text(active ?? "@\(other.username)")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(SocialLastActive.isNow(model.lastActiveAt, now: context.date) ? Theme.positive : .white.opacity(0.5))
-                            .lineLimit(1)
+                    ZStack(alignment: .leading) {
+                        if model.presence.typing {
+                            HStack(spacing: 4) {
+                                Text("píše")
+                                SocialChatTypingDots(color: Theme.positive, size: 3.5)
+                            }
+                            .foregroundStyle(Theme.positive)
+                            .transition(.push(from: .bottom))
+                        } else if model.presence.inChat {
+                            Text("V chatu")
+                                .foregroundStyle(Theme.positive)
+                                .transition(.push(from: .bottom))
+                        } else {
+                            TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
+                                let active = SocialLastActive.text(model.lastActiveAt, now: context.date)
+                                Text(active ?? "@\(other.username)")
+                                    .foregroundStyle(SocialLastActive.isNow(model.lastActiveAt, now: context.date) ? Theme.positive : .white.opacity(0.5))
+                            }
+                            .transition(.push(from: .bottom))
+                        }
                     }
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .animation(.snappy, value: model.presence)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(other.displayName)
-        .accessibilityValue(SocialLastActive.text(model.lastActiveAt, now: .now) ?? "")
+        .accessibilityValue(model.presence.typing ? "píše" : model.presence.inChat ? "V chatu" : (SocialLastActive.text(model.lastActiveAt, now: .now) ?? ""))
         .accessibilityHint("Otevře profil hráče.")
     }
 
@@ -859,6 +914,8 @@ struct SocialChatView: View {
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .onChange(of: text) { _, new in
                     if new.count > Self.maxLength { text = String(new.prefix(Self.maxLength)) }
+                    // Úprava staré zprávy není psaní nové.
+                    if model.editing == nil { model.typingChanged(new) }
                 }
             Button(action: send) {
                 Image(systemName: editing ? "checkmark" : "arrow.up")
@@ -947,6 +1004,7 @@ struct SocialChatView: View {
     private func send() {
         let body = text
         mediaNotice = nil
+        if model.editing == nil { model.typingChanged("") }
         if let attachment = draft, model.editing == nil {
             draft = nil
             text = ""
@@ -992,6 +1050,7 @@ struct SocialChatView: View {
 
     private func pause() {
         model.stop()
+        model.leave()
         clearVisible()
     }
 
