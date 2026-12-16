@@ -495,7 +495,8 @@ struct SocialChatMatchSheet: View {
 /// Pravidla pozvánky do online zápasu (X01). Po odeslání se odesílatel přesune do lobby.
 struct SocialChatInviteSheet: View {
     let other: SocialAuthor
-    var onSend: (OnlineLobbySettings) async -> Bool
+    /// Odešle pozvánku; vrátí chybu, nebo `nil` po úspěchu.
+    var onSend: (OnlineLobbySettings) async -> String?
     var onClose: () -> Void
 
     @State private var startingScore = 501
@@ -504,6 +505,7 @@ struct SocialChatInviteSheet: View {
     @State private var legsToWin = 2
     @State private var setsToWin = 1
     @State private var sending = false
+    @State private var error: String?
 
     private static let scores = [301, 501, 701]
 
@@ -547,10 +549,11 @@ struct SocialChatInviteSheet: View {
                     Button {
                         guard !sending else { return }
                         sending = true
+                        error = nil
                         Task {
-                            let ok = await onSend(settings)
+                            let failure = await onSend(settings)
                             sending = false
-                            if ok { onClose() }
+                            if let failure { error = failure } else { onClose() }
                         }
                     } label: {
                         HStack {
@@ -568,6 +571,13 @@ struct SocialChatInviteSheet: View {
                     }
                     .listRowBackground(Theme.brand)
                     .disabled(sending)
+                } header: {
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .textCase(nil)
+                    }
                 } footer: {
                     Text("Založí se soukromé online lobby a \(other.displayName) dostane pozvánku do zprávy. Pozvat jde jen přátele. Když už máš otevřené lobby, pozvánka půjde do něj.")
                 }

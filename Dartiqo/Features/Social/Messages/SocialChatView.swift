@@ -240,14 +240,18 @@ struct SocialChatView: View {
                     switch picker {
                     case .invite:
                         SocialChatInviteSheet(other: view.other, onSend: { settings in
-                            guard let id = await view.model.invite(settings) else { return false }
+                            guard let id = await view.model.invite(settings) else {
+                                let message = view.model.sendError ?? "Pozvánku se nepodařilo poslat."
+                                view.model.sendError = nil
+                                return message
+                            }
                             view.sentPulse += 1
                             // Lobby se otevře, až se okno zavře (dvě prezentace naráz SwiftUI neumí).
                             Task {
                                 try? await Task.sleep(for: .milliseconds(450))
                                 view.onlineStart = .room(id)
                             }
-                            return true
+                            return nil
                         }, onClose: { view.picker = nil })
                     case .achievement:
                         SocialChatAchievementSheet(onPick: { achievement in
