@@ -13,6 +13,10 @@ struct SocialChatAttachmentBubble: View {
     var onAccept: () -> Void
     var onDecline: () -> Void
     var onOpenLobby: (String) -> Void
+    /// Akce Smart Message Cards (Dart Battle, Head to Head).
+    var onCard: (SocialChatCardAction) -> Void = { _ in }
+    /// Na výzvě v kartě běží akce.
+    var busy = false
 
     private var mine: Bool { item.message.mine }
 
@@ -42,6 +46,12 @@ struct SocialChatAttachmentBubble: View {
         case .video(let url, let durationMs, let poster)?:
             SocialChatMediaTile(local: poster, media: SocialMessageMedia(durationMs: durationMs, url: ""), isVideo: true, progress: item.progress)
                 .onTapGesture { onOpenMedia(.localVideo(url)) }
+        case .battle(let draft)? where item.message.attachment == nil:
+            SocialChatBattleDraftCard(draft: draft, me: nil, other: other)
+        case .checkout(let score)? where item.message.attachment == nil:
+            SocialChatPendingCard(icon: "scope", text: "Počítám checkout \(score)…")
+        case .statistics(let period)? where item.message.attachment == nil:
+            SocialChatPendingCard(icon: "chart.bar.xaxis", text: "Počítám statistiky · \(period.title)…")
         default:
             switch item.message.attachment {
             case .photo(let media)?:
@@ -61,6 +71,16 @@ struct SocialChatAttachmentBubble: View {
                     .frame(width: SocialChatMediaTile.maxWidth + 20)
             case .match(let match)?:
                 SocialChatMatchCard(match: match)
+            case .battle(let battle)?:
+                SocialChatBattleCard(battle: battle, sent: item.status == .sent, busy: busy, onAction: onCard)
+            case .battleResult(let battle)?:
+                SocialChatBattleResultCard(battle: battle, busy: busy, onAction: onCard)
+            case .checkout(let checkout)?:
+                SocialChatCheckoutCard(checkout: checkout)
+            case .statistics(let share)?:
+                SocialChatStatsCard(share: share)
+            case .event(let event)?:
+                SocialChatEventRow(event: event)
             case nil:
                 Text(item.message.body ?? "")
                     .font(.body)
@@ -79,6 +99,11 @@ struct SocialChatAttachmentBubble: View {
         case .invite(let invite)?: return "Pozvánka do online zápasu, \(invite.summary), \(SocialChatInviteCard.statusText(invite.status))" + caption
         case .achievement(let achievement)?: return "Úspěch \(achievement.title)" + caption
         case .match(let match)?: return "Zápas \(match.title)" + caption
+        case .battle(let battle)?: return "Dart Battle, \(battle.rules.summary), \(SocialBattleFormat.statusText(battle.status))" + caption
+        case .battleResult?: return message.body ?? "Výsledek Dart Battle"
+        case .checkout(let checkout)?: return "Checkout \(checkout.score)"
+        case .statistics(let share)?: return "Statistiky \(share.player.displayName), \(share.period.title)"
+        case .event(let event)?: return event.text
         case nil: return message.body ?? ""
         }
     }
@@ -487,6 +512,9 @@ struct SocialChatDraftAttachment: View {
         case .invite: "Pozvánka do zápasu"
         case .achievement(let achievement): achievement.title
         case .match(let match): match.title
+        case .battle(let draft): "Dart Battle · \(draft.rules.summary)"
+        case .checkout(let score): "Checkout \(score)"
+        case .statistics(let period): "Statistiky · \(period.title)"
         }
     }
 
@@ -507,6 +535,12 @@ struct SocialChatDraftAttachment: View {
             icon("trophy.fill")
         case .match:
             icon("chart.bar.fill")
+        case .battle:
+            icon("bolt.fill")
+        case .checkout:
+            icon("scope")
+        case .statistics:
+            icon("chart.bar.xaxis")
         }
     }
 
@@ -519,9 +553,29 @@ struct SocialChatDraftAttachment: View {
     }
 }
 
+/// Karta, kterou počítá server, než přijde odpověď.
+struct SocialChatPendingCard: View {
+    let icon: String
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView().tint(.white)
+            Label(text, systemImage: icon)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.7))
+        }
+        .padding(14)
+        .frame(width: SocialChatMediaTile.maxWidth + 20, alignment: .leading)
+        .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
 /// Které výběrové okno je otevřené.
 enum SocialChatPicker: String, Identifiable {
     case invite, achievement, match
+    /// Menu „+“ a Dartiqo karty.
+    case compose, battle, checkout, statistics
     var id: String { rawValue }
 }
 

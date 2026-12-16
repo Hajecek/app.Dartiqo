@@ -28,6 +28,8 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
     /// Popisek u přílohy (`body` u ní nese zástupný text pro starší aplikace).
     var caption: String? = nil
     var attachment: SocialMessageAttachment? = nil
+    /// Zpráva od serveru (výsledek zápasu, událost), ne od druhého hráče.
+    var system: Bool = false
 
     /// Text bubliny: u přílohy jen popisek; u textu a u přílohy, kterou appka nezná, `body` (zástupný text).
     var displayText: String? { attachment == nil ? body : caption }
@@ -45,7 +47,7 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
 
 extension SocialMessage {
     private enum CodingKeys: String, CodingKey {
-        case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo, updatedAt, hiddenForMe, kind, caption, attachment
+        case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo, updatedAt, hiddenForMe, kind, caption, attachment, system
     }
 
     /// Nová pole (`edited`, `replyTo`, `updatedAt`, `hiddenForMe`) jsou nepovinná, starší server je neposílá.
@@ -64,6 +66,7 @@ extension SocialMessage {
         hiddenForMe = try c.decodeIfPresent(Bool.self, forKey: .hiddenForMe) ?? false
         kind = try c.decodeIfPresent(SocialMessageKind.self, forKey: .kind) ?? .text
         caption = try c.decodeIfPresent(String.self, forKey: .caption)
+        system = try c.decodeIfPresent(Bool.self, forKey: .system) ?? false
         // Neznámá nebo poškozená příloha nesmí shodit celou stránku zpráv: zůstane zástupný text v `body`.
         attachment = try? SocialMessageAttachment.decode(kind: kind, from: c.superDecoder(forKey: .attachment))
         if kind != .text, attachment == nil { kind = .unknown(kind.rawValue) }
@@ -73,6 +76,8 @@ extension SocialMessage {
 /// Druh zprávy. Neznámý (novější server) se zobrazí jako text z `body`.
 nonisolated enum SocialMessageKind: Decodable, Hashable {
     case text, photo, video, voice, invite, achievement, match
+    /// Smart Message Cards (viz `SocialSmartCards.swift`).
+    case dartChallenge, matchResult, checkout, playerStatistics, systemEvent
     case unknown(String)
 
     init(rawValue: String) {
@@ -84,6 +89,11 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case "invite": self = .invite
         case "achievement": self = .achievement
         case "match": self = .match
+        case "dart_challenge": self = .dartChallenge
+        case "match_result": self = .matchResult
+        case "checkout": self = .checkout
+        case "player_statistics": self = .playerStatistics
+        case "system_event": self = .systemEvent
         default: self = .unknown(rawValue)
         }
     }
@@ -101,6 +111,11 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case .invite: "invite"
         case .achievement: "achievement"
         case .match: "match"
+        case .dartChallenge: "dart_challenge"
+        case .matchResult: "match_result"
+        case .checkout: "checkout"
+        case .playerStatistics: "player_statistics"
+        case .systemEvent: "system_event"
         case .unknown(let value): value
         }
     }
@@ -191,6 +206,12 @@ enum SocialMessageAttachment: Equatable {
     case invite(SocialMessageInvite)
     case achievement(SocialAchievement)
     case match(SocialMatchCard)
+    /// Výzva Dart Battle (`dart_challenge`) i výsledek (`match_result`) nesou živý stav výzvy.
+    case battle(SocialBattle)
+    case battleResult(SocialBattle)
+    case checkout(SocialCheckout)
+    case statistics(SocialStatsShare)
+    case event(SocialChatEvent)
 
     private struct AchievementBox: Decodable { var achievement: SocialAchievement }
     private struct MatchBox: Decodable { var match: SocialMatchCard }
@@ -203,6 +224,11 @@ enum SocialMessageAttachment: Equatable {
         case .invite: .invite(try SocialMessageInvite(from: decoder))
         case .achievement: .achievement(try AchievementBox(from: decoder).achievement)
         case .match: .match(try MatchBox(from: decoder).match)
+        case .dartChallenge: .battle(try SocialBattle.Box(from: decoder).battle)
+        case .matchResult: .battleResult(try SocialBattle.Box(from: decoder).battle)
+        case .checkout: .checkout(try SocialCheckout.Box(from: decoder).checkout)
+        case .playerStatistics: .statistics(try SocialStatsShare.Box(from: decoder).statistics)
+        case .systemEvent: .event(try SocialChatEvent.Box(from: decoder).event)
         case .text, .unknown: nil
         }
     }
@@ -450,6 +476,14 @@ extension SocialAPI {
             fields["achievement"] = Self.jsonObject(achievement)
         case .match(let match):
             fields["match"] = Self.jsonObject(match)
+        case .battle(let draft):
+            fields["rules"] = draft.rules.json
+            if let at = draft.scheduledAt { fields["scheduled_at"] = ISO8601DateFormatter().string(from: at) }
+            if let rematch = draft.rematchOf { fields["rematch_of"] = rematch }
+        case .checkout(let score):
+            fields["score"] = score
+        case .statistics(let period):
+            fields["period"] = period.rawValue
         }
         return try await request(SendResult.self, path, body: fields)
     }
@@ -512,9 +546,18 @@ enum SocialOutgoingAttachment: Equatable {
     case invite(matchId: String, rules: SocialMessageInvite)
     case achievement(SocialAchievement)
     case match(SocialMatchCard)
+    /// Výzva Dart Battle (pravidla, termín); stav drží server.
+    case battle(SocialBattleDraft)
+    /// Asistent zavření: cestu spočítá server.
+    case checkout(Int)
+    /// Sdílení vlastních statistik: čísla spočítá server za zvolené období.
+    case statistics(SocialStatsPeriod)
 
     var kind: String {
         switch self {
+        case .battle: "dart_challenge"
+        case .checkout: "checkout"
+        case .statistics: "player_statistics"
         case .photo: "photo"
         case .video: "video"
         case .voice: "voice"

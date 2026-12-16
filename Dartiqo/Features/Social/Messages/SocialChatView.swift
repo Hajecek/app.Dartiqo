@@ -14,6 +14,8 @@ struct SocialChatView: View {
     @State private var confirmDelete = false
     /// Profil chatu (hlavička, profilovka u zprávy).
     @State private var showInfo = false
+    /// Conversation Hub / Head to Head.
+    @State private var showHub = false
     /// Zpráva vybraná v hledání: po návratu z profilu chatu se na ni odscrolluje.
     @State private var pendingJump: SocialMessage?
     /// Zpráva, na kterou se právě skočilo, krátce svítí.
@@ -187,6 +189,7 @@ struct SocialChatView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) { header }
+            ToolbarItem(placement: .topBarTrailing) { hubButton }
             ToolbarItem(placement: .topBarTrailing) { menu }
         }
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -281,9 +284,15 @@ struct SocialChatView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
         .sensoryFeedback(.selection, trigger: replyPulse)
         .navigationDestination(isPresented: $showInfo) {
-            SocialChatInfoView(model: model, other: other) { message in
+            SocialChatInfoView(model: model, other: other, onJump: { message in
                 pendingJump = message
                 showInfo = false
+            }, onChallenge: { challengeFromHub() })
+        }
+        .navigationDestination(isPresented: $showHub) {
+            if let id = model.conversationId {
+                SocialChatHubView(conversationId: id, other: other, onChallenge: { challengeFromHub() },
+                                  onBattle: { battle, action in await model.battle(battle, action) })
             }
         }
         .onChange(of: showInfo) { _, open in
@@ -359,6 +368,26 @@ struct SocialChatView: View {
                         SocialChatMatchSheet(onPick: { match in
                             view.draft = .match(match)
                             view.picker = nil
+                        }, onClose: { view.picker = nil })
+                    case .compose:
+                        SocialChatComposeMenu(onPick: { view.composePicked($0) }, onClose: { view.picker = nil })
+                    case .battle:
+                        SocialChatBattleSheet(other: view.other, onSend: { draft, message in
+                            let failure = await view.model.sendBattle(draft, message: message)
+                            if failure == nil { view.sentPulse += 1 }
+                            return failure
+                        }, onClose: { view.picker = nil })
+                    case .checkout:
+                        SocialChatCheckoutSheet(onSend: { score in
+                            view.picker = nil
+                            view.sentPulse += 1
+                            Task { await view.model.send(.checkout(score)) }
+                        }, onClose: { view.picker = nil })
+                    case .statistics:
+                        SocialChatStatsSheet(onSend: { period in
+                            view.picker = nil
+                            view.sentPulse += 1
+                            Task { await view.model.send(.statistics(period)) }
                         }, onClose: { view.picker = nil })
                     }
                 }
@@ -494,6 +523,39 @@ struct SocialChatView: View {
         .accessibilityLabel(other.displayName)
         .accessibilityValue(model.presence.typing ? "píše" : model.presence.inChat ? "V chatu" : (SocialLastActive.text(model.lastActiveAt, activeNow: model.activeNow, now: .now) ?? ""))
         .accessibilityHint("Otevře profil hráče.")
+    }
+
+    /// Head to Head v hlavičce (jen když konverzace existuje).
+    @ViewBuilder
+    private var hubButton: some View {
+        if model.conversationId != nil {
+            Button { showHub = true } label: {
+                Label("Head to Head", systemImage: "person.2.fill")
+            }
+            .tint(.white)
+        }
+    }
+
+    /// Výzva z Head to Head / profilu chatu: vrátit se do chatu a otevřít formulář výzvy.
+    func challengeFromHub() {
+        showHub = false
+        showInfo = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            picker = .battle
+        }
+    }
+
+    /// Akce karty v bublině.
+    private func cardAction(_ action: SocialChatCardAction) {
+        switch action {
+        case .openHub:
+            showHub = true
+        case .battle(let battle, let kind):
+            Task {
+                if let match = await model.battle(battle, kind) { onlineStart = .room(match) }
+            }
+        }
     }
 
     private var menu: some View {
@@ -657,7 +719,9 @@ struct SocialChatView: View {
                         }
                     },
                     onDecline: { Task { await model.declineInvite(item.message.id) } },
-                    onOpenLobby: { onlineStart = .room($0) }
+                    onOpenLobby: { onlineStart = .room($0) },
+                    onCard: { cardAction($0) },
+                    busy: Self.battleId(item.message).map { model.battleBusy.contains($0) } ?? false
                 )
             }
             .accessibilityElement(children: .contain)
@@ -1205,20 +1269,38 @@ struct SocialChatView: View {
             }
     }
 
-    /// „+“ vedle pole: fotka nebo video, pozvánka na zápas, úspěch, zápas.
-    private var attachMenu: some View {
-        Menu {
-            Button {
+    /// Id výzvy v kartě zprávy (pro stav „probíhá akce“).
+    static func battleId(_ message: SocialMessage) -> String? {
+        switch message.attachment {
+        case .battle(let b)?, .battleResult(let b)?: b.battleId
+        default: nil
+        }
+    }
+
+    /// Volba z menu „+“: menu se zavře a další okno se otevře až potom (dvě prezentace naráz SwiftUI neumí).
+    func composePicked(_ item: SocialChatComposeItem) {
+        picker = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            switch item {
+            case .media:
                 mediaNotice = nil
                 pickingMedia = true
-            } label: {
-                // Label + Text: druhý text ukáže nabídka jako podnadpis (limit videa).
-                Label("Fotka nebo video", systemImage: "photo.on.rectangle")
-                Text("Video nejvýš \(Int(SocialMediaPrep.maxVideoSeconds)) s")
+            case .invite: picker = .invite
+            case .battle: picker = .battle
+            case .statistics: picker = .statistics
+            case .match: picker = .match
+            case .checkout: picker = .checkout
+            case .achievement: picker = .achievement
             }
-            Button("Pozvat na zápas", systemImage: "target") { picker = .invite }
-            Button("Sdílet úspěch", systemImage: "trophy") { picker = .achievement }
-            Button("Sdílet zápas", systemImage: "chart.bar") { picker = .match }
+        }
+    }
+
+    /// „+“ vedle pole: bottom sheet s klasickými zprávami a Dartiqo funkcemi.
+    private var attachMenu: some View {
+        Button {
+            focused = false
+            picker = .compose
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 18, weight: .bold))

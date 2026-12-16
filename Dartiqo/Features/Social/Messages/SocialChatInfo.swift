@@ -10,6 +10,8 @@ struct SocialChatInfoView: View {
     let other: SocialAuthor
     /// Klepnutí na výsledek hledání: chat se vrátí a odscrolluje na zprávu.
     var onJump: (SocialMessage) -> Void
+    /// Nová výzva z Head to Head (chat otevře formulář výzvy).
+    var onChallenge: () -> Void = {}
 
     @State private var media = SocialChatSharedMedia()
     /// Posun obsahu (0 nahoře, záporný při přetažení dolů).
@@ -24,6 +26,7 @@ struct SocialChatInfoView: View {
     @State private var viewport: CGFloat = 0
     @State private var showProfile = false
     @State private var showSearch = false
+    @State private var showHub = false
     @State private var mediaTarget: SocialChatMediaTarget?
 
     static let avatarSize: CGFloat = 104
@@ -110,6 +113,12 @@ struct SocialChatInfoView: View {
         .navigationDestination(isPresented: $showProfile) {
             SocialHomeView(tab: .profile, profileID: other.publicId, profileAuthor: other)
         }
+        .navigationDestination(isPresented: $showHub) {
+            if let id = model.conversationId {
+                SocialChatHubView(conversationId: id, other: other, onChallenge: onChallenge,
+                                  onBattle: { battle, action in await model.battle(battle, action) })
+            }
+        }
         .navigationDestination(isPresented: $showSearch) {
             SocialChatSearchView(conversationId: model.conversationId, other: other, onPick: onJump)
         }
@@ -147,6 +156,8 @@ struct SocialChatInfoView: View {
     private var actions: some View {
         HStack(spacing: 10) {
             action("Profil", icon: "person.crop.circle") { showProfile = true }
+            action("H2H", icon: "person.2.fill") { showHub = true }
+                .disabled(model.conversationId == nil)
             action("Hledat", icon: "magnifyingglass") { showSearch = true }
                 .disabled(model.conversationId == nil)
             action(model.muted ? "Zapnout" : "Ztlumit", icon: model.muted ? "bell.slash.fill" : "bell.fill") {
