@@ -494,6 +494,7 @@ struct SocialChatView: View {
                     .accessibilityHidden(true)
                 }
             bubble(item)
+                .modifier(SocialChatEditingHighlight(active: model.editing?.id == item.message.id))
                 .contextMenu { messageActions(item) }
                 .accessibilityActions { messageActions(item) }
                 .offset(x: offset)
@@ -847,6 +848,8 @@ struct SocialChatView: View {
         .animation(.snappy, value: draft)
         .animation(.snappy, value: mediaNotice)
         .animation(.snappy, value: preparingMedia)
+        .animation(.snappy, value: model.editing?.id)
+        .sensoryFeedback(.selection, trigger: model.editing?.id) { _, new in new != nil }
         .sensoryFeedback(trigger: mediaNotice) { _, new in new == nil ? nil : .error }
         // Volba smazání ukotvená dole u pole (na iPhonu jako spodní nabídka), ne u celé obrazovky nahoře.
         .confirmationDialog("Smazat zprávu?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -871,10 +874,11 @@ struct SocialChatView: View {
     @ViewBuilder
     private var composerContext: some View {
         if let editing = model.editing {
-            contextBar(icon: "pencil", title: "Úprava zprávy", detail: editing.body ?? "", cancelLabel: "Zrušit úpravu") {
+            SocialChatEditBar(original: editing.body ?? "", createdAt: editing.createdAt) {
                 model.editing = nil
                 model.sendError = nil
             }
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
         } else if let reply = model.replyingTo {
             contextBar(icon: "arrowshape.turn.up.left.fill", title: reply.mine ? "Ty" : other.displayName,
                        detail: reply.body ?? "", cancelLabel: "Zrušit odpověď") {
@@ -923,6 +927,7 @@ struct SocialChatView: View {
         return HStack(alignment: .bottom, spacing: 8) {
             if !editing {
                 attachMenu
+                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
             }
             TextField(draft == nil ? "Zpráva" : "Popisek", text: $text, axis: .vertical)
                 .lineLimit(1...5)
@@ -934,17 +939,30 @@ struct SocialChatView: View {
                 .padding(.vertical, 10)
                 .frame(minHeight: 44)
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Theme.brand.opacity(editing ? 0.7 : 0), lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
                 .onChange(of: text) { _, new in
                     if new.count > Self.maxLength { text = String(new.prefix(Self.maxLength)) }
                     // Úprava staré zprávy není psaní nové.
                     if model.editing == nil { model.typingChanged(new) }
                 }
             Button(action: send) {
-                Image(systemName: editing ? "checkmark" : "arrow.up")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(empty ? .white.opacity(0.4) : .black)
-                    .frame(width: 44, height: 44)
-                    .background(empty ? AnyShapeStyle(.white.opacity(0.1)) : AnyShapeStyle(Theme.brand), in: Circle())
+                HStack(spacing: 5) {
+                    Image(systemName: editing ? "checkmark" : "arrow.up")
+                        .font(.system(size: editing ? 15 : 17, weight: .bold))
+                    if editing {
+                        Text("Uložit")
+                            .font(.subheadline.weight(.bold))
+                            .transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .leading)))
+                    }
+                }
+                .foregroundStyle(empty ? .white.opacity(0.4) : .black)
+                .padding(.horizontal, editing ? 14 : 0)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(empty ? AnyShapeStyle(.white.opacity(0.1)) : AnyShapeStyle(Theme.brand), in: Capsule())
             }
             .buttonStyle(SocialTileStyle())
             .disabled(empty || savingEdit || preparingMedia)
