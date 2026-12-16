@@ -10,6 +10,10 @@ struct SocialChatHubView: View {
     var onChallenge: () -> Void
     /// Akce na výzvě z hubu (přijmout, spustit…); vrátí id lobby k otevření.
     var onBattle: (SocialBattle, SocialBattle.Action) async -> String?
+    /// Akce na Daily Duelu (hrát, odveta…) – provede ji chat.
+    var onDuel: (SocialDuel, SocialDuel.Action) -> Void = { _, _ in }
+    /// Nový Daily Duel (otevře formulář v chatu).
+    var onNewDuel: () -> Void = {}
 
     @State private var hub: SocialConversationHub?
     @State private var history: [SocialHeadToHead.Match] = []
@@ -18,6 +22,8 @@ struct SocialChatHubView: View {
     @State private var loadingMore = false
     @State private var onlineStart: OnlineStart?
     @State private var busy: Set<String> = []
+    @State private var streakNotifications = true
+    @State private var savingNotifications = false
 
     var body: some View {
         ScrollView {
@@ -30,8 +36,11 @@ struct SocialChatHubView: View {
                     } else {
                         emptyHint
                     }
+                    if let streak = hub.streak { streakSection(streak) }
                     battles("Aktivní výzvy", hub.activeBattles)
                     battles("Naplánované zápasy", hub.scheduledBattles)
+                    duels("Daily Duel", hub.activeDuels)
+                    duels("Poslední duely", hub.recentDuels)
                     historySection(hub)
                 } else if let error {
                     ContentUnavailableView("Head to Head se nenačetl", systemImage: "wifi.exclamationmark", description: Text(error))
@@ -60,6 +69,7 @@ struct SocialChatHubView: View {
         do {
             let fresh = try await api.conversationHub(conversationId)
             hub = fresh
+            streakNotifications = fresh.streakNotifications
             history = fresh.headToHead.history
             nextOffset = fresh.headToHead.nextOffset
             error = nil
@@ -110,6 +120,10 @@ struct SocialChatHubView: View {
                 // S otevřenou výzvou by server novou odmítl (jedna otevřená na dvojici): akce jsou u ní níž.
                 if hub.friends, hub.activeBattles.isEmpty, hub.scheduledBattles.isEmpty {
                     SocialBattleButton(title: h2h.total > 0 ? "Odveta" : "Vyzvat", icon: "bolt.fill", prominent: true, action: onChallenge)
+                }
+                // Jeden rozehraný duel na dvojici (jinak server odmítne).
+                if hub.friends, hub.activeDuels.isEmpty {
+                    SocialBattleButton(title: "Daily Duel", icon: "target", action: onNewDuel)
                 }
             }
         }
@@ -247,6 +261,123 @@ struct SocialChatHubView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func duels(_ title: String, _ list: [SocialDuel]) -> some View {
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                header(title)
+                ForEach(list) { duel in
+                    SocialChatDuelCard(duel: duel, result: duel.status == .completed) { action in
+                        guard case .duel(let d, let a) = action else { return }
+                        onDuel(d, a)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    // MARK: Dart Streak
+
+    private func streakSection(_ streak: SocialStreakDetails) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header("Společná série")
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 38, weight: .bold))
+                    .foregroundStyle(streak.current > 0 && !streak.atRisk ? Theme.brand : .white.opacity(0.35))
+                    .symbolEffect(.bounce, value: streak.current)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(streak.current) \(SocialStreakText.days(streak.current)) v řadě")
+                        .font(.title3.weight(.heavy))
+                        .foregroundStyle(.white)
+                    Text(streakHint(streak))
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                VStack(spacing: 0) {
+                    Text("\(streak.longest)")
+                        .font(.title3.weight(.heavy).monospacedDigit())
+                        .foregroundStyle(Theme.gold)
+                    Text("REKORD")
+                        .font(.caption2.weight(.heavy))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                .accessibilityElement(children: .combine)
+            }
+            activityGrid(streak.history)
+            milestones(streak.milestones)
+            Toggle(isOn: Binding(get: { streakNotifications }, set: { setNotifications($0) })) {
+                Label("Upozornění na milníky", systemImage: "bell.badge")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(Theme.brand)
+            .disabled(savingNotifications)
+        }
+        .padding(18)
+        .background(card)
+    }
+
+    private func streakHint(_ streak: SocialStreakDetails) -> String {
+        if streak.current == 0 { return "Dohrajte spolu zápas nebo Daily Duel a série začne." }
+        if streak.atRisk { return "Dnes jste ještě nehráli – zahrajte si, ať série nepadne." }
+        if let next = streak.next { return "Další milník: \(next) \(SocialStreakText.days(next))." }
+        return "Všechny milníky máte!"
+    }
+
+    /// Posledních 28 dní: den se společnou hrou svítí.
+    private func activityGrid(_ days: [SocialStreakDetails.Day]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 14), spacing: 4) {
+            ForEach(days) { day in
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(day.count > 0 ? Theme.brand.opacity(min(1, 0.45 + Double(day.count) * 0.2)) : .white.opacity(0.07))
+                    .aspectRatio(1, contentMode: .fit)
+                    .accessibilityLabel(day.day + (day.count > 0 ? ", hráli jste" : ""))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Společná aktivita za 28 dní")
+    }
+
+    private func milestones(_ list: [SocialStreakDetails.Milestone]) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(list) { milestone in
+                    VStack(spacing: 3) {
+                        Image(systemName: milestone.reached ? "flame.circle.fill" : (milestone.best ? "flame.circle" : "lock.circle"))
+                            .font(.system(size: 26))
+                            .foregroundStyle(milestone.reached ? Theme.brand : (milestone.best ? Theme.gold : .white.opacity(0.3)))
+                            .symbolEffect(.pulse, options: .repeat(2), isActive: milestone.reached)
+                        Text("\(milestone.days)")
+                            .font(.caption.weight(.heavy).monospacedDigit())
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 46)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Milník \(milestone.days) \(SocialStreakText.days(milestone.days))"
+                                        + (milestone.reached ? ", dosažený" : milestone.best ? ", dosažený dříve" : ", zatím ne"))
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func setNotifications(_ on: Bool) {
+        let before = streakNotifications
+        streakNotifications = on
+        savingNotifications = true
+        Task {
+            defer { savingNotifications = false }
+            do {
+                try await SocialAPI(account: DartiqoAccount.shared)?.setStreakNotifications(conversationId, on: on)
+            } catch {
+                streakNotifications = before
             }
         }
     }

@@ -39,6 +39,8 @@ final class SocialChatModel {
     private(set) var otherLastReadCursor: Int?
     /// Ztlumená konverzace (bez pushů).
     private(set) var muted = false
+    /// Společná série dvojice (Dart Streak) do hlavičky; `nil` = žádná / starší server.
+    private(set) var streak: SocialStreak?
     /// Příchozí žádost: nahoře lišta Přijmout / Smazat / Zablokovat.
     private(set) var incomingRequest = false
     /// Moje žádost čeká na přijetí.
@@ -375,6 +377,7 @@ final class SocialChatModel {
         lastActiveAt = conversation.lastActiveAt
         activeNow = conversation.activeNow
         muted = conversation.muted
+        streak = conversation.streak
         incomingRequest = conversation.state == .request && !conversation.outgoingRequest
         outgoingRequest = conversation.state == .request && conversation.outgoingRequest
         // Moje žádost mezitím přijatá: zámek „počkej na přijetí“ už neplatí.
@@ -462,15 +465,17 @@ final class SocialChatModel {
     // MARK: Odesílání
 
     /// Odešle text (prázdný se ignoruje). Zpráva se hned ukáže se stavem `.sending`.
-    func send(_ text: String) async {
+    func send(_ text: String, effect: SocialMessageEffect.Key? = nil) async {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
         let clientId = UUID().uuidString.lowercased()
         let reply = replyingTo.map { Self.preview(of: $0, otherName: other.displayName) }
         replyingTo = nil
-        let local = SocialMessage(id: "local-\(clientId)", cursor: Int.max, clientId: clientId, mine: true,
+        var local = SocialMessage(id: "local-\(clientId)", cursor: Int.max, clientId: clientId, mine: true,
                                   body: body, deleted: false,
                                   createdAt: ISO8601DateFormatter().string(from: .now), replyTo: reply)
+        // Efekt se přehraje hned u odesílatele; server ho uloží se zprávou.
+        local.effect = effect.map { SocialMessageEffect(key: $0, verified: false) }
         sendError = nil
         // Offline, nebo už něco čeká: zařadí se do fronty (pořadí zůstane), odešle se po připojení.
         if queueing {
@@ -479,7 +484,7 @@ final class SocialChatModel {
             return
         }
         messages.append(ChatItem(message: local, status: .sending))
-        await deliver(clientId: clientId, body: body, replyTo: reply?.id)
+        await deliver(clientId: clientId, body: body, replyTo: reply?.id, effect: effect)
     }
 
     /// Nová zpráva má počkat ve frontě: není internet, nebo před ní už něco čeká.
@@ -517,7 +522,8 @@ final class SocialChatModel {
         guard let body else { return }
         messages[i].status = .sending
         sendError = nil
-        await deliver(clientId: clientId, body: body, replyTo: item.message.replyTo?.id, attachment: item.outgoing)
+        await deliver(clientId: clientId, body: body, replyTo: item.message.replyTo?.id, attachment: item.outgoing,
+                      effect: item.outgoing == nil ? item.message.effect?.key : nil)
     }
 
     private static func kind(of attachment: SocialOutgoingAttachment) -> SocialMessageKind {
@@ -534,11 +540,12 @@ final class SocialChatModel {
         case .achievement(let achievement): .achievement(achievement)
         case .match(let match): .match(match)
         // Karty, které počítá server (výzva, checkout, statistiky), do odpovědi ukazují lokální náhled z `outgoing`.
-        case .battle, .checkout, .statistics: nil
+        case .battle, .checkout, .statistics, .duel: nil
         }
     }
 
-    private func deliver(clientId: String, body: String, replyTo: String?, attachment: SocialOutgoingAttachment? = nil) async {
+    private func deliver(clientId: String, body: String, replyTo: String?, attachment: SocialOutgoingAttachment? = nil,
+                         effect: SocialMessageEffect.Key? = nil) async {
         guard let api else { return fail(clientId, message: nil) }
         do {
             let result: SocialAPI.SendResult
@@ -550,7 +557,7 @@ final class SocialChatModel {
                                                       attachment: attachment, progress: progress)
                 Self.cacheSentMedia(attachment, message: result.message)
             } else {
-                result = try await api.sendMessage(to: other.publicId, clientId: clientId, body: body, replyTo: replyTo)
+                result = try await api.sendMessage(to: other.publicId, clientId: clientId, body: body, replyTo: replyTo, effect: effect)
             }
             apply(result.conversation)
             messages = Self.merge(messages, [result.message])
@@ -879,6 +886,129 @@ final class SocialChatModel {
                 break
             }
         }
+    }
+
+    // MARK: Daily Duel
+
+    /// Pošle Daily Duel (`challenge` nil = výzva dne). Když ho server odmítne, lokální karta zmizí a vrátí se chyba.
+    func sendDuel(challenge: String?, message: String) async -> String? {
+        sendError = nil
+        let attachment = SocialOutgoingAttachment.duel(challenge: challenge)
+        await send(attachment, caption: message)
+        let failed = messages.last { $0.outgoing == attachment }
+        if let failed, failed.status == .failed {
+            messages.removeAll { $0.id == failed.id }
+            let error = sendError ?? "Duel se nepodařilo poslat."
+            sendError = nil
+            return error
+        }
+        return nil
+    }
+
+    /// Odmítnutí, zrušení, odveta a sdílení duelu. Hraní otevírá obrazovka (`SocialDuelPlayView`).
+    func duel(_ duel: SocialDuel, _ action: SocialDuel.Action) async {
+        guard let api, !battleBusy.contains(duel.duelId) else { return }
+        battleBusy.insert(duel.duelId)
+        defer { battleBusy.remove(duel.duelId) }
+        sendError = nil
+        do {
+            switch action {
+            case .rematch:
+                let result = try await api.duelRematch(duel.duelId, clientId: UUID().uuidString.lowercased())
+                apply(result.conversation)
+                messages = Self.merge(messages, [result.message])
+            case .share:
+                // Stejné uuid pro stejný duel: opakované klepnutí nevytvoří druhý příspěvek.
+                try await api.shareDuel(duel.duelId, uuid: Self.shareId(duel.duelId), body: "")
+                notice = "Výsledek duelu je ve feedu."
+            case .decline, .cancel:
+                var optimistic = duel
+                optimistic.status = action == .decline ? .declined : .cancelled
+                optimistic.actions = [.rematch]
+                updateDuel(optimistic)
+                let result = try await api.duel(duel.duelId, action: action)
+                applyDuel(result)
+            default:
+                return
+            }
+        } catch {
+            if action == .decline || action == .cancel { updateDuel(duel) }
+            sendError = (error as? SocialHTTPError).map { $0.message.isEmpty ? "Akce se nepovedla." : $0.message } ?? error.localizedDescription
+        }
+    }
+
+    /// Krátké potvrzení akce (sdílení do feedu).
+    var notice: String?
+
+    /// Stabilní uuid příspěvku pro sdílení duelu (v4 tvar z uuid duelu).
+    nonisolated static func shareId(_ duelId: String) -> String {
+        var hex = Array(duelId.replacingOccurrences(of: "-", with: "").lowercased())
+        guard hex.count == 32 else { return UUID().uuidString.lowercased() }
+        // Jiné uuid než duel: obrácené pořadí, verze 4 a varianta 8.
+        hex.reverse()
+        hex[12] = "4"
+        hex[16] = "8"
+        let s = String(hex)
+        let parts = [s.prefix(8), s.dropFirst(8).prefix(4), s.dropFirst(12).prefix(4), s.dropFirst(16).prefix(4), s.dropFirst(20)]
+        return parts.map(String.init).joined(separator: "-")
+    }
+
+    /// Nový stav duelu ze serveru (akce, hra): karta v chatu se obnoví hned.
+    func applyDuel(_ play: SocialDuelPlay) {
+        if let message = play.message {
+            messages = Self.merge(messages, [], changed: [message])
+        }
+        updateDuel(play.duel)
+    }
+
+    /// Nahradí duel ve všech kartách, které ho ukazují (výzva i výsledek).
+    private func updateDuel(_ duel: SocialDuel) {
+        for i in messages.indices {
+            switch messages[i].message.attachment {
+            case .duel(let d)? where d.duelId == duel.duelId:
+                messages[i].message.attachment = .duel(duel)
+            case .duelResult(let d)? where d.duelId == duel.duelId:
+                messages[i].message.attachment = .duelResult(duel)
+            default:
+                break
+            }
+        }
+    }
+
+    var duelAPI: SocialAPI? { api }
+
+    // MARK: Reakce
+
+    /// Nastaví moji reakci (stejná reakce znovu ji odebere). Ukáže se hned, při chybě se vrátí.
+    func react(_ item: ChatItem, _ key: String) async {
+        guard let api, item.status == .sent, let i = messages.firstIndex(where: { $0.id == item.id }) else { return }
+        let before = messages[i].message
+        let removing = before.reactions.contains { $0.key == key && $0.mine }
+        messages[i].message.reactions = Self.reacted(before.reactions, key: removing ? nil : key)
+        do {
+            let fresh = try await api.react(message: before.id, reaction: removing ? nil : key)
+            messages = Self.merge(messages, [], changed: [fresh])
+        } catch {
+            if let j = messages.firstIndex(where: { $0.id == item.id }) { messages[j].message.reactions = before.reactions }
+            sendError = (error as? SocialHTTPError).map { $0.message.isEmpty ? "Reakce se nepovedla." : $0.message } ?? error.localizedDescription
+        }
+    }
+
+    /// Okamžitý stav reakcí: moje stará reakce pryč, nová (pokud je) přidaná.
+    nonisolated static func reacted(_ reactions: [SocialMessageReaction], key: String?) -> [SocialMessageReaction] {
+        var list = reactions.compactMap { r -> SocialMessageReaction? in
+            guard r.mine else { return r }
+            return r.count > 1 ? SocialMessageReaction(key: r.key, count: r.count - 1, mine: false) : nil
+        }
+        if let key {
+            if let i = list.firstIndex(where: { $0.key == key }) {
+                list[i].count += 1
+                list[i].mine = true
+            } else {
+                list.append(SocialMessageReaction(key: key, count: 1, mine: true))
+            }
+        }
+        return list.sorted { $0.count > $1.count }
     }
 
     // MARK: Polling

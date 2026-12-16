@@ -5,6 +5,7 @@ import SwiftUI
 /// Akce, kterou karta v chatu předá modelu.
 enum SocialChatCardAction {
     case battle(SocialBattle, SocialBattle.Action)
+    case duel(SocialDuel, SocialDuel.Action)
     case openHub
 }
 
@@ -26,7 +27,7 @@ private struct SmartCardChrome: ViewModifier {
 }
 
 extension View {
-    fileprivate func smartCard(tint: Color = Theme.brand) -> some View { modifier(SmartCardChrome(tint: tint)) }
+    func smartCard(tint: Color = Theme.brand) -> some View { modifier(SmartCardChrome(tint: tint)) }
 }
 
 /// Karta výzvy Dart Battle: hráči proti sobě, pravidla, stav a akce, které server povolil.

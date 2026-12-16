@@ -30,6 +30,10 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
     var attachment: SocialMessageAttachment? = nil
     /// Zpráva od serveru (výsledek zápasu, událost), ne od druhého hráče.
     var system: Bool = false
+    /// Reakce (emoji i šipkařské), nejčastější první. Starší server je neposílá.
+    var reactions: [SocialMessageReaction] = []
+    /// Efekt zprávy (180, bullseye…); `verified` = spočítal ho server z ověřeného výsledku.
+    var effect: SocialMessageEffect? = nil
 
     /// Text bubliny: u přílohy jen popisek; u textu a u přílohy, kterou appka nezná, `body` (zástupný text).
     var displayText: String? { attachment == nil ? body : caption }
@@ -48,6 +52,7 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
 extension SocialMessage {
     private enum CodingKeys: String, CodingKey {
         case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo, updatedAt, hiddenForMe, kind, caption, attachment, system
+        case reactions, effect
     }
 
     /// Nová pole (`edited`, `replyTo`, `updatedAt`, `hiddenForMe`) jsou nepovinná, starší server je neposílá.
@@ -67,6 +72,8 @@ extension SocialMessage {
         kind = try c.decodeIfPresent(SocialMessageKind.self, forKey: .kind) ?? .text
         caption = try c.decodeIfPresent(String.self, forKey: .caption)
         system = try c.decodeIfPresent(Bool.self, forKey: .system) ?? false
+        reactions = (try? c.decodeIfPresent([SocialMessageReaction].self, forKey: .reactions)) ?? []
+        effect = try? c.decodeIfPresent(SocialMessageEffect.self, forKey: .effect)
         // Neznámá nebo poškozená příloha nesmí shodit celou stránku zpráv: zůstane zástupný text v `body`.
         attachment = try? SocialMessageAttachment.decode(kind: kind, from: c.superDecoder(forKey: .attachment))
         if kind != .text, attachment == nil { kind = .unknown(kind.rawValue) }
@@ -78,6 +85,8 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
     case text, photo, video, voice, invite, achievement, match
     /// Smart Message Cards (viz `SocialSmartCards.swift`).
     case dartChallenge, matchResult, checkout, playerStatistics, systemEvent
+    /// Daily Duel a jeho výsledek.
+    case dailyDuel, duelResult
     case unknown(String)
 
     init(rawValue: String) {
@@ -94,6 +103,8 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case "checkout": self = .checkout
         case "player_statistics": self = .playerStatistics
         case "system_event": self = .systemEvent
+        case "daily_duel": self = .dailyDuel
+        case "duel_result": self = .duelResult
         default: self = .unknown(rawValue)
         }
     }
@@ -116,6 +127,8 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case .checkout: "checkout"
         case .playerStatistics: "player_statistics"
         case .systemEvent: "system_event"
+        case .dailyDuel: "daily_duel"
+        case .duelResult: "duel_result"
         case .unknown(let value): value
         }
     }
@@ -212,6 +225,9 @@ enum SocialMessageAttachment: Equatable {
     case checkout(SocialCheckout)
     case statistics(SocialStatsShare)
     case event(SocialChatEvent)
+    /// Daily Duel (`daily_duel`) i jeho výsledek (`duel_result`) nesou živý stav duelu.
+    case duel(SocialDuel)
+    case duelResult(SocialDuel)
 
     private struct AchievementBox: Decodable { var achievement: SocialAchievement }
     private struct MatchBox: Decodable { var match: SocialMatchCard }
@@ -229,6 +245,8 @@ enum SocialMessageAttachment: Equatable {
         case .checkout: .checkout(try SocialCheckout.Box(from: decoder).checkout)
         case .playerStatistics: .statistics(try SocialStatsShare.Box(from: decoder).statistics)
         case .systemEvent: .event(try SocialChatEvent.Box(from: decoder).event)
+        case .dailyDuel: .duel(try SocialDuel.Box(from: decoder).duel)
+        case .duelResult: .duelResult(try SocialDuel.Box(from: decoder).duel)
         case .text, .unknown: nil
         }
     }
@@ -286,6 +304,10 @@ struct SocialConversation: Decodable, Identifiable, Equatable {
     var lastActiveAt: String?
     /// Aplikaci má teď otevřenou; jinak je `lastActiveAt` chvíle, kdy odešla do pozadí. `nil`: starší server.
     var activeNow: Bool? = nil
+    /// Společná série (Dart Streak); `nil` u staršího serveru.
+    var streak: SocialStreak? = nil
+    /// Chci upozornění na milníky série (`nil` = starší server).
+    var streakNotifications: Bool? = nil
 }
 
 // MARK: - API
@@ -439,9 +461,11 @@ extension SocialAPI {
     }
 
     /// Odeslání zprávy. Opakování se stejným `clientId` je idempotentní. `replyTo` je id citované zprávy.
-    func sendMessage(to publicId: String, clientId: String, body: String, replyTo: String? = nil) async throws -> SendResult {
+    func sendMessage(to publicId: String, clientId: String, body: String, replyTo: String? = nil,
+                     effect: SocialMessageEffect.Key? = nil) async throws -> SendResult {
         var payload: [String: Any] = ["body": body, "client_id": clientId]
         if let replyTo { payload["reply_to"] = replyTo }
+        if let effect { payload["effect"] = effect.rawValue }
         return try await request(SendResult.self, "api/v1/social/messages/to/\(publicId)", body: payload)
     }
 
@@ -484,6 +508,9 @@ extension SocialAPI {
             fields["score"] = score
         case .statistics(let period):
             fields["period"] = period.rawValue
+        case .duel(let challenge, let rematchOf):
+            if let challenge { fields["challenge"] = challenge }
+            if let rematchOf { fields["rematch_of"] = rematchOf }
         }
         return try await request(SendResult.self, path, body: fields)
     }
@@ -552,9 +579,12 @@ enum SocialOutgoingAttachment: Equatable {
     case checkout(Int)
     /// Sdílení vlastních statistik: čísla spočítá server za zvolené období.
     case statistics(SocialStatsPeriod)
+    /// Daily Duel: klíč výzvy (`nil` = výzva dne), případně odveta.
+    case duel(challenge: String?, rematchOf: String? = nil)
 
     var kind: String {
         switch self {
+        case .duel: "daily_duel"
         case .battle: "dart_challenge"
         case .checkout: "checkout"
         case .statistics: "player_statistics"

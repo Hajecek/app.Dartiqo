@@ -69,6 +69,10 @@ struct SocialChatView: View {
     @State private var mediaTarget: SocialChatMediaTarget?
     /// Lobby online zápasu otevřené z pozvánky.
     @State private var onlineStart: OnlineStart?
+    /// Rozehraný Daily Duel přes celou obrazovku.
+    @State private var playingDuel: SocialChatDuelTarget?
+    /// Efekty zpráv, které se už přehrály (každá zpráva jen jednou).
+    @State private var effects = SocialChatEffectPlayer()
     /// Oznámení „… je v chatu“ po příchodu druhého hráče.
     @State private var arrived = false
     @State private var arrivedTask: Task<Void, Never>?
@@ -239,6 +243,7 @@ struct SocialChatView: View {
             }
         }
         .onChange(of: model.conversationId) { _, _ in if onScreen { markVisible() } }
+        .overlay { SocialChatEffectOverlay(player: effects) }
         .overlay(alignment: .top) {
             if arrived {
                 SocialChatArrivalBanner(author: other)
@@ -292,7 +297,22 @@ struct SocialChatView: View {
         .navigationDestination(isPresented: $showHub) {
             if let id = model.conversationId {
                 SocialChatHubView(conversationId: id, other: other, onChallenge: { challengeFromHub() },
-                                  onBattle: { battle, action in await model.battle(battle, action) })
+                                  onBattle: { battle, action in await model.battle(battle, action) },
+                                  onDuel: { duel, action in
+                                      // Duel se hraje z chatu: hub se zavře a akce proběhne tam.
+                                      showHub = false
+                                      Task {
+                                          try? await Task.sleep(for: .milliseconds(500))
+                                          cardAction(.duel(duel, action))
+                                      }
+                                  },
+                                  onNewDuel: {
+                                      showHub = false
+                                      Task {
+                                          try? await Task.sleep(for: .milliseconds(500))
+                                          picker = .duel
+                                      }
+                                  })
             }
         }
         .onChange(of: showInfo) { _, open in
@@ -389,6 +409,19 @@ struct SocialChatView: View {
                             view.sentPulse += 1
                             Task { await view.model.send(.statistics(period)) }
                         }, onClose: { view.picker = nil })
+                    case .duel:
+                        SocialChatDuelSheet(other: view.other, onSend: { challenge, message in
+                            let failure = await view.model.sendDuel(challenge: challenge, message: message)
+                            if failure == nil { view.sentPulse += 1 }
+                            return failure
+                        }, onClose: { view.picker = nil })
+                    }
+                }
+                .fullScreenCover(item: view.$playingDuel) { target in
+                    if let api = view.model.duelAPI {
+                        SocialDuelPlayView(duelId: target.id, api: api,
+                                           onUpdate: { view.model.applyDuel($0) },
+                                           onClose: { view.playingDuel = nil })
                     }
                 }
                 .fullScreenCover(item: view.$mediaTarget) { target in
@@ -487,10 +520,15 @@ struct SocialChatView: View {
             HStack(spacing: 6) {
                 SocialChatPresenceAvatar(author: other, size: 30, inChat: model.presence.inChat)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(other.displayName)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(other.displayName)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        if let streak = model.streak, streak.current > 0 {
+                            SocialStreakBadge(streak: streak)
+                        }
+                    }
                     ZStack(alignment: .leading) {
                         if model.presence.typing {
                             HStack(spacing: 4) {
@@ -554,6 +592,12 @@ struct SocialChatView: View {
         case .battle(let battle, let kind):
             Task {
                 if let match = await model.battle(battle, kind) { onlineStart = .room(match) }
+            }
+        case .duel(let duel, let kind):
+            if kind == .play || kind == .continue {
+                playingDuel = SocialChatDuelTarget(id: duel.duelId)
+            } else {
+                Task { await model.duel(duel, kind) }
             }
         }
     }
@@ -652,6 +696,13 @@ struct SocialChatView: View {
                 }
             }
             .animation(.snappy, value: showsAvatar)
+            if !item.message.reactions.isEmpty, !item.message.deleted, !item.message.hiddenForMe {
+                SocialReactionChips(reactions: item.message.reactions, mine: mine) { key in
+                    Task { await model.react(item, key) }
+                }
+                .padding(mine ? .trailing : .leading, mine ? 6 : SocialChatSenderAvatar.gap + 34)
+                .offset(y: -6)
+            }
             if status == .waiting {
                 SocialChatDeliveryStatus(state: .waiting)
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -670,6 +721,8 @@ struct SocialChatView: View {
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
         .padding(mine ? .leading : .trailing, mine ? 56 : 40)
+        .onAppear { effects.trigger(item.message) }
+        .onChange(of: item.message.effect) { _, _ in effects.trigger(item.message) }
         .padding(.top, groupedWithPrevious ? 0 : 6)
         .animation(.snappy, value: item.status)
         .animation(.snappy, value: item.message.edited)
@@ -806,6 +859,22 @@ struct SocialChatView: View {
                 Label("Upraveno \(Self.label(edited).lowercasedFirst)", systemImage: "pencil")
             }
         }
+        if Self.canReact(item) {
+            Menu {
+                Section("Emoji") {
+                    ForEach(SocialMessageReaction.emoji, id: \.self) { emoji in
+                        Button(emoji) { Task { await model.react(item, emoji) } }
+                    }
+                }
+                Section("Šipkařské") {
+                    ForEach(SocialMessageReaction.dart, id: \.key) { reaction in
+                        Button(reaction.title, systemImage: reaction.icon) { Task { await model.react(item, reaction.key) } }
+                    }
+                }
+            } label: {
+                Label("Reagovat", systemImage: "face.smiling")
+            }
+        }
         if Self.canReply(item) {
             Button("Odpovědět", systemImage: "arrowshape.turn.up.left") { startReply(item) }
         }
@@ -829,6 +898,11 @@ struct SocialChatView: View {
     private static func showsEditedBadge(_ item: SocialChatModel.ChatItem) -> Bool {
         let message = item.message
         return message.edited && !message.deleted && !message.hiddenForMe && message.attachment == nil && item.outgoing == nil
+    }
+
+    /// Reagovat jde na odeslanou, nesmazanou zprávu v přijaté konverzaci.
+    private static func canReact(_ item: SocialChatModel.ChatItem) -> Bool {
+        item.status == .sent && !item.message.deleted && !item.message.hiddenForMe && !item.message.id.hasPrefix("local-")
     }
 
     private static func canReply(_ item: SocialChatModel.ChatItem) -> Bool {
@@ -1004,6 +1078,18 @@ struct SocialChatView: View {
                     SocialChatOfflineBar(online: network.online, waiting: waitingCount)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+                if let notice = model.notice {
+                    Label(notice, systemImage: "checkmark.circle.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.positive)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .transition(.opacity)
+                        .task(id: notice) {
+                            try? await Task.sleep(for: .seconds(2.5))
+                            model.notice = nil
+                        }
+                }
                 if let sendError = model.sendError {
                     Text(sendError)
                         .font(.footnote.weight(.semibold))
@@ -1034,6 +1120,7 @@ struct SocialChatView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .animation(.snappy, value: model.sendError)
+        .animation(.snappy, value: model.notice)
         .animation(.snappy, value: model.incomingRequest)
         .animation(.snappy, value: draft)
         .animation(.snappy, value: mediaNotice)
@@ -1206,6 +1293,16 @@ struct SocialChatView: View {
             .buttonStyle(SocialTileStyle())
             .disabled(empty || savingEdit || preparingMedia)
             .accessibilityLabel(editing ? "Uložit úpravu" : "Odeslat")
+            // Podržení: poslat text s efektem (180, Bullseye…).
+            .contextMenu {
+                if !editing, !empty, draft == nil {
+                    Section("Poslat s efektem") {
+                        ForEach(SocialMessageEffect.selectable, id: \.key) { item in
+                            Button(item.title, systemImage: item.icon) { send(effect: item.key) }
+                        }
+                    }
+                }
+            }
     }
 
     /// Mikrofon: podržet = nahrávat, pustit = odeslat, doleva = zrušit, nahoru = zamknout.
@@ -1273,6 +1370,7 @@ struct SocialChatView: View {
     static func battleId(_ message: SocialMessage) -> String? {
         switch message.attachment {
         case .battle(let b)?, .battleResult(let b)?: b.battleId
+        case .duel(let d)?, .duelResult(let d)?: d.duelId
         default: nil
         }
     }
@@ -1288,6 +1386,7 @@ struct SocialChatView: View {
                 pickingMedia = true
             case .invite: picker = .invite
             case .battle: picker = .battle
+            case .duel: picker = .duel
             case .statistics: picker = .statistics
             case .match: picker = .match
             case .checkout: picker = .checkout
@@ -1429,6 +1528,15 @@ struct SocialChatView: View {
             guard !Task.isCancelled else { return }
             voiceHint = false
         }
+    }
+
+    private func send(effect: SocialMessageEffect.Key) {
+        let body = text
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, model.editing == nil, draft == nil else { return }
+        model.typingChanged("")
+        text = ""
+        sentPulse += 1
+        Task { await model.send(body, effect: effect) }
     }
 
     private func send() {

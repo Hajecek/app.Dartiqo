@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var name = ""
     @State private var deletion = false
     @State private var confirmLogout = false
+    @AppStorage(SocialChatEffectSettings.animationsKey) private var chatEffectAnimations = true
+    @AppStorage(SocialChatEffectSettings.soundKey) private var chatEffectSound = true
     @State private var exporting = false
     @State private var document: JSONDocument?
     @State private var exportError: String?
@@ -85,6 +87,13 @@ struct SettingsView: View {
                     ), isLast: true)
                 }
                 SettingsFootnote("Adaptivní bot mezi zápasy srovná obtížnost s tvými posledními legy.")
+
+                SettingsHeader("Zprávy")
+                SettingsGroup {
+                    SettingsToggleRow(symbol: "sparkles", title: "Animace efektů", isOn: $chatEffectAnimations)
+                    SettingsToggleRow(symbol: "speaker.wave.2", title: "Zvuk efektů", isOn: $chatEffectSound, isLast: true)
+                }
+                SettingsFootnote("Efekty 180, Bullseye, Game Shot a 9 Darter ve zprávách. Při zapnutém Omezení pohybu se místo animace ukáže jen krátký nápis.")
 
                 SettingsHeader("Soukromí")
                 SettingsGroup {
