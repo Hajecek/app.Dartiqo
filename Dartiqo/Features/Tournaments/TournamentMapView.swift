@@ -21,22 +21,24 @@ struct TournamentMapTab: View {
             TournamentMKMap(items: items, center: model.location.coordinate, radiusKm: radius, recenter: recenter,
                             onRegion: { box = $0 }, onSelect: { selected = $0 })
                 .ignoresSafeArea(edges: .bottom)
-            VStack(spacing: 8) {
-                TournamentTypePicker(type: $type)
-                    .padding(6)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                if model.location.coordinate != nil {
-                    TournamentRadiusPicker(radius: $radius)
-                        .padding(6)
-                        .background(.regularMaterial, in: Capsule())
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    TournamentRadiusMenu(radius: $radius)
+                    TournamentTypeMenu(type: $type)
+                    Spacer(minLength: 0)
+                    if loading {
+                        ProgressView()
+                            .frame(width: 34, height: 34)
+                            .glassEffect(.regular, in: Circle())
+                    }
                 }
-                HStack {
-                    legend
-                    Spacer()
-                    if loading { ProgressView().padding(8).background(.regularMaterial, in: Circle()) }
-                }
+                legend
                 if let error {
-                    Text(error).font(.caption).padding(8).background(.regularMaterial, in: Capsule())
+                    Text(error)
+                        .font(.caption)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .glassEffect(.regular, in: Capsule())
                 }
             }
             .padding(.horizontal, 12)
@@ -49,8 +51,9 @@ struct TournamentMapTab: View {
             } label: {
                 Image(systemName: "location.fill")
                     .font(.title3)
-                    .frame(width: 48, height: 48)
-                    .background(.regularMaterial, in: Circle())
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 50, height: 50)
+                    .glassEffect(.regular.interactive(), in: Circle())
             }
             .accessibilityLabel("Moje poloha")
             .padding(16)
@@ -60,6 +63,8 @@ struct TournamentMapTab: View {
             if let t = selected {
                 Button { open = t } label: {
                     TournamentRow(tournament: model.current(t))
+                        .padding(.trailing, 20)
+                        .background(TournamentStyle.cell, in: RoundedRectangle(cornerRadius: TournamentStyle.radius, style: .continuous))
                         .overlay(alignment: .topTrailing) {
                             Button("Zavřít", systemImage: "xmark.circle.fill") { selected = nil }
                                 .labelStyle(.iconOnly)
@@ -100,9 +105,9 @@ struct TournamentMapTab: View {
                 Text("+\(withoutLocation) dalších, přibliž mapu").font(.caption2).foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(.regularMaterial, in: Capsule())
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .glassEffect(.regular, in: Capsule())
         .accessibilityElement(children: .combine)
     }
 

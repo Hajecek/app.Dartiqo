@@ -389,32 +389,19 @@ struct HomeView: View {
             .fixedSize(horizontal: false, vertical: true)
 
             NavigationLink { TournamentHubView() } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "flag.2.crossed.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Theme.brand)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Turnaje")
-                            .font(.system(size: 17, weight: .semibold))
+                HomeCell(symbol: "flag.2.crossed.fill", label: "TURNAJE") {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Najít turnaj")
+                            .font(.system(size: 18, weight: .heavy).width(.expanded))
+                            .kerning(-0.4)
                             .foregroundStyle(.white)
-                        Text("Skutečné turnaje ve tvém okolí")
+                            .lineLimit(1)
+                        Text("Skutečné turnaje v Česku a na Slovensku")
                             .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(.white.opacity(0.45))
                             .lineLimit(1)
                     }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.4))
                 }
-                .padding(.horizontal, 18)
-                .frame(height: 58)
-                .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             .accessibilityLabel("Turnaje")
             .accessibilityHint("Skutečné šipkové turnaje ve tvém okolí")
@@ -554,7 +541,7 @@ struct HomeView: View {
                 NavigationLink { TournamentHubView() } label: {
                     LobbyCard(
                         title: "Turnaje",
-                        detail: "Skutečné turnaje, mapa a kalendář",
+                        detail: "Skutečné turnaje, mapa a tvoje účast",
                         symbol: "flag.2.crossed",
                         colors: [Color(red: 0.58, green: 0.28, blue: 0.96), Color(red: 0.34, green: 0.12, blue: 0.70)],
                         height: 190

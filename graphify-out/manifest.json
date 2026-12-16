@@ -768,9 +768,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Home/HomeView.swift": {
-    "mtime": 1797458809.9590838,
-    "seen": 1797460518.455473,
-    "ast_hash": "89cea6cd711e3909a44cd19d24784ba9",
+    "mtime": 1797461811.5908458,
+    "seen": 1797462149.280355,
+    "ast_hash": "afb08070e76fa66bdc39dc6989b6bd3a",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/CameraScoreView.swift": {
@@ -2909,64 +2909,70 @@
     "ast_hash": "c18dd69656c6f1914ebfda0476cfe186",
     "semantic_hash": ""
   },
-  "Dartiqo/Features/Tournaments/TournamentCalendarView.swift": {
-    "mtime": 1797459645.4739947,
-    "seen": 1797460518.4555452,
-    "ast_hash": "fd32f8606893d889250e0cbb9d72b3d9",
-    "semantic_hash": ""
-  },
   "Dartiqo/Features/Tournaments/TournamentCards.swift": {
-    "mtime": 1797459645.4727733,
-    "seen": 1797460518.4555461,
-    "ast_hash": "539744f48af84143ba115491bc97ec26",
+    "mtime": 1797461800.2539964,
+    "seen": 1797462149.280431,
+    "ast_hash": "229d4f7df2ce464ec2bc82ec59d171da",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Tournaments/TournamentCommunityViews.swift": {
-    "mtime": 1797459645.4738948,
-    "seen": 1797460518.4555461,
+    "mtime": 1797461632.559122,
+    "seen": 1797462149.280431,
     "ast_hash": "1248c75951c86b0602a1e4f4b51e0a0e",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Tournaments/TournamentDetailView.swift": {
-    "mtime": 1797459719.8304322,
-    "seen": 1797460518.4555469,
-    "ast_hash": "307bbe118e7a0fc6e5ccbe0755253cf2",
+    "mtime": 1797461912.3420174,
+    "seen": 1797462149.2804322,
+    "ast_hash": "18e2051dffb1ee19b80d05ee523796f0",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Tournaments/TournamentHubModel.swift": {
-    "mtime": 1797459645.4740787,
-    "seen": 1797460518.4555469,
-    "ast_hash": "e867f28d52aff21a456bef6c011fc957",
+    "mtime": 1797461632.559153,
+    "seen": 1797462149.2804322,
+    "ast_hash": "4203f6f816971c54f21656d4d60efbdd",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Tournaments/TournamentHubView.swift": {
-    "mtime": 1797459645.4736552,
-    "seen": 1797460518.4555469,
-    "ast_hash": "87ea30e9986a813673abb38c7cf86075",
+    "mtime": 1797461800.2542756,
+    "seen": 1797462149.2804322,
+    "ast_hash": "3656a2a841214ce82c5958865b059695",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Tournaments/TournamentMapView.swift": {
-    "mtime": 1797459645.4733176,
-    "seen": 1797460518.4555478,
-    "ast_hash": "37285e8e5d5a6b457ff1473f6e2f1936",
+    "mtime": 1797461632.559183,
+    "seen": 1797462149.280433,
+    "ast_hash": "40af72b0412eb41aa5228ff9762e1d6c",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Tournaments/TournamentRadarView.swift": {
-    "mtime": 1797459645.4729257,
-    "seen": 1797460518.4555478,
+    "mtime": 1797461632.559197,
+    "seen": 1797462149.280433,
     "ast_hash": "40aec34c3fa44fec0f6de71c689bcc8b",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Tournaments/TournamentSubmitView.swift": {
-    "mtime": 1797459645.4731739,
-    "seen": 1797460518.455549,
+    "mtime": 1797461632.559211,
+    "seen": 1797462149.280434,
     "ast_hash": "cda97d844a0698c0f58954b7a79e1241",
     "semantic_hash": ""
   },
   "DartiqoTests/TournamentHubTests.swift": {
-    "mtime": 1797459889.5175211,
-    "seen": 1797460518.455582,
-    "ast_hash": "e63120a6dc9bc293ece4a4127502242d",
+    "mtime": 1797461336.9321578,
+    "seen": 1797462149.280471,
+    "ast_hash": "4182abf093212d6a456fc0f2d332ef04",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-12-16-tournament-hub-redesign.md": {
+    "mtime": 1797461299.52131,
+    "seen": 1797462149.2804842,
+    "ast_hash": "5365be045a461f743a3fc45cd6d9fa42",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/specs/2026-12-16-tournament-hub-redesign-design.md": {
+    "mtime": 1797461193.1655269,
+    "seen": 1797462149.2804868,
+    "ast_hash": "314d0714774de0f3fb4dcc711ed323d8",
     "semantic_hash": ""
   }
 }
