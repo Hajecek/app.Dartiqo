@@ -677,3 +677,180 @@ struct SocialChatOnlineCover: ViewModifier {
         }
     }
 }
+
+// MARK: - Problém s fotkou nebo videem
+
+/// Proč fotku nebo video nejde poslat: co se stalo, proč a co s tím. Ukáže se jako karta nad polem.
+struct SocialChatMediaNotice: Error, Equatable {
+    var icon: String
+    var title: String
+    var detail: String
+
+    /// Nejdelší video jako text („1:00“).
+    static var maxLength: String {
+        SocialChatMediaTile.duration(Int(SocialMediaPrep.maxVideoSeconds * 1000))
+    }
+
+    /// Největší video v MB.
+    static var maxMegabytes: Int { SocialMediaPrep.maxVideoBytes / (1024 * 1024) }
+
+    static func tooLong(seconds: Double) -> Self {
+        let length = seconds.isFinite && seconds > 0 ? SocialChatMediaTile.duration(Int(seconds * 1000)) : nil
+        return Self(icon: "timer",
+                    title: "Video je moc dlouhé",
+                    detail: (length.map { "Má \($0), poslat jde nejvýš \(maxLength). " } ?? "Poslat jde video dlouhé nejvýš \(maxLength). ")
+                        + "Zkrať ho ve Fotkách (Upravit) a vyber znovu.")
+    }
+
+    static var tooBig: Self {
+        Self(icon: "externaldrive.badge.exclamationmark",
+             title: "Video je moc velké",
+             detail: "Ani po zmenšení se nevešlo do \(maxMegabytes) MB. Zkus kratší video, nebo ho ve Fotkách zkrať.")
+    }
+
+    static func unreadable(video: Bool) -> Self {
+        Self(icon: "exclamationmark.triangle",
+             title: video ? "Video se nepodařilo načíst" : "Fotku se nepodařilo načíst",
+             detail: video
+                ? "Je možná jen v iCloudu a nestáhlo se, nebo má nepodporovaný formát. Zkus jiné video."
+                : "Je možná jen v iCloudu a nestáhla se, nebo má nepodporovaný formát. Zkus jinou fotku.")
+    }
+
+    static var conversionFailed: Self {
+        Self(icon: "exclamationmark.triangle",
+             title: "Video se nepodařilo připravit",
+             detail: "Převod pro odeslání se nepovedl. Zkus to znovu, nebo vyber jiné video.")
+    }
+}
+
+/// Karta nad polem: ikona, nadpis, vysvětlení, „Vybrat jiné“ a zavření.
+struct SocialChatNoticeCard: View {
+    let notice: SocialChatMediaNotice
+    var onPickAnother: () -> Void
+    var onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: notice.icon)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.red)
+                    .frame(width: 34, height: 34)
+                    .background(.red.opacity(0.16), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(notice.title)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                    Text(notice.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Button("Zavřít", systemImage: "xmark", action: onClose)
+                    .labelStyle(.iconOnly)
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .padding(.top, -8)
+                    .padding(.trailing, -8)
+            }
+            Button(action: onPickAnother) {
+                Label("Vybrat jiné", systemImage: "photo.on.rectangle")
+                    .font(.footnote.weight(.bold))
+                    .frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.glass)
+        }
+        .padding(12)
+        .glassEffect(.regular.tint(.red.opacity(0.12)), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Karta nad polem, dokud se fotka nebo video připravuje k odeslání; jde zrušit.
+/// U videa po chvíli dovysvětlí, že převod delšího videa trvá.
+struct SocialChatPreparingCard: View {
+    let isVideo: Bool
+    var onCancel: () -> Void
+    @State private var started = Date.now
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+                .tint(.white)
+                .frame(width: 44, height: 44)
+                .background(Color(white: 0.2), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isVideo ? "Připravuji video" : "Připravuji fotku")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                TimelineView(.periodic(from: started, by: 1)) { context in
+                    let elapsed = Int(context.date.timeIntervalSince(started))
+                    Text(Self.hint(isVideo: isVideo, elapsed: elapsed))
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.55))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                }
+            }
+            Spacer(minLength: 0)
+            Button("Zrušit", action: onCancel)
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white.opacity(0.75))
+                .frame(minWidth: 44, minHeight: 44)
+                .padding(.trailing, 6)
+        }
+        .padding(.leading, 6)
+        .frame(minHeight: 56)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    static func hint(isVideo: Bool, elapsed: Int) -> String {
+        guard isVideo else { return "Zmenšuji pro odeslání…" }
+        if elapsed < 4 { return "Upravuji pro odeslání…" }
+        return "Delší video se převádí i minutu · \(elapsed) s"
+    }
+}
+
+/// Načte fotku nebo video z galerie a připraví je k odeslání. Délku videa ověří hned,
+/// takže moc dlouhé video se odmítne bez čekání na převod.
+enum SocialChatMediaLoader {
+    static func load(_ item: PhotosPickerItem, isVideo: Bool) async -> Result<SocialOutgoingAttachment, SocialChatMediaNotice> {
+        if isVideo {
+            guard let movie = try? await item.loadTransferable(type: SocialPickedMovie.self) else {
+                return .failure(.unreadable(video: true))
+            }
+            let seconds = (try? await AVURLAsset(url: movie.url).load(.duration).seconds) ?? 0
+            if seconds.isFinite, seconds > SocialMediaPrep.maxVideoSeconds + 0.5 {
+                try? FileManager.default.removeItem(at: movie.url)
+                return .failure(.tooLong(seconds: seconds))
+            }
+            do {
+                if case let .video(url, durationMs, poster) = try await SocialMediaPrep.video(movie.url) {
+                    return .success(.video(url, durationMs: durationMs, poster: poster))
+                }
+                return .failure(.conversionFailed)
+            } catch {
+                switch error as SocialMediaPrep.Failure? {
+                case .tooLong?: return .failure(.tooLong(seconds: seconds))
+                case .tooBig?: return .failure(.tooBig)
+                default: return .failure(.conversionFailed)
+                }
+            }
+        }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let jpeg = await SocialMediaPrep.photo(data) else {
+            return .failure(.unreadable(video: false))
+        }
+        return .success(.photo(jpeg))
+    }
+
+    /// Výsledek, který už nikdo nechce (zrušeno): dočasný soubor videa se smaže.
+    static func discard(_ attachment: SocialOutgoingAttachment) {
+        if case .video(let url, _, _) = attachment { try? FileManager.default.removeItem(at: url) }
+    }
+}

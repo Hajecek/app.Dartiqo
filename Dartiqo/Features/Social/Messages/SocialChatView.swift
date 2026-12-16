@@ -54,6 +54,11 @@ struct SocialChatView: View {
     @State private var pickedItem: PhotosPickerItem?
     /// Fotka nebo video z galerie se připravuje (zmenšení, převod).
     @State private var preparingMedia = false
+    /// Připravuje se video (jiná karta a text než u fotky).
+    @State private var preparingVideo = false
+    @State private var prepareTask: Task<Void, Never>?
+    /// Proč fotku nebo video nejde poslat (karta nad polem).
+    @State private var mediaNotice: SocialChatMediaNotice?
     @State private var mediaTarget: SocialChatMediaTarget?
     /// Lobby online zápasu otevřené z pozvánky.
     @State private var onlineStart: OnlineStart?
@@ -273,36 +278,34 @@ struct SocialChatView: View {
     }
 
     /// Fotka nebo video z galerie: připraví se mimo hlavní vlákno a čeká nad polem jako příloha.
+    /// Během přípravy je nad polem karta se zrušením, při problému karta s vysvětlením.
     fileprivate func prepare(_ item: PhotosPickerItem) {
-        preparingMedia = true
+        prepareTask?.cancel()
+        mediaNotice = nil
         model.sendError = nil
-        Task {
-            defer { preparingMedia = false }
-            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                guard let movie = try? await item.loadTransferable(type: SocialPickedMovie.self) else {
-                    model.sendError = "Video se nepodařilo načíst."
-                    return
-                }
-                do {
-                    if case let .video(url, durationMs, poster) = try await SocialMediaPrep.video(movie.url) {
-                        replaceDraft(.video(url, durationMs: durationMs, poster: poster))
-                    }
-                } catch {
-                    switch error as? SocialMediaPrep.Failure {
-                    case .tooLong?: model.sendError = "Video může mít nejvýš \(Int(SocialMediaPrep.maxVideoSeconds)) s."
-                    case .tooBig?: model.sendError = "Video je moc velké (nejvýš 30 MB)."
-                    default: model.sendError = "Video se nepodařilo připravit."
-                    }
-                }
-            } else {
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                      let jpeg = await SocialMediaPrep.photo(data) else {
-                    model.sendError = "Fotku se nepodařilo načíst."
-                    return
-                }
-                replaceDraft(.photo(jpeg))
+        let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+        preparingVideo = isVideo
+        preparingMedia = true
+        prepareTask = Task {
+            let result = await SocialChatMediaLoader.load(item, isVideo: isVideo)
+            guard !Task.isCancelled else {
+                if case .success(let attachment) = result { SocialChatMediaLoader.discard(attachment) }
+                return
+            }
+            preparingMedia = false
+            prepareTask = nil
+            switch result {
+            case .success(let attachment): replaceDraft(attachment)
+            case .failure(let notice): mediaNotice = notice
             }
         }
+    }
+
+    /// Zruší přípravu fotky nebo videa (výsledek se po dokončení zahodí).
+    fileprivate func cancelPrepare() {
+        prepareTask?.cancel()
+        prepareTask = nil
+        preparingMedia = false
     }
 
     /// Nová příloha nahradí rozepsanou; dočasný soubor starého videa se smaže.
@@ -742,6 +745,16 @@ struct SocialChatView: View {
                         .transition(.opacity)
                 }
                 composerContext
+                if let mediaNotice {
+                    SocialChatNoticeCard(notice: mediaNotice, onPickAnother: {
+                        self.mediaNotice = nil
+                        pickingMedia = true
+                    }, onClose: { self.mediaNotice = nil })
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else if preparingMedia {
+                    SocialChatPreparingCard(isVideo: preparingVideo, onCancel: cancelPrepare)
+                        .transition(.opacity)
+                }
                 if let draft, model.editing == nil {
                     SocialChatDraftAttachment(attachment: draft) { replaceDraft(nil) }
                         .transition(.opacity)
@@ -755,6 +768,9 @@ struct SocialChatView: View {
         .animation(.snappy, value: model.sendError)
         .animation(.snappy, value: model.incomingRequest)
         .animation(.snappy, value: draft)
+        .animation(.snappy, value: mediaNotice)
+        .animation(.snappy, value: preparingMedia)
+        .sensoryFeedback(trigger: mediaNotice) { _, new in new == nil ? nil : .error }
         // Volba smazání ukotvená dole u pole (na iPhonu jako spodní nabídka), ne u celé obrazovky nahoře.
         .confirmationDialog("Smazat zprávu?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { item in
@@ -860,21 +876,23 @@ struct SocialChatView: View {
     /// „+“ vedle pole: fotka nebo video, pozvánka na zápas, úspěch, zápas.
     private var attachMenu: some View {
         Menu {
-            Button("Fotka nebo video", systemImage: "photo.on.rectangle") { pickingMedia = true }
+            Button {
+                mediaNotice = nil
+                pickingMedia = true
+            } label: {
+                // Label + Text: druhý text ukáže nabídka jako podnadpis (limit videa).
+                Label("Fotka nebo video", systemImage: "photo.on.rectangle")
+                Text("Video nejvýš \(Int(SocialMediaPrep.maxVideoSeconds)) s")
+            }
             Button("Pozvat na zápas", systemImage: "target") { picker = .invite }
             Button("Sdílet úspěch", systemImage: "trophy") { picker = .achievement }
             Button("Sdílet zápas", systemImage: "chart.bar") { picker = .match }
         } label: {
-            Group {
-                if preparingMedia {
-                    ProgressView().tint(.white)
-                } else {
-                    Image(systemName: "plus")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-            }
-            .frame(width: 44, height: 44)
+            Image(systemName: "plus")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .opacity(preparingMedia ? 0.4 : 1)
+                .frame(width: 44, height: 44)
             .glassEffect(.regular.interactive(), in: .circle)
         }
         .disabled(preparingMedia)
@@ -928,6 +946,7 @@ struct SocialChatView: View {
 
     private func send() {
         let body = text
+        mediaNotice = nil
         if let attachment = draft, model.editing == nil {
             draft = nil
             text = ""

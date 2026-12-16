@@ -386,7 +386,8 @@ final class SocialChatModel {
         } catch let http as SocialHTTPError where http.status == 404 {
             closedReason = Self.closedText
             fail(clientId, message: nil)
-        } catch let http as SocialHTTPError where http.status == 422 {
+        } catch let http as SocialHTTPError where http.status == 422 || http.status == 413 {
+            // 413: video přes limit serveru; text chyby posílá server.
             fail(clientId, message: http.message)
         } catch let http as SocialHTTPError where http.status == 403 || http.status == 429 {
             // Omezený účet nebo příliš rychlé psaní: stejné texty jako jinde v Safety Shield.
