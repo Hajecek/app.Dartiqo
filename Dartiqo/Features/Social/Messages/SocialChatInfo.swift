@@ -16,6 +16,8 @@ struct SocialChatInfoView: View {
     @State private var offset: CGFloat = 0
     /// Střed místa pro profilovku v globálních souřadnicích (jede se scrollem).
     @State private var avatarY: CGFloat = 0
+    /// Spodní okraj velkého jména (globálně): malý nadpis v liště se ukáže, až jméno zajede pod ni.
+    @State private var nameBottom: CGFloat = .infinity
     /// Výška rámu scrollu: obsah je aspoň o dráhu profilovky delší, ať jde vždy schovat do ostrůvku.
     @State private var viewport: CGFloat = 0
     @State private var showProfile = false
@@ -43,18 +45,23 @@ struct SocialChatInfoView: View {
                     .font(.title2.weight(.bold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
+                    .modifier(SocialChatFadeUnderBar())
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { nameBottom = $0 }
                     .padding(.top, 14)
                     .padding(.horizontal, 24)
                 status
+                    .modifier(SocialChatFadeUnderBar())
                     .padding(.top, 4)
                 actions
+                    .modifier(SocialChatFadeUnderBar())
                     .padding(.top, 22)
                     .padding(.horizontal, 16)
                 mediaSection
                     .padding(.top, 28)
             }
             .padding(.bottom, 40)
-            .frame(minHeight: viewport + travel, alignment: .top)
+            // + rezerva, ať jde dojet i za ostrůvek, až jméno úplně zmizí pod lištou.
+            .frame(minHeight: viewport + travel + 100, alignment: .top)
         }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, new in
             offset = new
@@ -69,7 +76,9 @@ struct SocialChatInfoView: View {
                 SocialChatIslandAvatar(
                     author: other,
                     size: Self.avatarSize,
-                    center: CGPoint(x: proxy.size.width / 2, y: max(avatarY, targetY) - originY),
+                    centerX: proxy.size.width / 2,
+                    naturalY: avatarY - originY,
+                    restY: restY - originY,
                     progress: progress,
                     stretch: max(0, -offset),
                     island: island.map { $0.offsetBy(dx: 0, dy: -originY) }
@@ -87,9 +96,12 @@ struct SocialChatInfoView: View {
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .opacity(Double(SocialChatIslandAvatar.smooth(progress, 0.85, 1)))
+                    .opacity(Double(SocialChatIslandAvatar.smooth(SocialChatIsland.topInset + 44 - nameBottom, 0, 16)))
             }
         }
+        // Nahoře žádný pruh pozadí: obsah jede pod lištu čistě (jako ve vzoru).
+        .scrollEdgeEffectHidden(true, for: .top)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .navigationDestination(isPresented: $showProfile) {
@@ -165,6 +177,7 @@ struct SocialChatInfoView: View {
             Text("Fotky a videa")
                 .font(.headline)
                 .foregroundStyle(.white)
+                .modifier(SocialChatFadeUnderBar())
                 .padding(.horizontal, 16)
                 .accessibilityAddTraits(.isHeader)
             if !media.loaded {
@@ -192,6 +205,7 @@ struct SocialChatInfoView: View {
                 LazyVGrid(columns: columns, spacing: 2) {
                     ForEach(media.items) { message in
                         thumb(message)
+                            .modifier(SocialChatFadeUnderBar())
                             .onAppear {
                                 if message.id == media.items.last?.id {
                                     Task { await media.more(model.conversationId) }
@@ -224,7 +238,8 @@ struct SocialChatInfoView: View {
 // MARK: - Profilovka a Dynamic Island
 
 /// Poloha Dynamic Islandu (u telefonů bez něj `nil`). Velikost ostrůvku se mezi modely liší, proto je to
-/// menší kapsle uprostřed, která leží celá uvnitř každého ostrůvku (černá na černém není vidět).
+/// kapsle, která leží celá uvnitř každého ostrůvku (černá na černém není vidět) a sahá skoro k jeho
+/// spodnímu okraji, odkud kapka visí.
 enum SocialChatIsland {
     /// Horní okraj bezpečné oblasti okna (ostrůvek má 59 pt a víc).
     @MainActor static var topInset: CGFloat {
@@ -239,18 +254,25 @@ enum SocialChatIsland {
         guard topInset >= 59 else { return nil }
         let width = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first?.screen.bounds.width ?? 393
-        let size = CGSize(width: 72, height: 26)
-        return CGRect(x: (width - size.width) / 2, y: 30 - size.height / 2, width: size.width, height: size.height)
+        let size = CGSize(width: 88, height: 32)
+        return CGRect(x: (width - size.width) / 2, y: 31 - size.height / 2, width: size.width, height: size.height)
     }
 }
 
-/// Velká profilovka profilu chatu. Při scrollu se zmenšuje, rozmaže a ztmavne a „vteče“ do Dynamic
-/// Islandu: černé tvary s rozmazáním a prahem průhlednosti mezi sebou vytvoří tekutý most.
+/// Velká profilovka profilu chatu, která se při scrollu změní v černou kapku a vteče do Dynamic Islandu:
+/// 1. zmenšuje se, rozmaže a zčerná (do ~45 % dráhy),
+/// 2. černá kulička visí pod ostrůvkem a táhne se k němu na krčku (~45–80 %),
+/// 3. zmenší se a ostrůvek ji vtáhne (80–100 %).
+/// Kulička i kapsle v ostrůvku jsou černé tvary s rozmazáním a prahem průhlednosti: když jsou blízko,
+/// splynou v tekutý most.
 struct SocialChatIslandAvatar: View {
     var author: SocialAuthor
     var size: CGFloat
-    /// Střed profilovky v souřadnicích překryvu (celá obrazovka).
-    var center: CGPoint
+    var centerX: CGFloat
+    /// Kde by profilovka byla, kdyby jen jela se scrollem (souřadnice překryvu = celá obrazovka).
+    var naturalY: CGFloat
+    /// Kde je v klidu (nahoře, bez posunu).
+    var restY: CGFloat
     /// 0 = v klidu, 1 = v ostrůvku.
     var progress: CGFloat
     /// Přetažení dolů: profilovka se trochu zvětší.
@@ -259,36 +281,65 @@ struct SocialChatIslandAvatar: View {
 
     var body: some View {
         let p = progress
-        let scale = p > 0 ? 1 - 0.7 * p : 1 + min(0.25, stretch / 320)
+        let scale = Self.scale(p, stretch: stretch, island: island != nil)
         let diameter = size * scale
+        let y = island.map { Self.y(p, restY: restY, naturalY: naturalY, radius: diameter / 2, island: $0) }
+            ?? max(naturalY, SocialChatIsland.topInset / 2)
         ZStack {
-            if let island, p > 0.15 {
+            if let island, p > 0.2 {
                 Canvas { context, _ in
                     context.addFilter(.alphaThreshold(min: 0.5, color: .black))
-                    context.addFilter(.blur(radius: 9))
+                    context.addFilter(.blur(radius: 11))
                     context.drawLayer { layer in
                         layer.fill(Path(roundedRect: island, cornerRadius: island.height / 2), with: .color(.black))
-                        let r = diameter / 2
-                        layer.fill(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
+                        // Rozmazání a práh kruh trochu zmenší: kreslí se o kousek větší.
+                        let r = diameter / 2 + 2
+                        layer.fill(Path(ellipseIn: CGRect(x: centerX - r, y: y - r, width: r * 2, height: r * 2)),
                                    with: .color(.black))
                     }
                 }
             }
             SocialAvatar(author: author, size: size)
-                .overlay(Circle().fill(.black).opacity(Self.smooth(p, 0.3, 0.8)))
-                .blur(radius: 7 * Self.smooth(p, 0.35, 1))
+                .overlay(Circle().fill(.black).opacity(Self.smooth(p, 0.2, 0.42)))
+                .blur(radius: 6 * Self.smooth(p, 0.15, 0.4))
                 .scaleEffect(scale)
-                .opacity(island == nil ? 1 - Self.smooth(p, 0.45, 1) : (p >= 0.97 ? 0 : 1))
-                .position(center)
+                // S ostrůvkem fotku vystřídá černá kulička z plátna, bez něj profilovka jen zmizí.
+                .opacity(island == nil ? 1 - Self.smooth(p, 0.45, 1) : 1 - Self.smooth(p, 0.36, 0.46))
+                .position(x: centerX, y: y)
         }
         .accessibilityHidden(true)
     }
 
+    /// Velikost vůči klidu: rychle na kuličku, pak jen mírně, nakonec do ostrůvku.
+    static func scale(_ p: CGFloat, stretch: CGFloat, island: Bool) -> CGFloat {
+        guard p > 0 else { return 1 + min(0.25, stretch / 320) }
+        guard island else { return 1 - 0.7 * p }
+        if p < 0.45 { return lerp(1, 0.34, ease(p / 0.45)) }
+        if p < 0.8 { return lerp(0.34, 0.3, (p - 0.45) / 0.35) }
+        return lerp(0.3, 0.12, ease((p - 0.8) / 0.2))
+    }
+
+    /// Svislá poloha: k místu pod ostrůvkem, tam visí a pomalu se přibližuje, nakonec se vtáhne.
+    static func y(_ p: CGFloat, restY: CGFloat, naturalY: CGFloat, radius: CGFloat, island: CGRect) -> CGFloat {
+        guard p > 0 else { return naturalY }
+        let hang = island.maxY + radius + 10
+        let touch = island.maxY + radius * 0.35
+        if p < 0.45 { return lerp(restY, hang, ease(p / 0.45)) }
+        if p < 0.8 { return lerp(hang, touch, ease((p - 0.45) / 0.35)) }
+        return lerp(touch, island.midY, ease((p - 0.8) / 0.2))
+    }
+
     /// Plynulý přechod 0 → 1 mezi `from` a `to`.
     static func smooth(_ x: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
-        let t = min(1, max(0, (x - from) / (to - from)))
+        ease(min(1, max(0, (x - from) / (to - from))))
+    }
+
+    private static func ease(_ t: CGFloat) -> CGFloat {
+        let t = min(1, max(0, t))
         return t * t * (3 - 2 * t)
     }
+
+    private static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
 }
 
 // MARK: - Fotky a videa
@@ -582,6 +633,22 @@ struct SocialChatSearchView: View {
             searchRange = found.upperBound..<text.endIndex
         }
         return result
+    }
+}
+
+// MARK: - Obsah pod lištou
+
+/// Profil chatu nemá pozadí lišty: obsah se těsně pod ní plynule zprůhlední, takže se nepřekrývá
+/// s nadpisem ani tlačítkem zpět.
+struct SocialChatFadeUnderBar: ViewModifier {
+    func body(content: Content) -> some View {
+        let limit = SocialChatIsland.topInset + 44
+        content.visualEffect { content, proxy in
+            let frame = proxy.frame(in: .global)
+            // Celé vidět 20 pt pod lištou, pryč, než horní okraj zajede pod ni (10 pt).
+            let t = (frame.minY - limit + 10) / 30
+            return content.opacity(Double(min(1, max(0, t))))
+        }
     }
 }
 
