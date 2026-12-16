@@ -90,8 +90,8 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
     case dartChallenge, matchResult, checkout, playerStatistics, systemEvent
     /// Daily Duel a jeho výsledek.
     case dailyDuel, duelResult
-    /// Group League (karta ligy a výsledek) a Watch Together.
-    case league, leagueResult, watchMatch
+    /// Watch Together.
+    case watchMatch
     case unknown(String)
 
     init(rawValue: String) {
@@ -110,8 +110,6 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case "system_event": self = .systemEvent
         case "daily_duel": self = .dailyDuel
         case "duel_result": self = .duelResult
-        case "league": self = .league
-        case "league_result": self = .leagueResult
         case "watch_match": self = .watchMatch
         default: self = .unknown(rawValue)
         }
@@ -137,8 +135,6 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case .systemEvent: "system_event"
         case .dailyDuel: "daily_duel"
         case .duelResult: "duel_result"
-        case .league: "league"
-        case .leagueResult: "league_result"
         case .watchMatch: "watch_match"
         case .unknown(let value): value
         }
@@ -239,8 +235,6 @@ enum SocialMessageAttachment: Equatable {
     /// Daily Duel (`daily_duel`) i jeho výsledek (`duel_result`) nesou živý stav duelu.
     case duel(SocialDuel)
     case duelResult(SocialDuel)
-    case league(SocialLeague)
-    case leagueResult(SocialLeagueResult)
     case watch(SocialWatch)
 
     private struct AchievementBox: Decodable { var achievement: SocialAchievement }
@@ -261,8 +255,6 @@ enum SocialMessageAttachment: Equatable {
         case .systemEvent: .event(try SocialChatEvent.Box(from: decoder).event)
         case .dailyDuel: .duel(try SocialDuel.Box(from: decoder).duel)
         case .duelResult: .duelResult(try SocialDuel.Box(from: decoder).duel)
-        case .league: .league(try SocialLeague.Box(from: decoder).league)
-        case .leagueResult: .leagueResult(try SocialLeagueResult.Box(from: decoder).leagueResult)
         case .watchMatch: .watch(try SocialWatch.Box(from: decoder).watch)
         case .text, .unknown: nil
         }

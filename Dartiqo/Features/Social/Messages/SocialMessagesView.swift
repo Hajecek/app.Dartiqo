@@ -347,7 +347,7 @@ struct SocialConversationRow: View {
         HStack(alignment: .center, spacing: 12) {
             Group {
                 if conversation.isGroup {
-                    SocialGroupAvatar(members: conversation.group?.others ?? [conversation.other], size: 52)
+                    SocialGroupAvatar(title: conversation.title, photo: conversation.group?.avatar, size: 52, badge: true)
                 } else {
                     SocialAvatar(author: conversation.other, size: 52)
                 }

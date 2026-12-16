@@ -7,9 +7,6 @@ enum SocialChatCardAction {
     case battle(SocialBattle, SocialBattle.Action)
     case duel(SocialDuel, SocialDuel.Action)
     case openHub
-    /// Group League: akce na lize a spuštění ligového zápasu.
-    case league(SocialLeague, SocialLeague.Action)
-    case leagueMatch(SocialLeagueFixture)
     /// Watch Together: tip na vítěze a obnova živého skóre.
     case vote(SocialWatch, String)
     case refreshWatch(String)
@@ -587,70 +584,250 @@ struct SocialDartboardHighlight: View {
 
 // MARK: - Statistiky a události
 
-/// Sdílené statistiky hráče (spočítal server).
+/// Sdílené statistiky hráče (spočítal server): průměr jako hlavní číslo, poměr výher a dlaždice.
 struct SocialChatStatsCard: View {
     let share: SocialStatsShare
 
+    private var stats: SocialStatsSummary { share.stats }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                SocialAvatar(author: share.player, size: 36)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(share.player.displayName)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                    Text("Statistiky · \(share.period.title)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.55))
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            if stats.matches == 0 {
+                VStack(spacing: 6) {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Theme.sky.opacity(0.7))
+                    Text("Za toto období žádný dohraný X01 zápas.")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .multilineTextAlignment(.center)
                 }
-            }
-            if share.stats.matches == 0 {
-                Text("Za toto období žádný dohraný X01 zápas.")
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.7))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
             } else {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    tile(SocialBattleFormat.decimal(share.stats.average), "Průměr")
-                    tile(SocialBattleFormat.decimal(share.stats.first9Average), "First 9")
-                    tile("\(share.stats.scores180)", "180")
-                    tile(share.stats.bestCheckout.map(String.init) ?? "–", "Max CO")
-                    tile(share.stats.checkoutPercent.map { "\(SocialBattleFormat.decimal($0)) %" } ?? "–", "CO %")
-                    tile(share.stats.winRate.map { "\(Int($0.rounded())) %" } ?? "–", "Výhry")
+                hero
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    tile("bolt.fill", Theme.brand, SocialBattleFormat.decimal(stats.first9Average), "First 9")
+                    tile("flame.fill", Theme.negative, "\(stats.scores180)", "Náhozů 180")
+                    tile("scope", Theme.positive, stats.bestCheckout.map(String.init) ?? "–", "Max checkout")
+                    tile("percent", Theme.sky, stats.checkoutPercent.map { "\(SocialBattleFormat.decimal($0)) %" } ?? "–", "Úspěšnost CO")
                 }
-                Text("\(share.stats.matches) zápasů · ověřeno serverem")
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.45))
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.sky)
+                    Text("\(stats.matches) zápasů · ověřeno serverem")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.45))
             }
         }
         .smartCard(tint: Theme.sky)
     }
 
-    private func tile(_ value: String, _ title: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.system(size: 17, weight: .heavy, design: .rounded).monospacedDigit())
-                .foregroundStyle(.white)
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.5))
+    private var header: some View {
+        HStack(spacing: 10) {
+            SocialAvatar(author: share.player, size: 38)
+                .padding(2)
+                .overlay(Circle().strokeBorder(Theme.sky.opacity(0.6), lineWidth: 1.5))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("STATISTIKY")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(1.2)
+                    .foregroundStyle(Theme.sky)
+                Text(share.player.displayName)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(share.period.title)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Theme.sky.opacity(0.18), in: Capsule())
+                .fixedSize()
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    /// Průměr velkým číslem a kroužek s poměrem výher.
+    private var hero: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("PRŮMĚR")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(1)
+                    .foregroundStyle(.white.opacity(0.5))
+                Text(SocialBattleFormat.decimal(stats.average))
+                    .font(.system(size: 38, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(LinearGradient(colors: [.white, Theme.sky], startPoint: .top, endPoint: .bottom))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text("\(stats.wins) V · \(stats.losses) P")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.6))
+                if let best = stats.bestLegDarts {
+                    Text("Nejkratší leg \(best) šipek")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 4)
+            winRing
+        }
+        .padding(12)
+        .background(
+            LinearGradient(colors: [Theme.sky.opacity(0.18), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Průměr \(SocialBattleFormat.decimal(stats.average)), \(stats.wins) výher, \(stats.losses) proher")
+    }
+
+    private var winRing: some View {
+        let rate = (stats.winRate ?? 0) / 100
+        return ZStack {
+            Circle().stroke(.white.opacity(0.1), lineWidth: 7)
+            Circle()
+                .trim(from: 0, to: max(0.001, min(1, rate)))
+                .stroke(Theme.positive, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: -1) {
+                Text(stats.winRate.map { "\(Int($0.rounded()))" } ?? "–")
+                    .font(.system(size: 17, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                Text("% výher")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .frame(width: 64, height: 64)
+    }
+
+    private func tile(_ icon: String, _ color: Color, _ value: String, _ title: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(color)
+                .frame(width: 24, height: 24)
+                .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(value)
+                    .font(.system(size: 15, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(title)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Událost od serveru: decentní řádek uprostřed chatu.
+/// Událost skupiny (přejmenování, členové, fotka, liga…): samostatný řádek uprostřed chatu s odstupem,
+/// ikonou nebo profilovkou toho, kdo ji způsobil, zvýrazněným jménem a časem.
 struct SocialChatEventRow: View {
     let event: SocialChatEvent
+    var date: Date?
 
     var body: some View {
-        Label(event.text, systemImage: event.icon ?? "info.circle")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.6))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.white.opacity(0.06), in: Capsule())
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                line(leading: true)
+                badge
+                line(leading: false)
+            }
+            Text(attributed)
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if let date {
+                Text(date.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.3))
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(event.text)
+    }
+
+    private var style: (icon: String, color: Color) { Self.style(event) }
+
+    @ViewBuilder
+    private var badge: some View {
+        if let actor = event.actor, !actor.publicId.isEmpty {
+            SocialAvatar(author: actor, size: 34)
+                .overlay(Circle().strokeBorder(style.color.opacity(0.7), lineWidth: 1.5))
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: style.icon)
+                        .font(.system(size: 8, weight: .heavy))
+                        .foregroundStyle(.black)
+                        .frame(width: 17, height: 17)
+                        .background(style.color, in: Circle())
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.6), lineWidth: 1.5))
+                        .offset(x: 4, y: 3)
+                }
+        } else {
+            Image(systemName: style.icon)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(style.color)
+                .frame(width: 34, height: 34)
+                .background(style.color.opacity(0.15), in: Circle())
+                .overlay(Circle().strokeBorder(style.color.opacity(0.35), lineWidth: 1))
+        }
+    }
+
+    private func line(leading: Bool) -> some View {
+        Rectangle()
+            .fill(LinearGradient(colors: [style.color.opacity(0), style.color.opacity(0.35)],
+                                 startPoint: leading ? .leading : .trailing, endPoint: leading ? .trailing : .leading))
+            .frame(height: 1)
+            .frame(maxWidth: 90)
+    }
+
+    /// Jméno autora a text v uvozovkách tučně, zbytek tlumeně.
+    private var attributed: AttributedString {
+        var result = AttributedString(event.text)
+        result.foregroundColor = .white.opacity(0.62)
+        if let actor = event.actor, !actor.displayName.isEmpty, let range = result.range(of: actor.displayName), range.lowerBound == result.startIndex {
+            result[range].foregroundColor = .white
+            result[range].font = .footnote.weight(.bold)
+        }
+        var search = result.startIndex
+        while let open = result[search...].range(of: "„"), let close = result[open.upperBound...].range(of: "“") {
+            let quoted = open.lowerBound..<close.upperBound
+            result[quoted].foregroundColor = .white
+            result[quoted].font = .footnote.weight(.semibold)
+            search = close.upperBound
+        }
+        return result
+    }
+
+    /// Ikona a barva podle druhu události.
+    static func style(_ event: SocialChatEvent) -> (icon: String, color: Color) {
+        let icon = event.icon ?? "info.circle"
+        switch event.type {
+        case "group_created": return ("person.3.fill", Theme.brand)
+        case "member_added": return ("person.badge.plus", Theme.positive)
+        case "member_removed": return ("person.badge.minus", Theme.negative)
+        case "member_left": return ("figure.walk", Color(red: 1, green: 0.55, blue: 0.25))
+        case "renamed": return ("pencil", Theme.sky)
+        case "avatar": return ("photo.fill", Theme.quiz)
+        case "streak_milestone": return ("flame.fill", Color(red: 1, green: 0.55, blue: 0.25))
+        default: return (icon, .white.opacity(0.7))
+        }
     }
 }
