@@ -533,6 +533,8 @@ final class SocialChatModel {
         case .invite(_, let rules): .invite(rules)
         case .achievement(let achievement): .achievement(achievement)
         case .match(let match): .match(match)
+        // Karty, které počítá server (výzva, checkout, statistiky), do odpovědi ukazují lokální náhled z `outgoing`.
+        case .battle, .checkout, .statistics: nil
         }
     }
 
@@ -784,6 +786,100 @@ final class SocialChatModel {
         }
     }
 
+
+    // MARK: Dart Battle
+
+    /// Výzvy, na kterých právě běží akce (karta ukáže kolečko a zablokuje tlačítka).
+    private(set) var battleBusy: Set<String> = []
+
+    /// Pošle výzvu. Když ji server odmítne (třeba nejsme přátelé), lokální karta zmizí a chyba zůstane v `sendError`.
+    func sendBattle(_ draft: SocialBattleDraft, message: String) async -> String? {
+        sendError = nil
+        await send(.battle(draft), caption: message)
+        let failed = messages.last { if case .battle(let d)? = $0.outgoing { return d == draft } else { return false } }
+        if let failed, failed.status == .failed {
+            messages.removeAll { $0.id == failed.id }
+            let error = sendError ?? "Výzvu se nepodařilo poslat."
+            sendError = nil
+            return error
+        }
+        return nil
+    }
+
+    /// Akce na výzvě. Přijetí, odmítnutí a zrušení se ukážou hned (optimisticky) a při chybě se vrátí.
+    /// Vrátí id online lobby, do které se má hráč přesunout (start, připojení), jinak `nil`.
+    func battle(_ battle: SocialBattle, _ action: SocialBattle.Action) async -> String? {
+        if action == .rematch { await rematch(battle); return nil }
+        if action == .open, let match = battle.matchId { return match }
+        guard let api, !battleBusy.contains(battle.battleId) else { return nil }
+        sendError = nil
+        battleBusy.insert(battle.battleId)
+        defer { battleBusy.remove(battle.battleId) }
+        if let optimistic = Self.optimistic(battle, action) { updateBattle(optimistic) }
+        do {
+            let result = try await api.battle(battle.battleId, action: action)
+            if let message = result.message {
+                messages = Self.merge(messages, [], changed: [message])
+            } else {
+                updateBattle(result.battle)
+            }
+            return result.match?.id
+        } catch {
+            // Rollback: karta se vrátí do stavu před klepnutím, nový stav přinese polling.
+            updateBattle(battle)
+            sendError = (error as? SocialHTTPError).map { $0.message.isEmpty ? "Akce se nepovedla." : $0.message } ?? error.localizedDescription
+            await poll()
+            return nil
+        }
+    }
+
+    /// Odveta: nová výzva se stejnými pravidly (server ji pošle jako novou zprávu).
+    private func rematch(_ battle: SocialBattle) async {
+        guard let api, !battleBusy.contains(battle.battleId) else { return }
+        battleBusy.insert(battle.battleId)
+        defer { battleBusy.remove(battle.battleId) }
+        sendError = nil
+        do {
+            let result = try await api.rematch(battle.battleId, clientId: UUID().uuidString.lowercased())
+            apply(result.conversation)
+            messages = Self.merge(messages, [result.message])
+        } catch {
+            sendError = (error as? SocialHTTPError).map { $0.message.isEmpty ? "Odvetu se nepodařilo poslat." : $0.message } ?? error.localizedDescription
+        }
+    }
+
+    /// Okamžitý stav po klepnutí (bez čekání na server).
+    nonisolated static func optimistic(_ battle: SocialBattle, _ action: SocialBattle.Action) -> SocialBattle? {
+        var next = battle
+        switch action {
+        case .accept:
+            next.status = battle.scheduledAt == nil ? .accepted : .scheduled
+            next.actions = battle.scheduledAt == nil ? [.start, .cancel] : [.cancel]
+        case .decline:
+            next.status = .declined
+            next.actions = []
+        case .cancel:
+            next.status = .cancelled
+            next.actions = []
+        default:
+            return nil
+        }
+        return next
+    }
+
+    /// Nahradí výzvu ve všech kartách, které ji ukazují (výzva i výsledek).
+    private func updateBattle(_ battle: SocialBattle) {
+        for i in messages.indices {
+            switch messages[i].message.attachment {
+            case .battle(let b)? where b.battleId == battle.battleId:
+                messages[i].message.attachment = .battle(battle)
+            case .battleResult(let b)? where b.battleId == battle.battleId:
+                messages[i].message.attachment = .battleResult(battle)
+            default:
+                break
+            }
+        }
+    }
 
     // MARK: Polling
 
