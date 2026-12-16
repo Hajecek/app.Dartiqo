@@ -4,7 +4,8 @@ import SwiftUI
 @MainActor @Observable
 final class SocialChatModel {
     struct ChatItem: Identifiable, Equatable {
-        enum Status: Equatable { case sending, sent, failed }
+        /// `waiting`: bez připojení; zpráva čeká a odešle se sama, až bude internet.
+        enum Status: Equatable { case sending, sent, failed, waiting }
         var message: SocialMessage
         var status: Status
         /// Příloha odesílané zprávy: lokální náhled a opakování. U odeslané zprávy `nil`.
@@ -88,6 +89,12 @@ final class SocialChatModel {
         self.other = other
         self.conversationId = conversationId
         self.api = api
+        defer {
+            // Zprávy, které čekaly na připojení, když jsem chat zavřel, jsou zpátky na konci.
+            if let waiting = Self.outbox[other.publicId], !waiting.isEmpty {
+                messages += waiting.filter { item in !messages.contains { $0.id == item.id } }
+            }
+        }
         // Otevření ze seznamu: hlavička (aktivita, přečteno) a poslední zprávy hned, server je jen obnoví.
         guard let conversationId, api != nil else { return }
         if let conversation = SocialMessagesModel.shared.conversation(conversationId) {
@@ -110,6 +117,8 @@ final class SocialChatModel {
 
     /// Paměť zpráv podle id konverzace; jen po dobu běhu aplikace, při změně účtu se maže.
     static var snapshots: [String: Snapshot] = [:]
+    /// Zprávy čekající na připojení podle `publicId` druhého hráče (přežijí zavření chatu).
+    static var outbox: [String: [ChatItem]] = [:]
 
     /// Uloží stránku stažené předem (nejnovějších 50 zpráv).
     static func store(_ conversationId: String, page: SocialAPI.MessagesPage) {
@@ -253,6 +262,8 @@ final class SocialChatModel {
             }
             if let token = page.changedSince { changedSince = token }
             if page.messages.contains(where: { !$0.mine }) || messages.count > before { markRead() }
+            // Server zase odpovídá: čekající zprávy můžou jít (i když systém síť ještě nehlásí).
+            if messages.contains(where: { $0.status == .waiting }) { Task { await self.flushWaiting() } }
         } catch let http as SocialHTTPError where http.status == 404 {
             closedReason = Self.closedText
             stop()
@@ -460,9 +471,20 @@ final class SocialChatModel {
         let local = SocialMessage(id: "local-\(clientId)", cursor: Int.max, clientId: clientId, mine: true,
                                   body: body, deleted: false,
                                   createdAt: ISO8601DateFormatter().string(from: .now), replyTo: reply)
-        messages.append(ChatItem(message: local, status: .sending))
         sendError = nil
+        // Offline, nebo už něco čeká: zařadí se do fronty (pořadí zůstane), odešle se po připojení.
+        if queueing {
+            messages.append(ChatItem(message: local, status: .waiting))
+            saveOutbox()
+            return
+        }
+        messages.append(ChatItem(message: local, status: .sending))
         await deliver(clientId: clientId, body: body, replyTo: reply?.id)
+    }
+
+    /// Nová zpráva má počkat ve frontě: není internet, nebo před ní už něco čeká.
+    private var queueing: Bool {
+        !SocialNetwork.shared.online || messages.contains { $0.status == .waiting }
     }
 
     /// Odešle zprávu s přílohou (fotka, video, pozvánka, úspěch, zápas) a nepovinným popiskem.
@@ -477,14 +499,19 @@ final class SocialChatModel {
         local.kind = Self.kind(of: attachment)
         local.caption = text.isEmpty ? nil : text
         local.attachment = Self.localAttachment(attachment)
-        messages.append(ChatItem(message: local, status: .sending, outgoing: attachment))
         sendError = nil
+        if queueing {
+            messages.append(ChatItem(message: local, status: .waiting, outgoing: attachment))
+            saveOutbox()
+            return
+        }
+        messages.append(ChatItem(message: local, status: .sending, outgoing: attachment))
         await deliver(clientId: clientId, body: text, replyTo: reply?.id, attachment: attachment)
     }
 
     /// Znovu pošle selhanou zprávu se stejným `clientId` (server je idempotentní).
     func retry(_ clientId: String) async {
-        guard let i = messages.firstIndex(where: { $0.message.clientId == clientId && $0.status == .failed }) else { return }
+        guard let i = messages.firstIndex(where: { $0.message.clientId == clientId && ($0.status == .failed || $0.status == .waiting) }) else { return }
         let item = messages[i]
         let body = item.outgoing == nil ? item.message.body : (item.message.caption ?? "")
         guard let body else { return }
@@ -525,6 +552,9 @@ final class SocialChatModel {
             }
             apply(result.conversation)
             messages = Self.merge(messages, [result.message])
+        } catch APIError.network {
+            // Bez připojení: zpráva počká a odešle se sama, až bude internet.
+            wait(clientId)
         } catch let http as SocialHTTPError where http.status == 404 {
             closedReason = Self.closedText
             fail(clientId, message: nil)
@@ -560,6 +590,34 @@ final class SocialChatModel {
         default:
             break
         }
+    }
+
+    private func wait(_ clientId: String) {
+        if let i = messages.firstIndex(where: { $0.message.clientId == clientId && $0.status != .sent }) {
+            messages[i].status = .waiting
+            messages[i].progress = nil
+        }
+        saveOutbox()
+    }
+
+    private var flushing = false
+
+    /// Odešle zprávy, které čekaly na připojení, jednu po druhé v pořadí. Když síť zase vypadne,
+    /// zbytek počká na další pokus.
+    func flushWaiting() async {
+        guard !flushing, api != nil else { return }
+        flushing = true
+        defer { flushing = false; saveOutbox() }
+        while let item = messages.first(where: { $0.status == .waiting }) {
+            await retry(item.id)
+            if messages.contains(where: { $0.id == item.id && $0.status == .waiting }) { break }
+        }
+    }
+
+    /// Čekající zprávy si pamatuje i po zavření chatu.
+    private func saveOutbox() {
+        let waiting = messages.filter { $0.status == .waiting }
+        Self.outbox[other.publicId] = waiting.isEmpty ? nil : waiting
     }
 
     private func fail(_ clientId: String, message: String?) {
@@ -746,6 +804,7 @@ final class SocialChatModel {
         pollingTask?.cancel()
         pollingTask = nil
         saveSnapshot()
+        saveOutbox()
     }
 
     nonisolated static func reasonText(_ reason: String?) -> String {

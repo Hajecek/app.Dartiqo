@@ -81,6 +81,7 @@ struct SocialChatView: View {
     @State private var voiceHint = false
     @State private var voiceHintTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
+    private var network = SocialNetwork.shared
     @Environment(\.dismiss) private var dismiss
 
     /// Zástupná bublina zprávy smazané jen pro mě (i náhled v seznamu).
@@ -145,7 +146,7 @@ struct SocialChatView: View {
                                 .accessibilityAddTraits(.isHeader)
                         }
                         bubbleRow(item,
-                                  status: statusText(item, lastMine: lastMine, read: read),
+                                  status: delivery(item, lastMine: lastMine, read: read),
                                   groupedWithPrevious: previous?.message.mine == item.message.mine && !Self.breaks(item.message, previous?.message),
                                   showsAvatar: lastOfRun)
                     }
@@ -201,7 +202,18 @@ struct SocialChatView: View {
         .onAppear {
             onScreen = true
             resume()
+            if network.online { Task { await model.flushWaiting() } }
         }
+        .onChange(of: network.online) { _, online in
+            // Připojení je zpátky: čekající zprávy odejdou v pořadí, chat se hned obnoví.
+            guard online else { return }
+            Task {
+                await model.flushWaiting()
+                await model.poll()
+            }
+        }
+        .animation(.snappy, value: network.online)
+        .animation(.snappy, value: waitingCount)
         .onDisappear {
             onScreen = false
             pause()
@@ -506,7 +518,7 @@ struct SocialChatView: View {
 
     // MARK: Bubliny
 
-    private func bubbleRow(_ item: SocialChatModel.ChatItem, status: String?, groupedWithPrevious: Bool, showsAvatar: Bool) -> some View {
+    private func bubbleRow(_ item: SocialChatModel.ChatItem, status: SocialChatDeliveryStatus.State?, groupedWithPrevious: Bool, showsAvatar: Bool) -> some View {
         let mine = item.message.mine
         let canReply = Self.canReply(item)
         let offset = swipeId == item.id ? swipeOffset : 0
@@ -527,6 +539,9 @@ struct SocialChatView: View {
                     editedIcon(mine: true, offset: offset)
                 }
             bubble(item)
+                // Čeká na připojení: vybledlá, dokud se neodešle.
+                .opacity(item.status == .waiting ? 0.55 : 1)
+                .saturation(item.status == .waiting ? 0.4 : 1)
                 .modifier(SocialChatEditingHighlight(active: model.editing?.id == item.message.id))
                 .modifier(SocialChatFlash(active: flashId == item.message.id))
                 .contextMenu { messageActions(item) }
@@ -549,11 +564,8 @@ struct SocialChatView: View {
             }
             .animation(.snappy, value: showsAvatar)
             if let status {
-                Text(status)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .padding(.horizontal, 6)
-                    .transition(.opacity)
+                SocialChatDeliveryStatus(state: status, other: other)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if item.status == .failed {
                 Button {
@@ -796,18 +808,21 @@ struct SocialChatView: View {
         focused = true
     }
 
-    /// Stav pod poslední mou zprávou: odesílá se → odesláno → přečteno.
-    /// „Přečteno“ jen pod poslední mou zprávou s `cursor <= otherLastReadCursor`.
-    private func statusText(_ item: SocialChatModel.ChatItem, lastMine: String?, read: String?) -> String? {
+    /// Stav pod mou zprávou: odesílá se → odesláno → přečteno; bez internetu „čeká na připojení“.
+    /// „Přečteno“ jen pod poslední mou zprávou s `cursor <= otherLastReadCursor`; čekající ukazuje každá.
+    private func delivery(_ item: SocialChatModel.ChatItem, lastMine: String?, read: String?) -> SocialChatDeliveryStatus.State? {
         guard item.message.mine else { return nil }
-        if item.id == read { return "Přečteno" }
+        if item.status == .waiting { return .waiting }
+        if item.id == read { return .read }
         guard item.id == lastMine else { return nil }
         switch item.status {
-        case .sending: return "Odesílá se…"
-        case .sent: return "Odesláno"
-        case .failed: return nil
+        case .sending: return .sending
+        case .sent: return .sent
+        case .failed, .waiting: return nil
         }
     }
+
+    private var waitingCount: Int { model.messages.count { $0.status == .waiting } }
 
     private var lastMineId: String? { model.messages.last { $0.message.mine }?.id }
 
@@ -878,6 +893,10 @@ struct SocialChatView: View {
             } else if !model.canMessage {
                 barNotice(model.blockReason ?? "Tomuto hráči teď nelze psát.", icon: "lock.fill")
             } else if model.loaded {
+                if !network.online || waitingCount > 0 {
+                    SocialChatOfflineBar(online: network.online, waiting: waitingCount)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 if let sendError = model.sendError {
                     Text(sendError)
                         .font(.footnote.weight(.semibold))
