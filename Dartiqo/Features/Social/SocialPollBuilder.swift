@@ -617,7 +617,7 @@ private struct FlowChips: View {
 }
 
 /// Jednoduché zalamování prvků do řádků.
-private struct FlowLayout: Layout {
+struct FlowLayout: Layout {
     var spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

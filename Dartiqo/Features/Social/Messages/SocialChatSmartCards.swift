@@ -587,56 +587,152 @@ struct SocialDartboardHighlight: View {
 
 // MARK: - Statistiky a události
 
-/// Sdílené statistiky hráče (spočítal server).
+/// Sdílené statistiky hráče (spočítal server): průměr jako hlavní číslo, poměr výher a dlaždice.
 struct SocialChatStatsCard: View {
     let share: SocialStatsShare
 
+    private var stats: SocialStatsSummary { share.stats }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                SocialAvatar(author: share.player, size: 36)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(share.player.displayName)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                    Text("Statistiky · \(share.period.title)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.55))
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            if stats.matches == 0 {
+                VStack(spacing: 6) {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Theme.sky.opacity(0.7))
+                    Text("Za toto období žádný dohraný X01 zápas.")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .multilineTextAlignment(.center)
                 }
-            }
-            if share.stats.matches == 0 {
-                Text("Za toto období žádný dohraný X01 zápas.")
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.7))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
             } else {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    tile(SocialBattleFormat.decimal(share.stats.average), "Průměr")
-                    tile(SocialBattleFormat.decimal(share.stats.first9Average), "First 9")
-                    tile("\(share.stats.scores180)", "180")
-                    tile(share.stats.bestCheckout.map(String.init) ?? "–", "Max CO")
-                    tile(share.stats.checkoutPercent.map { "\(SocialBattleFormat.decimal($0)) %" } ?? "–", "CO %")
-                    tile(share.stats.winRate.map { "\(Int($0.rounded())) %" } ?? "–", "Výhry")
+                hero
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    tile("bolt.fill", Theme.brand, SocialBattleFormat.decimal(stats.first9Average), "First 9")
+                    tile("flame.fill", Theme.negative, "\(stats.scores180)", "Náhozů 180")
+                    tile("scope", Theme.positive, stats.bestCheckout.map(String.init) ?? "–", "Max checkout")
+                    tile("percent", Theme.sky, stats.checkoutPercent.map { "\(SocialBattleFormat.decimal($0)) %" } ?? "–", "Úspěšnost CO")
                 }
-                Text("\(share.stats.matches) zápasů · ověřeno serverem")
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.45))
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.sky)
+                    Text("\(stats.matches) zápasů · ověřeno serverem")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.45))
             }
         }
         .smartCard(tint: Theme.sky)
     }
 
-    private func tile(_ value: String, _ title: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.system(size: 17, weight: .heavy, design: .rounded).monospacedDigit())
-                .foregroundStyle(.white)
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.5))
+    private var header: some View {
+        HStack(spacing: 10) {
+            SocialAvatar(author: share.player, size: 38)
+                .padding(2)
+                .overlay(Circle().strokeBorder(Theme.sky.opacity(0.6), lineWidth: 1.5))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("STATISTIKY")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(1.2)
+                    .foregroundStyle(Theme.sky)
+                Text(share.player.displayName)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(share.period.title)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Theme.sky.opacity(0.18), in: Capsule())
+                .fixedSize()
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    /// Průměr velkým číslem a kroužek s poměrem výher.
+    private var hero: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("PRŮMĚR")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(1)
+                    .foregroundStyle(.white.opacity(0.5))
+                Text(SocialBattleFormat.decimal(stats.average))
+                    .font(.system(size: 38, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(LinearGradient(colors: [.white, Theme.sky], startPoint: .top, endPoint: .bottom))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text("\(stats.wins) V · \(stats.losses) P")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.6))
+                if let best = stats.bestLegDarts {
+                    Text("Nejkratší leg \(best) šipek")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 4)
+            winRing
+        }
+        .padding(12)
+        .background(
+            LinearGradient(colors: [Theme.sky.opacity(0.18), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Průměr \(SocialBattleFormat.decimal(stats.average)), \(stats.wins) výher, \(stats.losses) proher")
+    }
+
+    private var winRing: some View {
+        let rate = (stats.winRate ?? 0) / 100
+        return ZStack {
+            Circle().stroke(.white.opacity(0.1), lineWidth: 7)
+            Circle()
+                .trim(from: 0, to: max(0.001, min(1, rate)))
+                .stroke(Theme.positive, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: -1) {
+                Text(stats.winRate.map { "\(Int($0.rounded()))" } ?? "–")
+                    .font(.system(size: 17, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                Text("% výher")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .frame(width: 64, height: 64)
+    }
+
+    private func tile(_ icon: String, _ color: Color, _ value: String, _ title: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(color)
+                .frame(width: 24, height: 24)
+                .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(value)
+                    .font(.system(size: 15, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(title)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

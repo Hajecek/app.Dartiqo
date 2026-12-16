@@ -72,6 +72,8 @@ struct SocialLeagueRow: Decodable, Equatable, Identifiable {
     var scores180: Int
     var bestCheckout: Int?
     var bestLegDarts: Int?
+    /// Můj řádek (posílá jen detail ligy).
+    var me: Bool? = nil
     var id: String { player?.publicId ?? "pos-\(position)" }
 }
 
@@ -204,6 +206,13 @@ struct SocialLeague: Decodable, Equatable, Identifiable {
     var creator: SocialAuthor?
     var players: [SocialAuthor]
     var invitedCount: Int
+    /// Pozvaní, kteří ještě neodpověděli (jen v přihláškách).
+    var waiting: [SocialAuthor] = []
+    var declinedCount = 0
+    /// Kolik přihlášených hráčů je potřeba na start (server).
+    var minPlayers = 2
+    /// Ligu jsem založil já.
+    var isCreator = false
     /// `invited` | `joined` | `declined` | nil (nejsem v lize)
     var myStatus: String?
     var progress: Progress?
@@ -223,7 +232,7 @@ struct SocialLeague: Decodable, Equatable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case leagueId, title, season, status, rules, rulesTitle, rounds, pointsWin, pointsLoss, roundDays, creator, players, invitedCount
-        case myStatus, progress, leader, winner, startedAt, endsAt, actions, updatedAt, table, leaders, schedule, myMatches, results
+        case waiting, declinedCount, minPlayers, isCreator, myStatus, progress, leader, winner, startedAt, endsAt, actions, updatedAt, table, leaders, schedule, myMatches, results
     }
 
     init(from decoder: Decoder) throws {
@@ -241,6 +250,10 @@ struct SocialLeague: Decodable, Equatable, Identifiable {
         creator = try c.decodeIfPresent(SocialAuthor.self, forKey: .creator)
         players = try c.decodeIfPresent([SocialAuthor].self, forKey: .players) ?? []
         invitedCount = try c.decodeIfPresent(Int.self, forKey: .invitedCount) ?? 0
+        waiting = (try? c.decodeIfPresent([SocialAuthor].self, forKey: .waiting)) ?? []
+        declinedCount = try c.decodeIfPresent(Int.self, forKey: .declinedCount) ?? 0
+        minPlayers = try c.decodeIfPresent(Int.self, forKey: .minPlayers) ?? 2
+        isCreator = try c.decodeIfPresent(Bool.self, forKey: .isCreator) ?? false
         myStatus = try c.decodeIfPresent(String.self, forKey: .myStatus)
         progress = try c.decodeIfPresent(Progress.self, forKey: .progress)
         leader = try c.decodeIfPresent(Leader.self, forKey: .leader)

@@ -111,13 +111,21 @@ struct SocialGroupHubView: View {
             }
             if !league.table.isEmpty {
                 Section("Tabulka") {
-                    SocialLeagueTable(rows: league.table)
-                        .listRowBackground(Color.white.opacity(0.05))
+                    VStack(spacing: 16) {
+                        if league.table.count >= 2, (league.table.first?.played ?? 0) > 0 {
+                            SocialLeaguePodium(rows: league.table)
+                                .padding(.top, 14)
+                        }
+                        SocialLeagueTable(rows: league.table)
+                    }
+                    .padding(.vertical, 6)
+                    .listRowBackground(Color.white.opacity(0.05))
                 }
             }
             if !league.leaders.isEmpty {
                 Section("Nejlepší hráči") {
                     SocialLeagueLeaders(leaders: league.leaders)
+                        .padding(.vertical, 6)
                         .listRowBackground(Color.white.opacity(0.05))
                 }
             }
@@ -147,13 +155,24 @@ struct SocialGroupHubView: View {
             }
         } else {
             Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("Group League", systemImage: "trophy.fill")
-                        .font(.headline)
-                        .foregroundStyle(Theme.brand)
-                    Text("Každý s každým, automatický rozpis kol, tabulka a výsledky přímo v chatu. Zápasy se hrají online a výsledek počítá server.")
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.7))
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 14) {
+                        SocialLeagueMedallion(size: 56)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("GROUP LEAGUE")
+                                .font(.system(size: 10, weight: .heavy))
+                                .tracking(1.2)
+                                .foregroundStyle(Theme.brand)
+                            Text("Liga pro celou skupinu")
+                                .font(.title3.weight(.heavy))
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        feature("arrow.triangle.2.circlepath", "Každý s každým", "Rozpis kol se vytvoří sám.")
+                        feature("list.number", "Živá tabulka", "Body, legy a forma po každém zápase.")
+                        feature("checkmark.shield.fill", "Výsledky od serveru", "Zápasy se hrají online, nic se nepíše ručně.")
+                        feature("person.2.fill", "Od \(hub.league?.minPlayers ?? 2) hráčů", "Start, jakmile se přihlásí aspoň dva.")
+                    }
                     if hub.canCreateLeague {
                         SocialBattleButton(title: "Založit ligu", icon: "plus", prominent: true) { creating = true }
                     } else {
@@ -188,36 +207,42 @@ struct SocialGroupHubView: View {
         }
     }
 
+    private func feature(_ icon: String, _ title: String, _ detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.brand)
+                .frame(width: 30, height: 30)
+                .background(Theme.brand.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.subheadline.weight(.bold))
+                Text(detail).font(.caption).foregroundStyle(.white.opacity(0.55))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func leagueHeader(_ league: SocialLeague) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(league.title).font(.title3.weight(.bold))
-                    Text("\(league.season). sezóna · \(league.rulesTitle)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.6))
+        VStack(alignment: .leading, spacing: 16) {
+            SocialLeagueBanner(title: league.title, season: league.season, status: league.status, large: true)
+            SocialLeagueRuleChips(league: league)
+            switch league.status {
+            case .setup:
+                SocialLeagueSignupPanel(league: league, maxSlots: 6)
+            case .running:
+                SocialLeagueProgressPanel(league: league)
+            case .completed:
+                if let winner = league.winner {
+                    SocialLeagueWinnerPanel(winner: winner, subtitle: SocialLeagueFormat.players(league.players.count))
+                        .padding(.top, 4)
                 }
-                Spacer()
-                SocialLeagueStatusPill(status: league.status)
-            }
-            Text(SocialLeagueFormat.pointsText(league))
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.5))
-            SocialLeaguePlayersRow(players: league.players, invited: league.status == .setup ? league.invitedCount : 0)
-            if let progress = league.progress, progress.total > 0, league.status == .running {
-                ProgressView(value: Double(progress.played), total: Double(progress.total)) {
-                    Text("Odehráno \(progress.played) z \(progress.total)")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-                .tint(Theme.brand)
-            }
-            if let winner = league.winner, league.status == .completed {
-                Label("Vítěz: \(winner.displayName)", systemImage: "crown.fill")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Theme.brand)
+            case .cancelled:
+                EmptyView()
             }
             let actions = league.actions.filter { $0 != .cancel }
+            if actions.isEmpty, SocialLeagueFormat.waitingForPlayers(league) {
+                SocialLeagueLockedButton(title: "Spustit ligu", reason: "chybí hráči")
+            }
             if !actions.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(actions, id: \.self) { action in
@@ -235,8 +260,10 @@ struct SocialGroupHubView: View {
                     .buttonStyle(.borderless)
             }
         }
-        .padding(.vertical, 6)
-        .listRowBackground(Color.white.opacity(0.05))
+        .padding(.vertical, 10)
+        .listRowBackground(
+            LinearGradient(colors: [Theme.brand.opacity(0.14), Color.white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        )
     }
 
     private func fixtureRow(_ fixture: SocialLeagueFixture, mine: Bool) -> some View {
@@ -244,14 +271,19 @@ struct SocialGroupHubView: View {
             HStack(spacing: 8) {
                 player(fixture.home, winner: fixture.winner == "home", alignment: .leading)
                 Spacer(minLength: 4)
-                VStack(spacing: 1) {
+                VStack(spacing: 3) {
                     Text(fixture.score ?? "vs")
-                        .font(.system(size: fixture.score == nil ? 13 : 18, weight: .heavy, design: .rounded).monospacedDigit())
+                        .font(.system(size: fixture.score == nil ? 12 : 17, weight: .heavy, design: .rounded).monospacedDigit())
                         .foregroundStyle(fixture.score == nil ? .white.opacity(0.5) : .white)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 52, minHeight: 28)
+                        .background(fixture.status == .inProgress ? Theme.positive.opacity(0.18) : .white.opacity(0.08), in: Capsule())
                     Text(statusText(fixture))
-                        .font(.caption2)
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(fixture.status == .inProgress ? Theme.positive : .white.opacity(0.45))
+                        .lineLimit(1)
                 }
+                .fixedSize()
                 Spacer(minLength: 4)
                 player(fixture.away, winner: fixture.winner == "away", alignment: .trailing)
             }

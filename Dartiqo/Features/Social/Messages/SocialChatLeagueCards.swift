@@ -2,57 +2,34 @@ import SwiftUI
 
 // MARK: - Group League v chatu
 
-/// Karta ligy ve skupině: stav, pravidla, hráči, vedoucí hráč a akce, které server povolil.
+/// Karta ligy ve skupině: hlavička, pravidla, stav (přihlášky / průběh / vítěz) a akce, které server povolil.
 struct SocialChatLeagueCard: View {
     let league: SocialLeague
     var busy = false
     var onAction: (SocialChatCardAction) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "trophy.fill")
-                    .foregroundStyle(Theme.brand)
-                Text("GROUP LEAGUE")
-                    .font(.caption.weight(.heavy))
-                    .tracking(1.2)
-                    .foregroundStyle(.white.opacity(0.7))
-                Spacer()
-                SocialLeagueStatusPill(status: league.status)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(league.title)
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                Text("\(league.season). sezóna · \(league.rulesTitle)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.6))
-                Text(SocialLeagueFormat.pointsText(league))
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            SocialLeaguePlayersRow(players: league.players, invited: league.status == .setup ? league.invitedCount : 0)
-            if let progress = league.progress, progress.total > 0, league.status == .running {
-                VStack(alignment: .leading, spacing: 4) {
-                    ProgressView(value: Double(progress.played), total: Double(progress.total))
-                        .tint(Theme.brand)
-                    Text("Odehráno \(progress.played) z \(progress.total) zápasů")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.55))
+        VStack(alignment: .leading, spacing: 14) {
+            SocialLeagueBanner(title: league.title, season: league.season, status: league.status)
+            SocialLeagueRuleChips(league: league)
+            switch league.status {
+            case .setup:
+                SocialLeagueSignupPanel(league: league)
+            case .running:
+                SocialLeagueProgressPanel(league: league)
+            case .completed:
+                if let winner = league.winner {
+                    SocialLeagueWinnerPanel(winner: winner, subtitle: SocialLeagueFormat.players(league.players.count))
                 }
-            }
-            if let winner = league.winner, league.status == .completed {
-                Label("Vítěz: \(winner.displayName)", systemImage: "crown.fill")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Theme.brand)
-            } else if let leader = league.leader, let player = leader.player {
-                Label("Vede \(player.displayName) · \(leader.points) b.", systemImage: "chart.line.uptrend.xyaxis")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.8))
+            case .cancelled:
+                Label("Liga byla zrušena", systemImage: "xmark.circle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.5))
             }
             actions
         }
-        .smartCard()
+        .smartCard(tint: league.status == .cancelled ? .white.opacity(0.4) : Theme.brand)
+        .opacity(league.status == .cancelled ? 0.75 : 1)
         .accessibilityLabel("Liga \(league.title), \(league.status.title)")
     }
 
@@ -69,6 +46,8 @@ struct SocialChatLeagueCard: View {
                         }
                     }
                 }
+            } else if SocialLeagueFormat.waitingForPlayers(league) {
+                SocialLeagueLockedButton(title: "Spustit ligu", reason: "chybí hráči")
             }
             SocialBattleButton(title: "League Hub", icon: "list.number") { onAction(.openHub) }
         }
@@ -81,190 +60,68 @@ struct SocialChatLeagueResultCard: View {
     var onAction: (SocialChatCardAction) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: result.final ? "crown.fill" : "flag.checkered")
-                    .foregroundStyle(Theme.brand)
-                Text(result.final ? "KONEC LIGY" : "LIGOVÝ ZÁPAS")
-                    .font(.caption.weight(.heavy))
-                    .tracking(1.2)
-                    .foregroundStyle(.white.opacity(0.7))
-                Spacer()
-                Text("\(result.season). sezóna")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(1)
-            }
-            Text(result.title)
-                .font(.headline)
-                .foregroundStyle(.white)
-                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 14) {
+            SocialLeagueBanner(title: result.title, season: result.season, icon: result.final ? "crown.fill" : "flag.checkered")
             if let match = result.match, let home = match.home, let away = match.away {
-                SocialBattleVersus(left: home, right: away,
-                                   leftScore: match.homeLine.map { String($0.legs) }, rightScore: match.awayLine.map { String($0.legs) },
-                                   highlight: match.winner == "home" ? "challenger" : (match.winner == "away" ? "opponent" : nil))
-                if match.forfeit {
-                    Text("Zápas skončil skrečí.")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
-                }
-                if let line = match.winner == "home" ? match.homeLine : match.awayLine, let average = line.average {
-                    Text("Průměr vítěze \(SocialBattleFormat.decimal(average))" + (line.bestCheckout.map { " · checkout \($0)" } ?? ""))
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-            }
-            if result.final, let winner = result.winner {
-                HStack(spacing: 10) {
-                    SocialAvatar(author: winner, size: 44)
-                        .overlay(alignment: .topTrailing) {
-                            Image(systemName: "crown.fill")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(Theme.brand)
-                                .offset(x: 4, y: -6)
-                        }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Vítěz ligy")
+                VStack(spacing: 10) {
+                    Text(match.round > 0 ? "\(match.round). KOLO" : "LIGOVÝ ZÁPAS")
+                        .font(.system(size: 10, weight: .heavy))
+                        .tracking(1)
+                        .foregroundStyle(.white.opacity(0.45))
+                    SocialBattleVersus(left: home, right: away,
+                                       leftScore: match.homeLine.map { String($0.legs) }, rightScore: match.awayLine.map { String($0.legs) },
+                                       highlight: match.winner == "home" ? "challenger" : (match.winner == "away" ? "opponent" : nil))
+                    if match.forfeit {
+                        Label("Zápas skončil skrečí", systemImage: "flag.slash")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.6))
-                        Text(winner.displayName)
-                            .font(.headline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.orange)
+                    }
+                    if let line = match.winner == "home" ? match.homeLine : match.awayLine {
+                        HStack(spacing: 6) {
+                            if let average = line.average { stat("Průměr vítěze", SocialBattleFormat.decimal(average)) }
+                            if let checkout = line.bestCheckout { stat("Checkout", "\(checkout)") }
+                        }
                     }
                 }
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            if result.final, let winner = result.winner {
+                SocialLeagueWinnerPanel(winner: winner)
+            }
+            if result.final, result.table.count >= 2 {
+                SocialLeaguePodium(rows: result.table)
             }
             if !result.table.isEmpty {
-                SocialLeagueTable(rows: result.table, compact: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(result.final ? "Konečná tabulka" : "Tabulka po zápase")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.55))
+                    SocialLeagueTable(rows: result.table, compact: true)
+                }
             }
             if result.final, !result.leaders.isEmpty {
                 SocialLeagueLeaders(leaders: result.leaders)
             }
             SocialBattleButton(title: "League Hub", icon: "list.number") { onAction(.openHub) }
         }
-        .smartCard()
+        .smartCard(tint: result.final ? Theme.gold : Theme.brand)
         .accessibilityLabel(result.final ? "Konec ligy \(result.title)" : "Ligový zápas \(result.title)")
     }
-}
 
-/// Stav ligy jako štítek.
-struct SocialLeagueStatusPill: View {
-    let status: SocialLeague.Status
-
-    var body: some View {
-        Text(status.title)
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(status == .running ? .black : .white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(status == .running ? AnyShapeStyle(Theme.positive) : AnyShapeStyle(.white.opacity(0.15)), in: Capsule())
-    }
-}
-
-/// Avatary přihlášených hráčů (nejvýš 6) a počet čekajících pozvánek.
-struct SocialLeaguePlayersRow: View {
-    let players: [SocialAuthor]
-    var invited = 0
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: -10) {
-                ForEach(players.prefix(6), id: \.publicId) { player in
-                    SocialAvatar(author: player, size: 30)
-                        .overlay(Circle().strokeBorder(Color(white: 0.15), lineWidth: 2))
-                }
-            }
-            Text(SocialLeagueFormat.players(players.count) + (invited > 0 ? " · \(invited) čeká" : ""))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.7))
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 1) {
+            Text(value)
+                .font(.system(size: 15, weight: .heavy, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
+            Text(title)
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.white.opacity(0.5))
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(SocialLeagueFormat.players(players.count))
-    }
-}
-
-/// Ligová tabulka: pořadí, zápasy, legy, body (a forma v plném zobrazení).
-struct SocialLeagueTable: View {
-    let rows: [SocialLeagueRow]
-    var compact = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text("#").frame(width: 18, alignment: .leading)
-                Text("Hráč").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Z").frame(width: 22)
-                if !compact { Text("V").frame(width: 22) }
-                Text("Legy").frame(width: 40)
-                Text("B").frame(width: 24, alignment: .trailing)
-            }
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(.white.opacity(0.45))
-            .padding(.bottom, 4)
-            ForEach(rows) { row in
-                HStack(spacing: 6) {
-                    Text("\(row.position)")
-                        .font(.caption.weight(.heavy).monospacedDigit())
-                        .foregroundStyle(row.position == 1 ? Theme.brand : .white.opacity(0.6))
-                        .frame(width: 18, alignment: .leading)
-                    HStack(spacing: 6) {
-                        if let player = row.player { SocialAvatar(author: player, size: 20) }
-                        Text(row.player.map { $0.first.isEmpty ? $0.displayName : $0.first } ?? "Hráč")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        if !compact, !row.form.isEmpty {
-                            HStack(spacing: 2) {
-                                ForEach(Array(row.form.enumerated()), id: \.offset) { _, result in
-                                    Circle()
-                                        .fill(result == "W" ? Theme.positive : Color.red.opacity(0.8))
-                                        .frame(width: 5, height: 5)
-                                }
-                            }
-                            .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(row.played)").frame(width: 22)
-                    if !compact { Text("\(row.won)").frame(width: 22) }
-                    Text("\(row.legsFor):\(row.legsAgainst)").frame(width: 40)
-                    Text("\(row.points)")
-                        .font(.caption.weight(.heavy).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .frame(width: 24, alignment: .trailing)
-                }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.75))
-                .padding(.vertical, 5)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(row.position). \(row.player?.displayName ?? "Hráč"), \(row.points) bodů, \(row.played) zápasů")
-                if row.id != rows.last?.id {
-                    Divider().overlay(.white.opacity(0.06))
-                }
-            }
-        }
-    }
-}
-
-/// Nejlepší hráči ligy ve statistikách.
-struct SocialLeagueLeaders: View {
-    let leaders: [SocialLeagueLeader]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(leaders) { leader in
-                HStack(spacing: 8) {
-                    if let player = leader.player { SocialAvatar(author: player, size: 22) }
-                    Text(leader.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.6))
-                    Spacer(minLength: 4)
-                    Text(leader.value)
-                        .font(.caption.weight(.heavy).monospacedDigit())
-                        .foregroundStyle(Theme.brand)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -300,6 +157,32 @@ enum SocialLeagueFormat {
     static func pointsText(_ league: SocialLeague) -> String {
         let format = league.rounds == 2 ? "Každý s každým dvakrát" : "Každý s každým"
         return "\(format) · výhra \(league.pointsWin) b. · kolo \(league.roundDays) d."
+    }
+
+    /// Zakladatel (já) čeká na přihlášky: start zatím nejde.
+    static func waitingForPlayers(_ league: SocialLeague) -> Bool {
+        league.status == .setup && league.isCreator && league.players.count < league.minPlayers
+    }
+
+    /// Barva medaile podle pořadí.
+    static func medal(_ position: Int) -> Color {
+        switch position {
+        case 1: Theme.gold
+        case 2: Color(white: 0.78)
+        case 3: Color(red: 0.8, green: 0.5, blue: 0.28)
+        default: .white.opacity(0.3)
+        }
+    }
+
+    /// Ikona a barva dlaždice nejlepšího hráče.
+    static func leaderStyle(_ key: String) -> (icon: String, color: Color) {
+        switch key {
+        case "average": ("chart.line.uptrend.xyaxis", Theme.sky)
+        case "scores180": ("flame.fill", Theme.negative)
+        case "bestCheckout": ("scope", Theme.positive)
+        case "bestLegDarts": ("bolt.fill", Theme.brand)
+        default: ("star.fill", Theme.gold)
+        }
     }
 
     /// „do pá 20. 12.“
