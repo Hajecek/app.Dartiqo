@@ -149,6 +149,9 @@ struct SocialChatView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
+        // Seznam vznikne znovu, až jsou zprávy načtené: „začít dole“ pak platí pro ně, ne pro prázdné
+        // kolečko (jinak se chat ukázal od nejstarších zpráv a postupně skákal dolů).
+        .id(model.loaded)
         .scrollPosition($position)
         // Jen první zobrazení začíná dole; další posuny řídí `atBottom`, nová zpráva a načítání starších.
         // Bez `scrollTargetLayout` a bez kotvy `.sizeChanges`: sledování id cílů scrollu po změně obsahu
@@ -168,7 +171,7 @@ struct SocialChatView: View {
         }
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task {
-            if !model.loaded { await model.load() }
+            if !model.fetched { await model.load() }
             // I když se načetlo dřív (nebo se první běh přerušil), `initialScrolled` nesmí zůstat false,
             // jinak by se starší zprávy nikdy nenačetly.
             guard !initialScrolled else { return }

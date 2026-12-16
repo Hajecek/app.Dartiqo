@@ -28,6 +28,8 @@ final class SocialChatModel {
     private(set) var closedReason: String?
     private(set) var hasMore = false
     private(set) var loaded = false
+    /// Proběhlo načtení ze serveru (ne jen zprávy z paměti).
+    private(set) var fetched = false
     /// Chyba načtení (první load).
     var error: String?
     /// Odmítnutí serveru (422, třeba zakázaný výraz); UI ho ukáže pod polem.
@@ -86,6 +88,47 @@ final class SocialChatModel {
         self.other = other
         self.conversationId = conversationId
         self.api = api
+        // Otevření ze seznamu: hlavička (aktivita, přečteno) a poslední zprávy hned, server je jen obnoví.
+        guard let conversationId, api != nil else { return }
+        if let conversation = SocialMessagesModel.shared.conversation(conversationId) {
+            apply(conversation)
+        }
+        if let snapshot = Self.snapshots[conversationId] {
+            messages = snapshot.messages.map { ChatItem(message: $0, status: .sent) }
+            hasMore = snapshot.hasMore
+            loaded = true
+        }
+    }
+
+    // MARK: Zprávy v paměti
+
+    /// Posledních 50 zpráv konverzace (z otevřeného chatu nebo stažené předem ze seznamu).
+    struct Snapshot {
+        var messages: [SocialMessage]
+        var hasMore: Bool
+    }
+
+    /// Paměť zpráv podle id konverzace; jen po dobu běhu aplikace, při změně účtu se maže.
+    static var snapshots: [String: Snapshot] = [:]
+
+    /// Uloží stránku stažené předem (nejnovějších 50 zpráv).
+    static func store(_ conversationId: String, page: SocialAPI.MessagesPage) {
+        snapshots[conversationId] = Snapshot(messages: page.messages, hasMore: page.hasMore)
+    }
+
+    /// Paměť má poslední zprávu konverzace (podle kurzoru), stahovat znovu netřeba.
+    static func isFresh(_ conversation: SocialConversation) -> Bool {
+        guard let snapshot = snapshots[conversation.id] else { return false }
+        guard let last = conversation.last else { return true }
+        return snapshot.messages.contains { $0.id == last.id && $0.updatedAt == last.updatedAt }
+    }
+
+    /// Zapamatuje si, co chat ukazuje (odeslané zprávy, nejnovějších 50).
+    private func saveSnapshot() {
+        guard let conversationId else { return }
+        let sent = messages.filter { $0.status == .sent }.map(\.message)
+        guard !sent.isEmpty else { return }
+        Self.snapshots[conversationId] = Snapshot(messages: Array(sent.suffix(50)), hasMore: hasMore || sent.count > 50)
     }
 
     // MARK: Slučování
@@ -141,20 +184,33 @@ final class SocialChatModel {
     func load() async {
         guard let api else { return }
         do {
-            let with = try await api.conversation(with: other.publicId)
-            setPermission(with.canMessage, reason: with.reason)
-            if conversationId == nil { conversationId = with.conversation?.id }
+            let page: SocialAPI.MessagesPage?
             if let id = conversationId {
-                let page = try await api.messages(id)
+                // Známá konverzace: oprávnění a zprávy souběžně, ne po sobě.
+                async let withResult = api.conversation(with: other.publicId)
+                async let pageResult = api.messages(id)
+                let (with, fetchedPage) = try await (withResult, pageResult)
+                setPermission(with.canMessage, reason: with.reason)
+                page = fetchedPage
+            } else {
+                let with = try await api.conversation(with: other.publicId)
+                setPermission(with.canMessage, reason: with.reason)
+                conversationId = with.conversation?.id
+                page = try await conversationId.asyncMap { try await api.messages($0) }
+            }
+            if let page {
                 apply(page.conversation)
                 presence = page.presence
-                messages = Self.merge(messages, page.messages)
+                // Zprávy z paměti nahradí stránka ze serveru (smazané, upravené); odesílané zůstanou.
+                messages = Self.merge(messages.filter { $0.status != .sent }, page.messages)
                 hasMore = page.hasMore
                 changedSince = page.changedSince
                 markRead()
+                saveSnapshot()
             }
             error = nil
             loaded = true
+            fetched = true
         } catch {
             // Zrušené načtení (přepnutí záložky hned po otevření) není chyba: `loaded` zůstane false
             // a `.task` to při dalším zobrazení zkusí znovu.
@@ -667,6 +723,7 @@ final class SocialChatModel {
     func stop() {
         pollingTask?.cancel()
         pollingTask = nil
+        saveSnapshot()
     }
 
     nonisolated static func reasonText(_ reason: String?) -> String {
@@ -694,3 +751,10 @@ extension SocialChatModel {
     }
 }
 #endif
+
+private extension Optional {
+    func asyncMap<T>(_ transform: (Wrapped) async throws -> T) async rethrows -> T? {
+        guard let self else { return nil }
+        return try await transform(self)
+    }
+}

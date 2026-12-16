@@ -335,8 +335,10 @@ extension SocialAPI {
 
     /// Zprávy konverzace. Bez `after` posledních 50 (starší než `before`), s `after` vzestupně od kurzoru.
     /// S `changedSince` (značka z minulé odpovědi) vrátí i upravené a smazané starší zprávy v `changed`.
-    func messages(_ id: String, after: Int? = nil, before: Int? = nil, changedSince: String? = nil) async throws -> MessagesPage {
+    /// `peek`: náhled předem (seznam konverzací), server mě nezapíše jako „v chatu“.
+    func messages(_ id: String, after: Int? = nil, before: Int? = nil, changedSince: String? = nil, peek: Bool = false) async throws -> MessagesPage {
         var query: [URLQueryItem] = []
+        if peek { query.append(URLQueryItem(name: "peek", value: "1")) }
         if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
         if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
         if let changedSince { query.append(URLQueryItem(name: "changed_since", value: changedSince)) }

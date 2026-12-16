@@ -72,6 +72,7 @@ final class SocialMessagesModel {
             setCounts(unread: i.unread, requests: i.requests)
             loaded = true
             error = nil
+            Task { await prefetch(api) }
         } catch {
             guard started == epoch else { return }
             if !loaded { self.error = error.localizedDescription }
@@ -143,7 +144,31 @@ final class SocialMessagesModel {
         SocialBadge.update()
     }
 
+    /// Konverzace ze seznamu (hlavička chatu se z ní vyplní hned při otevření).
+    func conversation(_ id: String) -> SocialConversation? {
+        inbox.first { $0.id == id } ?? requests.first { $0.id == id }
+    }
+
+    /// Kolik konverzací shora stáhnout předem, aby se po otevření zprávy ukázaly hned.
+    static let prefetchCount = 6
+    private var prefetching = false
+
+    /// Stáhne poslední zprávy horních konverzací, které v paměti chybí nebo jsou zastaralé.
+    /// Jako náhled (`peek`): nezapíše „v chatu“ a nic neoznačí jako přečtené.
+    private func prefetch(_ api: SocialAPI) async {
+        guard !prefetching else { return }
+        prefetching = true
+        defer { prefetching = false }
+        let started = epoch
+        for conversation in inbox.prefix(Self.prefetchCount) where conversation.state == .active {
+            guard !SocialChatModel.isFresh(conversation) else { continue }
+            guard let page = try? await api.messages(conversation.id, peek: true), started == epoch else { return }
+            SocialChatModel.store(conversation.id, page: page)
+        }
+    }
+
     func reset() {
+        SocialChatModel.snapshots = [:]
         inbox = []
         requests = []
         inboxCursor = nil
