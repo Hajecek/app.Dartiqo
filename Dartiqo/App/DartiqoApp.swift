@@ -9,6 +9,7 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             RootView()
+                .tournamentDeepLinks()
                 .environmentObject(store)
                 .scrollIndicators(.hidden)
                 .tint(Theme.action)
@@ -27,6 +28,7 @@ import SwiftUI
                     // Jiný účet nebo odhlášení: zprávy i číslo na ikoně patřily předchozímu.
                     SocialMessagesModel.shared.reset()
                     SocialNotificationsModel.shared.reset()
+                    TournamentHubModel.shared.reset()
                     // Aktivita patří přihlášenému účtu: po změně hlásit znovu od začátku.
                     SocialActivityReporter.shared.stop()
                     guard account.isSignedIn else { return }
@@ -114,6 +116,13 @@ import SwiftUI
                 SocialMessagesModel.shared.requestOpen(chat: route.conversationId)
             }
             Task { await SocialMessagesModel.shared.refreshCounts() }
+            return
+        }
+        // Tournament Hub: nový turnaj z Radaru, změna, zrušení, připomenutí. Klepnutí otevře detail.
+        if let type, type.hasPrefix("tournament.") {
+            if open, let id = route.tournamentId {
+                TournamentDeepLink.shared.open(id)
+            }
             return
         }
         // Social: lajk, komentář, sledování… Klepnutí otevře upozornění v Social.

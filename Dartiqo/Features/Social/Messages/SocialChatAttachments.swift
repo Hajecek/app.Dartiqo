@@ -91,6 +91,8 @@ struct SocialChatAttachmentBubble: View {
                 SocialChatDuelCard(duel: duel, result: true, busy: busy, onAction: onCard)
             case .watch(let watch)?:
                 SocialChatWatchCard(watch: watch, busy: busy, onAction: onCard)
+            case .tournament(let share)?:
+                SocialChatTournamentCard(share: share)
             case nil:
                 Text(item.message.body ?? "")
                     .font(.body)
@@ -117,6 +119,7 @@ struct SocialChatAttachmentBubble: View {
         case .duel(let duel)?: return "Daily Duel \(duel.challenge.title), \(SocialDuelStatusPill.text(duel))" + caption
         case .duelResult?: return message.body ?? "Výsledek Daily Duelu"
         case .watch(let watch)?: return "Sledujeme spolu: \(watch.homeName) proti \(watch.awayName)"
+        case .tournament(let share)?: return "Turnaj \(share.title), \(share.whenText), \(share.placeText)" + caption
         case nil: return message.body ?? ""
         }
     }
@@ -530,6 +533,7 @@ struct SocialChatDraftAttachment: View {
         case .statistics(let period): "Statistiky · \(period.title)"
         case .duel: "Daily Duel"
         case .watch(let match): "Sledujeme spolu · \(match.home.name) vs \(match.away.name)"
+        case .tournament(let share): "Turnaj · \(share.title)"
         }
     }
 
@@ -560,6 +564,8 @@ struct SocialChatDraftAttachment: View {
             icon("target")
         case .watch:
             icon("tv.fill")
+        case .tournament:
+            icon("flag.2.crossed.fill")
         }
     }
 
@@ -934,5 +940,29 @@ enum SocialChatMediaLoader {
     static func discard(_ attachment: SocialOutgoingAttachment) {
         if case .video(let url, _, _) = attachment { try? FileManager.default.removeItem(at: url) }
         if case .voice(let url, _, _) = attachment { try? FileManager.default.removeItem(at: url) }
+    }
+}
+
+
+/// Tournament Message Card ve zprávě; klepnutí otevře detail turnaje.
+struct SocialChatTournamentCard: View {
+    let share: SocialTournamentShare
+    /// Ve feedu přes celou šířku, ve zprávě jako bublina.
+    var fullWidth = false
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            TournamentShareCard(share: share, compact: !fullWidth)
+                .frame(width: fullWidth ? nil : SocialChatMediaTile.maxWidth + 20)
+        }
+        .buttonStyle(.plain)
+        .disabled(share.isUnavailable)
+        .sheet(isPresented: $open) {
+            NavigationStack {
+                TournamentLinkView(id: share.id)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zavřít") { open = false } } }
+            }
+        }
     }
 }

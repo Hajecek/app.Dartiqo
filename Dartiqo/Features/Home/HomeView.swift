@@ -4,7 +4,6 @@ import UIKit
 /// Lobby ve stylu herní aplikace. Navigace a tab bar zůstávají systémové.
 struct HomeView: View {
     @EnvironmentObject private var store: AppStore
-    @State private var preview: LockedPreview?
     @State private var showOnline = false
     @State private var showRanked = false
     @State private var showDaily = false
@@ -170,9 +169,6 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $showRanked) {
             RankedHomeView()
                 .environmentObject(store)
-        }
-        .sheet(item: $preview) { item in
-            FeaturePreview(preview: item)
         }
         .sheet(isPresented: $showDaily) {
             DailyChallengeSheet()
@@ -392,33 +388,36 @@ struct HomeView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
 
-            Button { preview = .tournaments } label: {
+            NavigationLink { TournamentHubView() } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "flag.2.crossed.fill")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.5))
-                    Text("Turnaje")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(Theme.brand)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Turnaje")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text("Skutečné turnaje ve tvém okolí")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .lineLimit(1)
+                    }
                     Spacer()
-                    Text("BRZY")
-                        .font(.system(size: 12, weight: .bold))
-                        .kerning(1)
-                        .foregroundStyle(Theme.onAccent)
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(Theme.brand, in: Capsule())
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.4))
                 }
                 .padding(.horizontal, 18)
                 .frame(height: 58)
                 .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
-            .accessibilityLabel("Turnaje, brzy")
+            .accessibilityLabel("Turnaje")
+            .accessibilityHint("Skutečné šipkové turnaje ve tvém okolí")
         }
         .buttonStyle(HomePressStyle())
         .padding(.horizontal, 20)
@@ -552,17 +551,16 @@ struct HomeView: View {
                     )
                 }
                 .accessibilityHint("Založí lobby, nebo tě pustí do zápasu kódem")
-                Button { preview = .tournaments } label: {
+                NavigationLink { TournamentHubView() } label: {
                     LobbyCard(
                         title: "Turnaje",
-                        detail: "Uzamčeno · tabulka, pavouk a ceny",
+                        detail: "Skutečné turnaje, mapa a kalendář",
                         symbol: "flag.2.crossed",
                         colors: [Color(red: 0.58, green: 0.28, blue: 0.96), Color(red: 0.34, green: 0.12, blue: 0.70)],
-                        height: 190,
-                        locked: true
+                        height: 190
                     )
                 }
-                .accessibilityHint("Otevře, co v turnajích přibude")
+                .accessibilityHint("Otevře Tournament Hub")
             }
         }
         .buttonStyle(.plain)
@@ -994,41 +992,6 @@ private struct QuickPlayOption: Identifiable {
     }
 }
 
-/// Obsah náhledu uzamčeného režimu v lobby.
-private struct LockedPreview: Identifiable {
-    let id: String
-    let title: String
-    let headline: String
-    let summary: String
-    let items: [(symbol: String, title: String, detail: String)]
-
-    static let tournaments = LockedPreview(
-        id: "tournaments",
-        title: "Turnaje",
-        headline: "Turnaje jsou zatím uzamčené",
-        summary: "Turnaj sjednotí víc zápasů do tabulky nebo pavouka. Zatím si ho můžeš jen prohlédnout.",
-        items: [
-            ("person.3.fill", "Startovní listina", "Přihláška, kapacita a rozlosování hráčů."),
-            ("arrow.triangle.branch", "Pavouk", "Vyřazovací zápasy až do finále."),
-            ("list.number", "Tabulka", "Skupiny, body a vzájemné zápasy."),
-            ("trophy.fill", "Ceny", "Pořadí, odznaky a odměny pro nejlepší.")
-        ]
-    )
-
-    static let career = LockedPreview(
-        id: "career",
-        title: "Kariéra",
-        headline: "Kariéra je zatím uzamčená",
-        summary: "Kariéra spojí level, hodnost a milníky do jednoho postupu. Zatím si ji můžeš jen prohlédnout.",
-        items: [
-            ("crown.fill", "Hodnosti", "Postup od začátečníka po experta podle nasbíraných XP."),
-            ("flag.fill", "Výzvy", "Denní a týdenní úkoly navázané na tvoje zápasy."),
-            ("medal.fill", "Odznaky", "Milníky za 180, vysoká zavření a série výher."),
-            ("calendar", "Sezóny", "Žebříček a odměny, které se s novou sezónou obnoví.")
-        ]
-    )
-}
-
 /// Denní výzva z lišty. Žlutý souhrn a karty úkolů se stavem.
 private struct DailyChallengeSheet: View {
     @EnvironmentObject private var store: AppStore
@@ -1411,84 +1374,6 @@ private struct StreakDay: Identifiable {
     var trained: Bool
     var isToday: Bool
     var id: Date { date }
-}
-
-/// Náhled uzamčeného režimu. Okno jen říká, co přibude.
-private struct FeaturePreview: View {
-    @Environment(\.dismiss) private var dismiss
-    let preview: LockedPreview
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack(spacing: 14) {
-                        Image(systemName: "lock.fill")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.black)
-                            .frame(width: 52, height: 52)
-                            .background(Theme.brand, in: Circle())
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Připravujeme")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(Theme.brand)
-                            Text(preview.headline)
-                                .font(.title3.bold())
-                                .foregroundStyle(.white)
-                        }
-                    }
-
-                    Text(preview.summary)
-                        .font(.body)
-                        .foregroundStyle(.white.opacity(0.82))
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    VStack(spacing: 10) {
-                        ForEach(preview.items, id: \.title) { item in
-                            HStack(alignment: .top, spacing: 12) {
-                                Image(systemName: item.symbol)
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(Theme.brand)
-                                    .frame(width: 36, height: 36)
-                                    .background(Theme.brand.opacity(0.14), in: Circle())
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title)
-                                        .font(.headline)
-                                        .foregroundStyle(.white)
-                                    Text(item.detail)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.white.opacity(0.72))
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                }
-                .padding(20)
-                .padding(.bottom, 8)
-            }
-            .background(Color.black.ignoresSafeArea())
-            .navigationTitle(preview.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Zavřít") { dismiss() }
-                        .tint(Theme.brand)
-                }
-            }
-            .toolbarColorScheme(.dark, for: .navigationBar)
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
-    }
 }
 
 #if DEBUG

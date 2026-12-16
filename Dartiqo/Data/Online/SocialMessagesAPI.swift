@@ -92,6 +92,8 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
     case dailyDuel, duelResult
     /// Watch Together.
     case watchMatch
+    /// Turnaj z Tournament Hubu (Tournament Message Card).
+    case tournament
     case unknown(String)
 
     init(rawValue: String) {
@@ -111,6 +113,7 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case "daily_duel": self = .dailyDuel
         case "duel_result": self = .duelResult
         case "watch_match": self = .watchMatch
+        case "tournament": self = .tournament
         default: self = .unknown(rawValue)
         }
     }
@@ -136,6 +139,7 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case .dailyDuel: "daily_duel"
         case .duelResult: "duel_result"
         case .watchMatch: "watch_match"
+        case .tournament: "tournament"
         case .unknown(let value): value
         }
     }
@@ -236,6 +240,7 @@ enum SocialMessageAttachment: Equatable {
     case duel(SocialDuel)
     case duelResult(SocialDuel)
     case watch(SocialWatch)
+    case tournament(SocialTournamentShare)
 
     private struct AchievementBox: Decodable { var achievement: SocialAchievement }
     private struct MatchBox: Decodable { var match: SocialMatchCard }
@@ -256,6 +261,7 @@ enum SocialMessageAttachment: Equatable {
         case .dailyDuel: .duel(try SocialDuel.Box(from: decoder).duel)
         case .duelResult: .duelResult(try SocialDuel.Box(from: decoder).duel)
         case .watchMatch: .watch(try SocialWatch.Box(from: decoder).watch)
+        case .tournament: .tournament(try SocialTournamentShare.Box(from: decoder).tournament)
         case .text, .unknown: nil
         }
     }
@@ -546,6 +552,8 @@ extension SocialAPI {
         case .watch(let match):
             fields["source"] = match.source
             fields["ref"] = match.ref
+        case .tournament(let share):
+            fields["tournament"] = share.id
         }
         return try await request(SendResult.self, path, body: fields)
     }
@@ -618,10 +626,13 @@ enum SocialOutgoingAttachment: Equatable {
     case duel(challenge: String?, rematchOf: String? = nil)
     /// Watch Together: sdílený zápas (stav a tipy drží server).
     case watch(SocialWatchMatch)
+    /// Turnaj z Tournament Hubu; údaje doplní server podle id.
+    case tournament(SocialTournamentShare)
 
     var kind: String {
         switch self {
         case .watch: "watch_match"
+        case .tournament: "tournament"
         case .duel: "daily_duel"
         case .battle: "dart_challenge"
         case .checkout: "checkout"
