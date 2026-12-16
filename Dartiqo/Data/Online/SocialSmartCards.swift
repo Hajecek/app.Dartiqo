@@ -171,6 +171,8 @@ struct SocialChatEvent: Decodable, Equatable {
     var type: String
     var text: String
     var icon: String?
+    /// Kdo událost způsobil (starší události ho nemají).
+    var actor: SocialAuthor? = nil
 
     struct Box: Decodable { var event: SocialChatEvent }
 }

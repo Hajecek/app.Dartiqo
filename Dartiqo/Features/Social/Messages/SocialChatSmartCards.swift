@@ -737,16 +737,102 @@ struct SocialChatStatsCard: View {
     }
 }
 
-/// Událost od serveru: decentní řádek uprostřed chatu.
+/// Událost skupiny (přejmenování, členové, fotka, liga…): samostatný řádek uprostřed chatu s odstupem,
+/// ikonou nebo profilovkou toho, kdo ji způsobil, zvýrazněným jménem a časem.
 struct SocialChatEventRow: View {
     let event: SocialChatEvent
+    var date: Date?
 
     var body: some View {
-        Label(event.text, systemImage: event.icon ?? "info.circle")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.6))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.white.opacity(0.06), in: Capsule())
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                line(leading: true)
+                badge
+                line(leading: false)
+            }
+            Text(attributed)
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if let date {
+                Text(date.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.3))
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(event.text)
+    }
+
+    private var style: (icon: String, color: Color) { Self.style(event) }
+
+    @ViewBuilder
+    private var badge: some View {
+        if let actor = event.actor, !actor.publicId.isEmpty {
+            SocialAvatar(author: actor, size: 34)
+                .overlay(Circle().strokeBorder(style.color.opacity(0.7), lineWidth: 1.5))
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: style.icon)
+                        .font(.system(size: 8, weight: .heavy))
+                        .foregroundStyle(.black)
+                        .frame(width: 17, height: 17)
+                        .background(style.color, in: Circle())
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.6), lineWidth: 1.5))
+                        .offset(x: 4, y: 3)
+                }
+        } else {
+            Image(systemName: style.icon)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(style.color)
+                .frame(width: 34, height: 34)
+                .background(style.color.opacity(0.15), in: Circle())
+                .overlay(Circle().strokeBorder(style.color.opacity(0.35), lineWidth: 1))
+        }
+    }
+
+    private func line(leading: Bool) -> some View {
+        Rectangle()
+            .fill(LinearGradient(colors: [style.color.opacity(0), style.color.opacity(0.35)],
+                                 startPoint: leading ? .leading : .trailing, endPoint: leading ? .trailing : .leading))
+            .frame(height: 1)
+            .frame(maxWidth: 90)
+    }
+
+    /// Jméno autora a text v uvozovkách tučně, zbytek tlumeně.
+    private var attributed: AttributedString {
+        var result = AttributedString(event.text)
+        result.foregroundColor = .white.opacity(0.62)
+        if let actor = event.actor, !actor.displayName.isEmpty, let range = result.range(of: actor.displayName), range.lowerBound == result.startIndex {
+            result[range].foregroundColor = .white
+            result[range].font = .footnote.weight(.bold)
+        }
+        var search = result.startIndex
+        while let open = result[search...].range(of: "„"), let close = result[open.upperBound...].range(of: "“") {
+            let quoted = open.lowerBound..<close.upperBound
+            result[quoted].foregroundColor = .white
+            result[quoted].font = .footnote.weight(.semibold)
+            search = close.upperBound
+        }
+        return result
+    }
+
+    /// Ikona a barva podle druhu události.
+    static func style(_ event: SocialChatEvent) -> (icon: String, color: Color) {
+        let icon = event.icon ?? "info.circle"
+        switch event.type {
+        case "group_created": return ("person.3.fill", Theme.brand)
+        case "member_added": return ("person.badge.plus", Theme.positive)
+        case "member_removed": return ("person.badge.minus", Theme.negative)
+        case "member_left": return ("figure.walk", Color(red: 1, green: 0.55, blue: 0.25))
+        case "renamed": return ("pencil", Theme.sky)
+        case "avatar": return ("photo.fill", Theme.quiz)
+        case "league_started": return ("trophy.fill", Theme.brand)
+        case "league_cancelled": return ("xmark", Theme.negative)
+        case "streak_milestone": return ("flame.fill", Color(red: 1, green: 0.55, blue: 0.25))
+        default: return (icon, .white.opacity(0.7))
+        }
     }
 }

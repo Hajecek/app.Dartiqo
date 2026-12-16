@@ -158,10 +158,15 @@ struct SocialChatView: View {
                                 .frame(maxWidth: .infinity)
                                 .accessibilityAddTraits(.isHeader)
                         }
-                        bubbleRow(item,
-                                  status: delivery(item, lastMine: lastMine, read: read),
-                                  groupedWithPrevious: Self.sameSender(item.message, previous?.message) && !Self.breaks(item.message, previous?.message),
-                                  showsAvatar: lastOfRun)
+                        if case .event(let event)? = item.message.attachment, !item.message.deleted {
+                            // Událost skupiny stojí samostatně uprostřed, bez bubliny a gest.
+                            SocialChatEventRow(event: event, date: SocialDate.parse(item.message.createdAt))
+                        } else {
+                            bubbleRow(item,
+                                      status: delivery(item, lastMine: lastMine, read: read),
+                                      groupedWithPrevious: Self.sameSender(item.message, previous?.message) && !Self.breaks(item.message, previous?.message),
+                                      showsAvatar: lastOfRun)
+                        }
                     }
                     .modifier(SocialChatArrival(active: model.arrivedIds.contains(item.id)) {
                         model.arrivalShown(item.id)
@@ -557,10 +562,20 @@ struct SocialChatView: View {
             HStack(spacing: 6) {
                 SocialGroupAvatar(title: model.group?.title ?? "", photo: model.group?.avatar, size: 30)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(model.group?.title ?? "Skupina")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                    // Krátký název na jeden řádek, dlouhý se zalomí do dvou a lehce zmenší (celý, bez „…“).
+                    ViewThatFits(in: .horizontal) {
+                        Text(model.group?.title ?? "Skupina")
+                            .font(.subheadline.weight(.bold))
+                            .lineLimit(1)
+                            .fixedSize()
+                        Text(model.group?.title ?? "Skupina")
+                            .font(.footnote.weight(.bold))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(.white)
                     Group {
                         if let names = model.presence.typingNames, !names.isEmpty {
                             HStack(spacing: 4) {
@@ -1186,6 +1201,7 @@ struct SocialChatView: View {
             Text(model.group?.title ?? other.displayName)
                 .font(.title3.weight(.bold))
                 .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
             Text(model.isGroup ? SocialLeagueFormat.members(model.group?.memberCount ?? 0) : "@\(other.username)")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.5))
