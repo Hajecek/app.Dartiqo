@@ -18,8 +18,6 @@ struct SocialChatInfoView: View {
     @State private var offset: CGFloat = 0
     /// Střed místa pro profilovku v globálních souřadnicích (jede se scrollem).
     @State private var avatarY: CGFloat = 0
-    /// Přepnulo se na filtr vpravo (obsah přijede zprava)?
-    @State private var filterForward = true
     /// Spodní okraj velkého jména (globálně): malý nadpis v liště se ukáže, až jméno zajede pod ni.
     @State private var nameBottom: CGFloat = .infinity
     /// Výška rámu scrollu: obsah je aspoň o dráhu profilovky delší, ať jde vždy schovat do ostrůvku.
@@ -30,8 +28,6 @@ struct SocialChatInfoView: View {
     @State private var mediaTarget: SocialChatMediaTarget?
 
     static let avatarSize: CGFloat = 104
-    /// Mřížka jako příspěvky na profilu: tři sloupce s mezerou 6 pt.
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
 
     var body: some View {
         let island = SocialChatIsland.rect
@@ -62,7 +58,8 @@ struct SocialChatInfoView: View {
                     .modifier(SocialChatFadeUnderBar())
                     .padding(.top, 22)
                     .padding(.horizontal, 16)
-                mediaSection
+                SocialChatMediaSection(media: media, conversationId: model.conversationId,
+                                       sender: { $0.mine ? Self.me : other }, onOpen: { mediaTarget = $0 })
                     .padding(.top, 28)
             }
             .padding(.bottom, 40)
@@ -186,6 +183,31 @@ struct SocialChatInfoView: View {
         .buttonStyle(.plain)
     }
 
+    /// Já jako odesílatel (profilovka na mých fotkách a videích).
+    static var me: SocialAuthor? {
+        DartiqoAccount.shared.user.map {
+            SocialAuthor(publicId: $0.publicId ?? "", username: $0.username, first: $0.first, last: $0.last, photo: $0.photo)
+        }
+    }
+}
+
+// MARK: - Sdílené fotky a videa (profil chatu i skupiny)
+
+/// „Fotky a videa“: nadpis s počtem, filtr a mřížka jako příspěvky na profilu.
+struct SocialChatMediaSection: View {
+    let media: SocialChatSharedMedia
+    let conversationId: String?
+    /// Kdo fotku nebo video poslal (profilovka v rohu náhledu).
+    var sender: (SocialMessage) -> SocialAuthor?
+    var onOpen: (SocialChatMediaTarget) -> Void
+
+    /// Přepnulo se na filtr vpravo (obsah přijede zprava)?
+    @State private var filterForward = true
+    /// Mřížka jako příspěvky na profilu: tři sloupce s mezerou 6 pt.
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
+
+    var body: some View { mediaSection }
+
     private var mediaSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -204,7 +226,7 @@ struct SocialChatInfoView: View {
             .padding(.horizontal, 16)
             SocialChatMediaFilter(media: media) { filter in
                 filterForward = filter.index > media.filter.index
-                Task { await media.select(filter, conversationId: model.conversationId) }
+                Task { await media.select(filter, conversationId: conversationId) }
             }
             .modifier(SocialChatFadeUnderBar())
             .padding(.horizontal, 16)
@@ -238,7 +260,7 @@ struct SocialChatInfoView: View {
                     .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1.5))
                 if media.failed {
                     Button("Nepodařilo se načíst – zkusit znovu") {
-                        Task { await media.load(model.conversationId) }
+                        Task { await media.load(conversationId) }
                     }
                     .foregroundStyle(Theme.brand)
                 } else {
@@ -259,7 +281,7 @@ struct SocialChatInfoView: View {
                             .modifier(SocialChatFadeUnderBar())
                             .onAppear {
                                 if message.id == media.items.last?.id {
-                                    Task { await media.more(model.conversationId) }
+                                    Task { await media.more(conversationId) }
                                 }
                             }
                     }
@@ -274,23 +296,16 @@ struct SocialChatInfoView: View {
 
     @ViewBuilder
     private func thumb(_ message: SocialMessage) -> some View {
-        let sender = message.mine ? Self.me : other
+        let from = sender(message)
         switch message.attachment {
         case .photo(let item)?:
-            Button { mediaTarget = .photo(item) } label: { SocialChatMediaThumb(media: item, isVideo: false, sender: sender) }
+            Button { onOpen(.photo(item)) } label: { SocialChatMediaThumb(media: item, isVideo: false, sender: from) }
                 .buttonStyle(SocialTileStyle())
         case .video(let item)?:
-            Button { mediaTarget = .video(item) } label: { SocialChatMediaThumb(media: item, isVideo: true, sender: sender) }
+            Button { onOpen(.video(item)) } label: { SocialChatMediaThumb(media: item, isVideo: true, sender: from) }
                 .buttonStyle(SocialTileStyle())
         default:
             EmptyView()
-        }
-    }
-
-    /// Já jako odesílatel (profilovka na mých fotkách a videích).
-    private static var me: SocialAuthor? {
-        DartiqoAccount.shared.user.map {
-            SocialAuthor(publicId: $0.publicId ?? "", username: $0.username, first: $0.first, last: $0.last, photo: $0.photo)
         }
     }
 }
@@ -327,6 +342,8 @@ enum SocialChatIsland {
 /// splynou v tekutý most.
 struct SocialChatIslandAvatar: View {
     var author: SocialAuthor
+    /// Skupina: místo kulaté profilovky dlaždice skupiny (název a fotka).
+    var group: (title: String, photo: String?)? = nil
     var size: CGFloat
     var centerX: CGFloat
     /// Kde by profilovka byla, kdyby jen jela se scrollem (souřadnice překryvu = celá obrazovka).
@@ -359,8 +376,8 @@ struct SocialChatIslandAvatar: View {
                     }
                 }
             }
-            SocialAvatar(author: author, size: size)
-                .overlay(Circle().fill(.black).opacity(Self.smooth(p, 0.2, 0.42)))
+            avatar
+                .overlay(Color.black.opacity(Self.smooth(p, 0.2, 0.42)).mask(avatar))
                 .blur(radius: 6 * Self.smooth(p, 0.15, 0.4))
                 .scaleEffect(scale)
                 // S ostrůvkem fotku vystřídá černá kulička z plátna, bez něj profilovka jen zmizí.
@@ -368,6 +385,15 @@ struct SocialChatIslandAvatar: View {
                 .position(x: centerX, y: y)
         }
         .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var avatar: some View {
+        if let group {
+            SocialGroupAvatar(title: group.title, photo: group.photo, size: size)
+        } else {
+            SocialAvatar(author: author, size: size)
+        }
     }
 
     /// Velikost vůči klidu: rychle na kuličku, pak jen mírně, nakonec do ostrůvku.
@@ -766,11 +792,11 @@ struct SocialChatSearchView: View {
                         .frame(width: 36, height: 36)
                         .background(Theme.brand, in: Circle())
                 } else {
-                    SocialAvatar(author: other, size: 36)
+                    SocialAvatar(author: message.author ?? other, size: 36)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(message.mine ? "Ty" : other.displayName)
+                        Text(message.mine ? "Ty" : (message.author ?? other).displayName)
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.white)
                             .lineLimit(1)

@@ -601,16 +601,17 @@ struct SocialChatView: View {
     /// Stránka skupiny: členové a úpravy.
     @ViewBuilder
     private var groupInfo: some View {
-        if let id = model.conversationId {
-            SocialGroupInfoView(conversationId: id,
-                                onGroupChanged: { model.applyGroup($0) },
-                                onLeft: {
-                                    Task {
-                                        _ = await model.leaveGroup()
-                                        dismiss()
-                                    }
-                                })
-        }
+        SocialGroupInfoView(model: model,
+                            onJump: { message in
+                                pendingJump = message
+                                showInfo = false
+                            },
+                            onLeft: {
+                                Task {
+                                    _ = await model.leaveGroup()
+                                    dismiss()
+                                }
+                            })
     }
 
     private var pairHeader: some View {

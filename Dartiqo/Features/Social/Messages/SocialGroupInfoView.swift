@@ -1,45 +1,121 @@
 import SwiftUI
 
-/// Stránka skupiny: fotka, název, úpravy (správci) a členové. Opuštění skupiny je v menu nahoře.
-/// Všechno čte a mění server; appka nabízí jen to, co role dovolí.
+/// Stránka skupiny: stejná jako profil chatu (dlaždice skupiny, která při scrollu vteče do Dynamic Islandu,
+/// akce a sdílené fotky a videa), navíc počet členů a kdo ve skupině je. Úpravy jen pro správce,
+/// opuštění skupiny v menu nahoře. Všechno čte a mění server.
 struct SocialGroupInfoView: View {
-    let conversationId: String
-    /// Skupina se změnila (název, členové, fotka): chat si obnoví hlavičku.
-    var onGroupChanged: (SocialConversation) -> Void
+    let model: SocialChatModel
+    /// Klepnutí na výsledek hledání: chat se vrátí a odscrolluje na zprávu.
+    var onJump: (SocialMessage) -> Void
     /// Odešel jsem ze skupiny.
     var onLeft: () -> Void
 
+    @State private var media = SocialChatSharedMedia()
     @State private var group: SocialGroupInfo?
-    @State private var loading = true
     @State private var error: String?
     @State private var busy: Set<String> = []
-    /// Úprava skupiny (členové, název, fotka).
     @State private var groupEdit: SocialGroupEdit?
     @State private var confirmLeave = false
+    @State private var showAllMembers = false
+    @State private var showSearch = false
+    @State private var profile: SocialAuthor?
+    @State private var mediaTarget: SocialChatMediaTarget?
+    // Dynamic Island (stejně jako profil chatu).
+    @State private var offset: CGFloat = 0
+    @State private var avatarY: CGFloat = 0
+    @State private var nameBottom: CGFloat = .infinity
+    @State private var viewport: CGFloat = 0
 
+    /// Kolik členů je vidět, než se seznam rozbalí.
+    private static let collapsedMembers = 5
     private var api: SocialAPI? { SocialAPI() }
+    private var info: SocialGroupInfo? { group ?? model.group }
+    private var title: String { info?.title ?? model.other.displayName }
 
     var body: some View {
-        List {
-            if loading && group == nil {
-                ProgressView().tint(.white).frame(maxWidth: .infinity).listRowBackground(Color.clear)
-            } else if let error, group == nil {
-                hint(error)
-            } else if let group {
-                header(group)
-                members(group)
+        let island = SocialChatIsland.rect
+        let targetY = island?.midY ?? SocialChatIsland.topInset / 2
+        let restY = avatarY + offset
+        let travel = max(1, restY - targetY)
+        let progress = min(1, max(0, offset / travel))
+
+        ScrollView {
+            VStack(spacing: 0) {
+                Color.clear
+                    .frame(width: SocialChatInfoView.avatarSize, height: SocialChatInfoView.avatarSize)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { avatarY = $0 }
+                    .padding(.top, 4)
+                Text(title)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .modifier(SocialChatFadeUnderBar())
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { nameBottom = $0 }
+                    .padding(.top, 14)
+                    .padding(.horizontal, 24)
+                status
+                    .modifier(SocialChatFadeUnderBar())
+                    .padding(.top, 4)
+                actions
+                    .modifier(SocialChatFadeUnderBar())
+                    .padding(.top, 22)
+                    .padding(.horizontal, 16)
+                if let info {
+                    members(info)
+                        .padding(.top, 28)
+                        .padding(.horizontal, 16)
+                }
+                if let error {
+                    Text(error)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.negative)
+                        .padding(.top, 10)
+                        .padding(.horizontal, 24)
+                }
+                SocialChatMediaSection(media: media, conversationId: model.conversationId,
+                                       sender: { $0.mine ? SocialChatInfoView.me : $0.author }, onOpen: { mediaTarget = $0 })
+                    .padding(.top, 28)
             }
+            .padding(.bottom, 40)
+            .frame(minHeight: viewport + travel + 100, alignment: .top)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, new in
+            offset = new
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, new in
+            viewport = new
+        }
+        .overlay(alignment: .top) {
+            GeometryReader { proxy in
+                let originY = proxy.frame(in: .global).minY
+                SocialChatIslandAvatar(
+                    author: model.other,
+                    group: (title, info?.avatar),
+                    size: SocialChatInfoView.avatarSize,
+                    centerX: proxy.size.width / 2,
+                    naturalY: avatarY - originY,
+                    restY: restY - originY,
+                    progress: progress,
+                    stretch: max(0, -offset),
+                    island: island.map { $0.offsetBy(dx: 0, dy: -originY) }
+                )
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
         .background { SocialProfileBackground().ignoresSafeArea() }
-        .navigationTitle("Skupina")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .opacity(Double(SocialChatIslandAvatar.smooth(SocialChatIsland.topInset + 44 - nameBottom, 0, 16)))
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    SocialGroupEditMenuItems(group: group, edit: $groupEdit)
+                    SocialGroupEditMenuItems(group: info, edit: $groupEdit)
                     Section {
                         Button("Opustit skupinu", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                             confirmLeave = true
@@ -49,155 +125,196 @@ struct SocialGroupInfoView: View {
                     Image(systemName: "ellipsis")
                 }
                 .tint(.white)
-                .disabled(group == nil)
+                .disabled(info == nil)
                 .accessibilityLabel("Možnosti skupiny")
             }
         }
-        .refreshable { await load() }
-        .task { await load() }
-        .socialGroupEditor(conversationId: conversationId, group: group, edit: $groupEdit) { conversation in
-            onGroupChanged(conversation)
+        .scrollEdgeEffectHidden(true, for: .top)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .navigationDestination(isPresented: $showSearch) {
+            SocialChatSearchView(conversationId: model.conversationId, other: model.other, onPick: onJump)
+        }
+        .navigationDestination(item: $profile) { author in
+            SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
+        }
+        .fullScreenCover(item: $mediaTarget) { target in
+            SocialChatMediaViewer(target: target)
+        }
+        .socialGroupEditor(conversationId: model.conversationId ?? "", group: info, edit: $groupEdit) { conversation in
+            model.applyGroup(conversation)
             Task { await load() }
         }
         .socialConfirm(isPresented: $confirmLeave, icon: "rectangle.portrait.and.arrow.right", title: "Opustit skupinu?",
                        message: "Přestaneš dostávat zprávy skupiny. Zpátky tě může přidat jen správce.", confirm: "Opustit") {
             Task { await leave() }
         }
-        .preferredColorScheme(.dark)
-    }
-
-    // MARK: Hlavička
-
-    private func header(_ group: SocialGroupInfo) -> some View {
-        Section {
-            VStack(spacing: 10) {
-                SocialGroupAvatar(title: group.title, photo: group.avatar, size: 96)
-                    .overlay(alignment: .bottomTrailing) {
-                        if group.isAdmin {
-                            photoMenu(group) {
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(.black)
-                                    .frame(width: 32, height: 32)
-                                    .background(Theme.brand, in: Circle())
-                                    .overlay(Circle().strokeBorder(.black, lineWidth: 2.5))
-                            }
-                            .offset(x: 8, y: 8)
-                            .accessibilityLabel(group.avatar == nil ? "Nastavit fotku skupiny" : "Fotka skupiny")
-                        }
-                    }
-                Text(group.title)
-                    .font(.title3.weight(.bold))
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 4)
-                Text(SocialGroupFormat.members(group.memberCount))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.55))
-                if group.isAdmin {
-                    HStack(spacing: 10) {
-                        Button { groupEdit = .addMembers } label: {
-                            tile("Přidat", icon: "person.badge.plus")
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(group.memberCount >= group.maxMembers)
-                        .opacity(group.memberCount >= group.maxMembers ? 0.4 : 1)
-                        Button { groupEdit = .rename } label: {
-                            tile("Název", icon: "pencil")
-                        }
-                        .buttonStyle(.plain)
-                        photoMenu(group) {
-                            tile("Fotka", icon: group.avatar == nil ? "photo.badge.plus" : "photo", chevron: group.avatar != nil)
-                        }
-                    }
-                    .padding(.top, 6)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .listRowBackground(Color.clear)
+        .task {
+            async let members: Void = load()
+            await media.load(model.conversationId)
+            await members
         }
     }
 
-    /// Fotka skupiny: bez fotky rovnou výběr, s fotkou menu „Vybrat novou“ / „Odebrat“.
-    @ViewBuilder
-    private func photoMenu(_ group: SocialGroupInfo, @ViewBuilder label: () -> some View) -> some View {
-        if group.avatar == nil {
-            Button { groupEdit = .photo } label: { label() }
+    // MARK: Části
+
+    private var status: some View {
+        Group {
+            if let info {
+                Text(SocialGroupFormat.members(info.memberCount) + (info.isAdmin ? " · \(info.role?.title.lowercased() ?? "")" : ""))
+            } else {
+                Text("Skupina")
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.white.opacity(0.55))
+    }
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            if let info, info.isAdmin {
+                action("Přidat", icon: "person.badge.plus") { groupEdit = .addMembers }
+                    .disabled(info.memberCount >= info.maxMembers)
+            }
+            action("Hledat", icon: "magnifyingglass") { showSearch = true }
+                .disabled(model.conversationId == nil)
+            action(model.muted ? "Zapnout" : "Ztlumit", icon: model.muted ? "bell.slash.fill" : "bell.fill") {
+                Task { await model.setMuted(!model.muted) }
+            }
+            .disabled(model.conversationId == nil)
+            if let info, info.isAdmin {
+                Menu {
+                    Button("Přejmenovat skupinu", systemImage: "pencil") { groupEdit = .rename }
+                    if info.avatar == nil {
+                        Button("Nastavit fotku", systemImage: "photo") { groupEdit = .photo }
+                    } else {
+                        Button("Vybrat novou fotku", systemImage: "photo.on.rectangle") { groupEdit = .photo }
+                        Button("Odebrat fotku", systemImage: "trash", role: .destructive) { groupEdit = .removePhoto }
+                    }
+                } label: {
+                    tile("Upravit", icon: "slider.horizontal.3")
+                }
                 .buttonStyle(.plain)
-        } else {
-            Menu {
-                Button("Vybrat novou fotku", systemImage: "photo.on.rectangle") { groupEdit = .photo }
-                Button("Odebrat fotku", systemImage: "trash", role: .destructive) { groupEdit = .removePhoto }
-            } label: {
-                label()
             }
-            .buttonStyle(.plain)
         }
     }
 
-    /// Dlaždice úprav pod fotkou skupiny.
-    private func tile(_ title: String, icon: String, chevron: Bool = false) -> some View {
-        VStack(spacing: 5) {
+    private func action(_ title: String, icon: String, run: @escaping () -> Void) -> some View {
+        Button(action: run) { tile(title, icon: icon) }
+            .buttonStyle(.plain)
+    }
+
+    private func tile(_ title: String, icon: String) -> some View {
+        VStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
-            HStack(spacing: 3) {
-                Text(title)
-                if chevron {
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).opacity(0.6)
-                }
-            }
-            .font(.caption.weight(.semibold))
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+                .contentTransition(.symbolEffect(.replace))
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
         }
-        .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 11)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.vertical, 12)
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: Členové
 
-    private func members(_ group: SocialGroupInfo) -> some View {
-        Section {
-            ForEach(group.members) { member in
-                HStack(spacing: 12) {
-                    SocialAvatar(author: member.player, size: 40)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(member.me ? "\(member.player.displayName) (ty)" : member.player.displayName)
-                            .font(.body.weight(.semibold))
-                            .lineLimit(1)
-                        Text("@\(member.player.username)")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    Spacer()
-                    if member.role != .member {
-                        Text(member.role.title)
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(member.role == .owner ? .black : .white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(member.role == .owner ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.15)), in: Capsule())
-                    }
-                }
-                .listRowBackground(Color.white.opacity(0.05))
-                .contextMenu { memberMenu(member, group: group) }
-                .swipeActions {
-                    if canRemove(member, group: group) {
-                        Button("Odebrat", role: .destructive) { Task { await remove(member) } }
-                    }
-                }
-                .accessibilityElement(children: .combine)
+    private func members(_ info: SocialGroupInfo) -> some View {
+        let shown = showAllMembers ? info.members : Array(info.members.prefix(Self.collapsedMembers))
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Členové")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                Text("\(info.memberCount) z \(info.maxMembers)")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.4))
+                    .contentTransition(.numericText())
             }
-        } header: {
-            Text("\(group.memberCount) z \(group.maxMembers) členů")
-        } footer: {
-            if group.isAdmin { Text("Podrž člena pro správu role nebo ho odeber tažením doleva.") }
+            .modifier(SocialChatFadeUnderBar())
+            VStack(spacing: 0) {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, member in
+                    if index > 0 {
+                        Divider().overlay(.white.opacity(0.08)).padding(.leading, 64)
+                    }
+                    memberRow(member, info: info)
+                }
+                if info.members.count > Self.collapsedMembers {
+                    Divider().overlay(.white.opacity(0.08))
+                    Button {
+                        withAnimation(.snappy) { showAllMembers.toggle() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(showAllMembers ? "Méně" : "Zobrazit všechny (\(info.members.count))")
+                            Image(systemName: showAllMembers ? "chevron.up" : "chevron.down")
+                                .font(.caption.weight(.bold))
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.brand)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .modifier(SocialChatFadeUnderBar())
+            if info.isAdmin {
+                Text("Podrž člena pro správu role nebo odebrání.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.4))
+                    .padding(.horizontal, 4)
+                    .modifier(SocialChatFadeUnderBar())
+            }
         }
+    }
+
+    private func memberRow(_ member: SocialGroupInfo.Member, info: SocialGroupInfo) -> some View {
+        Button { if !member.me { profile = member.player } } label: {
+            HStack(spacing: 12) {
+                SocialAvatar(author: member.player, size: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(member.me ? "\(member.player.displayName) (ty)" : member.player.displayName)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text("@\(member.player.username)")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if busy.contains(member.id) {
+                    ProgressView().tint(.white).controlSize(.small)
+                } else if member.role != .member {
+                    Text(member.role.title)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(member.role == .owner ? .black : .white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(member.role == .owner ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.15)), in: Capsule())
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { memberMenu(member, group: info) }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(member.me ? "" : "Otevře profil hráče.")
     }
 
     @ViewBuilder
     private func memberMenu(_ member: SocialGroupInfo.Member, group: SocialGroupInfo) -> some View {
+        if !member.me {
+            Button("Zobrazit profil", systemImage: "person.crop.circle") { profile = member.player }
+        }
         if group.role == .owner, !member.me, member.role != .owner {
             Button(member.role == .admin ? "Odebrat správce" : "Udělat správcem", systemImage: "star") {
                 Task { await setAdmin(member, admin: member.role != .admin) }
@@ -216,20 +333,12 @@ struct SocialGroupInfoView: View {
         return member.role == .member || group.role == .owner
     }
 
-    private func hint(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.white.opacity(0.6))
-            .listRowBackground(Color.clear)
-    }
-
     // MARK: Akce
 
     private func load() async {
-        guard let api else { return }
-        defer { loading = false }
+        guard let api, let id = model.conversationId else { return }
         do {
-            group = try await api.groupHub(conversationId).group
+            group = try await api.groupHub(id).group
             error = nil
         } catch {
             self.error = (error as? SocialHTTPError)?.message ?? error.localizedDescription
@@ -249,27 +358,23 @@ struct SocialGroupInfoView: View {
     }
 
     private func remove(_ member: SocialGroupInfo.Member) async {
-        guard let api else { return }
+        guard let api, let id = model.conversationId else { return }
         await perform(member.id) {
-            onGroupChanged(try await api.removeGroupMember(conversationId, publicId: member.id))
+            model.applyGroup(try await api.removeGroupMember(id, publicId: member.id))
         }
         await load()
     }
 
     private func setAdmin(_ member: SocialGroupInfo.Member, admin: Bool) async {
-        guard let api else { return }
+        guard let api, let id = model.conversationId else { return }
         await perform(member.id) {
-            onGroupChanged(try await api.setGroupRole(conversationId, publicId: member.id, admin: admin))
+            model.applyGroup(try await api.setGroupRole(id, publicId: member.id, admin: admin))
         }
         await load()
     }
 
     private func leave() async {
-        guard let api else { return }
-        await perform("leave") {
-            try await api.leaveGroup(conversationId)
-            onLeft()
-        }
+        await perform("leave") { onLeft() }
     }
 }
 
