@@ -1,5 +1,22 @@
 import Foundation
 
+/// Funkce sociální části, které jsou zatím vypnuté.
+enum SocialFeatures {
+    /// Group League ve skupinách: zatím vypnutá (server ji vypíná přes SOCIAL_GROUP_LEAGUE). Až se vrátí,
+    /// stačí přepnout na `true`: karty, League Hub i akce v kódu zůstaly.
+    static let groupLeague = false
+
+    /// Zpráva patří k lize (karta ligy, výsledek, událost ligy): s vypnutou ligou se v chatu neukáže.
+    static func hidesLeague(_ message: SocialMessage) -> Bool {
+        guard !groupLeague else { return false }
+        switch message.attachment {
+        case .league?, .leagueResult?: return true
+        case .event(let event)?: return event.type.hasPrefix("league_")
+        default: return false
+        }
+    }
+}
+
 // MARK: - Skupinové konverzace (stejné tvary jako GroupService na serveru)
 
 /// Skupina: název, členové s rolí, moje role.
@@ -304,6 +321,8 @@ struct SocialGroupHub: Decodable, Equatable {
     var league: SocialLeague?
     var seasons: [SocialLeagueSeason]
     var canCreateLeague: Bool
+    /// Server má ligy zapnuté (starší server pole neposílá = zapnuto).
+    var leaguesEnabled: Bool? = nil
 }
 
 /// Nastavení nové ligy.

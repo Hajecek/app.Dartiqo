@@ -141,9 +141,9 @@ struct SocialChatView: View {
                 } else if model.messages.isEmpty {
                     intro
                 }
-                ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, item in
-                    let previous = index > 0 ? model.messages[index - 1] : nil
-                    let next = index + 1 < model.messages.count ? model.messages[index + 1] : nil
+                ForEach(Array(shownMessages.enumerated()), id: \.element.id) { index, item in
+                    let previous = index > 0 ? shownMessages[index - 1] : nil
+                    let next = index + 1 < shownMessages.count ? shownMessages[index + 1] : nil
                     // Avatar u poslední zprávy série (další je moje, po pauze, nebo žádná a druhý zrovna nepíše).
                     let lastOfRun = next.map { !Self.sameSender($0.message, item.message) || Self.breaks($0.message, item.message) }
                         ?? !model.presence.typing
@@ -556,9 +556,14 @@ struct SocialChatView: View {
         if model.isGroup { groupHeader } else { pairHeader }
     }
 
-    /// Hlavička skupiny: název, počet členů nebo kdo píše. Klepnutí otevře League Hub.
+    /// Zprávy k zobrazení: bez karet a událostí ligy, dokud je Group League vypnutá.
+    private var shownMessages: [SocialChatModel.ChatItem] {
+        SocialFeatures.groupLeague ? model.messages : model.messages.filter { !SocialFeatures.hidesLeague($0.message) }
+    }
+
+    /// Hlavička skupiny: název, počet členů nebo kdo píše. Klepnutí otevře skupinu (League Hub, je-li liga zapnutá).
     private var groupHeader: some View {
-        Button { showHub = true } label: {
+        Button { if SocialFeatures.groupLeague { showHub = true } else { showInfo = true } } label: {
             HStack(spacing: 6) {
                 SocialGroupAvatar(title: model.group?.title ?? "", photo: model.group?.avatar, size: 30)
                 VStack(alignment: .leading, spacing: 0) {
@@ -597,7 +602,7 @@ struct SocialChatView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(model.group?.title ?? "Skupina")
         .accessibilityValue(SocialLeagueFormat.members(model.group?.memberCount ?? 0))
-        .accessibilityHint("Otevře League Hub a členy skupiny.")
+        .accessibilityHint(SocialFeatures.groupLeague ? "Otevře League Hub a členy skupiny." : "Otevře členy a úpravy skupiny.")
     }
 
     /// League Hub skupiny (z hlavičky, tlačítka i karty), z menu „Členové“ rovnou na členech.
@@ -675,10 +680,12 @@ struct SocialChatView: View {
     @ViewBuilder
     private var hubButton: some View {
         if model.isGroup {
-            Button { showHub = true } label: {
-                Label("League Hub", systemImage: "trophy.fill")
+            if SocialFeatures.groupLeague {
+                Button { showHub = true } label: {
+                    Label("League Hub", systemImage: "trophy.fill")
+                }
+                .tint(.white)
             }
-            .tint(.white)
         } else if model.conversationId != nil {
             Button { showHub = true } label: {
                 Label("Head to Head", systemImage: "person.2.fill")
@@ -733,7 +740,9 @@ struct SocialChatView: View {
                     SocialGroupEditMenuItems(group: model.group, edit: $groupEdit)
                 }
                 Section {
-                    Button("League Hub", systemImage: "trophy") { showHub = true }
+                    if SocialFeatures.groupLeague {
+                        Button("League Hub", systemImage: "trophy") { showHub = true }
+                    }
                     Button(model.muted ? "Zrušit ztlumení" : "Ztlumit",
                            systemImage: model.muted ? "bell" : "bell.slash") {
                         Task { await model.setMuted(!model.muted) }
@@ -784,7 +793,7 @@ struct SocialChatView: View {
             }
             HStack(alignment: .bottom, spacing: SocialChatSenderAvatar.gap) {
                 if !mine {
-                    Button { if model.isGroup { showHub = true } else { showInfo = true } } label: {
+                    Button { if model.isGroup && SocialFeatures.groupLeague { showHub = true } else { showInfo = true } } label: {
                         // Ve skupině nemá systémová zpráva (událost, liga) odesílatele, avatar se neukáže.
                         SocialChatSenderAvatar(author: item.message.author ?? other,
                                                visible: showsAvatar && !(model.isGroup && item.message.author == nil))
@@ -1211,7 +1220,7 @@ struct SocialChatView: View {
                     .foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)
             } else if model.canMessage {
-                Text(model.isGroup ? "Napiš skupině první zprávu nebo v League Hubu založ ligu." : "Napiš první zprávu. Třeba se domluvíte na zápas.")
+                Text(model.isGroup ? (SocialFeatures.groupLeague ? "Napiš skupině první zprávu nebo v League Hubu založ ligu." : "Napiš skupině první zprávu.") : "Napiš první zprávu. Třeba se domluvíte na zápas.")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)

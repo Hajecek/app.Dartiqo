@@ -40,8 +40,12 @@ struct SocialGroupHubView: View {
 
     private var api: SocialAPI? { SocialAPI() }
 
+    /// Liga je v aplikaci i na serveru zapnutá: jinak je tu jen skupina a členové.
+    private var leagues: Bool { SocialFeatures.groupLeague && (hub?.leaguesEnabled ?? true) }
+
     var body: some View {
         List {
+            if leagues {
             Section {
                 Picker("Sekce", selection: $tab) {
                     Text("Liga").tag(Tab.league)
@@ -51,12 +55,13 @@ struct SocialGroupHubView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
+            }
             if loading && hub == nil {
                 ProgressView().tint(.white).frame(maxWidth: .infinity).listRowBackground(Color.clear)
             } else if let error, hub == nil {
                 hint(error)
             } else if let hub {
-                switch tab {
+                switch leagues ? tab : .members {
                 case .league: leagueSections(hub)
                 case .members: memberSections(hub.group)
                 }
@@ -65,7 +70,7 @@ struct SocialGroupHubView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background { SocialProfileBackground().ignoresSafeArea() }
-        .navigationTitle(hub?.group.title ?? "League Hub")
+        .navigationTitle(leagues ? (hub?.group.title ?? "League Hub") : "Skupina")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .refreshable { await load() }
