@@ -1,111 +1,121 @@
 import SwiftUI
 
-/// Stav mé zprávy pod bublinou. Každý stav má jiný tvar:
-/// odesílá se = točící se oblouk, čeká = hodiny v oranžovém kolečku, odesláno = obrys kolečka
-/// s fajfkou, která se dokreslí, přečteno = profilovka druhého hráče, která vyskočí.
+/// Stav mé zprávy pod bublinou: dvě malé bublinky, které se postupně plní.
+/// Odesílá se = první se plní (u fotky a videa podle nahrávání), odesláno = první plná,
+/// přečteno = vyplní se i druhá a obě zežloutnou. Bez připojení: oranžové hodiny s textem.
 struct SocialChatDeliveryStatus: View {
     enum State: Equatable { case sending, waiting, sent, read }
 
     var state: State
-    var other: SocialAuthor
+    /// Průběh nahrávání přílohy (0…1), jen při odesílání.
+    var progress: Double? = nil
 
     var body: some View {
-        HStack(spacing: 5) {
-            ZStack {
-                switch state {
-                case .sending:
-                    SocialChatSendingArc()
-                        .transition(.opacity)
-                case .waiting:
+        Group {
+            if state == .waiting {
+                HStack(spacing: 5) {
                     Image(systemName: "clock.fill")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.black)
                         .frame(width: 14, height: 14)
                         .background(.orange, in: .circle)
                         .symbolEffect(.pulse, options: .repeating)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                case .sent:
-                    SocialChatSentCheck()
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                case .read:
-                    SocialAvatar(author: other, size: 16)
-                        .overlay(Circle().stroke(Theme.brand, lineWidth: 1.5))
-                        .transition(.scale(scale: 0.2).combined(with: .opacity))
+                    Text(title)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.orange)
                 }
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            } else {
+                SocialChatDeliveryBubbles(state: state, progress: progress)
+                    .transition(.opacity)
             }
-            .frame(width: 16, height: 16)
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(tint)
-                .contentTransition(.opacity)
         }
         .padding(.horizontal, 6)
-        .animation(.spring(response: 0.45, dampingFraction: 0.62), value: state)
+        .animation(.spring(response: 0.45, dampingFraction: 0.7), value: state == .waiting)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
     }
 
     private var title: String {
         switch state {
-        case .sending: return "Odesílá se…"
+        case .sending: return "Odesílá se"
         case .waiting: return "Čeká na připojení"
         case .sent: return "Odesláno"
         case .read: return "Přečteno"
         }
     }
+}
+
+/// Dvě bublinky vedle sebe; jejich náplň stoupá zdola jako hladina.
+private struct SocialChatDeliveryBubbles: View {
+    var state: SocialChatDeliveryStatus.State
+    var progress: Double?
+
+    @State private var first: CGFloat = 0
+    @State private var second: CGFloat = 0
+    @State private var pop = false
+
+    var body: some View {
+        HStack(spacing: 3) {
+            SocialChatFillBubble(level: first, tint: tint)
+            SocialChatFillBubble(level: second, tint: tint)
+                .scaleEffect(pop ? 1.35 : 1)
+        }
+        .onAppear {
+            if state == .sending {
+                // Nová zpráva: první bublinka se začne plnit od nuly.
+                first = 0
+                withAnimation(.easeOut(duration: 1.4)) { first = targets.0 }
+            } else {
+                (first, second) = targets
+            }
+        }
+        .onChange(of: state) { old, new in
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { first = targets.0 }
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.7).delay(new == .read ? 0.12 : 0)) { second = targets.1 }
+            if new == .read, old != .read {
+                // Přečteno: druhá bublinka krátce poskočí.
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.5).delay(0.15)) { pop = true }
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.6).delay(0.4)) { pop = false }
+            }
+        }
+        .onChange(of: progress) { _, _ in
+            guard state == .sending else { return }
+            withAnimation(.easeOut(duration: 0.3)) { first = targets.0 }
+        }
+        .animation(.easeInOut(duration: 0.35), value: state == .read)
+    }
+
+    private var targets: (CGFloat, CGFloat) {
+        switch state {
+        case .sending: return (progress.map { 0.15 + 0.7 * CGFloat($0) } ?? 0.7, 0)
+        case .sent, .waiting: return (1, 0)
+        case .read: return (1, 1)
+        }
+    }
 
     private var tint: Color {
-        switch state {
-        case .sending, .sent: return .white.opacity(0.45)
-        case .waiting: return .orange
-        case .read: return Theme.brand.opacity(0.85)
-        }
+        state == .read ? Theme.brand : .white.opacity(0.6)
     }
 }
 
-/// Odesílá se: krátký oblouk dokola.
-private struct SocialChatSendingArc: View {
-    @State private var spin = false
+/// Jedna bublinka: obrys a náplň do výšky `level` (0…1).
+private struct SocialChatFillBubble: View {
+    var level: CGFloat
+    var tint: Color
+    static let size: CGFloat = 8
 
     var body: some View {
         Circle()
-            .trim(from: 0, to: 0.7)
-            .stroke(.white.opacity(0.45), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-            .frame(width: 11, height: 11)
-            .rotationEffect(.degrees(spin ? 360 : 0))
-            .onAppear {
-                withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) { spin = true }
+            .fill(.clear)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(tint)
+                    .frame(height: Self.size * level)
             }
-    }
-}
-
-/// Odesláno: obrys kolečka a fajfka, která se při objevení dokreslí.
-private struct SocialChatSentCheck: View {
-    @State private var drawn: CGFloat = 0
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(.white.opacity(0.45), lineWidth: 1.3)
-            SocialChatCheckShape()
-                .trim(from: 0, to: drawn)
-                .stroke(.white.opacity(0.7), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                .padding(3.5)
-        }
-        .frame(width: 13, height: 13)
-        .onAppear {
-            withAnimation(.easeOut(duration: 0.35).delay(0.1)) { drawn = 1 }
-        }
-    }
-}
-
-private struct SocialChatCheckShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.midY + rect.height * 0.05))
-        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.38, y: rect.maxY - rect.height * 0.08))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.1))
-        return path
+            .clipShape(Circle())
+            .overlay(Circle().stroke(tint, lineWidth: 1.1))
+            .frame(width: Self.size, height: Self.size)
     }
 }
 

@@ -564,7 +564,7 @@ struct SocialChatView: View {
             }
             .animation(.snappy, value: showsAvatar)
             if let status {
-                SocialChatDeliveryStatus(state: status, other: other)
+                SocialChatDeliveryStatus(state: status, progress: item.progress)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if item.status == .failed {
