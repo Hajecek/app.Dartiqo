@@ -183,6 +183,10 @@ enum InactivityLock {
     @Published var localSetupCoversBar = false
     /// Nová hodnota zavře zápas i průvodce a vrátí čistou domovskou obrazovku.
     @Published private(set) var homeGeneration = 0
+    /// Znovusestavení samotné domovské záložky. Tichý návrat ze zápasu ho nemění, ať se Domů nepřenačte.
+    @Published private(set) var homeStackGeneration = 0
+    /// Zavře průvodce nad Domů (Hrát lokálně, Rychlá hra) bez přestavění domovské obrazovky.
+    @Published private(set) var homeWizardReset = 0
     /// Potvrzení po odchodu ze zápasu (uloženo / vymazáno). Domů ho ukáže jako banner.
     @Published var exitNotice: MatchExitNotice?
     /// Namluvené hlášky aktuálního profilu.
@@ -1150,7 +1154,21 @@ enum InactivityLock {
     func returnHome() {
         finish()
         section = .home
+        homeStackGeneration += 1
         homeGeneration += 1
+    }
+
+    /// Návrat ze zápasu: Domů zůstane, jak je (bez přenačtení a úvodní animace), zavřou se jen
+    /// průvodci a ostatní záložky se vrátí na začátek.
+    func returnHomeFromMatch() {
+        finish()
+        section = .home
+        homeGeneration += 1
+    }
+
+    /// Zavře průvodce nad Domů ještě pod otevřeným zápasem, ať při jeho odjetí nevykoukne.
+    func closeHomeWizards() {
+        homeWizardReset += 1
     }
     /// Výchozí hlas, nebo namluvené hlášky tohoto profilu.
     var commentator: Commentator {

@@ -222,6 +222,23 @@ struct HomeView: View {
                 startAtOpening: true
             )
         }
+        // Tichý návrat ze zápasu: domovská obrazovka se nepřestaví, jen se zavřou průvodci nad ní.
+        // Průvodci se zavřou ještě pod zápasem, bez animace, ať při jeho odjetí nevykouknou.
+        .onChange(of: store.homeWizardReset) { _, _ in closeWizards() }
+        .onChange(of: store.homeGeneration) { _, _ in
+            closeWizards()
+            launchQuickMatch = false
+        }
+    }
+
+    private func closeWizards() {
+        var quiet = Transaction(animation: nil)
+        quiet.disablesAnimations = true
+        withTransaction(quiet) {
+            openLocalSetup = false
+            openQuickSetup = false
+            showQuickPlay = false
+        }
     }
 
     private var streakToolbarButton: some View {

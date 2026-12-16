@@ -122,7 +122,7 @@ struct MainTabView: View {
     private var tabs: some View {
         TabView(selection: $store.section) {
             NavigationStack { HomeView() }
-                .id(store.homeGeneration)
+                .id(store.homeStackGeneration)
                 .tabItem { Label("Domů", systemImage: "house.fill") }
                 .tag(AppSection.home)
             NavigationStack {

@@ -3722,8 +3722,9 @@ struct MatchView: View {
         Task { @MainActor in
             if sheetOpen { try? await Task.sleep(nanoseconds: 380_000_000) }
             withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .easeIn(duration: 0.34)) { leaveFade = true }
+            store.closeHomeWizards()
             try? await Task.sleep(nanoseconds: reduceMotion ? 200_000_000 : 330_000_000)
-            store.returnHome()
+            store.returnHomeFromMatch()
             store.exitNotice = notice
             dismiss()
         }
