@@ -63,38 +63,27 @@ import Observation
         mine = nil
         listsError = nil
         overrides = [:]
+        filter = TournamentFilter()
+        tab = .list
     }
 
     enum Tab: String, CaseIterable, Identifiable {
-        case discover, nearby, map, calendar, saved, mine
+        case list, map, mine
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .discover: "Objevit"
-            case .nearby: "Blízko"
+            case .list: "Turnaje"
             case .map: "Mapa"
-            case .calendar: "Kalendář"
-            case .saved: "Uložené"
             case .mine: "Moje"
-            }
-        }
-        var symbol: String {
-            switch self {
-            case .discover: "sparkles"
-            case .nearby: "location.fill"
-            case .map: "map.fill"
-            case .calendar: "calendar"
-            case .saved: "bookmark.fill"
-            case .mine: "person.crop.circle.badge.checkmark"
             }
         }
     }
 
-    var tab: Tab = .discover
+    var tab: Tab = .list
+    /// Filtr seznamu (zůstává při přepínání segmentů). Okruh se použije, až je známá poloha.
+    var filter = TournamentFilter()
     var meta: TournamentMeta?
     let location = TournamentLocation()
-    /// Ruční filtr typu šipek na Objevit (nil = vše).
-    var dartType: TournamentDartType?
 
     var home: TournamentHomeSections?
     var homeError: String?
@@ -130,7 +119,7 @@ import Observation
         homeLoading = true
         defer { homeLoading = false }
         do {
-            home = try await api.home(near: location.coordinate, type: dartType)
+            home = try await api.home(near: location.coordinate, type: nil)
             homeError = nil
         } catch {
             homeError = error.localizedDescription

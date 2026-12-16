@@ -1,5 +1,127 @@
 import SwiftUI
 
+// MARK: - Seskupení podle času
+
+/// Seznam turnajů v Hubu seskupený podle času: Dnes, Tento týden, Tento víkend, Příští týden, pak měsíce.
+/// Turnaj bez data je na konci („Termín bude upřesněn“). Pořadí uvnitř skupiny drží pořadí ze serveru.
+enum TournamentTimeline {
+    struct Group: Identifiable {
+        let id: String
+        let title: String
+        fileprivate let rank: Int
+        var items: [Tournament]
+    }
+
+    static let calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Prague") ?? .current
+        c.locale = Locale(identifier: "cs_CZ")
+        c.firstWeekday = 2
+        return c
+    }()
+
+    private static let monthFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = Locale(identifier: "cs_CZ")
+        f.dateFormat = "LLLL"
+        return f
+    }()
+
+    static func groups(_ items: [Tournament], now: Date) -> [Group] {
+        var groups: [String: Group] = [:]
+        for t in items {
+            let (id, title, rank) = bucket(t.start, now: now)
+            groups[id, default: Group(id: id, title: title, rank: rank, items: [])].items.append(t)
+        }
+        return groups.values.sorted { $0.rank < $1.rank }
+    }
+
+    private static func bucket(_ start: Date?, now: Date) -> (String, String, Int) {
+        guard let start else { return ("tbd", "Termín bude upřesněn", .max) }
+        let cal = calendar
+        let today = cal.startOfDay(for: now)
+        let day = cal.startOfDay(for: start)
+        if day <= today { return ("today", "Dnes", 0) }
+        let weekStart = cal.dateInterval(of: .weekOfYear, for: today)?.start ?? today
+        let nextWeek = cal.date(byAdding: .day, value: 7, to: weekStart) ?? today
+        let afterNext = cal.date(byAdding: .day, value: 14, to: weekStart) ?? today
+        if day < nextWeek {
+            return cal.isDateInWeekend(day) ? ("weekend", "Tento víkend", 2) : ("week", "Tento týden", 1)
+        }
+        if day < afterNext { return ("next", "Příští týden", 3) }
+        let c = cal.dateComponents([.year, .month], from: day)
+        let year = c.year ?? 0, month = c.month ?? 0
+        let name = monthFormatter.string(from: day)
+        let title = name.prefix(1).uppercased() + name.dropFirst() + (year != cal.component(.year, from: today) ? " \(year)" : "")
+        return ("m\(year)-\(month)", title, 100 + year * 12 + month)
+    }
+}
+
+// MARK: - Styl
+
+/// Společný vzhled Hubu podle Domů: tmavé karty, popisky verzálkami, široké nadpisy.
+enum TournamentStyle {
+    static let radius: CGFloat = 22
+    static let cell = Theme.card
+
+    static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .black).width(.expanded) }
+}
+
+/// Nadpis sekce verzálkami s prostrkáním, volitelně s počtem vpravo.
+struct TournamentSectionHeader: View {
+    var title: String
+    var trailing: String? = nil
+    var body: some View {
+        HStack {
+            Text(title.uppercased())
+                .font(.system(size: 12, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.secondary)
+            Spacer()
+            if let trailing {
+                Text(trailing).font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 4)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Karta se skupinou řádků oddělených čarou (jako seznam na Domů).
+struct TournamentGroupCard<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(spacing: 0) {
+            Group(subviews: content) { subviews in
+                ForEach(Array(subviews.enumerated()), id: \.offset) { index, view in
+                    view
+                    if index < subviews.count - 1 {
+                        Rectangle()
+                            .fill(Theme.stroke)
+                            .frame(height: 0.5)
+                            .padding(.leading, 16)
+                    }
+                }
+            }
+        }
+        .background(TournamentStyle.cell, in: RoundedRectangle(cornerRadius: TournamentStyle.radius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: TournamentStyle.radius, style: .continuous))
+    }
+}
+
+/// Zmáčknutí řádku v kartě: jemné podsvícení.
+struct TournamentRowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .background(Color.primary.opacity(configuration.isPressed ? 0.06 : 0))
+    }
+}
+
+// MARK: - Štítky
+
 /// Štítek typu šipek (STEEL modrá, SOFT růžová, oba fialová).
 struct TournamentTypeBadge: View {
     var type: TournamentDartType
@@ -15,21 +137,39 @@ struct TournamentTypeBadge: View {
     }
 }
 
-/// Datum jako „kalendářní lístek“: den v týdnu, číslo, měsíc.
-struct TournamentDateTile: View {
+/// Malý štítek stavu (NOVÉ, ZRUŠENO, ODLOŽENO, ZMĚNA).
+struct TournamentStatusTag: View {
+    var text: String
+    var color: Color
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .heavy))
+            .kerning(0.5)
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .frame(height: 18)
+            .background(color.opacity(0.15), in: Capsule())
+    }
+}
+
+/// Datum v řádku: den v týdnu v barvě typu, velké číslo, měsíc.
+struct TournamentDateBadge: View {
     var date: Date?
     var tint: Color
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 1) {
             if let date {
                 Text(date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "cs_CZ"))).uppercased())
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
+                    .kerning(0.6)
                     .foregroundStyle(tint)
-                Text(date.formatted(.dateTime.day()))
-                    .font(.system(size: 22, weight: .heavy, design: .rounded))
+                Text("\(TournamentTimeline.calendar.component(.day, from: date))")
+                    .font(TournamentStyle.display(24))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text(date.formatted(.dateTime.month(.abbreviated).locale(Locale(identifier: "cs_CZ"))))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
             } else {
                 Image(systemName: "calendar.badge.questionmark")
@@ -37,123 +177,203 @@ struct TournamentDateTile: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: 52, height: 62)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(width: 46)
         .accessibilityHidden(true)
     }
 }
 
-/// Karta turnaje v seznamu.
+// MARK: - Řádek turnaje
+
+/// Řádek turnaje v kartě: datum, proužek typu, název, místo a čas, štítky.
 struct TournamentRow: View {
     var tournament: Tournament
+    /// Další turnaj téhož dne v seznamu: datum se neopakuje.
+    var showsDate = true
 
     var body: some View {
         let t = tournament
-        HStack(alignment: .top, spacing: 12) {
-            TournamentDateTile(date: t.start, tint: t.dartType.color)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    TournamentTypeBadge(type: t.dartType)
-                    if let badge = t.statusBadge {
-                        Text(badge.text)
-                            .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .frame(height: 18)
-                            .background(badge.color, in: Capsule())
-                    }
-                    Spacer(minLength: 0)
-                    if t.saved == true {
-                        Image(systemName: "bookmark.fill")
-                            .font(.caption)
-                            .foregroundStyle(Theme.accent)
-                            .accessibilityLabel("Uloženo")
-                    }
-                }
+        let tint = t.dartType.color
+        HStack(spacing: 12) {
+            TournamentDateBadge(date: t.start, tint: tint)
+                .opacity(showsDate ? 1 : 0)
+            Capsule()
+                .fill(tint)
+                .frame(width: 3)
+                .frame(maxHeight: 52)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(t.title)
-                    .font(.headline)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
                     .strikethrough(t.isCancelled)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                Label(t.startTime ?? "Čas bude upřesněn", systemImage: "clock")
-                    .font(.subheadline)
-                    .foregroundStyle(t.startTime == nil ? .secondary : .primary)
-                Label(t.placeText, systemImage: "mappin.and.ellipse")
+                Text(placeAndTime(t))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                HStack(spacing: 10) {
-                    if let km = t.distanceKm {
-                        Text(HubFormat.distance(km))
-                    }
-                    if let fee = t.feeText {
-                        Text("Startovné \(fee)")
-                    }
-                    if let label = t.categoryLabel {
-                        Text(label)
-                    }
-                    let going = t.goingCount ?? 0
-                    if going > 0 {
-                        Label("\(going)", systemImage: "person.2.fill")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                tags(t)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            TournamentDisclosure()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .opacity(t.isCancelled ? 0.65 : 1)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Otevře detail turnaje")
+    }
+
+    private func placeAndTime(_ t: Tournament) -> String {
+        [t.city ?? t.venueName, t.startTime ?? "Čas bude upřesněn"].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func tags(_ t: Tournament) -> some View {
+        HStack(spacing: 8) {
+            if t.dartType != .unknown {
+                Text(t.dartType == .both ? "STEEL + SOFT" : t.dartType.title)
+                    .font(.system(size: 11, weight: .heavy))
+                    .kerning(0.6)
+                    .foregroundStyle(t.dartType.color)
+            }
+            if let badge = t.statusBadge {
+                TournamentStatusTag(text: badge.text, color: badge.color)
+            }
+            if let km = t.distanceKm {
+                Label(HubFormat.distance(km), systemImage: "location")
+            }
+            if let going = t.goingCount, going > 0 {
+                Label("\(going)", systemImage: "person.2.fill")
+                    .accessibilityLabel(going == 1 ? "1 jde" : "\(going) jdou")
+            }
+            if t.saved == true {
+                Image(systemName: "bookmark.fill")
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityLabel("Uloženo")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
-        .opacity(t.isCancelled ? 0.7 : 1)
-        .accessibilityElement(children: .combine)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .labelStyle(TightLabelStyle())
+        .lineLimit(1)
     }
 }
 
-/// Malá karta do vodorovného pruhu na Objevit.
-struct TournamentTile: View {
-    var tournament: Tournament
+/// Šipka řádku jako na Domů (▶).
+struct TournamentDisclosure: View {
+    var body: some View {
+        Image(systemName: "arrowtriangle.right.fill")
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Ve skupině se datum ukáže jen u prvního turnaje daného dne.
+extension Array where Element == Tournament {
+    func showsDate(at index: Int) -> Bool {
+        index == 0 || self[index].startDate != self[index - 1].startDate
+    }
+}
+
+private struct TightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
+    }
+}
+
+// MARK: - Čipy filtrů
+
+/// Kapsle filtru; aktivní je žlutá.
+struct TournamentChipLabel: View {
+    var title: String
+    var icon: String?
+    var active = false
+    var dot: Color? = nil
+    var menu = true
 
     var body: some View {
-        let t = tournament
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                TournamentTypeBadge(type: t.dartType)
-                Spacer()
-                if let badge = t.statusBadge {
-                    Text(badge.text)
-                        .font(.system(size: 10, weight: .heavy))
-                        .foregroundStyle(badge.color)
-                }
+        HStack(spacing: 6) {
+            if let dot {
+                Circle().fill(dot).frame(width: 8, height: 8)
+            } else if let icon {
+                Image(systemName: icon).imageScale(.small)
             }
-            Text(t.title)
-                .font(.headline)
-                .lineLimit(2, reservesSpace: true)
-                .multilineTextAlignment(.leading)
-                .strikethrough(t.isCancelled)
-            Spacer(minLength: 0)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(t.start.map(HubFormat.longDay) ?? "Termín bude upřesněn")
-                    .font(.subheadline.weight(.semibold))
-                Text(t.startTime ?? "Čas bude upřesněn")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text([t.city, t.distanceKm.map(HubFormat.distance)].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "Místo bude upřesněno")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            Text(title).lineLimit(1)
+            if menu {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .opacity(0.6)
             }
         }
-        .padding(14)
-        .frame(width: 220, height: 170, alignment: .topLeading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(alignment: .top) {
-            Rectangle().fill(t.dartType.color).frame(height: 3)
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16))
-        }
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.stroke, lineWidth: 0.5))
-        .accessibilityElement(children: .combine)
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .foregroundStyle(active ? Theme.onAccent : .primary)
+        .background(active ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(TournamentStyle.cell), in: Capsule())
+        .contentShape(Capsule())
     }
 }
+
+/// Čip typu šipek: Vše / STEEL / SOFT.
+struct TournamentTypeMenu: View {
+    @Binding var type: TournamentDartType?
+    var body: some View {
+        Menu {
+            Picker("Typ šipek", selection: $type) {
+                Text("Všechny typy").tag(TournamentDartType?.none)
+                Text("STEEL").tag(TournamentDartType?.some(.steel))
+                Text("SOFT").tag(TournamentDartType?.some(.soft))
+            }
+        } label: {
+            TournamentChipLabel(title: type?.title ?? "Typ", icon: "target", active: type != nil, dot: type?.color)
+        }
+        .accessibilityLabel("Typ šipek")
+        .accessibilityValue(type?.title ?? "všechny")
+    }
+}
+
+/// Čip okruhu kolem mě. Výběr okruhu si vyžádá polohu.
+struct TournamentRadiusMenu: View {
+    @Binding var radius: Int?
+    private let model = TournamentHubModel.shared
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Menu {
+            Picker("Okruh", selection: Binding(get: { radius }, set: { pick($0) })) {
+                Text("Kdekoli").tag(Int?.none)
+                ForEach(TournamentFilter.radii.compactMap { $0 }, id: \.self) { r in
+                    Text("Do \(r) km").tag(Int?.some(r))
+                }
+            }
+            if model.location.denied {
+                Button("Povolit polohu v Nastavení", systemImage: "location.slash") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            }
+        } label: {
+            TournamentChipLabel(title: label, icon: radius == nil ? "location" : "location.fill", active: radius != nil)
+        }
+        .accessibilityLabel("Okruh")
+        .accessibilityValue(label)
+    }
+
+    private var label: String {
+        guard let radius else { return "Kdekoli" }
+        return model.location.coordinate == nil ? "Hledám polohu…" : "Do \(radius) km"
+    }
+
+    private func pick(_ value: Int?) {
+        radius = value
+        if value != nil, model.location.coordinate == nil { model.location.request() }
+    }
+}
+
+// MARK: - Sdílení a odkazy
 
 /// Tournament Message Card: turnaj sdílený ve zprávách, feedu nebo Story.
 struct TournamentShareCard: View {
@@ -206,11 +426,8 @@ struct TournamentShareCard: View {
 /// Načte turnaj podle id a ukáže detail (z karty ve zprávě, feedu, pushe nebo odkazu).
 struct TournamentLinkView: View {
     var id: String
-    private let model = TournamentHubModel.shared
-
     var body: some View {
         TournamentDetailView(id: id)
-            
     }
 }
 

@@ -22,6 +22,44 @@ struct TournamentHubTests {
 
     private struct DetailBox: Decodable { var tournament: Tournament }
 
+    private static func item(_ id: String, _ start: String?, end: String? = nil) throws -> Tournament {
+        var json = Self.card.replacingOccurrences(of: #""id":"t2""#, with: "\"id\":\"\(id)\"")
+        json = json.replacingOccurrences(of: #""startDate":"2027-02-06""#, with: start.map { "\"startDate\":\"\($0)\"" } ?? #""startDate":null"#)
+        json = json.replacingOccurrences(of: #""endDate":"2027-02-07""#, with: end.map { "\"endDate\":\"\($0)\"" } ?? #""endDate":null"#)
+        return try Self.decode(Tournament.self, json)
+    }
+
+    /// Seznam v Hubu: skupiny podle času, dnes = středa 16. 12. 2026.
+    @Test @MainActor func timelineGroups() throws {
+        let now = try #require(HubFormat.day("2026-12-16")).addingTimeInterval(15 * 3600)
+        let items = try [
+            Self.item("running", "2026-12-15", end: "2026-12-17"),
+            Self.item("today", "2026-12-16"),
+            Self.item("thu", "2026-12-17"),
+            Self.item("sat", "2026-12-19"),
+            Self.item("tue", "2026-12-22"),
+            Self.item("jan", "2027-01-09"),
+            Self.item("tbd", nil),
+        ]
+        let groups = TournamentTimeline.groups(items, now: now)
+        #expect(groups.map(\.title) == ["Dnes", "Tento týden", "Tento víkend", "Příští týden", "Leden 2027", "Termín bude upřesněn"])
+        #expect(groups[0].items.map(\.id) == ["running", "today"])
+        #expect(groups[4].items.map(\.id) == ["jan"])
+
+        // Další stránka se zařadí do existující skupiny, nadpis se nezdvojí.
+        let paged = try [Self.item("a", "2026-12-19"), Self.item("b", "2027-01-09"), Self.item("c", "2026-12-19")]
+        let merged = TournamentTimeline.groups(paged, now: now)
+        #expect(merged.map(\.title) == ["Tento víkend", "Leden 2027"])
+        #expect(merged[0].items.map(\.id) == ["a", "c"])
+
+        // Zbytek tohoto roku bez roku v nadpisu; sobota je „Dnes“, neděle „Tento víkend“.
+        let saturday = try #require(HubFormat.day("2026-12-19")).addingTimeInterval(12 * 3600)
+        let weekend = TournamentTimeline.groups(try [Self.item("sat", "2026-12-19"), Self.item("sun", "2026-12-20"), Self.item("wed", "2026-12-23")], now: saturday)
+        #expect(weekend.map(\.title) == ["Dnes", "Tento víkend", "Příští týden"])
+        let early = try #require(HubFormat.day("2026-11-02")).addingTimeInterval(12 * 3600)
+        #expect(TournamentTimeline.groups(try [Self.item("dec", "2026-12-31")], now: early).map(\.title) == ["Prosinec"])
+    }
+
     @Test func detailDecodesFromServerShape() throws {
         let t = try Self.decode(DetailBox.self, Self.detail).tournament
         #expect(t.dartType == .steel)
