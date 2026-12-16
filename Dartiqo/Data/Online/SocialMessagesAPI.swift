@@ -352,8 +352,11 @@ extension SocialAPI {
     }
 
     /// Fotky a videa, která si hráči v konverzaci poslali (profil chatu), od nejnovějších.
-    func conversationMedia(_ id: String, before: Int? = nil) async throws -> MessageList {
-        let query = before.map { [URLQueryItem(name: "before", value: String($0))] } ?? []
+    /// `type` `photo` / `video` zúží na jeden druh, `nil` vrátí obojí.
+    func conversationMedia(_ id: String, before: Int? = nil, type: String? = nil) async throws -> MessageList {
+        var query: [URLQueryItem] = []
+        if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
+        if let type { query.append(URLQueryItem(name: "type", value: type)) }
         return try await request(MessageList.self, "api/v1/social/messages/\(id)/media", method: "GET", query: query)
     }
 

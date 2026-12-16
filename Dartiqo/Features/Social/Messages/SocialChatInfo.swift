@@ -25,7 +25,8 @@ struct SocialChatInfoView: View {
     @State private var mediaTarget: SocialChatMediaTarget?
 
     static let avatarSize: CGFloat = 104
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
+    /// Mřížka jako příspěvky na profilu: tři sloupce s mezerou 6 pt.
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
 
     var body: some View {
         let island = SocialChatIsland.rect
@@ -180,6 +181,9 @@ struct SocialChatInfoView: View {
                 .modifier(SocialChatFadeUnderBar())
                 .padding(.horizontal, 16)
                 .accessibilityAddTraits(.isHeader)
+            filterBar
+                .modifier(SocialChatFadeUnderBar())
+                .padding(.horizontal, 16)
             if !media.loaded {
                 ProgressView().tint(.white)
                     .frame(maxWidth: .infinity)
@@ -188,11 +192,11 @@ struct SocialChatInfoView: View {
                 Group {
                     if media.failed {
                         Button("Nepodařilo se načíst – zkusit znovu") {
-                            Task { await media.load(model.conversationId) }
+                            Task { await media.load(model.conversationId, filter: media.filter) }
                         }
                         .foregroundStyle(Theme.brand)
                     } else {
-                        Text("Zatím jste si neposlali žádné fotky ani videa.")
+                        Text(media.filter.empty)
                             .foregroundStyle(.white.opacity(0.5))
                     }
                 }
@@ -202,10 +206,11 @@ struct SocialChatInfoView: View {
                 .padding(.vertical, 30)
                 .padding(.horizontal, 24)
             } else {
-                LazyVGrid(columns: columns, spacing: 2) {
+                LazyVGrid(columns: columns, spacing: 6) {
                     ForEach(media.items) { message in
                         thumb(message)
                             .modifier(SocialChatFadeUnderBar())
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
                             .onAppear {
                                 if message.id == media.items.last?.id {
                                     Task { await media.more(model.conversationId) }
@@ -213,6 +218,8 @@ struct SocialChatInfoView: View {
                             }
                     }
                 }
+                .padding(.horizontal, 12)
+                .animation(.snappy, value: media.items.map(\.id))
                 if media.loadingMore {
                     ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.top, 12)
                 }
@@ -220,17 +227,50 @@ struct SocialChatInfoView: View {
         }
     }
 
+    /// Vše / Fotky / Videa: přepne a načte znovu ze serveru (stránkování sedí i u dlouhé historie).
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            ForEach(SocialChatSharedMedia.Filter.allCases) { filter in
+                let selected = media.filter == filter
+                Button {
+                    guard !selected else { return }
+                    Task { await media.load(model.conversationId, filter: filter) }
+                } label: {
+                    Label(filter.title, systemImage: filter.icon)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(selected ? .black : .white.opacity(0.75))
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(selected ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.07)), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .animation(.snappy, value: media.filter)
+    }
+
     @ViewBuilder
     private func thumb(_ message: SocialMessage) -> some View {
+        let sender = message.mine ? Self.me : other
         switch message.attachment {
         case .photo(let item)?:
-            Button { mediaTarget = .photo(item) } label: { SocialChatMediaThumb(media: item, isVideo: false) }
-                .buttonStyle(.plain)
+            Button { mediaTarget = .photo(item) } label: { SocialChatMediaThumb(media: item, isVideo: false, sender: sender) }
+                .buttonStyle(SocialTileStyle())
         case .video(let item)?:
-            Button { mediaTarget = .video(item) } label: { SocialChatMediaThumb(media: item, isVideo: true) }
-                .buttonStyle(.plain)
+            Button { mediaTarget = .video(item) } label: { SocialChatMediaThumb(media: item, isVideo: true, sender: sender) }
+                .buttonStyle(SocialTileStyle())
         default:
             EmptyView()
+        }
+    }
+
+    /// Já jako odesílatel (profilovka na mých fotkách a videích).
+    private static var me: SocialAuthor? {
+        DartiqoAccount.shared.user.map {
+            SocialAuthor(publicId: $0.publicId ?? "", username: $0.username, first: $0.first, last: $0.last, photo: $0.photo)
         }
     }
 }
@@ -347,24 +387,64 @@ struct SocialChatIslandAvatar: View {
 /// Fotky a videa konverzace po stránkách (od nejnovějších).
 @MainActor @Observable
 final class SocialChatSharedMedia {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all, photo, video
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .all: "Vše"
+            case .photo: "Fotky"
+            case .video: "Videa"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .all: "square.grid.2x2.fill"
+            case .photo: "photo.fill"
+            case .video: "play.rectangle.fill"
+            }
+        }
+        /// Hodnota `type` pro server (`nil` = obojí).
+        var type: String? { self == .all ? nil : rawValue }
+        var empty: String {
+            switch self {
+            case .all: "Zatím jste si neposlali žádné fotky ani videa."
+            case .photo: "Zatím jste si neposlali žádné fotky."
+            case .video: "Zatím jste si neposlali žádná videa."
+            }
+        }
+    }
+
+    private(set) var filter: Filter = .all
     private(set) var items: [SocialMessage] = []
     private(set) var hasMore = false
     private(set) var loaded = false
     private(set) var failed = false
     private(set) var loadingMore = false
     private var loading = false
+    /// Každé přepnutí filtru zvýší; starší odpověď pak nic nepřepíše.
+    private var generation = 0
 
-    func load(_ conversationId: String?) async {
+    func load(_ conversationId: String?, filter: Filter? = nil) async {
+        if let filter, filter != self.filter {
+            self.filter = filter
+            items = []
+            hasMore = false
+            loaded = false
+        }
         guard let conversationId, let api = SocialAPI() else { loaded = true; return }
-        guard !loading else { return }
+        generation += 1
+        let current = generation
         loading = true
-        defer { loading = false }
+        defer { if current == generation { loading = false } }
         do {
-            let page = try await api.conversationMedia(conversationId)
+            let page = try await api.conversationMedia(conversationId, type: self.filter.type)
+            guard current == generation else { return }
             items = page.messages
             hasMore = page.hasMore
             failed = false
         } catch {
+            guard current == generation else { return }
             failed = !(error is CancellationError)
         }
         loaded = true
@@ -372,10 +452,12 @@ final class SocialChatSharedMedia {
 
     func more(_ conversationId: String?) async {
         guard let conversationId, hasMore, !loading, let last = items.last, let api = SocialAPI() else { return }
+        let current = generation
         loading = true
         loadingMore = true
-        defer { loading = false; loadingMore = false }
-        guard let page = try? await api.conversationMedia(conversationId, before: last.cursor) else { return }
+        defer { if current == generation { loading = false; loadingMore = false } }
+        guard let page = try? await api.conversationMedia(conversationId, before: last.cursor, type: filter.type),
+              current == generation else { return }
         let known = Set(items.map(\.id))
         items += page.messages.filter { !known.contains($0.id) }
         hasMore = page.hasMore
@@ -386,6 +468,8 @@ final class SocialChatSharedMedia {
 struct SocialChatMediaThumb: View {
     let media: SocialMessageMedia
     let isVideo: Bool
+    /// Kdo fotku nebo video poslal (profilovka vlevo nahoře).
+    var sender: SocialAuthor?
     @State private var image: UIImage?
     @State private var failed = false
     @Environment(\.displayScale) private var displayScale
@@ -393,8 +477,9 @@ struct SocialChatMediaThumb: View {
     private var path: String? { isVideo ? media.thumbUrl : media.url }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         Color(white: 0.14)
-            .aspectRatio(1, contentMode: .fit)
+            .aspectRatio(3 / 4, contentMode: .fit)
             .overlay {
                 if let image {
                     Image(uiImage: image)
@@ -407,7 +492,22 @@ struct SocialChatMediaThumb: View {
                     ProgressView().tint(.white.opacity(0.6))
                 }
             }
-            .clipped()
+            .overlay(alignment: .bottom) {
+                // Tmavý přechod dole, ať je délka videa čitelná i na světlé fotce.
+                if isVideo {
+                    LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 44)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if let sender {
+                    SocialAvatar(author: sender, size: 24)
+                        .padding(1.5)
+                        .background(.black.opacity(0.55), in: Circle())
+                        .padding(7)
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if isVideo {
                     HStack(spacing: 3) {
@@ -417,13 +517,17 @@ struct SocialChatMediaThumb: View {
                     .font(.caption2.weight(.bold).monospacedDigit())
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.6), radius: 3)
-                    .padding(6)
+                    .padding(8)
                 }
             }
-            .contentShape(Rectangle())
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom))
+            }
+            .contentShape(shape)
             .task(id: path) { await load() }
             .accessibilityElement()
-            .accessibilityLabel(isVideo ? "Video" : "Fotka")
+            .accessibilityLabel([isVideo ? "Video" : "Fotka", sender.map { "od \($0.displayName)" }].compactMap { $0 }.joined(separator: " "))
             .accessibilityAddTraits(.isButton)
     }
 
