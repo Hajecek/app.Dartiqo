@@ -90,6 +90,8 @@ struct SocialChatView: View {
     static let maxLength = 1000
     /// Jak daleko táhnout bublinu doprava, aby se odpovědělo.
     static let replySwipeThreshold: CGFloat = 56
+    /// O kolik se moje zpráva posune doleva, než je bublinka stavu celá vidět.
+    static let statusRevealWidth: CGFloat = 44
     /// Pauza, po které se mezi zprávy vloží časový oddělovač.
     static let pauseGap: TimeInterval = 3600
 
@@ -546,7 +548,18 @@ struct SocialChatView: View {
                 .modifier(SocialChatFlash(active: flashId == item.message.id))
                 .contextMenu { messageActions(item) }
                 .accessibilityActions { messageActions(item) }
+                .accessibilityValue(status.map(SocialChatDeliveryStatus.title) ?? "")
                 .offset(x: offset)
+                .background(alignment: .trailing) {
+                    // Tah mé zprávy doleva: zprava vyjede bublinka stavu a postupně se vyplní.
+                    if offset < 0, let status, status != .waiting {
+                        SocialChatRevealBubble(state: status, progress: item.progress,
+                                               reveal: min(1, -offset / Self.statusRevealWidth))
+                            // Pozadí se s bublinou neposouvá: bublinka stojí uprostřed místa, které tah odkryje.
+                            .offset(x: -(Self.statusRevealWidth - SocialChatRevealBubble.size) / 2)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .background(alignment: .leading) {
                     // Šipka odpovědi se objeví za taženou bublinou.
                     if offset > 0 {
@@ -557,14 +570,14 @@ struct SocialChatView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .gesture(replySwipe(item, enabled: canReply))
+                .gesture(replySwipe(item, enabled: canReply, reveal: status != nil && status != .waiting))
                 if !mine, Self.showsEditedBadge(item) {
                     editedIcon(mine: false, offset: offset)
                 }
             }
             .animation(.snappy, value: showsAvatar)
-            if let status {
-                SocialChatDeliveryStatus(state: status, progress: item.progress)
+            if status == .waiting {
+                SocialChatDeliveryStatus(state: .waiting)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if item.status == .failed {
@@ -745,10 +758,20 @@ struct SocialChatView: View {
     }
 
     /// Tah bubliny doprava = odpověď. Začne jen vodorovný tah, svislý scroll a návrat zpět od okraje běží dál.
-    private func replySwipe(_ item: SocialChatModel.ChatItem, enabled: Bool) -> ReplySwipeGesture {
-        ReplySwipeGesture(enabled: enabled) { dx in
-            let crossed = swipeOffset >= Self.replySwipeThreshold
+    private func replySwipe(_ item: SocialChatModel.ChatItem, enabled: Bool, reveal: Bool) -> ReplySwipeGesture {
+        ReplySwipeGesture(enabled: enabled, leftward: reveal) { dx in
             swipeId = item.id
+            if dx < 0 {
+                // Doleva jen odkrytí stavu: za šířkou bublinky se tah tlumí, po puštění se vrátí.
+                guard reveal else { swipeOffset = 0; return }
+                let pull = -dx
+                let wasOpen = swipeOffset <= -Self.statusRevealWidth
+                swipeOffset = -(pull <= Self.statusRevealWidth ? pull : Self.statusRevealWidth + (pull - Self.statusRevealWidth) * 0.2)
+                if !wasOpen, swipeOffset <= -Self.statusRevealWidth { replyPulse += 1 }
+                return
+            }
+            guard enabled else { swipeOffset = 0; return }
+            let crossed = swipeOffset >= Self.replySwipeThreshold
             // Za prahem se tah tlumí.
             let limited = max(0, dx)
             swipeOffset = limited <= Self.replySwipeThreshold ? limited : Self.replySwipeThreshold + (limited - Self.replySwipeThreshold) * 0.2
@@ -812,13 +835,14 @@ struct SocialChatView: View {
     /// „Přečteno“ jen pod poslední mou zprávou s `cursor <= otherLastReadCursor`; čekající ukazuje každá.
     private func delivery(_ item: SocialChatModel.ChatItem, lastMine: String?, read: String?) -> SocialChatDeliveryStatus.State? {
         guard item.message.mine else { return nil }
-        if item.status == .waiting { return .waiting }
-        if item.id == read { return .read }
-        guard item.id == lastMine else { return nil }
         switch item.status {
+        case .waiting: return .waiting
         case .sending: return .sending
-        case .sent: return .sent
-        case .failed, .waiting: return nil
+        case .failed: return nil
+        case .sent:
+            // Každá moje zpráva zná svůj stav (ukáže se tahem doleva), přečtené jsou všechny po kurzor.
+            if let cursor = model.otherLastReadCursor, item.message.cursor <= cursor { return .read }
+            return .sent
         }
     }
 
@@ -1437,6 +1461,8 @@ struct SocialChatView: View {
 /// - podržení (kontextové menu) a klepnutí na citaci: bez pohybu tah vůbec nezačne.
 struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
     var enabled: Bool
+    /// Tah doleva (odkrytí stavu mé zprávy).
+    var leftward = false
     var onChanged: (CGFloat) -> Void
     var onEnded: () -> Void
 
@@ -1447,11 +1473,13 @@ struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
         pan.delegate = context.coordinator
         pan.maximumNumberOfTouches = 1
         context.coordinator.enabled = enabled
+        context.coordinator.leftward = leftward
         return pan
     }
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.enabled = enabled
+        context.coordinator.leftward = leftward
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -1472,6 +1500,7 @@ struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var enabled = true
+        var leftward = false
         /// Šířka pásu u levého okraje, kde začíná systémové „zpět“.
         static let edge: CGFloat = 28
         /// Po kolika bodech pohybu se rozhoduje, jestli převládl svislý směr.
@@ -1483,10 +1512,11 @@ struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard enabled, let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            guard enabled || leftward, let pan = recognizer as? UIPanGestureRecognizer else { return false }
             if let window = pan.view?.window, pan.location(in: window).x < Self.edge { return false }
             let v = pan.velocity(in: pan.view)
-            return v.x > 0 && v.x > abs(v.y) * 2
+            guard abs(v.x) > abs(v.y) * 2 else { return false }
+            return v.x > 0 ? enabled : leftward
         }
 
         /// Nikdy současně s jiným gestem (scroll, zpět, kontextové menu).

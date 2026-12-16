@@ -1,42 +1,30 @@
 import SwiftUI
 
-/// Stav mé zprávy pod bublinou: dvě malé bublinky, které se postupně plní.
-/// Odesílá se = první se plní (u fotky a videa podle nahrávání), odesláno = první plná,
-/// přečteno = vyplní se i druhá a obě zežloutnou. Bez připojení: oranžové hodiny s textem.
+/// Stav mé zprávy. Bez připojení ho chat ukazuje pod zprávou (oranžové hodiny a text);
+/// ostatní stavy jsou schované a odkryje je tah zprávy doleva (`SocialChatRevealBubble`).
 struct SocialChatDeliveryStatus: View {
     enum State: Equatable { case sending, waiting, sent, read }
 
     var state: State
-    /// Průběh nahrávání přílohy (0…1), jen při odesílání.
-    var progress: Double? = nil
 
     var body: some View {
-        Group {
-            if state == .waiting {
-                HStack(spacing: 5) {
-                    Image(systemName: "clock.fill")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.black)
-                        .frame(width: 14, height: 14)
-                        .background(.orange, in: .circle)
-                        .symbolEffect(.pulse, options: .repeating)
-                    Text(title)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.orange)
-                }
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
-            } else {
-                SocialChatDeliveryBubbles(state: state, progress: progress)
-                    .transition(.opacity)
-            }
+        HStack(spacing: 5) {
+            Image(systemName: "clock.fill")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 14, height: 14)
+                .background(.orange, in: .circle)
+                .symbolEffect(.pulse, options: .repeating)
+            Text(Self.title(state))
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.orange)
         }
         .padding(.horizontal, 6)
-        .animation(.spring(response: 0.45, dampingFraction: 0.7), value: state == .waiting)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
+        .accessibilityLabel(Self.title(state))
     }
 
-    private var title: String {
+    static func title(_ state: State) -> String {
         switch state {
         case .sending: return "Odesílá se"
         case .waiting: return "Čeká na připojení"
@@ -46,76 +34,46 @@ struct SocialChatDeliveryStatus: View {
     }
 }
 
-/// Dvě bublinky vedle sebe; jejich náplň stoupá zdola jako hladina.
-private struct SocialChatDeliveryBubbles: View {
+/// Jedna bublinka vedle mé zprávy, když ji táhnu doleva. Hladina v ní stoupá s tahem (`reveal` 0…1)
+/// až k výšce podle stavu: odesílá se = část (u fotky a videa podle nahrávání), odesláno = plná bílá,
+/// přečteno = plná žlutá, která na konci tahu poskočí.
+struct SocialChatRevealBubble: View {
     var state: SocialChatDeliveryStatus.State
     var progress: Double?
+    var reveal: CGFloat
 
-    @State private var first: CGFloat = 0
-    @State private var second: CGFloat = 0
-    @State private var pop = false
+    static let size: CGFloat = 18
 
     var body: some View {
-        HStack(spacing: 3) {
-            SocialChatFillBubble(level: first, tint: tint)
-            SocialChatFillBubble(level: second, tint: tint)
-                .scaleEffect(pop ? 1.35 : 1)
-        }
-        .onAppear {
-            if state == .sending {
-                // Nová zpráva: první bublinka se začne plnit od nuly.
-                first = 0
-                withAnimation(.easeOut(duration: 1.4)) { first = targets.0 }
-            } else {
-                (first, second) = targets
+        let full = reveal >= 1
+        Circle()
+            .fill(tint.opacity(0.12))
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(tint)
+                    .frame(height: Self.size * target * reveal)
             }
-        }
-        .onChange(of: state) { old, new in
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { first = targets.0 }
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.7).delay(new == .read ? 0.12 : 0)) { second = targets.1 }
-            if new == .read, old != .read {
-                // Přečteno: druhá bublinka krátce poskočí.
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.5).delay(0.15)) { pop = true }
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.6).delay(0.4)) { pop = false }
-            }
-        }
-        .onChange(of: progress) { _, _ in
-            guard state == .sending else { return }
-            withAnimation(.easeOut(duration: 0.3)) { first = targets.0 }
-        }
-        .animation(.easeInOut(duration: 0.35), value: state == .read)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(tint, lineWidth: 1.4))
+            .frame(width: Self.size, height: Self.size)
+            .scaleEffect(0.5 + 0.5 * reveal)
+            .scaleEffect(full && state == .read ? 1.15 : 1)
+            .opacity(Double(min(1, reveal * 1.6)))
+            .animation(.spring(response: 0.3, dampingFraction: 0.5), value: full)
+            .animation(.easeOut(duration: 0.3), value: progress)
     }
 
-    private var targets: (CGFloat, CGFloat) {
+    /// Do jaké výšky se bublinka při plném tahu vyplní.
+    private var target: CGFloat {
         switch state {
-        case .sending: return (progress.map { 0.15 + 0.7 * CGFloat($0) } ?? 0.7, 0)
-        case .sent, .waiting: return (1, 0)
-        case .read: return (1, 1)
+        case .sending: return progress.map { 0.15 + 0.5 * CGFloat($0) } ?? 0.4
+        case .sent, .read: return 1
+        case .waiting: return 0
         }
     }
 
     private var tint: Color {
-        state == .read ? Theme.brand : .white.opacity(0.6)
-    }
-}
-
-/// Jedna bublinka: obrys a náplň do výšky `level` (0…1).
-private struct SocialChatFillBubble: View {
-    var level: CGFloat
-    var tint: Color
-    static let size: CGFloat = 8
-
-    var body: some View {
-        Circle()
-            .fill(.clear)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(tint)
-                    .frame(height: Self.size * level)
-            }
-            .clipShape(Circle())
-            .overlay(Circle().stroke(tint, lineWidth: 1.1))
-            .frame(width: Self.size, height: Self.size)
+        state == .read ? Theme.brand : .white.opacity(0.75)
     }
 }
 
