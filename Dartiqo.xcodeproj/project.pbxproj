@@ -8,8 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		07D28FE03075ACC10088185C /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 07D28FE13075ACC10088185C /* FirebaseMessaging */; };
-		07D2DA013075ACC10088185C /* DistortionWavesKit in Frameworks */ = {isa = PBXBuildFile; productRef = 07D2DA023075ACC10088185C /* DistortionWavesKit */; };
 		07D2900E3075ACC10088185E /* DartiqoLiveActivityExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 07D290023075ACC10088185E /* DartiqoLiveActivityExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		07D2DA013075ACC10088185C /* DistortionWavesKit in Frameworks */ = {isa = PBXBuildFile; productRef = 07D2DA023075ACC10088185C /* DistortionWavesKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -261,7 +261,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				07D28FE23075ACC10088185C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
-				07D2DA033075ACC10088185C /* XCRemoteSwiftPackageReference "Libraries.dev" */,
+				07D2DA033075ACC10088185C /* XCRemoteSwiftPackageReference "Libraries" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 07D28FAF3075ACC00088185B /* Products */;
@@ -744,7 +744,7 @@
 				minimumVersion = 12.10.0;
 			};
 		};
-		07D2DA033075ACC10088185C /* XCRemoteSwiftPackageReference "Libraries.dev" */ = {
+		07D2DA033075ACC10088185C /* XCRemoteSwiftPackageReference "Libraries" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/Jakubantalik/Libraries.dev";
 			requirement = {
@@ -762,7 +762,7 @@
 		};
 		07D2DA023075ACC10088185C /* DistortionWavesKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 07D2DA033075ACC10088185C /* XCRemoteSwiftPackageReference "Libraries.dev" */;
+			package = 07D2DA033075ACC10088185C /* XCRemoteSwiftPackageReference "Libraries" */;
 			productName = DistortionWavesKit;
 		};
 /* End XCSwiftPackageProductDependency section */

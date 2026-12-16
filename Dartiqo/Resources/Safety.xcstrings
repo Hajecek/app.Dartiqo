@@ -1,2470 +1,2811 @@
 {
-  "sourceLanguage": "cs",
-  "strings": {
-    "safety.action.appeal": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Požádat o přezkum"
+  "sourceLanguage" : "cs",
+  "strings" : {
+    "safety.action.appeal" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Požádat o přezkum"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Request a review"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request a review"
           }
         }
       }
     },
-    "safety.action.dismiss": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zavřít"
+    "safety.action.askApproval" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Požádat o schválení"
           }
+        }
+      }
+    },
+    "safety.action.dismiss" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zavřít"
+          }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dismiss"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss"
           }
         }
       }
     },
-    "safety.action.edit": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Upravit obsah"
+    "safety.action.edit" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upravit obsah"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit content"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit content"
           }
         }
       }
     },
-    "safety.action.guidelines": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zobrazit Zásady komunity"
+    "safety.action.guidelines" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazit Zásady komunity"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View Community Guidelines"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Community Guidelines"
           }
         }
       }
     },
-    "safety.action.standing": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stav účtu"
+    "safety.action.standing" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stav účtu"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account standing"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account standing"
           }
         }
       }
     },
-    "safety.appeal.placeholder": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tvoje vysvětlení"
+    "safety.appeal.placeholder" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tvoje vysvětlení"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your explanation"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your explanation"
           }
         }
       }
     },
-    "safety.appeal.prompt": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Napiš, proč si myslíš, že rozhodnutí není správné. Žádost posoudí člověk z našeho týmu."
+    "safety.appeal.prompt" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napiš, proč si myslíš, že rozhodnutí není správné. Žádost posoudí člověk z našeho týmu."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tell us why you think this decision is wrong. A person on our team will review your request."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tell us why you think this decision is wrong. A person on our team will review your request."
           }
         }
       }
     },
-    "safety.appeal.send": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Odeslat žádost"
+    "safety.appeal.send" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odeslat žádost"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send request"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send request"
           }
         }
       }
     },
-    "safety.appeal.sent.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Posoudí ji člověk z týmu. Jakmile rozhodne, výsledek se ti hned ukáže tady v appce."
+    "safety.appeal.sent.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posoudí ji člověk z týmu. Jakmile rozhodne, výsledek se ti hned ukáže tady v appce."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A person from our team will review it. As soon as they decide, you'll see the outcome right here in the app."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A person from our team will review it. As soon as they decide, you'll see the outcome right here in the app."
           }
         }
       }
     },
-    "safety.appeal.sent.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Žádost odeslána"
+    "safety.appeal.sent.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Žádost odeslána"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Request sent"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request sent"
           }
         }
       }
     },
-    "safety.appeal.status.overturned": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rozhodnutí zrušeno"
+    "safety.appeal.status.overturned" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozhodnutí zrušeno"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Decision overturned"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision overturned"
           }
         }
       }
     },
-    "safety.appeal.status.pending": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Přezkum čeká"
+    "safety.appeal.status.pending" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přezkum čeká"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Review pending"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review pending"
           }
         }
       }
     },
-    "safety.appeal.status.upheld": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rozhodnutí potvrzeno"
+    "safety.appeal.status.upheld" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozhodnutí potvrzeno"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Decision upheld"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision upheld"
           }
         }
       }
     },
-    "safety.appeal.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Žádost o přezkum"
+    "safety.appeal.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Žádost o přezkum"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Request a review"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request a review"
           }
         }
       }
     },
-    "safety.appeal.tooShort": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Napiš aspoň 5 znaků."
+    "safety.appeal.tooShort" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napiš aspoň 5 znaků."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Write at least 5 characters."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write at least 5 characters."
           }
         }
       }
     },
-    "safety.block": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zablokovat"
+    "safety.block" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zablokovat"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Block"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block"
           }
         }
       }
     },
-    "safety.block.done": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "@%@ je zablokovaný"
+    "safety.block.done" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%@ je zablokovaný"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "@%@ is blocked"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%@ is blocked"
           }
         }
       }
     },
-    "safety.block.menu": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zablokovat @%@"
+    "safety.block.menu" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zablokovat @%@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Block @%@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block @%@"
           }
         }
       }
     },
-    "safety.block.message": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neuvidíte navzájem své příspěvky, Stories ani komentáře a nebude tě moct sledovat. O zablokování se nedozví. Odblokovat jde v Nastavení → Blokované účty."
+    "safety.block.message" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuvidíte navzájem své příspěvky, Stories ani komentáře a nebude tě moct sledovat. O zablokování se nedozví. Odblokovat jde v Nastavení → Blokované účty."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You won't see each other's posts, Stories or comments, and they won't be able to follow you. They won't be notified. You can unblock them in Settings → Blocked accounts."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You won't see each other's posts, Stories or comments, and they won't be able to follow you. They won't be notified. You can unblock them in Settings → Blocked accounts."
           }
         }
       }
     },
-    "safety.block.notice": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tenhle účet máš zablokovaný."
+    "safety.block.notice" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenhle účet máš zablokovaný."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You've blocked this account."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You've blocked this account."
           }
         }
       }
     },
-    "safety.block.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zablokovat @%@?"
+    "safety.block.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zablokovat @%@?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Block @%@?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block @%@?"
           }
         }
       }
     },
-    "safety.blocked.empty.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zablokovat hráče můžeš na jeho profilu nebo v nabídce ⋯ u příspěvku."
+    "safety.blocked.empty.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zablokovat hráče můžeš na jeho profilu nebo v nabídce ⋯ u příspěvku."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can block players from their profile or from the ⋯ menu on a post."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can block players from their profile or from the ⋯ menu on a post."
           }
         }
       }
     },
-    "safety.blocked.empty.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nikoho neblokuješ"
+    "safety.blocked.empty.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nikoho neblokuješ"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You haven't blocked anyone"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You haven't blocked anyone"
           }
         }
       }
     },
-    "safety.cancel": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zrušit"
+    "safety.cancel" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zrušit"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancel"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
           }
         }
       }
     },
-    "safety.check.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontrolujeme tvůj obsah podle Zásad komunity Dartiqo."
+    "safety.check.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrolujeme tvůj obsah podle Zásad komunity Dartiqo."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checking your content against Dartiqo Community Guidelines."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking your content against Dartiqo Community Guidelines."
           }
         }
       }
     },
-    "safety.check.hide": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skrýt"
+    "safety.check.hide" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skrýt"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide"
           }
         }
       }
     },
-    "safety.check.published": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zveřejněno"
+    "safety.check.published" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zveřejněno"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Published"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Published"
           }
         }
       }
     },
-    "safety.check.still.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trvá to déle než obvykle. Výsledek uvidíš u obsahu, jakmile bude hotovo."
+    "safety.check.still.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trvá to déle než obvykle. Výsledek uvidíš u obsahu, jakmile bude hotovo."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This is taking longer than usual. You'll see the result on your content once it's done."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is taking longer than usual. You'll see the result on your content once it's done."
           }
         }
       }
     },
-    "safety.check.still.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontrola ještě běží"
+    "safety.check.still.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrola ještě běží"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Still checking"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still checking"
           }
         }
       }
     },
-    "safety.check.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Probíhá bezpečnostní kontrola"
+    "safety.check.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probíhá bezpečnostní kontrola"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safety check in progress"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safety check in progress"
           }
         }
       }
     },
-    "safety.chip.pending": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontroluje se"
+    "safety.chip.pending" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontroluje se"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checking"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking"
           }
         }
       }
     },
-    "safety.chip.rejected": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neschváleno"
+    "safety.chip.rejected" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neschváleno"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not approved"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not approved"
           }
         }
       }
     },
-    "safety.chip.review": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Posuzuje se"
+    "safety.chip.review" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posuzuje se"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Under review"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Under review"
           }
         }
       }
     },
-    "safety.done": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hotovo"
+    "safety.done" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hotovo"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Done"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "safety.fact.reason" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Důvod"
+          }
+        }
+      }
+    },
+    "safety.fact.review" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nesouhlasíš?"
+          }
+        }
+      }
+    },
+    "safety.fact.reviewValue" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Rozhodnutí může posoudit člověk z týmu"
+          }
+        }
+      }
+    },
+    "safety.fact.visibility" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Kdo to vidí"
           }
         }
       }
     },
-    "safety.hidden.post": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Příspěvek je skrytý"
+    "safety.hidden.post" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Příspěvek je skrytý"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Post hidden"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post hidden"
           }
         }
       }
     },
-    "safety.hidden.story": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Story je skrytá"
+    "safety.hidden.story" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Story je skrytá"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Story hidden"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Story hidden"
           }
         }
       }
     },
-    "safety.hide.post": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skrýt tento příspěvek"
+    "safety.hide.post" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skrýt tento příspěvek"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide this post"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide this post"
           }
         }
       }
     },
-    "safety.hide.story": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skrýt Story"
+    "safety.hide.story" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skrýt Story"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide Story"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Story"
           }
         }
       }
     },
-    "safety.link.contact": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Napsat nám"
+    "safety.link.contact" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napsat nám"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contact us"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact us"
           }
         }
       }
     },
-    "safety.link.guidelines": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zásady komunity"
+    "safety.link.guidelines" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zásady komunity"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Community Guidelines"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Community Guidelines"
           }
         }
       }
     },
-    "safety.link.privacy": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ochrana soukromí"
+    "safety.link.privacy" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ochrana soukromí"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privacy Policy"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy Policy"
           }
         }
       }
     },
-    "safety.link.terms": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Podmínky použití"
+    "safety.link.terms" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podmínky použití"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terms of Use"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terms of Use"
           }
         }
       }
     },
-    "safety.links.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pravidla a kontakt"
+    "safety.links.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pravidla a kontakt"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rules & contact"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rules & contact"
           }
         }
       }
     },
-    "safety.load.failed": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nepodařilo se načíst"
+    "safety.load.failed" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nepodařilo se načíst"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't load"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load"
           }
         }
       }
     },
-    "safety.menu.report": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nahlásit"
+    "safety.menu.report" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahlásit"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Report"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report"
           }
         }
       }
     },
-    "safety.notPublic": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Není veřejné, vidíš to jen ty."
+    "safety.notPublic" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Není veřejné, vidíš to jen ty."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not public. Only you can see this."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not public. Only you can see this."
           }
         }
       }
     },
-    "safety.ok": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OK"
+    "safety.ok" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OK"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
           }
         }
       }
     },
-    "safety.rate.later": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Publikuješ moc rychle. Zkus to znovu za chvíli."
+    "safety.rate.later" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publikuješ moc rychle. Zkus to znovu za chvíli."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You're posting too fast. Try again in a moment."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're posting too fast. Try again in a moment."
           }
         }
       }
     },
-    "safety.rate.minutes": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Publikuješ moc rychle. Zkus to znovu za %lld min."
+    "safety.rate.minutes" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publikuješ moc rychle. Zkus to znovu za %lld min."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You're posting too fast. Try again in %lld min."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're posting too fast. Try again in %lld min."
           }
         }
       }
     },
-    "safety.rate.seconds": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Publikuješ moc rychle. Zkus to znovu za %lld s."
+    "safety.rate.seconds" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publikuješ moc rychle. Zkus to znovu za %lld s."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You're posting too fast. Try again in %lld s."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're posting too fast. Try again in %lld s."
           }
         }
       }
     },
-    "safety.rate.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trochu pomaleji"
+    "safety.rate.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trochu pomaleji"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Slow down a little"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slow down a little"
           }
         }
       }
     },
-    "safety.reason.community_guidelines": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Porušení Zásad komunity"
+    "safety.reason.community_guidelines" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porušení Zásad komunity"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Community Guidelines violation"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Community Guidelines violation"
           }
         }
       }
     },
-    "safety.reason.harassment": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obtěžování"
+    "safety.reason.harassment" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obtěžování"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Harassment"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Harassment"
           }
         }
       }
     },
-    "safety.reason.hate_speech": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenávistné projevy"
+    "safety.reason.hate_speech" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenávistné projevy"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hate speech"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hate speech"
           }
         }
       }
     },
-    "safety.reason.illicit": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nelegální činnost"
+    "safety.reason.illicit" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nelegální činnost"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Illegal activity"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Illegal activity"
           }
         }
       }
     },
-    "safety.reason.inappropriate_image": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nevhodný obrázek"
+    "safety.reason.inappropriate_image" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nevhodný obrázek"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inappropriate image"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inappropriate image"
           }
         }
       }
     },
-    "safety.reason.label": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Důvod: %@"
+    "safety.reason.label" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Důvod: %@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reason: %@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reason: %@"
           }
         }
       }
     },
-    "safety.reason.manual_check": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vyžaduje ruční kontrolu"
+    "safety.reason.manual_check" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vyžaduje ruční kontrolu"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Needs a manual check"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs a manual check"
           }
         }
       }
     },
-    "safety.reason.offensive_language": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Urážlivé výrazy"
+    "safety.reason.offensive_language" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Urážlivé výrazy"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Offensive language"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offensive language"
           }
         }
       }
     },
-    "safety.reason.scam": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Podvod"
+    "safety.reason.scam" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podvod"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scam"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scam"
           }
         }
       }
     },
-    "safety.reason.self_harm": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sebepoškozování"
+    "safety.reason.self_harm" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sebepoškozování"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Self-harm"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Self-harm"
           }
         }
       }
     },
-    "safety.reason.sexual_content": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sexuální obsah"
+    "safety.reason.sexual_content" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sexuální obsah"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sexual content"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sexual content"
           }
         }
       }
     },
-    "safety.reason.spam": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Spam"
+    "safety.reason.spam" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spam"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Spam"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spam"
           }
         }
       }
     },
-    "safety.reason.suspicious_link": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Podezřelý odkaz"
+    "safety.reason.suspicious_link" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podezřelý odkaz"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suspicious link"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suspicious link"
           }
         }
       }
     },
-    "safety.reason.text_in_image": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nevhodný text v obrázku"
+    "safety.reason.text_in_image" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nevhodný text v obrázku"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inappropriate text in an image"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inappropriate text in an image"
           }
         }
       }
     },
-    "safety.reason.violence": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Násilí"
+    "safety.reason.violence" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Násilí"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Violence"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Violence"
           }
         }
       }
     },
-    "safety.rejected.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tvůj obsah nesplňuje Zásady komunity Dartiqo."
+    "safety.rejected.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tvůj obsah nesplňuje Zásady komunity Dartiqo."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your content does not meet Dartiqo Community Guidelines."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your content does not meet Dartiqo Community Guidelines."
           }
         }
       }
     },
-    "safety.rejected.inline": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obsah nesplňuje Zásady komunity Dartiqo."
+    "safety.rejected.inline" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah nesplňuje Zásady komunity Dartiqo."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This content does not meet Dartiqo Community Guidelines."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This content does not meet Dartiqo Community Guidelines."
           }
         }
       }
     },
-    "safety.rejected.inlineReason": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obsah nesplňuje Zásady komunity Dartiqo (%@)."
+    "safety.rejected.inlineReason" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah nesplňuje Zásady komunity Dartiqo (%@)."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This content does not meet Dartiqo Community Guidelines (%@)."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This content does not meet Dartiqo Community Guidelines (%@)."
           }
         }
       }
     },
-    "safety.rejected.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obsah nebyl schválen"
+    "safety.rejected.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah nebyl schválen"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Content not approved"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Content not approved"
+          }
+        }
+      }
+    },
+    "safety.rejected.title.avatar" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fotka nebyla změněna"
+          }
+        }
+      }
+    },
+    "safety.rejected.title.bio" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bio nebylo uloženo"
+          }
+        }
+      }
+    },
+    "safety.rejected.title.comment" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Komentář nebyl zveřejněn"
+          }
+        }
+      }
+    },
+    "safety.rejected.title.name" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Jméno nebylo změněno"
+          }
+        }
+      }
+    },
+    "safety.rejected.title.post" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Příspěvek nebyl zveřejněn"
+          }
+        }
+      }
+    },
+    "safety.rejected.title.story" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Story nebyla zveřejněna"
           }
         }
       }
     },
-    "safety.removed.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obsah byl odstraněn"
+    "safety.removed.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah byl odstraněn"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Content removed"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Content removed"
           }
         }
       }
     },
-    "safety.report.anonymous": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autor se nedozví, kdo ho nahlásil."
+    "safety.report.anonymous" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autor se nedozví, kdo ho nahlásil."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The author won't find out who reported them."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The author won't find out who reported them."
           }
         }
       }
     },
-    "safety.report.done.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nahlášení posoudíme podle Zásad komunity Dartiqo. Stav najdeš v Nastavení → Moje nahlášení."
+    "safety.report.done.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahlášení posoudíme podle Zásad komunity Dartiqo. Stav najdeš v Nastavení → Moje nahlášení."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "We'll review this against the Dartiqo Community Guidelines. You can follow the status in Settings → My reports."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We'll review this against the Dartiqo Community Guidelines. You can follow the status in Settings → My reports."
           }
         }
       }
     },
-    "safety.report.done.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Děkujeme, prověříme to"
+    "safety.report.done.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Děkujeme, prověříme to"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thanks, we'll review it"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thanks, we'll review it"
           }
         }
       }
     },
-    "safety.report.note": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Poznámka (nepovinné)"
+    "safety.report.note" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poznámka (nepovinné)"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Note (optional)"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note (optional)"
           }
         }
       }
     },
-    "safety.report.note.placeholder": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chceš k tomu něco dodat?"
+    "safety.report.note.placeholder" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chceš k tomu něco dodat?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anything else we should know?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anything else we should know?"
           }
         }
       }
     },
-    "safety.report.question": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Co je špatně?"
+    "safety.report.question" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co je špatně?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What's wrong?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's wrong?"
           }
         }
       }
     },
-    "safety.report.reason.harassment": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obtěžování nebo šikana"
+    "safety.report.reason.harassment" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obtěžování nebo šikana"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Harassment or bullying"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Harassment or bullying"
           }
         }
       }
     },
-    "safety.report.reason.hate_speech": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenávistné projevy"
+    "safety.report.reason.hate_speech" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenávistné projevy"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hate speech"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hate speech"
           }
         }
       }
     },
-    "safety.report.reason.impersonation": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vydává se za někoho jiného"
+    "safety.report.reason.impersonation" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vydává se za někoho jiného"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impersonation"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impersonation"
           }
         }
       }
     },
-    "safety.report.reason.nudity": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nahota nebo sexuální obsah"
+    "safety.report.reason.nudity" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahota nebo sexuální obsah"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nudity or sexual content"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nudity or sexual content"
           }
         }
       }
     },
-    "safety.report.reason.offensive_language": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Urážlivé výrazy"
+    "safety.report.reason.offensive_language" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Urážlivé výrazy"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Offensive language"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offensive language"
           }
         }
       }
     },
-    "safety.report.reason.other": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Něco jiného"
+    "safety.report.reason.other" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Něco jiného"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Something else"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something else"
           }
         }
       }
     },
-    "safety.report.reason.scam": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Podvod"
+    "safety.report.reason.scam" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podvod"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scam or fraud"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scam or fraud"
           }
         }
       }
     },
-    "safety.report.reason.spam": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Spam nebo reklama"
+    "safety.report.reason.spam" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spam nebo reklama"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Spam or advertising"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spam or advertising"
           }
         }
       }
     },
-    "safety.report.reason.violence": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Násilí nebo výhrůžky"
+    "safety.report.reason.violence" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Násilí nebo výhrůžky"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Violence or threats"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Violence or threats"
           }
         }
       }
     },
-    "safety.report.send": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Odeslat nahlášení"
+    "safety.report.send" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odeslat nahlášení"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send report"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send report"
           }
         }
       }
     },
-    "safety.report.status.action_taken": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zakročili jsme"
+    "safety.report.status.action_taken" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zakročili jsme"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Action taken"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Action taken"
           }
         }
       }
     },
-    "safety.report.status.in_review": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prověřujeme"
+    "safety.report.status.in_review" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prověřujeme"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In review"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In review"
           }
         }
       }
     },
-    "safety.report.status.no_violation": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bez porušení"
+    "safety.report.status.no_violation" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bez porušení"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No violation"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No violation"
           }
         }
       }
     },
-    "safety.report.title.comment": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nahlásit komentář"
+    "safety.report.title.comment" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahlásit komentář"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Report comment"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report comment"
+          }
+        }
+      }
+    },
+    "safety.report.title.message" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nahlásit zprávu"
           }
         }
       }
     },
-    "safety.report.title.post": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nahlásit příspěvek"
+    "safety.report.title.post" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahlásit příspěvek"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Report post"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report post"
           }
         }
       }
     },
-    "safety.report.title.profile": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nahlásit profil"
+    "safety.report.title.profile" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahlásit profil"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Report profile"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report profile"
           }
         }
       }
     },
-    "safety.report.title.story": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nahlásit Story"
+    "safety.report.title.story" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahlásit Story"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Report Story"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report Story"
           }
         }
       }
     },
-    "safety.reports.empty.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Příspěvek, komentář, Story nebo profil nahlásíš v nabídce ⋯, zprávu podržením."
+    "safety.reports.empty.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Příspěvek, komentář, Story nebo profil nahlásíš v nabídce ⋯, zprávu podržením."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can report a post, comment, Story or profile from the ⋯ menu, and a message by holding it."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can report a post, comment, Story or profile from the ⋯ menu, and a message by holding it."
           }
         }
       }
     },
-    "safety.reports.empty.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Žádná nahlášení"
+    "safety.reports.empty.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Žádná nahlášení"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No reports"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No reports"
           }
         }
       }
     },
-    "safety.restricted.ban": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Publikování máš dočasně omezené."
+    "safety.restricted.ban" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publikování máš dočasně omezené."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Publishing is temporarily restricted on your account."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publishing is temporarily restricted on your account."
           }
         }
       }
     },
-    "safety.restricted.review": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tvůj účet teď kontroluje moderátorský tým. Do té doby nemůžeš publikovat."
+    "safety.restricted.review" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tvůj účet teď kontroluje moderátorský tým. Do té doby nemůžeš publikovat."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your account is being reviewed by our moderation team. You can't publish until it's done."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account is being reviewed by our moderation team. You can't publish until it's done."
           }
         }
       }
     },
-    "safety.restricted.suspension": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Účet je pozastavený."
+    "safety.restricted.suspension" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Účet je pozastavený."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your account is suspended."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account is suspended."
           }
         }
       }
     },
-    "safety.restricted.suspensionUntil": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Účet je pozastavený do %@."
+    "safety.restricted.suspensionUntil" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Účet je pozastavený do %@."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your account is suspended until %@."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account is suspended until %@."
           }
         }
       }
     },
-    "safety.restricted.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Publikování je omezené"
+    "safety.restricted.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publikování je omezené"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Publishing restricted"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publishing restricted"
           }
         }
       }
     },
-    "safety.restricted.until": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Publikovat nemůžeš do %@."
+    "safety.restricted.until" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publikovat nemůžeš do %@."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can't publish until %@."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can't publish until %@."
           }
         }
       }
     },
-    "safety.restriction.accountReview": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontrola účtu"
+    "safety.restriction.accountReview" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrola účtu"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account review"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account review"
           }
         }
       }
     },
-    "safety.restriction.publishBan": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zákaz publikování"
+    "safety.restriction.publishBan" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zákaz publikování"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Publishing ban"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publishing ban"
           }
         }
       }
     },
-    "safety.restriction.suspension": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pozastavení účtu"
+    "safety.restriction.suspension" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozastavení účtu"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account suspension"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account suspension"
           }
         }
       }
     },
-    "safety.retry": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zkusit znovu"
+    "safety.retry" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zkusit znovu"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Try again"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again"
           }
         }
       }
     },
-    "safety.review.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tvůj obsah teď posuzuje náš moderátorský tým."
+    "safety.review.approved.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schváleno"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your content is currently being reviewed by our moderation team."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approved"
           }
         }
       }
     },
-    "safety.review.hint": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Do rozhodnutí ho vidíš jen ty. Výsledek se ukáže u obsahu."
+    "safety.review.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tvůj obsah teď posuzuje náš moderátorský tým."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Until a decision is made, only you can see it. The result will show on your content."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your content is currently being reviewed by our moderation team."
           }
         }
       }
     },
-    "safety.review.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obsah se posuzuje"
+    "safety.review.hint" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do rozhodnutí ho vidíš jen ty. Výsledek se ukáže u obsahu."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Content under review"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Until a decision is made, only you can see it. The result will show on your content."
           }
         }
       }
     },
-    "safety.review.approved.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schváleno"
+    "safety.review.live.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Výsledek se ukáže hned, jak rozhodne."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approved"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll see the outcome as soon as they decide."
           }
         }
       }
     },
-    "safety.review.live.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Výsledek se ukáže hned, jak rozhodne."
+    "safety.review.live.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posuzuje tým"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You'll see the outcome as soon as they decide."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Under team review"
           }
         }
       }
     },
-    "safety.review.live.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Posuzuje tým"
+    "safety.review.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah se posuzuje"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Under team review"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Content under review"
           }
         }
       }
     },
-    "safety.review.upheld.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neschváleno ani po přezkumu"
+    "safety.review.upheld.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neschváleno ani po přezkumu"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Still not approved after review"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still not approved after review"
           }
         }
       }
     },
-    "safety.settings.blocked": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Blokované účty"
+    "safety.settings.blocked" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blokované účty"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Blocked accounts"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocked accounts"
           }
         }
       }
     },
-    "safety.settings.footnote": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zásady komunity, stav účtu, nahlášení a blokované účty."
+    "safety.settings.footnote" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zásady komunity, stav účtu, nahlášení a blokované účty."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Community Guidelines, account standing, reports and blocked accounts."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Community Guidelines, account standing, reports and blocked accounts."
           }
         }
       }
     },
-    "safety.settings.reports": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Moje nahlášení"
+    "safety.settings.reports" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moje nahlášení"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "My reports"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My reports"
           }
         }
       }
     },
-    "safety.settings.standing": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bezpečnost a stav účtu"
+    "safety.settings.standing" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezpečnost a stav účtu"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safety & account standing"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safety & account standing"
           }
         }
       }
     },
-    "safety.signIn": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Přihlas se k účtu Dartiqo."
+    "safety.signIn" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlas se k účtu Dartiqo."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in to your Dartiqo account."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to your Dartiqo account."
           }
         }
       }
     },
-    "safety.standing.appeals": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Žádosti o přezkum"
+    "safety.standing.appeals" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Žádosti o přezkum"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appeals"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appeals"
           }
         }
       }
     },
-    "safety.standing.created": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uděleno %@"
+    "safety.standing.created" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uděleno %@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Issued %@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issued %@"
           }
         }
       }
     },
-    "safety.standing.ends": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Končí %@"
+    "safety.standing.ends" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Končí %@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ends %@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ends %@"
           }
         }
       }
     },
-    "safety.standing.expires": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vyprší %@"
+    "safety.standing.expires" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vyprší %@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expires %@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expires %@"
           }
         }
       }
     },
-    "safety.standing.good.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nemáš žádná aktivní omezení."
+    "safety.standing.good.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nemáš žádná aktivní omezení."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You have no active restrictions."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have no active restrictions."
           }
         }
       }
     },
-    "safety.standing.good.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Účet je v pořádku"
+    "safety.standing.good.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Účet je v pořádku"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your account is in good standing"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account is in good standing"
           }
         }
       }
     },
-    "safety.standing.history": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Historie prohřešků"
+    "safety.standing.history" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historie prohřešků"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strike history"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strike history"
           }
         }
       }
     },
-    "safety.standing.limited.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Některé funkce teď nemůžeš používat. Podrobnosti jsou níž."
+    "safety.standing.limited.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Některé funkce teď nemůžeš používat. Podrobnosti jsou níž."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Some features are unavailable right now. Details are below."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some features are unavailable right now. Details are below."
           }
         }
       }
     },
-    "safety.standing.limited.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Účet má omezení"
+    "safety.standing.limited.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Účet má omezení"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your account has restrictions"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account has restrictions"
           }
         }
       }
     },
-    "safety.standing.noAppeals": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zatím žádné žádosti."
+    "safety.standing.noAppeals" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zatím žádné žádosti."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No appeals so far."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No appeals so far."
           }
         }
       }
     },
-    "safety.standing.noEnd": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bez data konce"
+    "safety.standing.noEnd" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bez data konce"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No end date"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No end date"
           }
         }
       }
     },
-    "safety.standing.noHistory": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zatím žádné prohřešky."
+    "safety.standing.noHistory" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zatím žádné prohřešky."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No strikes so far."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No strikes so far."
           }
         }
       }
     },
-    "safety.standing.restrictions": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aktivní omezení"
+    "safety.standing.restrictions" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktivní omezení"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Active restrictions"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active restrictions"
           }
         }
       }
     },
-    "safety.standing.sent": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Odesláno %@"
+    "safety.standing.sent" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odesláno %@"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sent %@"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent %@"
           }
         }
       }
     },
-    "safety.standing.strikes": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aktivní prohřešky"
+    "safety.standing.strikes" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktivní prohřešky"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Active strikes"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active strikes"
           }
         }
       }
     },
-    "safety.story.options": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Možnosti Story"
+    "safety.story.options" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Možnosti Story"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Story options"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Story options"
           }
         }
       }
     },
-    "safety.strike.active": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aktivní"
+    "safety.strike.active" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktivní"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Active"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active"
           }
         }
       }
     },
-    "safety.strike.expired": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vypršel"
+    "safety.strike.expired" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vypršel"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expired"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expired"
           }
         }
       }
     },
-    "safety.strike.overturned": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zrušený"
+    "safety.strike.overturned" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zrušený"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Overturned"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overturned"
           }
         }
       }
     },
-    "safety.support.body": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tenhle obsah jsme nezveřejnili. Jestli ti teď není dobře, nemusíš na to být sám. Promluv si s někým, komu věříš, nebo se obrať na odbornou pomoc."
+    "safety.support.body" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenhle obsah jsme nezveřejnili. Jestli ti teď není dobře, nemusíš na to být sám. Promluv si s někým, komu věříš, nebo se obrať na odbornou pomoc."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "We didn't publish this content. If you're going through a hard time, you don't have to face it alone. Talk to someone you trust or reach out for professional support."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We didn't publish this content. If you're going through a hard time, you don't have to face it alone. Talk to someone you trust or reach out for professional support."
           }
         }
       }
     },
-    "safety.support.resources": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Linka první psychické pomoci 116 123 a Linka bezpečí 116 111 jsou zdarma a nonstop. V ohrožení života volej 112."
+    "safety.support.resources" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linka první psychické pomoci 116 123 a Linka bezpečí 116 111 jsou zdarma a nonstop. V ohrožení života volej 112."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Free, confidential crisis lines are available in many countries (for example 116 123 in much of Europe). If you're in immediate danger, call your local emergency number, such as 112."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free, confidential crisis lines are available in many countries (for example 116 123 in much of Europe). If you're in immediate danger, call your local emergency number, such as 112."
           }
         }
       }
     },
-    "safety.support.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jsme tu pro tebe"
+    "safety.support.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jsme tu pro tebe"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "We're here for you"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We're here for you"
           }
         }
       }
     },
-    "safety.target.comment": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Komentář"
+    "safety.target.comment" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komentář"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comment"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment"
+          }
+        }
+      }
+    },
+    "safety.target.message" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Zpráva"
           }
         }
       }
     },
-    "safety.target.post": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Příspěvek"
+    "safety.target.post" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Příspěvek"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Post"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post"
           }
         }
       }
     },
-    "safety.target.profile": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Profil"
+    "safety.target.profile" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profil"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Profile"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile"
           }
         }
       }
     },
-    "safety.target.story": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Story"
+    "safety.target.story" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Story"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Story"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Story"
           }
         }
       }
     },
-    "safety.transparency.appeal": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Proti každému rozhodnutí se můžeš odvolat."
+    "safety.transparency.appeal" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proti každému rozhodnutí se můžeš odvolat."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You can appeal every decision."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can appeal every decision."
           }
         }
       }
     },
-    "safety.transparency.automated": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Příspěvky, komentáře, Stories a profily se po odeslání automaticky kontrolují podle Zásad komunity. Nejasné případy posuzuje člověk z našeho týmu."
+    "safety.transparency.automated" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Příspěvky, komentáře, Stories a profily se po odeslání automaticky kontrolují podle Zásad komunity. Nejasné případy posuzuje člověk z našeho týmu."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Posts, comments, Stories and profiles are checked automatically against the Community Guidelines after you publish. Unclear cases are reviewed by a person on our team."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posts, comments, Stories and profiles are checked automatically against the Community Guidelines after you publish. Unclear cases are reviewed by a person on our team."
           }
         }
       }
     },
-    "safety.transparency.manual": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obsah kontroluje náš moderátorský tým podle Zásad komunity."
+    "safety.transparency.manual" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah kontroluje náš moderátorský tým podle Zásad komunity."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Content is checked by our moderation team against the Community Guidelines."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Content is checked by our moderation team against the Community Guidelines."
           }
         }
       }
     },
-    "safety.transparency.provider": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Při automatické kontrole využíváme i službu %@."
+    "safety.transparency.provider" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Při automatické kontrole využíváme i službu %@."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automated checks also use %@."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automated checks also use %@."
           }
         }
       }
     },
-    "safety.transparency.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jak moderujeme"
+    "safety.transparency.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jak moderujeme"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "How moderation works"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How moderation works"
           }
         }
       }
     },
-    "safety.unblock": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Odblokovat"
+    "safety.unblock" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odblokovat"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unblock"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unblock"
           }
         }
       }
     },
-    "safety.unblock.done": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "@%@ je odblokovaný"
+    "safety.unblock.done" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%@ je odblokovaný"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "@%@ is unblocked"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%@ is unblocked"
           }
         }
       }
     },
-    "safety.unblock.message": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zase uvidíte navzájem své příspěvky a Stories. Sledování se samo neobnoví."
+    "safety.unblock.message" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zase uvidíte navzájem své příspěvky a Stories. Sledování se samo neobnoví."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You'll see each other's posts and Stories again. Follows won't be restored automatically."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll see each other's posts and Stories again. Follows won't be restored automatically."
           }
         }
       }
     },
-    "safety.unblock.title": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Odblokovat @%@?"
+    "safety.unblock.title" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odblokovat @%@?"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unblock @%@?"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unblock @%@?"
+          }
+        }
+      }
+    },
+    "safety.understood" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Rozumím"
           }
         }
       }
     },
-    "safety.undo": {
-      "localizations": {
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vrátit"
+    "safety.undo" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vrátit"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Undo"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        }
+      }
+    },
+    "safety.verdict.avatar" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fotka neprošla kontrolou"
+          }
+        }
+      }
+    },
+    "safety.verdict.bio" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bio neprošlo kontrolou"
+          }
+        }
+      }
+    },
+    "safety.verdict.comment" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Komentář neprošel kontrolou"
+          }
+        }
+      }
+    },
+    "safety.verdict.editComment" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Upravit komentář"
+          }
+        }
+      }
+    },
+    "safety.verdict.editPost" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Upravit příspěvek"
+          }
+        }
+      }
+    },
+    "safety.verdict.generic" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Obsah neprošel kontrolou"
+          }
+        }
+      }
+    },
+    "safety.verdict.name" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Jméno neprošlo kontrolou"
+          }
+        }
+      }
+    },
+    "safety.verdict.nextAppeal" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Myslíš, že je v pořádku? Požádej člověka z týmu o schválení."
+          }
+        }
+      }
+    },
+    "safety.verdict.nextBoth" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Uprav ho, nebo požádej člověka z týmu o schválení."
+          }
+        }
+      }
+    },
+    "safety.verdict.nextEdit" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Uprav ho a pošli znovu ke kontrole."
+          }
+        }
+      }
+    },
+    "safety.verdict.post" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Příspěvek neprošel kontrolou"
+          }
+        }
+      }
+    },
+    "safety.verdict.removed" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Obsah byl odstraněn"
+          }
+        }
+      }
+    },
+    "safety.verdict.seenOwn" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ostatní ho neuvidí, zatím je jen tvůj."
+          }
+        }
+      }
+    },
+    "safety.verdict.seenProfile" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ostatní dál vidí to původní."
+          }
+        }
+      }
+    },
+    "safety.verdict.story" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Story neprošla kontrolou"
+          }
+        }
+      }
+    },
+    "safety.visibility.own" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Jen ty"
+          }
+        }
+      }
+    },
+    "safety.visibility.profile" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ostatní dál vidí to původní"
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }
