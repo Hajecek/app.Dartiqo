@@ -57,8 +57,7 @@ struct SocialChatAttachmentBubble: View {
                 SocialAchievementCard(achievement: achievement)
                     .frame(width: SocialChatMediaTile.maxWidth + 20)
             case .match(let match)?:
-                SocialMatchCardView(match: match)
-                    .frame(width: SocialChatMediaTile.maxWidth + 40)
+                SocialChatMatchCard(match: match)
             case nil:
                 Text(item.message.body ?? "")
                     .font(.body)
