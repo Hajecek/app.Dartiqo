@@ -349,6 +349,13 @@ extension SocialAPI {
     struct MessageList: Decodable, Equatable {
         var messages: [SocialMessage]
         var hasMore: Bool
+        /// Jen u první stránky médií: kolik je v konverzaci fotek a videí celkem.
+        var counts: MediaCounts?
+    }
+
+    struct MediaCounts: Decodable, Equatable {
+        var photo: Int
+        var video: Int
     }
 
     /// Fotky a videa, která si hráči v konverzaci poslali (profil chatu), od nejnovějších.

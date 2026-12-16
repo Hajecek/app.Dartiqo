@@ -16,6 +16,8 @@ struct SocialChatInfoView: View {
     @State private var offset: CGFloat = 0
     /// Střed místa pro profilovku v globálních souřadnicích (jede se scrollem).
     @State private var avatarY: CGFloat = 0
+    /// Přepnulo se na filtr vpravo (obsah přijede zprava)?
+    @State private var filterForward = true
     /// Spodní okraj velkého jména (globálně): malý nadpis v liště se ukáže, až jméno zajede pod ni.
     @State private var nameBottom: CGFloat = .infinity
     /// Výška rámu scrollu: obsah je aspoň o dráhu profilovky delší, ať jde vždy schovat do ostrůvku.
@@ -174,43 +176,76 @@ struct SocialChatInfoView: View {
     }
 
     private var mediaSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Fotky a videa")
-                .font(.headline)
-                .foregroundStyle(.white)
-                .modifier(SocialChatFadeUnderBar())
-                .padding(.horizontal, 16)
-                .accessibilityAddTraits(.isHeader)
-            filterBar
-                .modifier(SocialChatFadeUnderBar())
-                .padding(.horizontal, 16)
-            if !media.loaded {
-                ProgressView().tint(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 30)
-            } else if media.items.isEmpty {
-                Group {
-                    if media.failed {
-                        Button("Nepodařilo se načíst – zkusit znovu") {
-                            Task { await media.load(model.conversationId, filter: media.filter) }
-                        }
-                        .foregroundStyle(Theme.brand)
-                    } else {
-                        Text(media.filter.empty)
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Fotky a videa")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                if let total = media.count(.all), total > 0 {
+                    Text("\(total)")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.4))
+                        .contentTransition(.numericText())
                 }
-                .font(.subheadline.weight(.semibold))
-                .multilineTextAlignment(.center)
+            }
+            .modifier(SocialChatFadeUnderBar())
+            .padding(.horizontal, 16)
+            SocialChatMediaFilter(media: media) { filter in
+                filterForward = filter.index > media.filter.index
+                Task { await media.select(filter, conversationId: model.conversationId) }
+            }
+            .modifier(SocialChatFadeUnderBar())
+            .padding(.horizontal, 16)
+            // Obsah filtru přijede ze strany, kam se přepnulo; starý odjede na druhou.
+            ZStack(alignment: .top) {
+                mediaContent
+                    .id(media.filter)
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .offset(x: filterForward ? 60 : -60)),
+                        removal: .opacity.combined(with: .offset(x: filterForward ? -40 : 40))
+                    ))
+            }
+            .frame(maxWidth: .infinity)
+            .animation(.spring(response: 0.42, dampingFraction: 0.86), value: media.filter)
+            .animation(.snappy, value: media.loaded)
+        }
+    }
+
+    @ViewBuilder
+    private var mediaContent: some View {
+        if !media.loaded {
+            ProgressView().tint(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 30)
-                .padding(.horizontal, 24)
-            } else {
+        } else if media.items.isEmpty {
+            VStack(spacing: 10) {
+                Image(systemName: media.failed ? "wifi.exclamationmark" : media.filter.icon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 56, height: 56)
+                    .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1.5))
+                if media.failed {
+                    Button("Nepodařilo se načíst – zkusit znovu") {
+                        Task { await media.load(model.conversationId) }
+                    }
+                    .foregroundStyle(Theme.brand)
+                } else {
+                    Text(media.filter.empty)
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 26)
+            .padding(.horizontal, 24)
+        } else {
+            VStack(spacing: 0) {
                 LazyVGrid(columns: columns, spacing: 6) {
                     ForEach(media.items) { message in
                         thumb(message)
                             .modifier(SocialChatFadeUnderBar())
-                            .transition(.scale(scale: 0.9).combined(with: .opacity))
                             .onAppear {
                                 if message.id == media.items.last?.id {
                                     Task { await media.more(model.conversationId) }
@@ -219,37 +254,11 @@ struct SocialChatInfoView: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                .animation(.snappy, value: media.items.map(\.id))
                 if media.loadingMore {
                     ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.top, 12)
                 }
             }
         }
-    }
-
-    /// Vše / Fotky / Videa: přepne a načte znovu ze serveru (stránkování sedí i u dlouhé historie).
-    private var filterBar: some View {
-        HStack(spacing: 8) {
-            ForEach(SocialChatSharedMedia.Filter.allCases) { filter in
-                let selected = media.filter == filter
-                Button {
-                    guard !selected else { return }
-                    Task { await media.load(model.conversationId, filter: filter) }
-                } label: {
-                    Label(filter.title, systemImage: filter.icon)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(selected ? .black : .white.opacity(0.75))
-                        .padding(.horizontal, 14)
-                        .frame(height: 34)
-                        .background(selected ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.07)), in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-            Spacer(minLength: 0)
-        }
-        .animation(.snappy, value: media.filter)
     }
 
     @ViewBuilder
@@ -404,6 +413,8 @@ final class SocialChatSharedMedia {
             case .video: "play.rectangle.fill"
             }
         }
+        /// Pořadí v přepínači (směr animace).
+        var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
         /// Hodnota `type` pro server (`nil` = obojí).
         var type: String? { self == .all ? nil : rawValue }
         var empty: String {
@@ -415,52 +426,157 @@ final class SocialChatSharedMedia {
         }
     }
 
+    /// Načtené stránky jednoho filtru. Každý filtr si drží svoje, takže přepnutí zpět je okamžité.
+    struct Page {
+        var items: [SocialMessage] = []
+        var hasMore = false
+        var loaded = false
+        var failed = false
+    }
+
     private(set) var filter: Filter = .all
-    private(set) var items: [SocialMessage] = []
-    private(set) var hasMore = false
-    private(set) var loaded = false
-    private(set) var failed = false
+    private(set) var pages: [Filter: Page] = [:]
+    private(set) var counts: SocialAPI.MediaCounts?
     private(set) var loadingMore = false
-    private var loading = false
-    /// Každé přepnutí filtru zvýší; starší odpověď pak nic nepřepíše.
-    private var generation = 0
+    private var loading: Set<Filter> = []
+
+    private var page: Page { pages[filter] ?? Page() }
+    var items: [SocialMessage] { page.items }
+    var loaded: Bool { page.loaded }
+    var failed: Bool { page.failed }
+
+    /// Počet u filtru (nil, dokud ho server neřekl).
+    func count(_ filter: Filter) -> Int? {
+        guard let counts else { return nil }
+        switch filter {
+        case .all: return counts.photo + counts.video
+        case .photo: return counts.photo
+        case .video: return counts.video
+        }
+    }
+
+    /// Přepne filtr. Co už je načtené, ukáže hned; jinak to dopočítá z „Vše“, nebo stáhne.
+    func select(_ filter: Filter, conversationId: String?) async {
+        self.filter = filter
+        guard pages[filter]?.loaded != true else { return }
+        if let derived = derive(filter) {
+            pages[filter] = derived
+            return
+        }
+        await load(conversationId, filter: filter)
+    }
+
+    /// Je-li „Vše“ načtené celé, fotky i videa z něj stačí vybrat; bez filtru přes síť.
+    /// Stejně tak filtr s nulovým počtem je prázdný hned.
+    private func derive(_ filter: Filter) -> Page? {
+        guard filter != .all else { return nil }
+        if count(filter) == 0 { return Page(loaded: true) }
+        guard let all = pages[.all], all.loaded, !all.hasMore else { return nil }
+        let items = all.items.filter {
+            switch $0.attachment {
+            case .photo?: filter == .photo
+            case .video?: filter == .video
+            default: false
+            }
+        }
+        return Page(items: items, loaded: true)
+    }
 
     func load(_ conversationId: String?, filter: Filter? = nil) async {
-        if let filter, filter != self.filter {
-            self.filter = filter
-            items = []
-            hasMore = false
-            loaded = false
+        let filter = filter ?? self.filter
+        guard let conversationId, let api = SocialAPI() else {
+            pages[filter, default: Page()].loaded = true
+            return
         }
-        guard let conversationId, let api = SocialAPI() else { loaded = true; return }
-        generation += 1
-        let current = generation
-        loading = true
-        defer { if current == generation { loading = false } }
+        guard !loading.contains(filter) else { return }
+        loading.insert(filter)
+        defer { loading.remove(filter) }
         do {
-            let page = try await api.conversationMedia(conversationId, type: self.filter.type)
-            guard current == generation else { return }
-            items = page.messages
-            hasMore = page.hasMore
-            failed = false
+            let result = try await api.conversationMedia(conversationId, type: filter.type)
+            if let counts = result.counts { self.counts = counts }
+            pages[filter] = Page(items: result.messages, hasMore: result.hasMore, loaded: true)
         } catch {
-            guard current == generation else { return }
-            failed = !(error is CancellationError)
+            pages[filter, default: Page()].failed = !(error is CancellationError)
+            pages[filter, default: Page()].loaded = true
         }
-        loaded = true
     }
 
     func more(_ conversationId: String?) async {
-        guard let conversationId, hasMore, !loading, let last = items.last, let api = SocialAPI() else { return }
-        let current = generation
-        loading = true
-        loadingMore = true
-        defer { if current == generation { loading = false; loadingMore = false } }
-        guard let page = try? await api.conversationMedia(conversationId, before: last.cursor, type: filter.type),
-              current == generation else { return }
-        let known = Set(items.map(\.id))
-        items += page.messages.filter { !known.contains($0.id) }
-        hasMore = page.hasMore
+        let filter = filter
+        guard let conversationId, let current = pages[filter], current.hasMore, !loading.contains(filter),
+              let last = current.items.last, let api = SocialAPI() else { return }
+        loading.insert(filter)
+        if filter == self.filter { loadingMore = true }
+        defer { loading.remove(filter); loadingMore = false }
+        guard let result = try? await api.conversationMedia(conversationId, before: last.cursor, type: filter.type),
+              var page = pages[filter] else { return }
+        let known = Set(page.items.map(\.id))
+        page.items += result.messages.filter { !known.contains($0.id) }
+        page.hasMore = result.hasMore
+        pages[filter] = page
+    }
+}
+
+/// Přepínač Vše / Fotky / Videa: tři stejně široké díly v tmavé kapsli, vybraný podsvítí žlutá
+/// kapsle, která mezi nimi přejede. U každého počet; prázdný filtr je ztlumený.
+struct SocialChatMediaFilter: View {
+    let media: SocialChatSharedMedia
+    var onSelect: (SocialChatSharedMedia.Filter) -> Void
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(SocialChatSharedMedia.Filter.allCases) { filter in
+                segment(filter)
+            }
+        }
+        .padding(4)
+        .background(.white.opacity(0.06), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.08)))
+        .animation(.spring(response: 0.4, dampingFraction: 0.78), value: media.filter)
+        .animation(.snappy, value: media.counts)
+        .sensoryFeedback(.selection, trigger: media.filter)
+    }
+
+    private func segment(_ filter: SocialChatSharedMedia.Filter) -> some View {
+        let selected = media.filter == filter
+        let count = media.count(filter)
+        let empty = count == 0 && filter != .all
+        return Button {
+            guard !selected else { return }
+            onSelect(filter)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: filter.icon)
+                    .font(.system(size: 13, weight: .bold))
+                Text(filter.title)
+                    .font(.system(size: 14, weight: .bold))
+                    .lineLimit(1)
+                if let count {
+                    Text("\(count)")
+                        .font(.system(size: 12, weight: .heavy).monospacedDigit())
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 20, minHeight: 18)
+                        .background(selected ? .black.opacity(0.14) : .white.opacity(0.1), in: Capsule())
+                        .contentTransition(.numericText())
+                }
+            }
+            .foregroundStyle(selected ? .black : .white.opacity(empty ? 0.3 : 0.75))
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(Theme.brand)
+                        .shadow(color: Theme.brand.opacity(0.35), radius: 10, y: 2)
+                        .matchedGeometryEffect(id: "pill", in: pill)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(count.map { "\(filter.title), \($0)" } ?? filter.title)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
