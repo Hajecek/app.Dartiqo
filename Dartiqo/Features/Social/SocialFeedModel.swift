@@ -612,6 +612,9 @@ final class SocialMediaCache {
 
     func cachedImage(path: String) -> Data? { images[path] }
 
+    /// Právě odeslaná fotka ze zprávy pod adresou ze serveru (nestahuje se znovu).
+    func store(_ data: Data, path: String) { images[path] = data }
+
     /// Fotka nebo náhled položky karuselu. Klíč je cesta, ta je pro každé médium jiná.
     func image(path: String) async -> Data? {
         if let data = images[path] { return data }

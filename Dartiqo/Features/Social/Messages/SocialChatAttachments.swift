@@ -1,0 +1,603 @@
+import AVKit
+import PhotosUI
+import SwiftUI
+
+// MARK: - Bublina s přílohou
+
+/// Obsah bubliny zprávy s přílohou: fotka, video, pozvánka do online zápasu, úspěch nebo zápas.
+/// Popisek (caption) se ukáže pod přílohou v běžné barevné bublině.
+struct SocialChatAttachmentBubble: View {
+    let item: SocialChatModel.ChatItem
+    let other: SocialAuthor
+    var onOpenMedia: (SocialChatMediaTarget) -> Void
+    var onAccept: () -> Void
+    var onDecline: () -> Void
+    var onOpenLobby: (String) -> Void
+
+    private var mine: Bool { item.message.mine }
+
+    var body: some View {
+        VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+            attachment
+            if let caption = item.message.caption, !caption.isEmpty {
+                Text(caption)
+                    .font(.body)
+                    .foregroundStyle(mine ? .black : .white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(mine ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Color(white: 0.16)),
+                                in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+        }
+        .opacity(item.status == .sent ? 1 : 0.75)
+    }
+
+    @ViewBuilder
+    private var attachment: some View {
+        switch item.outgoing {
+        case .photo(let data)?:
+            SocialChatMediaTile(local: data, media: nil, isVideo: false, progress: item.progress)
+                .onTapGesture { onOpenMedia(.localPhoto(data)) }
+        case .video(let url, let durationMs, let poster)?:
+            SocialChatMediaTile(local: poster, media: SocialMessageMedia(durationMs: durationMs, url: ""), isVideo: true, progress: item.progress)
+                .onTapGesture { onOpenMedia(.localVideo(url)) }
+        default:
+            switch item.message.attachment {
+            case .photo(let media)?:
+                SocialChatMediaTile(local: nil, media: media, isVideo: false, progress: nil)
+                    .onTapGesture { onOpenMedia(.photo(media)) }
+            case .video(let media)?:
+                SocialChatMediaTile(local: nil, media: media, isVideo: true, progress: nil)
+                    .onTapGesture { onOpenMedia(.video(media)) }
+            case .invite(let invite)?:
+                SocialChatInviteCard(invite: invite, mine: mine, other: other, sent: item.status == .sent,
+                                     onAccept: onAccept, onDecline: onDecline, onOpenLobby: { onOpenLobby(invite.matchId) })
+            case .achievement(let achievement)?:
+                SocialAchievementCard(achievement: achievement)
+                    .frame(width: SocialChatMediaTile.maxWidth + 20)
+            case .match(let match)?:
+                SocialMatchCardView(match: match)
+                    .frame(width: SocialChatMediaTile.maxWidth + 40)
+            case nil:
+                Text(item.message.body ?? "")
+                    .font(.body)
+                    .foregroundStyle(.white)
+            }
+        }
+    }
+
+    /// Popis pro VoiceOver.
+    static func accessibilityText(_ message: SocialMessage) -> String {
+        let caption = message.caption.map { ", \($0)" } ?? ""
+        switch message.attachment {
+        case .photo?: return "Fotka" + caption
+        case .video?: return "Video" + caption
+        case .invite(let invite)?: return "Pozvánka do online zápasu, \(invite.summary), \(SocialChatInviteCard.statusText(invite.status))" + caption
+        case .achievement(let achievement)?: return "Úspěch \(achievement.title)" + caption
+        case .match(let match)?: return "Zápas \(match.title)" + caption
+        case nil: return message.body ?? ""
+        }
+    }
+}
+
+/// Co otevřít přes celou obrazovku.
+enum SocialChatMediaTarget: Identifiable {
+    case photo(SocialMessageMedia)
+    case video(SocialMessageMedia)
+    case localPhoto(Data)
+    case localVideo(URL)
+
+    var id: String {
+        switch self {
+        case .photo(let media), .video(let media): media.url
+        case .localPhoto(let data): "local-photo-\(data.hashValue)"
+        case .localVideo(let url): url.absoluteString
+        }
+    }
+}
+
+/// Náhled fotky nebo videa v bublině: zachová poměr stran, video má ikonu přehrání a délku.
+struct SocialChatMediaTile: View {
+    var local: Data?
+    var media: SocialMessageMedia?
+    var isVideo: Bool
+    /// Průběh nahrávání (jen u odesílané zprávy).
+    var progress: Double?
+
+    static let maxWidth: CGFloat = 240
+    @State private var loaded: Data?
+
+    private var path: String? {
+        guard let media, !media.url.isEmpty else { return nil }
+        return isVideo ? media.thumbUrl : media.url
+    }
+
+    private var aspect: CGFloat {
+        if let data = local ?? loaded, let image = UIImage(data: data), image.size.height > 0 {
+            return image.size.width / image.size.height
+        }
+        return media?.aspect ?? 4.0 / 3.0
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        // Hodně vysoké fotky se ořežou na 3:4, ať bublina nezabere celou obrazovku.
+        let ratio = max(aspect, 0.75)
+        Color(white: 0.14)
+            .frame(width: Self.maxWidth, height: Self.maxWidth / ratio)
+            .overlay {
+                if let data = local ?? loaded, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+            .overlay {
+                if isVideo {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .background(.black.opacity(0.45), in: Circle())
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if isVideo, let ms = media?.durationMs {
+                    Text(Self.duration(ms))
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(8)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let progress {
+                    ProgressView(value: min(max(progress, 0), 1))
+                        .tint(Theme.brand)
+                        .padding(10)
+                }
+            }
+            .clipShape(shape)
+            .contentShape(.contextMenuPreview, shape)
+            .contentShape(shape)
+            .task(id: path) {
+                guard local == nil, let path else { return }
+                if let cached = SocialMediaCache.shared.cachedImage(path: path) {
+                    loaded = cached
+                } else {
+                    loaded = await SocialMediaCache.shared.image(path: path)
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(isVideo ? "Video" : "Fotka")
+            .accessibilityAddTraits(.isButton)
+    }
+
+    static func duration(_ ms: Int) -> String {
+        let seconds = max(0, ms / 1000)
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+// MARK: - Pozvánka
+
+/// Karta pozvánky do online zápasu: pravidla a podle stavu Přijmout / Odmítnout, nebo vstup do lobby.
+struct SocialChatInviteCard: View {
+    let invite: SocialMessageInvite
+    let mine: Bool
+    let other: SocialAuthor
+    /// Odesílaná pozvánka ještě nemá stav ze serveru.
+    let sent: Bool
+    var onAccept: () -> Void
+    var onDecline: () -> Void
+    var onOpenLobby: () -> Void
+
+    @State private var busy = false
+
+    static func statusText(_ status: SocialMessageInvite.Status) -> String {
+        switch status {
+        case .pending: "čeká na odpověď"
+        case .accepted: "přijato"
+        case .declined: "odmítnuto"
+        case .expired: "lobby už neexistuje"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "target")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.brand, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pozvánka do zápasu")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Text(mine ? "Online · zveš \(other.first.isEmpty ? other.displayName : other.first)" : "Online · od \(other.displayName)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+            }
+            HStack(spacing: 6) {
+                chip("\(invite.startingScore)", icon: "flag.fill")
+                chip((OutRule(rawValue: invite.outRule) ?? .double).shortTitle, icon: "checkmark.seal.fill")
+            }
+            Text(invite.length)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.8))
+            actions
+        }
+        .padding(14)
+        .frame(width: SocialChatMediaTile.maxWidth + 20, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(LinearGradient(colors: [Color(white: 0.2), Color(white: 0.1)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.brand.opacity(0.35)))
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if !sent {
+            Label("Odesílám…", systemImage: "paperplane")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.6))
+        } else {
+            switch invite.status {
+            case .pending where !mine:
+                HStack(spacing: 8) {
+                    button("Přijmout", prominent: true) { run(onAccept) }
+                    button("Odmítnout") { run(onDecline) }
+                }
+            case .pending:
+                VStack(alignment: .leading, spacing: 8) {
+                    status("Čeká na odpověď", icon: "hourglass")
+                    button("Otevřít lobby", prominent: true, action: onOpenLobby)
+                }
+            case .accepted:
+                VStack(alignment: .leading, spacing: 8) {
+                    status("Přijato", icon: "checkmark.circle.fill", tint: Theme.brand)
+                    button("Do lobby", prominent: true, action: onOpenLobby)
+                }
+            case .declined:
+                status("Odmítnuto", icon: "xmark.circle.fill", tint: .red)
+            case .expired:
+                status("Lobby už neexistuje", icon: "clock.badge.xmark")
+            }
+        }
+    }
+
+    private func run(_ action: @escaping () -> Void) {
+        guard !busy else { return }
+        busy = true
+        action()
+        // Stav vrátí model; tlačítka jen krátce zablokujeme proti dvojitému klepnutí.
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            busy = false
+        }
+    }
+
+    private func chip(_ text: String, icon: String) -> some View {
+        Label(text, systemImage: icon)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(.white.opacity(0.08), in: Capsule())
+    }
+
+    private func status(_ text: String, icon: String, tint: Color = .white.opacity(0.6)) -> some View {
+        Label(text, systemImage: icon)
+            .font(.footnote.weight(.bold))
+            .foregroundStyle(tint)
+    }
+
+    private func button(_ title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(prominent ? .black : .white)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .background(prominent ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.1)), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(SocialTileStyle())
+        .disabled(busy)
+    }
+}
+
+// MARK: - Prohlížeč
+
+/// Fotka nebo video zprávy přes celou obrazovku.
+struct SocialChatMediaViewer: View {
+    let target: SocialChatMediaTarget
+    @State private var photo: Data?
+    @State private var player: AVPlayer?
+    @State private var failed = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Group {
+            switch target {
+            case .photo, .localPhoto:
+                SocialPhotoViewer(data: photo)
+            case .video, .localVideo:
+                ZStack(alignment: .topTrailing) {
+                    Color.black.ignoresSafeArea()
+                    if let player {
+                        VideoPlayer(player: player)
+                            .ignoresSafeArea()
+                            .onAppear { player.play() }
+                    } else if failed {
+                        Text("Video se nepodařilo načíst.")
+                            .foregroundStyle(.white.opacity(0.7))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ProgressView().tint(.white)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    Button("Zavřít", systemImage: "xmark") { dismiss() }
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 17, weight: .bold))
+                        .frame(width: 44, height: 44)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .padding()
+                }
+            }
+        }
+        .task { await load() }
+        .onDisappear { player?.pause() }
+    }
+
+    private func load() async {
+        switch target {
+        case .localPhoto(let data):
+            photo = data
+        case .photo(let media):
+            photo = SocialMediaCache.shared.cachedImage(path: media.url)
+            if photo == nil { photo = await SocialMediaCache.shared.image(path: media.url) }
+        case .localVideo(let url):
+            player = AVPlayer(url: url)
+        case .video(let media):
+            do {
+                player = AVPlayer(url: try await SocialMediaCache.shared.video(path: media.url))
+            } catch {
+                failed = true
+            }
+        }
+    }
+}
+
+// MARK: - Výběr přílohy
+
+/// Rozepsaná příloha nad polem zprávy (před odesláním); pod ní se dá napsat popisek.
+struct SocialChatDraftAttachment: View {
+    let attachment: SocialOutgoingAttachment
+    var onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            preview
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text("Můžeš přidat popisek")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            Spacer(minLength: 0)
+            Button("Odebrat přílohu", systemImage: "xmark.circle.fill", action: onRemove)
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 44, height: 44)
+        }
+        .padding(.leading, 8)
+        .frame(minHeight: 56)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var title: String {
+        switch attachment {
+        case .photo: "Fotka"
+        case .video(_, let ms, _): "Video · \(SocialChatMediaTile.duration(ms))"
+        case .invite: "Pozvánka do zápasu"
+        case .achievement(let achievement): achievement.title
+        case .match(let match): match.title
+        }
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        switch attachment {
+        case .photo(let data), .video(_, _, let data):
+            if let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Color(white: 0.2)
+            }
+        case .invite:
+            icon("target")
+        case .achievement:
+            icon("trophy.fill")
+        case .match:
+            icon("chart.bar.fill")
+        }
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.brand)
+    }
+}
+
+/// Které výběrové okno je otevřené.
+enum SocialChatPicker: String, Identifiable {
+    case invite, achievement, match
+    var id: String { rawValue }
+}
+
+/// Výběr úspěchu do zprávy.
+struct SocialChatAchievementSheet: View {
+    var onPick: (SocialAchievement) -> Void
+    var onClose: () -> Void
+
+    var body: some View {
+        SocialComposerPickerSheet(title: "Sdílet úspěch", onClose: onClose, detents: [.large]) {
+            SocialAchievementPicker(selected: nil, onPick: onPick)
+        }
+    }
+}
+
+/// Výběr dohraného zápasu do zprávy.
+struct SocialChatMatchSheet: View {
+    var onPick: (SocialMatchCard) -> Void
+    var onClose: () -> Void
+    @EnvironmentObject private var store: AppStore
+
+    var body: some View {
+        let matches = SocialMatchForm.finishedMatches(store.matches)
+        SocialComposerPickerSheet(title: "Sdílet zápas", onClose: onClose, detents: [.large]) {
+            if matches.isEmpty {
+                SocialComposerEmptyHint(text: "Zatím nemáš dohraný zápas. Po zápase ho tu najdeš.")
+            } else {
+                LazyVStack(spacing: 10) {
+                    ForEach(matches) { match in
+                        Button {
+                            onPick(SocialMatchCard(match: match))
+                        } label: {
+                            SocialMatchForm.matchRow(match, selected: false)
+                        }
+                        .buttonStyle(SocialTileStyle())
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Pravidla pozvánky do online zápasu (X01). Po odeslání se odesílatel přesune do lobby.
+struct SocialChatInviteSheet: View {
+    let other: SocialAuthor
+    var onSend: (OnlineLobbySettings) async -> Bool
+    var onClose: () -> Void
+
+    @State private var startingScore = 501
+    @State private var outRule = OutRule.double
+    @State private var format = MatchFormat.firstTo
+    @State private var legsToWin = 2
+    @State private var setsToWin = 1
+    @State private var sending = false
+
+    private static let scores = [301, 501, 701]
+
+    private var settings: OnlineLobbySettings {
+        var s = OnlineLobbySettings()
+        s.isPublic = false
+        s.mode = .x01
+        s.startingScore = startingScore
+        s.outRule = outRule
+        s.format = format
+        s.legsToWin = legsToWin
+        s.setsToWin = setsToWin
+        return s
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Start", selection: $startingScore) {
+                        ForEach(Self.scores, id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Picker("Zavření", selection: $outRule) {
+                        ForEach(OutRule.allCases) { Text($0.title).tag($0) }
+                    }
+                } header: {
+                    Text("Hra")
+                } footer: {
+                    Text(outRule.detail)
+                }
+                Section("Délka") {
+                    Picker("Formát", selection: $format) {
+                        ForEach(MatchFormat.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Stepper("Legy k výhře: \(legsToWin)", value: $legsToWin, in: 1...11)
+                    Stepper(setsToWin > 1 ? "Sety k výhře: \(setsToWin)" : "Bez setů", value: $setsToWin, in: 1...7)
+                }
+                Section {
+                    Button {
+                        guard !sending else { return }
+                        sending = true
+                        Task {
+                            let ok = await onSend(settings)
+                            sending = false
+                            if ok { onClose() }
+                        }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if sending {
+                                ProgressView().tint(.black)
+                            } else {
+                                Label("Poslat pozvánku", systemImage: "paperplane.fill")
+                                    .font(.headline)
+                            }
+                            Spacer()
+                        }
+                        .foregroundStyle(.black)
+                        .frame(minHeight: 44)
+                    }
+                    .listRowBackground(Theme.brand)
+                    .disabled(sending)
+                } footer: {
+                    Text("Založí se soukromé online lobby a \(other.displayName) dostane pozvánku do zprávy. Pozvat jde jen přátele. Když už máš otevřené lobby, pozvánka půjde do něj.")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color(white: 0.06))
+            .navigationTitle("Pozvat na zápas")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Zavřít", systemImage: "xmark", action: onClose)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color(white: 0.06))
+    }
+}
+
+/// Online obrazovka (lobby) otevřená z chatu přes celou obrazovku.
+struct SocialChatOnlineCover: ViewModifier {
+    @Binding var start: OnlineStart?
+    @EnvironmentObject private var store: AppStore
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(item: $start) { start in
+            OnlineHomeView(start: start)
+                .environmentObject(store)
+        }
+    }
+}

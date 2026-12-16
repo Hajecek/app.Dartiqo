@@ -7,6 +7,10 @@ final class SocialChatModel {
         enum Status: Equatable { case sending, sent, failed }
         var message: SocialMessage
         var status: Status
+        /// Příloha odesílané zprávy: lokální náhled a opakování. U odeslané zprávy `nil`.
+        var outgoing: SocialOutgoingAttachment? = nil
+        /// Průběh nahrávání fotky nebo videa (0…1).
+        var progress: Double? = nil
         /// `clientId` se při nahrazení lokální zprávy serverovou nemění, řádek v seznamu zůstane.
         var id: String { message.clientId }
     }
@@ -98,7 +102,8 @@ final class SocialChatModel {
 
     /// Smí moji zprávu ještě upravit? Do 15 min podle místních hodin; konečně rozhoduje server.
     static func canEdit(_ item: ChatItem, now: Date = .now) -> Bool {
-        guard item.status == .sent, item.message.mine, !item.message.deleted, item.message.body != nil else { return false }
+        guard item.status == .sent, item.message.mine, !item.message.deleted, item.message.kind == .text,
+              item.message.body != nil else { return false }
         return now.timeIntervalSince(SocialDate.parse(item.message.createdAt)) <= editWindow
     }
 
@@ -106,7 +111,7 @@ final class SocialChatModel {
     static func preview(of message: SocialMessage, otherName: String) -> SocialReplyPreview {
         SocialReplyPreview(id: message.id, mine: message.mine, authorName: message.mine ? nil : otherName,
                            body: message.deleted ? nil : message.body.map { String($0.prefix(140)) },
-                           deleted: message.deleted)
+                           deleted: message.deleted, kind: message.kind.rawValue)
     }
 
     private var lastCursor: Int? { messages.last { $0.status == .sent }?.message.cursor }
@@ -320,19 +325,62 @@ final class SocialChatModel {
         await deliver(clientId: clientId, body: body, replyTo: reply?.id)
     }
 
-    /// Znovu pošle selhanou zprávu se stejným `clientId` (server je idempotentní).
-    func retry(_ clientId: String) async {
-        guard let i = messages.firstIndex(where: { $0.message.clientId == clientId && $0.status == .failed }),
-              let body = messages[i].message.body else { return }
-        messages[i].status = .sending
+    /// Odešle zprávu s přílohou (fotka, video, pozvánka, úspěch, zápas) a nepovinným popiskem.
+    func send(_ attachment: SocialOutgoingAttachment, caption: String = "") async {
+        let text = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clientId = UUID().uuidString.lowercased()
+        let reply = replyingTo.map { Self.preview(of: $0, otherName: other.displayName) }
+        replyingTo = nil
+        var local = SocialMessage(id: "local-\(clientId)", cursor: Int.max, clientId: clientId, mine: true,
+                                  body: text, deleted: false,
+                                  createdAt: ISO8601DateFormatter().string(from: .now), replyTo: reply)
+        local.kind = Self.kind(of: attachment)
+        local.caption = text.isEmpty ? nil : text
+        local.attachment = Self.localAttachment(attachment)
+        messages.append(ChatItem(message: local, status: .sending, outgoing: attachment))
         sendError = nil
-        await deliver(clientId: clientId, body: body, replyTo: messages[i].message.replyTo?.id)
+        await deliver(clientId: clientId, body: text, replyTo: reply?.id, attachment: attachment)
     }
 
-    private func deliver(clientId: String, body: String, replyTo: String?) async {
+    /// Znovu pošle selhanou zprávu se stejným `clientId` (server je idempotentní).
+    func retry(_ clientId: String) async {
+        guard let i = messages.firstIndex(where: { $0.message.clientId == clientId && $0.status == .failed }) else { return }
+        let item = messages[i]
+        let body = item.outgoing == nil ? item.message.body : (item.message.caption ?? "")
+        guard let body else { return }
+        messages[i].status = .sending
+        sendError = nil
+        await deliver(clientId: clientId, body: body, replyTo: item.message.replyTo?.id, attachment: item.outgoing)
+    }
+
+    private static func kind(of attachment: SocialOutgoingAttachment) -> SocialMessageKind {
+        SocialMessageKind(rawValue: attachment.kind)
+    }
+
+    /// Bublina odesílané zprávy: karty se vykreslí hned, fotka a video z lokálních dat (`outgoing`).
+    private static func localAttachment(_ attachment: SocialOutgoingAttachment) -> SocialMessageAttachment? {
+        switch attachment {
+        case .photo, .video: nil
+        case .invite(_, let rules): .invite(rules)
+        case .achievement(let achievement): .achievement(achievement)
+        case .match(let match): .match(match)
+        }
+    }
+
+    private func deliver(clientId: String, body: String, replyTo: String?, attachment: SocialOutgoingAttachment? = nil) async {
         guard let api else { return fail(clientId, message: nil) }
         do {
-            let result = try await api.sendMessage(to: other.publicId, clientId: clientId, body: body, replyTo: replyTo)
+            let result: SocialAPI.SendResult
+            if let attachment {
+                let progress: @Sendable (Double) -> Void = { [weak self] value in
+                    Task { @MainActor in self?.setProgress(clientId, value) }
+                }
+                result = try await api.sendAttachment(to: other.publicId, clientId: clientId, caption: body, replyTo: replyTo,
+                                                      attachment: attachment, progress: progress)
+                Self.cacheSentMedia(attachment, message: result.message)
+            } else {
+                result = try await api.sendMessage(to: other.publicId, clientId: clientId, body: body, replyTo: replyTo)
+            }
             apply(result.conversation)
             messages = Self.merge(messages, [result.message])
         } catch let http as SocialHTTPError where http.status == 404 {
@@ -349,9 +397,29 @@ final class SocialChatModel {
         }
     }
 
+    private func setProgress(_ clientId: String, _ value: Double) {
+        if let i = messages.firstIndex(where: { $0.message.clientId == clientId && $0.status == .sending }) {
+            messages[i].progress = value
+        }
+    }
+
+    /// Právě odeslaná fotka (nebo náhled videa) se dá do mezipaměti pod adresou ze serveru,
+    /// takže bublina po potvrzení nebliká a nestahuje to, co telefon už má.
+    private static func cacheSentMedia(_ attachment: SocialOutgoingAttachment, message: SocialMessage) {
+        switch (attachment, message.attachment) {
+        case (.photo(let data), .photo(let media)?):
+            SocialMediaCache.shared.store(data, path: media.url)
+        case (.video(_, _, let poster), .video(let media)?):
+            if let thumb = media.thumbUrl { SocialMediaCache.shared.store(poster, path: thumb) }
+        default:
+            break
+        }
+    }
+
     private func fail(_ clientId: String, message: String?) {
         if let i = messages.firstIndex(where: { $0.message.clientId == clientId && $0.status != .sent }) {
             messages[i].status = .failed
+            messages[i].progress = nil
         }
         if let message { sendError = message }
     }
@@ -426,6 +494,9 @@ final class SocialChatModel {
                 messages[i].message.deleted = true
                 messages[i].message.body = nil
                 messages[i].message.replyTo = nil
+                messages[i].message.attachment = nil
+                messages[i].message.caption = nil
+                messages[i].message.kind = .text
                 messages[i].message.updatedAt = SocialMessage.finalVersion
             }
             // Citace smazané zprávy v načtených odpovědích.
@@ -438,6 +509,77 @@ final class SocialChatModel {
             self.error = error.localizedDescription
         }
     }
+
+    // MARK: Pozvánky do online zápasu
+
+    /// Založí soukromou online lobby a pozve do ní druhého hráče zprávou. Vrátí id lobby, do které se má
+    /// odesílatel přesunout, nebo `nil` (chyba je v `sendError`). Když už lobby mám otevřenou, pozve do ní.
+    func invite(_ settings: OnlineLobbySettings) async -> String? {
+        guard let online = DartiqoAccount.shared.api else {
+            sendError = "Online hra potřebuje přihlášení."
+            return nil
+        }
+        let match: OnlineMatch
+        var created = false
+        do {
+            if let current = try await online.currentOnline(), current.isOpen {
+                match = current
+            } else {
+                match = try await online.createOnline(settings)
+                created = true
+            }
+        } catch {
+            sendError = error.localizedDescription
+            return nil
+        }
+        let rules = SocialMessageInvite(inviteId: 0, matchId: match.id, status: .pending,
+                                        startingScore: match.rules.startingScore, outRule: match.rules.outRule,
+                                        legsToWin: match.rules.legsToWin, setsToWin: match.rules.setsToWin ?? 1,
+                                        format: match.rules.format ?? "firstTo")
+        await send(.invite(matchId: match.id, rules: rules))
+        let failed = messages.last { if case .invite(let id, _)? = $0.outgoing { return id == match.id } else { return false } }?.status == .failed
+        if failed {
+            // Pozvánka neodešla (třeba nejsme přátelé): nově založená lobby by jen visela.
+            if created { try? await online.abandonOnline(match.id) }
+            messages.removeAll { item in
+                if case .invite(let id, _)? = item.outgoing, item.status == .failed { return id == match.id }
+                return false
+            }
+            if sendError == nil { sendError = "Pozvánku se nepodařilo poslat." }
+            return nil
+        }
+        return match.id
+    }
+
+    /// Přijme pozvánku ze zprávy; vrátí id lobby, do které se má hráč přesunout.
+    func acceptInvite(_ messageId: String) async -> String? {
+        guard let api else { return nil }
+        sendError = nil
+        do {
+            let result = try await api.acceptInvite(message: messageId)
+            messages = Self.merge(messages, [], changed: [result.message])
+            return result.match.id
+        } catch let http as SocialHTTPError {
+            sendError = http.message.isEmpty ? "Pozvánku se nepodařilo přijmout." : http.message
+            // Lobby mezitím zaniklo: nový stav pozvánky přinese polling.
+            await poll()
+        } catch {
+            sendError = error.localizedDescription
+        }
+        return nil
+    }
+
+    func declineInvite(_ messageId: String) async {
+        guard let api else { return }
+        sendError = nil
+        do {
+            let message = try await api.declineInvite(message: messageId)
+            messages = Self.merge(messages, [], changed: [message])
+        } catch {
+            sendError = error.localizedDescription
+        }
+    }
+
 
     // MARK: Polling
 

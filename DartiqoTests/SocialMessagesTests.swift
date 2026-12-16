@@ -323,4 +323,68 @@ struct SocialChatPermissionTests {
         #expect(SocialChatModel.reasonText("declined") == "Počkej, až hráč žádost přijme.")
         #expect(SocialChatModel.reasonText("unavailable") == "Tomuto hráči teď nelze psát.")
     }
+
+    // MARK: Přílohy
+
+    private static func message(kind: String, body: String, caption: String = "null", attachment: String) -> String {
+        """
+        {"id":"a1","cursor":20,"clientId":"ca","mine":false,"body":"\(body)","deleted":false,"createdAt":"2026-12-16T10:00:00Z",
+        "kind":"\(kind)","caption":\(caption),"attachment":\(attachment)}
+        """
+    }
+
+    @Test func photoAttachmentDecodes() throws {
+        let json = Self.message(kind: "photo", body: "📷 Fotka", attachment: #"{"type":"photo","width":800,"height":600,"durationMs":null,"url":"/api/v1/social/messages/item/a1/media","thumbUrl":null}"#)
+        let m = try JSONDecoder().decode(SocialMessage.self, from: Data(json.utf8))
+        #expect(m.kind == .photo)
+        guard case .photo(let media)? = m.attachment else { Issue.record("chybí fotka"); return }
+        #expect(media.url.hasSuffix("/media"))
+        #expect(abs(media.aspect - 4.0 / 3.0) < 0.001)
+        // Bublina bez popisku nemá text (zástupný „📷 Fotka“ je jen pro starší aplikace).
+        #expect(m.displayText == nil)
+    }
+
+    @Test func inviteAttachmentDecodesWithSummary() throws {
+        let json = Self.message(kind: "invite", body: "🎯 Pozvánka", caption: #""Dáme?""#, attachment: #"{"inviteId":5,"matchId":"abc","status":"pending","kind":"classic","startingScore":501,"outRule":"double","legsToWin":3,"setsToWin":1,"format":"firstTo"}"#)
+        let m = try JSONDecoder().decode(SocialMessage.self, from: Data(json.utf8))
+        guard case .invite(let invite)? = m.attachment else { Issue.record("chybí pozvánka"); return }
+        #expect(invite.status == .pending)
+        #expect(invite.length == "First to 3 legy")
+        #expect(invite.summary == "501 · Double out · First to 3 legy")
+        #expect(m.displayText == "Dáme?")
+    }
+
+    @Test func inviteUnknownStatusIsExpired() throws {
+        let json = Self.message(kind: "invite", body: "x", attachment: #"{"inviteId":5,"matchId":"abc","status":"weird","startingScore":301,"outRule":"master","legsToWin":2,"setsToWin":2,"format":"bestOf"}"#)
+        let m = try JSONDecoder().decode(SocialMessage.self, from: Data(json.utf8))
+        guard case .invite(let invite)? = m.attachment else { Issue.record("chybí pozvánka"); return }
+        #expect(invite.status == .expired)
+        #expect(invite.length == "Best of 3 sety · Best of 3 legy v setu")
+    }
+
+    @Test func achievementAndMatchDecode() throws {
+        let ach = Self.message(kind: "achievement", body: "🏆 První 180", attachment: #"{"achievement":{"source":"training","key":"first-180","title":"První 180","detail":null,"value":null,"date":"2026-12-01"}}"#)
+        let a = try JSONDecoder().decode(SocialMessage.self, from: Data(ach.utf8))
+        if case .achievement(let value)? = a.attachment { #expect(value.title == "První 180") } else { Issue.record("chybí úspěch") }
+        let match = Self.message(kind: "match", body: "🎯 501", attachment: #"{"match":{"title":"501","mode":"x01","scoreLabel":"3 : 1","players":[{"name":"A","score":3,"average":60.5,"winner":true},{"name":"B","score":1,"average":50,"winner":false}],"oneEighties":0}}"#)
+        let m = try JSONDecoder().decode(SocialMessage.self, from: Data(match.utf8))
+        if case .match(let card)? = m.attachment { #expect(card.players.count == 2) } else { Issue.record("chybí zápas") }
+    }
+
+    @Test func brokenOrUnknownAttachmentFallsBackToText() throws {
+        let broken = Self.message(kind: "photo", body: "📷 Fotka", attachment: #"{"nonsense":true}"#)
+        let b = try JSONDecoder().decode(SocialMessage.self, from: Data(broken.utf8))
+        #expect(b.attachment == nil)
+        #expect(b.displayText == "📷 Fotka")
+        let future = Self.message(kind: "sticker", body: "🙂 Nálepka", attachment: #"{"id":1}"#)
+        let f = try JSONDecoder().decode(SocialMessage.self, from: Data(future.utf8))
+        #expect(f.displayText == "🙂 Nálepka")
+    }
+
+    @MainActor @Test func attachmentMessageCannotBeEdited() {
+        var m = SocialMessage(id: "a", cursor: 1, clientId: "xa", mine: true, body: "📷 Fotka", deleted: false,
+                              createdAt: SocialDate.iso(.now))
+        m.kind = .photo
+        #expect(!SocialChatModel.canEdit(SocialChatModel.ChatItem(message: m, status: .sent)))
+    }
 }

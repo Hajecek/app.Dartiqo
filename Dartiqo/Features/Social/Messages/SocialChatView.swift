@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -46,6 +47,16 @@ struct SocialChatView: View {
     @State private var geometryAtBottom = true
     /// Odložené srovnání dolů po změně rozložení (klávesnice, lišta, kontextové menu).
     @State private var pinTask: Task<Void, Never>?
+    /// Příloha čekající nad polem na odeslání (text v poli je její popisek).
+    @State private var draft: SocialOutgoingAttachment?
+    @State private var picker: SocialChatPicker?
+    @State private var pickingMedia = false
+    @State private var pickedItem: PhotosPickerItem?
+    /// Fotka nebo video z galerie se připravuje (zmenšení, převod).
+    @State private var preparingMedia = false
+    @State private var mediaTarget: SocialChatMediaTarget?
+    /// Lobby online zápasu otevřené z pozvánky.
+    @State private var onlineStart: OnlineStart?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
 
@@ -186,6 +197,7 @@ struct SocialChatView: View {
         .sheet(item: $reporting) { item in
             SafetyReportSheet(target: item.target)
         }
+        .modifier(AttachmentModals(view: self))
         .safetyBlockConfirm(author: $confirmBlock) { author in block(author) }
         .socialConfirm(
             isPresented: $confirmDelete,
@@ -210,6 +222,91 @@ struct SocialChatView: View {
         } message: {
             Text(model.error ?? "")
         }
+    }
+
+    /// Výběry příloh, prohlížeč médií a online lobby (oddělené od `body` kvůli kontrole typů).
+    private struct AttachmentModals: ViewModifier {
+        let view: SocialChatView
+
+        func body(content: Content) -> some View {
+            content
+                .photosPicker(isPresented: view.$pickingMedia, selection: view.$pickedItem, matching: .any(of: [.images, .videos]))
+                .onChange(of: view.pickedItem) { _, item in
+                    guard let item else { return }
+                    view.pickedItem = nil
+                    view.prepare(item)
+                }
+                .sheet(item: view.$picker) { picker in
+                    switch picker {
+                    case .invite:
+                        SocialChatInviteSheet(other: view.other, onSend: { settings in
+                            guard let id = await view.model.invite(settings) else { return false }
+                            view.sentPulse += 1
+                            // Lobby se otevře, až se okno zavře (dvě prezentace naráz SwiftUI neumí).
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(450))
+                                view.onlineStart = .room(id)
+                            }
+                            return true
+                        }, onClose: { view.picker = nil })
+                    case .achievement:
+                        SocialChatAchievementSheet(onPick: { achievement in
+                            view.draft = .achievement(achievement)
+                            view.picker = nil
+                        }, onClose: { view.picker = nil })
+                    case .match:
+                        SocialChatMatchSheet(onPick: { match in
+                            view.draft = .match(match)
+                            view.picker = nil
+                        }, onClose: { view.picker = nil })
+                    }
+                }
+                .fullScreenCover(item: view.$mediaTarget) { target in
+                    SocialChatMediaViewer(target: target)
+                }
+                .modifier(SocialChatOnlineCover(start: view.$onlineStart))
+        }
+    }
+
+    /// Fotka nebo video z galerie: připraví se mimo hlavní vlákno a čeká nad polem jako příloha.
+    fileprivate func prepare(_ item: PhotosPickerItem) {
+        preparingMedia = true
+        model.sendError = nil
+        Task {
+            defer { preparingMedia = false }
+            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                guard let movie = try? await item.loadTransferable(type: SocialPickedMovie.self) else {
+                    model.sendError = "Video se nepodařilo načíst."
+                    return
+                }
+                do {
+                    if case let .video(url, durationMs, poster) = try await SocialMediaPrep.video(movie.url) {
+                        replaceDraft(.video(url, durationMs: durationMs, poster: poster))
+                    }
+                } catch {
+                    switch error as? SocialMediaPrep.Failure {
+                    case .tooLong?: model.sendError = "Video může mít nejvýš \(Int(SocialMediaPrep.maxVideoSeconds)) s."
+                    case .tooBig?: model.sendError = "Video je moc velké (nejvýš 30 MB)."
+                    default: model.sendError = "Video se nepodařilo připravit."
+                    }
+                }
+            } else {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let jpeg = await SocialMediaPrep.photo(data) else {
+                    model.sendError = "Fotku se nepodařilo načíst."
+                    return
+                }
+                replaceDraft(.photo(jpeg))
+            }
+        }
+    }
+
+    /// Nová příloha nahradí rozepsanou; dočasný soubor starého videa se smaže.
+    fileprivate func replaceDraft(_ attachment: SocialOutgoingAttachment?) {
+        if case .video(let url, _, _)? = draft, draft != attachment {
+            try? FileManager.default.removeItem(at: url)
+        }
+        draft = attachment
     }
 
     /// Sledování „jsem dole“ (oddělené od `body` kvůli kontrole typů).
@@ -375,6 +472,28 @@ struct SocialChatView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
                 .overlay(shape.strokeBorder(.white.opacity(0.15)))
+        } else if item.message.attachment != nil || item.outgoing != nil {
+            VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+                if let reply = item.message.replyTo {
+                    quote(reply, mine: false)
+                        .frame(maxWidth: SocialChatMediaTile.maxWidth)
+                }
+                SocialChatAttachmentBubble(
+                    item: item,
+                    other: other,
+                    onOpenMedia: { mediaTarget = $0 },
+                    onAccept: {
+                        Task {
+                            if let id = await model.acceptInvite(item.message.id) { onlineStart = .room(id) }
+                        }
+                    },
+                    onDecline: { Task { await model.declineInvite(item.message.id) } },
+                    onOpenLobby: { onlineStart = .room($0) }
+                )
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(mine ? "Ty: \(SocialChatAttachmentBubble.accessibilityText(item.message))"
+                                     : "\(other.displayName): \(SocialChatAttachmentBubble.accessibilityText(item.message))")
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 if let reply = item.message.replyTo {
@@ -457,7 +576,7 @@ struct SocialChatView: View {
         if Self.canReply(item) {
             Button("Odpovědět", systemImage: "arrowshape.turn.up.left") { startReply(item) }
         }
-        if let body = item.message.body, !item.message.deleted, !item.message.hiddenForMe {
+        if let body = item.message.displayText, !body.isEmpty, !item.message.deleted, !item.message.hiddenForMe {
             Button("Kopírovat", systemImage: "doc.on.doc") { UIPasteboard.general.string = body }
         }
         if SocialChatModel.canEdit(item) {
@@ -619,6 +738,10 @@ struct SocialChatView: View {
                         .transition(.opacity)
                 }
                 composerContext
+                if let draft, model.editing == nil {
+                    SocialChatDraftAttachment(attachment: draft) { replaceDraft(nil) }
+                        .transition(.opacity)
+                }
                 composer
             }
         }
@@ -627,6 +750,7 @@ struct SocialChatView: View {
         .padding(.bottom, 8)
         .animation(.snappy, value: model.sendError)
         .animation(.snappy, value: model.incomingRequest)
+        .animation(.snappy, value: draft)
         // Volba smazání ukotvená dole u pole (na iPhonu jako spodní nabídka), ne u celé obrazovky nahoře.
         .confirmationDialog("Smazat zprávu?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { item in
@@ -697,10 +821,13 @@ struct SocialChatView: View {
     }
 
     private var composer: some View {
-        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let editing = model.editing != nil
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (draft == nil || editing)
         return HStack(alignment: .bottom, spacing: 8) {
-            TextField("Zpráva", text: $text, axis: .vertical)
+            if !editing {
+                attachMenu
+            }
+            TextField(draft == nil ? "Zpráva" : "Popisek", text: $text, axis: .vertical)
                 .lineLimit(1...5)
                 .font(.body)
                 .foregroundStyle(.white)
@@ -721,9 +848,33 @@ struct SocialChatView: View {
                     .background(empty ? AnyShapeStyle(.white.opacity(0.1)) : AnyShapeStyle(Theme.brand), in: Circle())
             }
             .buttonStyle(SocialTileStyle())
-            .disabled(empty || savingEdit)
+            .disabled(empty || savingEdit || preparingMedia)
             .accessibilityLabel(editing ? "Uložit úpravu" : "Odeslat")
         }
+    }
+
+    /// „+“ vedle pole: fotka nebo video, pozvánka na zápas, úspěch, zápas.
+    private var attachMenu: some View {
+        Menu {
+            Button("Fotka nebo video", systemImage: "photo.on.rectangle") { pickingMedia = true }
+            Button("Pozvat na zápas", systemImage: "target") { picker = .invite }
+            Button("Sdílet úspěch", systemImage: "trophy") { picker = .achievement }
+            Button("Sdílet zápas", systemImage: "chart.bar") { picker = .match }
+        } label: {
+            Group {
+                if preparingMedia {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .glassEffect(.regular.interactive(), in: .circle)
+        }
+        .disabled(preparingMedia)
+        .accessibilityLabel("Přidat přílohu")
     }
 
     private var requestBar: some View {
@@ -773,6 +924,13 @@ struct SocialChatView: View {
 
     private func send() {
         let body = text
+        if let attachment = draft, model.editing == nil {
+            draft = nil
+            text = ""
+            sentPulse += 1
+            Task { await model.send(attachment, caption: body) }
+            return
+        }
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if model.editing != nil {
             // Úprava: text zůstane v poli, dokud ji server nepřijme (při chybě se dá opravit).

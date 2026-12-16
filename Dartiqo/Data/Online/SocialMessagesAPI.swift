@@ -23,6 +23,14 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
     /// Zprávu jsem si smazal jen pro sebe: zástupná bublina „Smazal jsi jen pro sebe“, server neposílá text
     /// (kvůli starším aplikacím je zároveň `deleted`).
     var hiddenForMe: Bool = false
+    /// Druh zprávy: `text`, nebo zpráva s přílohou (fotka, video, pozvánka, úspěch, zápas).
+    var kind: SocialMessageKind = .text
+    /// Popisek u přílohy (`body` u ní nese zástupný text pro starší aplikace).
+    var caption: String? = nil
+    var attachment: SocialMessageAttachment? = nil
+
+    /// Text bubliny: u přílohy jen popisek; u textu a u přílohy, kterou appka nezná, `body` (zástupný text).
+    var displayText: String? { attachment == nil ? body : caption }
 
     /// Verze lokálně smazané zprávy: smazání autorem je konečné, žádná starší odpověď ho nepřepíše.
     static let finalVersion = "9999-12-31T23:59:59.999Z"
@@ -37,7 +45,7 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
 
 extension SocialMessage {
     private enum CodingKeys: String, CodingKey {
-        case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo, updatedAt, hiddenForMe
+        case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo, updatedAt, hiddenForMe, kind, caption, attachment
     }
 
     /// Nová pole (`edited`, `replyTo`, `updatedAt`, `hiddenForMe`) jsou nepovinná, starší server je neposílá.
@@ -54,6 +62,122 @@ extension SocialMessage {
         replyTo = try c.decodeIfPresent(SocialReplyPreview.self, forKey: .replyTo)
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
         hiddenForMe = try c.decodeIfPresent(Bool.self, forKey: .hiddenForMe) ?? false
+        kind = try c.decodeIfPresent(SocialMessageKind.self, forKey: .kind) ?? .text
+        caption = try c.decodeIfPresent(String.self, forKey: .caption)
+        // Neznámá nebo poškozená příloha nesmí shodit celou stránku zpráv: zůstane zástupný text v `body`.
+        attachment = try? SocialMessageAttachment.decode(kind: kind, from: c.superDecoder(forKey: .attachment))
+        if kind != .text, attachment == nil { kind = .unknown(kind.rawValue) }
+    }
+}
+
+/// Druh zprávy. Neznámý (novější server) se zobrazí jako text z `body`.
+nonisolated enum SocialMessageKind: Decodable, Hashable {
+    case text, photo, video, invite, achievement, match
+    case unknown(String)
+
+    init(rawValue: String) {
+        switch rawValue {
+        case "text": self = .text
+        case "photo": self = .photo
+        case "video": self = .video
+        case "invite": self = .invite
+        case "achievement": self = .achievement
+        case "match": self = .match
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    var rawValue: String {
+        switch self {
+        case .text: "text"
+        case .photo: "photo"
+        case .video: "video"
+        case .invite: "invite"
+        case .achievement: "achievement"
+        case .match: "match"
+        case .unknown(let value): value
+        }
+    }
+}
+
+/// Fotka nebo video ve zprávě. Adresy jsou chráněné přihlášením (`SocialAPI.media(path:)`).
+struct SocialMessageMedia: Decodable, Equatable {
+    var width: Int?
+    var height: Int?
+    var durationMs: Int?
+    /// `/api/v1/social/messages/item/{id}/media`
+    var url: String
+    /// Náhled videa (`?thumb=1`), u fotky `nil`.
+    var thumbUrl: String?
+
+    /// Poměr stran pro rozložení bubliny ještě před stažením (výchozí 4:3).
+    var aspect: CGFloat {
+        guard let width, let height, width > 0, height > 0 else { return 4.0 / 3.0 }
+        return CGFloat(width) / CGFloat(height)
+    }
+}
+
+/// Pozvánka do online zápasu. Stav je živý ze serveru.
+struct SocialMessageInvite: Decodable, Equatable {
+    enum Status: String, Decodable {
+        case pending, accepted, declined, expired
+
+        init(from decoder: Decoder) throws {
+            self = Status(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .expired
+        }
+    }
+
+    var inviteId: Int
+    var matchId: String
+    var status: Status
+    var startingScore: Int
+    var outRule: String
+    var legsToWin: Int
+    var setsToWin: Int
+    var format: String
+
+    /// „501 · Double out · First to 3 legy“
+    var summary: String {
+        "\(startingScore) · \((OutRule(rawValue: outRule) ?? .double).title) · \(length)"
+    }
+
+    /// „First to 3 legy“, „Best of 5 legů“, se sety „First to 2 sety · 3 legy v setu“.
+    var length: String {
+        func phrase(_ wins: Int, _ one: String, _ few: String, _ many: String) -> String {
+            let count = format == "bestOf" ? wins * 2 - 1 : wins
+            let word = count == 1 ? one : (2...4).contains(count) ? few : many
+            return "\(format == "bestOf" ? "Best of" : "First to") \(count) \(word)"
+        }
+        let legs = phrase(legsToWin, "leg", "legy", "legů")
+        guard setsToWin > 1 else { return legs }
+        return "\(phrase(setsToWin, "set", "sety", "setů")) · \(legs) v setu"
+    }
+}
+
+/// Příloha zprávy podle `kind`.
+enum SocialMessageAttachment: Equatable {
+    case photo(SocialMessageMedia)
+    case video(SocialMessageMedia)
+    case invite(SocialMessageInvite)
+    case achievement(SocialAchievement)
+    case match(SocialMatchCard)
+
+    private struct AchievementBox: Decodable { var achievement: SocialAchievement }
+    private struct MatchBox: Decodable { var match: SocialMatchCard }
+
+    static func decode(kind: SocialMessageKind, from decoder: Decoder) throws -> SocialMessageAttachment? {
+        switch kind {
+        case .photo: .photo(try SocialMessageMedia(from: decoder))
+        case .video: .video(try SocialMessageMedia(from: decoder))
+        case .invite: .invite(try SocialMessageInvite(from: decoder))
+        case .achievement: .achievement(try AchievementBox(from: decoder).achievement)
+        case .match: .match(try MatchBox(from: decoder).match)
+        case .text, .unknown: nil
+        }
     }
 }
 
@@ -65,6 +189,8 @@ struct SocialReplyPreview: Decodable, Equatable {
     var authorName: String?
     var body: String?
     var deleted: Bool
+    /// Druh citované zprávy (u přílohy je `body` zástupný text, třeba „📷 Fotka“).
+    var kind: String? = nil
 }
 
 /// Konverzace s jedním hráčem.
@@ -169,6 +295,15 @@ extension SocialAPI {
         var message: SocialMessage
     }
 
+    struct MessageResult: Decodable, Equatable {
+        var message: SocialMessage
+    }
+
+    struct InviteAcceptResult: Decodable {
+        var match: OnlineMatch
+        var message: SocialMessage
+    }
+
     /// Seznam konverzací ve schránce. `before` je `nextCursor` předchozí stránky (server ho čte jako `cursor`).
     func conversations(box: SocialConversation.Box = .inbox, before: Int? = nil) async throws -> ConversationsPage {
         var query = [URLQueryItem(name: "box", value: box.rawValue)]
@@ -201,6 +336,45 @@ extension SocialAPI {
         var payload: [String: Any] = ["body": body, "client_id": clientId]
         if let replyTo { payload["reply_to"] = replyTo }
         return try await request(SendResult.self, "api/v1/social/messages/to/\(publicId)", body: payload)
+    }
+
+    /// Odeslání zprávy s přílohou. Fotka a video jdou multipartem (`media`, `poster`), ostatní jako JSON.
+    func sendAttachment(to publicId: String, clientId: String, caption: String, replyTo: String? = nil,
+                        attachment: SocialOutgoingAttachment, progress: (@Sendable (Double) -> Void)? = nil) async throws -> SendResult {
+        var fields: [String: Any] = ["body": caption, "client_id": clientId, "kind": attachment.kind]
+        if let replyTo { fields["reply_to"] = replyTo }
+        let path = "api/v1/social/messages/to/\(publicId)"
+        switch attachment {
+        case .photo(let data):
+            if let size = Self.imageSize(data) { fields["width"] = String(size.width); fields["height"] = String(size.height) }
+            let file = MultipartFile(name: "media", filename: "photo.jpg", mime: "image/jpeg", source: .data(data))
+            return try await multipart(SendResult.self, path, fields: Self.formFields(fields), files: [file], progress: progress)
+        case .video(let url, let durationMs, let poster):
+            fields["duration_ms"] = String(durationMs)
+            if let size = Self.imageSize(poster) { fields["width"] = String(size.width); fields["height"] = String(size.height) }
+            let ext = url.pathExtension.lowercased()
+            let files = [
+                MultipartFile(name: "media", filename: "video.\(ext.isEmpty ? "mp4" : ext)", mime: ext == "mov" ? "video/quicktime" : "video/mp4", source: .file(url)),
+                MultipartFile(name: "poster", filename: "poster.jpg", mime: "image/jpeg", source: .data(poster)),
+            ]
+            return try await multipart(SendResult.self, path, fields: Self.formFields(fields), files: files, progress: progress)
+        case .invite(let matchId, _):
+            fields["match"] = matchId
+        case .achievement(let achievement):
+            fields["achievement"] = Self.jsonObject(achievement)
+        case .match(let match):
+            fields["match"] = Self.jsonObject(match)
+        }
+        return try await request(SendResult.self, path, body: fields)
+    }
+
+    /// Přijme pozvánku do online zápasu ze zprávy; vrátí lobby, do kterého hráč vstoupil.
+    func acceptInvite(message id: String) async throws -> InviteAcceptResult {
+        try await request(InviteAcceptResult.self, "api/v1/social/messages/item/\(id)/invite/accept", body: [:])
+    }
+
+    func declineInvite(message id: String) async throws -> SocialMessage {
+        try await request(MessageResult.self, "api/v1/social/messages/item/\(id)/invite/decline", body: [:]).message
     }
 
     /// Upraví moji zprávu (do 15 min od odeslání, rozhoduje server).
@@ -237,5 +411,27 @@ extension SocialAPI {
     /// Smaže moji zprávu pro oba (`id` zprávy, ne konverzace).
     func deleteMessage(_ id: String) async throws {
         _ = try await request(OK.self, "api/v1/social/messages/item/\(id)/delete", body: [:])
+    }
+}
+
+/// Příloha odesílané zprávy (drží ji lokální řádek kvůli náhledu a opakování).
+enum SocialOutgoingAttachment: Equatable {
+    /// JPEG.
+    case photo(Data)
+    /// Video v souboru (mp4/mov), `poster` je JPEG náhled.
+    case video(URL, durationMs: Int, poster: Data)
+    /// Pozvánka do mé online lobby; `rules` je popis pro lokální bublinu.
+    case invite(matchId: String, rules: SocialMessageInvite)
+    case achievement(SocialAchievement)
+    case match(SocialMatchCard)
+
+    var kind: String {
+        switch self {
+        case .photo: "photo"
+        case .video: "video"
+        case .invite: "invite"
+        case .achievement: "achievement"
+        case .match: "match"
+        }
     }
 }
