@@ -92,6 +92,8 @@ struct SocialChatView: View {
     static let replySwipeThreshold: CGFloat = 56
     /// O kolik se moje zpráva posune doleva, než je bublinka stavu celá vidět.
     static let statusRevealWidth: CGFloat = 44
+    /// Moje zpráva: tah doleva za bublinku stavu až sem = odpověď.
+    static let mineReplyThreshold: CGFloat = 100
     /// Pauza, po které se mezi zprávy vloží časový oddělovač.
     static let pauseGap: TimeInterval = 3600
 
@@ -560,9 +562,21 @@ struct SocialChatView: View {
                             .accessibilityHidden(true)
                     }
                 }
+                .background(alignment: .trailing) {
+                    // Dál doleva za bublinkou stavu: šipka odpovědi v nově odkrytém místě.
+                    if mine, canReply, -offset > Self.statusRevealWidth {
+                        let toReply = (-offset - Self.statusRevealWidth) / (Self.mineReplyThreshold - Self.statusRevealWidth)
+                        Image(systemName: "arrowshape.turn.up.left.fill")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(.white.opacity(min(1, toReply) * 0.8))
+                            .scaleEffect(0.6 + 0.4 * min(1, toReply))
+                            .offset(x: -(Self.statusRevealWidth + Self.mineReplyThreshold) / 2 + 4)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .background(alignment: .leading) {
                     // Šipka odpovědi se objeví za taženou bublinou.
-                    if offset > 0 {
+                    if !mine, offset > 0 {
                         Image(systemName: "arrowshape.turn.up.left.fill")
                             .font(.footnote.weight(.bold))
                             .foregroundStyle(.white.opacity(min(1, offset / Self.replySwipeThreshold) * 0.8))
@@ -570,7 +584,7 @@ struct SocialChatView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .gesture(replySwipe(item, enabled: canReply, reveal: status != nil && status != .waiting))
+                .gesture(replySwipe(item, canReply: canReply, reveal: status != nil && status != .waiting))
                 if !mine, Self.showsEditedBadge(item) {
                     editedIcon(mine: false, offset: offset)
                 }
@@ -758,19 +772,22 @@ struct SocialChatView: View {
     }
 
     /// Tah bubliny doprava = odpověď. Začne jen vodorovný tah, svislý scroll a návrat zpět od okraje běží dál.
-    private func replySwipe(_ item: SocialChatModel.ChatItem, enabled: Bool, reveal: Bool) -> ReplySwipeGesture {
-        ReplySwipeGesture(enabled: enabled, leftward: reveal) { dx in
+    /// Cizí zpráva: tah doprava = odpověď. Moje zpráva: tah doleva odkryje bublinku stavu,
+    /// tah ještě dál (za `mineReplyThreshold`) = odpověď.
+    private func replySwipe(_ item: SocialChatModel.ChatItem, canReply: Bool, reveal: Bool) -> ReplySwipeGesture {
+        let mine = item.message.mine
+        return ReplySwipeGesture(enabled: !mine && canReply, leftward: mine && (reveal || canReply)) { dx in
             swipeId = item.id
-            if dx < 0 {
-                // Doleva jen odkrytí stavu: za šířkou bublinky se tah tlumí, po puštění se vrátí.
-                guard reveal else { swipeOffset = 0; return }
-                let pull = -dx
-                let wasOpen = swipeOffset <= -Self.statusRevealWidth
-                swipeOffset = -(pull <= Self.statusRevealWidth ? pull : Self.statusRevealWidth + (pull - Self.statusRevealWidth) * 0.2)
-                if !wasOpen, swipeOffset <= -Self.statusRevealWidth { replyPulse += 1 }
+            if mine {
+                let pull = max(0, -dx)
+                // Bez odpovědi se tah zastaví (tlumeně) u bublinky, s odpovědí až za prahem odpovědi.
+                let limit = canReply ? Self.mineReplyThreshold : Self.statusRevealWidth
+                let crossed = -swipeOffset >= Self.mineReplyThreshold
+                swipeOffset = -(pull <= limit ? pull : limit + (pull - limit) * 0.2)
+                if canReply, !crossed, -swipeOffset >= Self.mineReplyThreshold { replyPulse += 1 }
                 return
             }
-            guard enabled else { swipeOffset = 0; return }
+            guard dx >= 0 else { swipeOffset = 0; return }
             let crossed = swipeOffset >= Self.replySwipeThreshold
             // Za prahem se tah tlumí.
             let limited = max(0, dx)
@@ -778,7 +795,9 @@ struct SocialChatView: View {
             if !crossed, swipeOffset >= Self.replySwipeThreshold { replyPulse += 1 }
         } onEnded: {
             guard swipeId == item.id else { return }
-            if swipeOffset >= Self.replySwipeThreshold { startReply(item) }
+            if mine ? (canReply && -swipeOffset >= Self.mineReplyThreshold) : swipeOffset >= Self.replySwipeThreshold {
+                startReply(item)
+            }
             withAnimation(.snappy) { swipeOffset = 0 }
             swipeId = nil
         }
