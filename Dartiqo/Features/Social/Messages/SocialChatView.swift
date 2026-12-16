@@ -587,14 +587,20 @@ struct SocialChatView: View {
                 if let reply = item.message.replyTo {
                     quote(reply, mine: mine)
                 }
-                Text(item.message.body ?? "")
-                    .font(.body)
-                    .foregroundStyle(mine ? .black : .white)
                 if item.message.edited {
-                    Text("upraveno")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(mine ? .black.opacity(0.5) : .white.opacity(0.45))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    // Značka sedí vpravo na posledním řádku; neviditelná kopie jí v textu drží místo
+                    // (nevejde-li se, text ji odsune na nový řádek).
+                    Text("\(Text(item.message.body ?? ""))\(Text(SocialChatEditedMark.placeholder).font(SocialChatEditedMark.font).foregroundStyle(.clear))")
+                        .font(.body)
+                        .foregroundStyle(mine ? .black : .white)
+                        // Na stejné účaří jako poslední řádek textu.
+                        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .lastTextBaseline)) {
+                            SocialChatEditedMark(mine: mine)
+                        }
+                } else {
+                    Text(item.message.body ?? "")
+                        .font(.body)
+                        .foregroundStyle(mine ? .black : .white)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -661,6 +667,12 @@ struct SocialChatView: View {
     private func messageActions(_ item: SocialChatModel.ChatItem) -> some View {
         // Zástupná bublina „Smazal jsi jen pro sebe“ nemá žádné akce (ani kontextové menu).
         let sent = item.status == .sent && !item.message.hiddenForMe
+        // Upravená zpráva: nahoře v nabídce kdy (jen informace, ne akce).
+        if item.message.edited, !item.message.deleted, let edited = SocialChatEditedMark.editedAt(item.message) {
+            Section {
+                Label("Upraveno \(Self.label(edited).lowercasedFirst)", systemImage: "pencil")
+            }
+        }
         if Self.canReply(item) {
             Button("Odpovědět", systemImage: "arrowshape.turn.up.left") { startReply(item) }
         }

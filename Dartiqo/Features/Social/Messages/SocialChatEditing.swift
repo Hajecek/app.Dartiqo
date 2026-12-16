@@ -104,3 +104,44 @@ struct SocialChatEditingHighlight: ViewModifier {
             .accessibilityValue(active ? "Upravuje se" : "")
     }
 }
+
+/// Značka upravené zprávy v bublině: malá tužka a „upraveno“ vpravo na posledním řádku textu.
+struct SocialChatEditedMark: View {
+    var mine: Bool
+
+    static let font = Font.caption2.weight(.semibold)
+    /// Neviditelná výplň na konci textu, šířka zhruba jako značka i s mezerou.
+    static let placeholder = "\u{2003}\u{2002}upraveno"
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "pencil")
+                .font(.system(size: 9, weight: .heavy))
+            Text("upraveno")
+                .font(Self.font)
+        }
+        .foregroundStyle(mine ? .black.opacity(0.5) : .white.opacity(0.45))
+        .accessibilityHidden(true)
+    }
+
+    /// Kdy byla zpráva upravená (verze zprávy ze serveru), nebo `nil`, když to nejde říct.
+    static func editedAt(_ message: SocialMessage) -> Date? {
+        guard let stamp = message.updatedAt, stamp != SocialMessage.finalVersion,
+              let date = ISO8601DateFormatter.withFractions.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+        else { return nil }
+        return date
+    }
+}
+
+private extension ISO8601DateFormatter {
+    static let withFractions: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+}
+
+extension String {
+    /// „Dnes 13:42“ → „dnes 13:42“ (do věty „Upraveno dnes 13:42“).
+    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
+}
