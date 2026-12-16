@@ -83,8 +83,9 @@ struct SafetyPublishBlockBar: View {
     }
 }
 
-/// Stav účtu v toolbaru vlastního profilu: barevný štítek se štítem a krátkým stavem.
-/// V pořádku zeleně, s prohřešky nebo omezením oranžově. Klepnutí otevře Stav účtu.
+/// Prohřešky v toolbaru vlastního profilu, ve stejné skleněné skupině jako ⋯.
+/// V pořádku zelený štít, s prohřešky oranžový štít s počtem, s omezením bez prohřešků
+/// oranžový štít s vykřičníkem. Klepnutí otevře Stav účtu.
 struct SafetyStandingToolbarButton: View {
     var standing: SafetyStanding
     var block: SafetyCenter.PublishBlock?
@@ -94,40 +95,30 @@ struct SafetyStandingToolbarButton: View {
     private var fine: Bool { strikes == 0 && block == nil }
     private var tint: Color { fine ? Theme.positive : Theme.warning }
     private var label: String {
-        if fine { return "V pořádku" }
-        if strikes > 0 { return SafetyStandingSummary.strikesLabel(strikes) }
-        return "Omezeno"
+        if fine { return "v pořádku, bez prohřešků" }
+        if strikes > 0 { return SafetyStandingSummary.strikesLabel(strikes) + (block != nil ? ", omezeno" : "") }
+        return "omezeno"
     }
 
     var body: some View {
         Button(action: onOpen) {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Image(systemName: fine ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                    .font(.system(size: 14, weight: .bold))
                     .symbolRenderingMode(.hierarchical)
                     .contentTransition(.symbolEffect(.replace))
-                Text(label)
-                    .font(.system(size: 13, weight: .bold))
-                    .contentTransition(.numericText())
+                if strikes > 0 {
+                    Text("\(strikes)")
+                        .font(.system(size: 15, weight: .bold).monospacedDigit())
+                        .contentTransition(.numericText())
+                }
             }
             .foregroundStyle(tint)
-            .lineLimit(1)
             .fixedSize()
-            .padding(.leading, 10)
-            .padding(.trailing, 12)
-            .frame(height: 34)
-            .background {
-                Capsule()
-                    .fill(tint.opacity(0.14))
-                    .overlay(Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 1))
-            }
-            .glassEffect(.regular.tint(tint.opacity(0.12)).interactive(), in: Capsule())
-            .contentShape(Capsule())
-            .animation(.snappy, value: label)
+            .animation(.snappy, value: strikes)
+            .animation(.snappy, value: fine)
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("Stav účtu")
-        .accessibilityValue(fine ? "v pořádku, bez prohřešků" : label)
+        .accessibilityValue(label)
         .accessibilityHint("Otevře stav účtu")
     }
 }

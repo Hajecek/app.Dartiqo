@@ -222,7 +222,7 @@ struct SafetyStandingView: View {
             HStack(spacing: 8) {
                 heroStat("\(standing.activeStrikes)", SafetyText.standingStrikes, tint: standing.activeStrikes > 0 ? Theme.warning : .white)
                 heroStat(expiry.map { $0.formatted(.dateTime.day().month(.abbreviated)) } ?? "–", "Nejbližší vyprší")
-                heroStat(standing.strikeExpiryDays.map { "\($0) dní" } ?? "–", "Prohřešek platí")
+                heroStat(standing.nextStrikeValidity ?? "–", "Další by platil")
             }
         }
         .padding(.top, 6)
@@ -293,8 +293,10 @@ struct SafetyStandingView: View {
                         Text("Při dalším prohřešku: \(Text(Self.sanctionText(next)).foregroundStyle(Theme.warning))")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.white)
-                        if let days = standing.strikeExpiryDays {
-                            Text("Prohřešky vyprší po \(days) dnech. Hrubé porušení znamená okamžitou kontrolu účtu.")
+                        if let validity = standing.nextStrikeValidity {
+                            Text(validity == "trvale"
+                                 ? "Další prohřešek by platil trvale. Hrubé porušení znamená okamžitou kontrolu účtu."
+                                 : "Další prohřešek by platil \(validity), každý další déle a opakovaný trvale. Hrubé porušení znamená okamžitou kontrolu účtu.")
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.55))
                                 .fixedSize(horizontal: false, vertical: true)

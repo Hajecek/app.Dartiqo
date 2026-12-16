@@ -368,7 +368,19 @@ nonisolated struct SafetyStanding: Decodable, Equatable, Sendable {
     var strikes: [SafetyStrike]
     var appeals: [SafetyAppeal]
     var nextSanction: NextSanction?
+    /// Jak dlouho by platil další prohřešek ve dnech (0 = trvale). Platnost roste s opakováním.
     var strikeExpiryDays: Int?
+
+    /// „1 den“, „7 dní“, „trvale“ pro další prohřešek.
+    var nextStrikeValidity: String? {
+        guard let days = strikeExpiryDays else { return nil }
+        switch days {
+        case ...0: return "trvale"
+        case 1: return "1 den"
+        case 2...4: return "\(days) dny"
+        default: return "\(days) dní"
+        }
+    }
 
     enum CodingKeys: String, CodingKey { case activeStrikes, restrictions, strikes, appeals, nextSanction, strikeExpiryDays }
 
