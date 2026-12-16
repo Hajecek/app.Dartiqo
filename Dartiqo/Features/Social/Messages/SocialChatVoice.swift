@@ -23,7 +23,10 @@ final class SocialVoiceRecorder {
     /// Nahrávka došla na limit (5 min): pohled ji pošle.
     private(set) var reachedLimit = 0
 
+    /// Hlasitost v dB za celé nahrávání (30× za sekundu) pro vlnu v bublině.
     private var samples: [CGFloat] = []
+    /// Odhad šumu místnosti v dB: drží se nejtiššího místa a jen pomalu stoupá.
+    private var noiseFloor: CGFloat = -50
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
     private var url: URL?
@@ -76,6 +79,7 @@ final class SocialVoiceRecorder {
         recorder = next
         url = file
         samples = []
+        noiseFloor = -50
         recent = Array(repeating: 0, count: Self.recentCount)
         elapsed = 0
         level = 0
@@ -91,11 +95,13 @@ final class SocialVoiceRecorder {
     private func tick() {
         guard let recorder else { return }
         recorder.updateMeters()
-        // -50 dB a tišší je ticho; křivka zvedne běžnou řeč, ať vlna není placatá.
+        // Ticho = šum místnosti (+6 dB); řeč nad ním. Šum se počítá průběžně, takže v hlučné
+        // místnosti pauzy pořád vypadají jako pauzy.
         let db = CGFloat(recorder.averagePower(forChannel: 0))
-        let raw = pow(max(0, min(1, (db + 50) / 50)), 1.7)
+        noiseFloor = db < noiseFloor ? db : min(noiseFloor + 0.02, -28)
+        let raw = Self.loudness(db, floor: noiseFloor)
         level += (raw - level) * (raw > level ? 0.55 : 0.2)
-        samples.append(raw)
+        samples.append(db)
         recent.removeFirst()
         recent.append(level)
         elapsed = recorder.currentTime
@@ -145,18 +151,33 @@ final class SocialVoiceRecorder {
         }
     }
 
-    /// Průběh hlasitosti zhuštěný na `bars` sloupců (maximum z úseku), nejhlasitější = 100.
-    static func waveform(_ samples: [CGFloat]) -> [Int] {
-        guard !samples.isEmpty else { return [] }
-        let count = min(bars, samples.count)
-        var out: [CGFloat] = []
-        for i in 0..<count {
-            let from = i * samples.count / count
-            let to = max(from + 1, (i + 1) * samples.count / count)
-            out.append(samples[from..<to].max() ?? 0)
+    /// Hlasitost 0–1 nad šumem: do šumu + 6 dB ticho, pak 30 dB rozsah s mírnou křivkou.
+    static func loudness(_ db: CGFloat, floor: CGFloat) -> CGFloat {
+        pow(max(0, min(1, (db - floor - 6) / 30)), 1.25)
+    }
+
+    /// Vlna do bubliny z hlasitostí v dB, zhuštěná na `bars` sloupců (0–100).
+    /// Šum a hlasitá místa se berou z celé nahrávky (10. a 99,5. percentil): pauzy vyjdou jako 0
+    /// (v bublině tečky), řeč se roztáhne přes celou výšku, i když se mluvilo potichu, a křivka
+    /// nechá vyniknout důrazy (sloupce nejsou všechny stejně vysoké).
+    static func waveform(_ db: [CGFloat]) -> [Int] {
+        guard !db.isEmpty else { return [] }
+        let sorted = db.sorted()
+        let floor = sorted[Int(Double(sorted.count - 1) * 0.1)]
+        let peak = sorted[Int(Double(sorted.count - 1) * 0.995)]
+        let gate = floor + max(4, (peak - floor) * 0.35)
+        let span = max(8, peak - gate)
+        let count = min(bars, db.count)
+        return (0..<count).map { i in
+            let from = i * db.count / count
+            let to = max(from + 1, (i + 1) * db.count / count)
+            let slice = db[from..<to]
+            // Špička úseku, trochu srovnaná průměrem, ať jeden lupnutí neudělá plný sloupec.
+            let value = 0.5 * (slice.max() ?? floor) + 0.5 * (slice.reduce(0, +) / CGFloat(slice.count))
+            let level = pow(max(0, min(1, (value - gate) / span)), 2)
+            let out = Int((level * 100).rounded())
+            return out < 6 ? 0 : out
         }
-        let peak = max(out.max() ?? 0, 0.05)
-        return out.map { Int(($0 / peak * 100).rounded()) }
     }
 }
 
@@ -177,6 +198,8 @@ final class SocialVoicePlayer: NSObject, AVAudioPlayerDelegate {
     private(set) var failedId: String?
     private(set) var rate: Float = UserDefaults.standard.object(forKey: "socialVoiceRate") as? Float ?? 1
     private(set) var played: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "socialVoicePlayed") ?? [])
+    /// Jak nahlas to teď hraje (0–1), vyhlazené; vlna podle toho poskakuje u hlavy.
+    private(set) var level: CGFloat = 0
 
     private var player: AVAudioPlayer?
     private var timer: Timer?
@@ -216,6 +239,7 @@ final class SocialVoicePlayer: NSObject, AVAudioPlayerDelegate {
         player = nil
         stopTimer()
         playing = false
+        level = 0
         progress = 0
         currentId = nil
         loadingId = nil
@@ -247,6 +271,7 @@ final class SocialVoicePlayer: NSObject, AVAudioPlayerDelegate {
             } catch {}
             next.delegate = self
             next.enableRate = true
+            next.isMeteringEnabled = true
             next.rate = rate
             next.prepareToPlay()
             next.currentTime = next.duration * fraction
@@ -263,6 +288,9 @@ final class SocialVoicePlayer: NSObject, AVAudioPlayerDelegate {
             MainActor.assumeIsolated {
                 guard let self, let player = self.player, player.duration > 0 else { return }
                 self.progress = player.currentTime / player.duration
+                player.updateMeters()
+                let target = SocialVoiceRecorder.loudness(CGFloat(player.averagePower(forChannel: 0)), floor: -48)
+                self.level += (target - self.level) * (target > self.level ? 0.6 : 0.25)
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -272,6 +300,7 @@ final class SocialVoicePlayer: NSObject, AVAudioPlayerDelegate {
     private func pause() {
         player?.pause()
         playing = false
+        level = 0
         stopTimer()
     }
 
@@ -317,7 +346,8 @@ struct SocialChatVoiceBubble: View {
         HStack(spacing: 10) {
             playButton
             VStack(alignment: .leading, spacing: 5) {
-                SocialVoiceWaveform(bars: voice.waveform, progress: progress, mine: mine, active: current && player.playing)
+                SocialVoiceWaveform(bars: voice.waveform, progress: progress, mine: mine, active: current && player.playing,
+                                    level: current ? player.level : 0, scrubbing: scrub != nil)
                     .frame(width: Self.waveWidth, height: 28)
                     .contentShape(Rectangle())
                     // Posouvat prstem jde jen u puštěné (nebo pozastavené) hlasovky; jinak tah
@@ -460,33 +490,104 @@ struct SocialVoiceWaveform: View {
     let progress: Double
     let mine: Bool
     var active = false
+    /// Jak nahlas to právě hraje (0–1): sloupce u hlavy poskakují jen tam, kde se mluví.
+    var level: CGFloat = 0
+    /// Prst posouvá po vlně: sloupce kolem prstu se zvětší jako pod lupou.
+    var scrubbing = false
+
+    @State private var appear: CGFloat = 0
 
     var body: some View {
-        TimelineView(.animation(paused: !active)) { context in
-            Canvas { canvas, size in
-                let values = bars.isEmpty ? Array(repeating: 12, count: 40) : bars
-                let count = values.count
-                let gap: CGFloat = 2
-                let width = max(1.5, (size.width - gap * CGFloat(count - 1)) / CGFloat(count))
-                let head = progress * Double(count)
-                let time = context.date.timeIntervalSinceReferenceDate
-                let filled = mine ? Color.black : Theme.brand
-                let empty = mine ? Color.black.opacity(0.25) : Color.white.opacity(0.28)
-                for (i, value) in values.enumerated() {
-                    var height = max(3, CGFloat(value) / 100 * size.height)
-                    // Pár sloupců u hlavy „dýchá“ (jen při přehrávání).
-                    let distance = abs(Double(i) + 0.5 - head)
-                    if active, distance < 2.5 {
-                        height = min(size.height, height * (1 + 0.25 * CGFloat(1 - distance / 2.5) * CGFloat(abs(sin(time * 9 + Double(i))))))
+        SocialVoiceWaveCanvas(bars: bars, progress: progress, mine: mine, active: active, level: level,
+                              appear: appear, lens: scrubbing ? 1 : 0)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: scrubbing)
+            .onAppear {
+                // Sloupce vyrostou zleva doprava.
+                withAnimation(.spring(response: 0.8, dampingFraction: 0.85).delay(0.05)) { appear = 1 }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Kreslení vlny. Řeč = sloupce, ticho (0) = tečky; přehraná část plnou barvou, sloupec pod hlavou
+/// se plní plynule.
+private struct SocialVoiceWaveCanvas: View, Animatable {
+    var bars: [Int]
+    var progress: Double
+    var mine: Bool
+    var active: Bool
+    var level: CGFloat
+    var appear: CGFloat
+    var lens: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(appear, lens) }
+        set { appear = newValue.first; lens = newValue.second }
+    }
+
+    static let barWidth: CGFloat = 2.5
+    static let gap: CGFloat = 1.8
+
+    var body: some View {
+        Canvas { canvas, size in
+            let values = Self.fit(bars.isEmpty ? Array(repeating: 0, count: 40) : bars, width: size.width)
+            let count = values.count
+            guard count > 0 else { return }
+            let width = Self.barWidth
+            let gap = (size.width - width * CGFloat(count)) / CGFloat(max(1, count - 1))
+            let head = progress * Double(count)
+            let filled = mine ? Color.black : Theme.brand
+            let empty = mine ? Color.black.opacity(0.22) : Color.white.opacity(0.25)
+            for (i, value) in values.enumerated() {
+                let x = CGFloat(i) * (width + gap)
+                let distance = abs(Double(i) + 0.5 - head)
+                // Náběh zleva doprava po objevení bubliny.
+                let start = CGFloat(i) / CGFloat(count) * 0.55
+                let grow = max(0, min(1, (appear - start) / 0.45))
+                var height = CGFloat(value) / 100 * size.height
+                if active, distance < 3 {
+                    // Poskakuje podle toho, co právě hraje: v pauze nahrávky stojí.
+                    height *= 1 + 0.6 * level * CGFloat(1 - distance / 3)
+                }
+                if lens > 0, distance < 4 {
+                    height *= 1 + 0.4 * lens * CGFloat(1 - distance / 4)
+                }
+                height = min(size.height, height) * grow
+                let silent = value == 0 || height < width + 1
+                let rect: CGRect
+                if silent {
+                    let dot = width * max(0.4, grow)
+                    rect = CGRect(x: x + (width - dot) / 2, y: (size.height - dot) / 2, width: dot, height: dot)
+                } else {
+                    rect = CGRect(x: x, y: (size.height - height) / 2, width: width, height: height)
+                }
+                let path = Path(roundedRect: rect, cornerRadius: min(rect.width, rect.height) / 2)
+                let played = max(0, min(1, head - Double(i)))
+                if played >= 1 {
+                    canvas.fill(path, with: .color(filled))
+                } else {
+                    canvas.fill(path, with: .color(empty))
+                    if played > 0 {
+                        // Sloupec pod hlavou se plní plynule zleva.
+                        canvas.drawLayer { layer in
+                            layer.clip(to: Path(CGRect(x: rect.minX, y: 0, width: rect.width * played, height: size.height)))
+                            layer.fill(path, with: .color(filled))
+                        }
                     }
-                    let x = CGFloat(i) * (width + gap)
-                    let rect = CGRect(x: x, y: (size.height - height) / 2, width: width, height: height)
-                    canvas.fill(Path(roundedRect: rect, cornerRadius: width / 2), with: .color(Double(i) < head ? filled : empty))
                 }
             }
         }
-        .animation(.linear(duration: 0.1), value: progress)
-        .accessibilityHidden(true)
+    }
+
+    /// Kolik sloupců se vejde do šířky; delší vlna se zhustí (maximum z úseku).
+    static func fit(_ values: [Int], width: CGFloat) -> [Int] {
+        let fits = max(1, Int((width + gap) / (barWidth + gap)))
+        guard values.count > fits else { return values }
+        return (0..<fits).map { i in
+            let from = i * values.count / fits
+            let to = max(from + 1, (i + 1) * values.count / fits)
+            return values[from..<to].max() ?? 0
+        }
     }
 }
 
@@ -567,10 +668,12 @@ struct SocialChatRecordingBar: View {
             let width: CGFloat = 2.5
             let count = min(values.count, Int((size.width + gap) / (width + gap)))
             for (i, value) in values.suffix(count).enumerated() {
-                let height = max(3, value * size.height)
                 let x = size.width - CGFloat(count - i) * (width + gap) + gap
+                // Ticho = tečka, řeč = sloupec (stejně jako v odeslané bublině).
+                let height = value < 0.06 ? width : max(width + 1, value * size.height)
                 let rect = CGRect(x: x, y: (size.height - height) / 2, width: width, height: height)
-                canvas.fill(Path(roundedRect: rect, cornerRadius: 1.25), with: .color(Theme.brand))
+                canvas.fill(Path(roundedRect: rect, cornerRadius: width / 2),
+                            with: .color(value < 0.06 ? Theme.brand.opacity(0.45) : Theme.brand))
             }
         }
         .frame(height: 26)
