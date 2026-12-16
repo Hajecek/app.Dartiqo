@@ -669,11 +669,15 @@ final class SocialMediaCache {
         try? data.write(to: Self.messageFile(path, ext: "img"), options: .atomic)
     }
 
-    /// Právě odeslané video: zkopíruje se k sobě, ať se přehraje hned z disku.
+    /// Právě odeslané video: přesune se z dočasné složky k sobě, ať se přehraje hned z disku
+    /// a v dočasné složce po něm nezůstane kopie (po odeslání ho bublina už nepotřebuje).
     func storeMessageVideo(from url: URL, path: String) {
         let file = Self.messageFile(path, ext: "mp4")
         try? FileManager.default.removeItem(at: file)
-        try? FileManager.default.copyItem(at: url, to: file)
+        if (try? FileManager.default.moveItem(at: url, to: file)) == nil {
+            try? FileManager.default.copyItem(at: url, to: file)
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     /// Video zprávy, pokud je na disku.
