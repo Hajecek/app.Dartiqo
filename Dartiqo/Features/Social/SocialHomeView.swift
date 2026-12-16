@@ -347,13 +347,11 @@ struct SocialHomeView: View {
                 .modifier(SocialRefreshFade(active: refreshingTitle))
             }
             .sharedBackgroundVisibility(.hidden)
-            // Vlastní profil: stav účtu vidí jen majitel, štít v liště.
+            // Vlastní profil: prohřešky vidí jen majitel, štít ve skleněné skupině vedle ⋯.
             if profile.profile?.mine ?? !isPushed, account.user != nil, let standing = SafetyCenter.shared.standing {
                 ToolbarItem(placement: .topBarTrailing) {
                     SafetyStandingToolbarButton(standing: standing, block: SafetyCenter.shared.activePublishBlock) { showingStanding = true }
                 }
-                // Štítek má vlastní barevný podklad, ne skleněnou skupinu s ⋯.
-                .sharedBackgroundVisibility(.hidden)
             }
             if account.user != nil {
                 ToolbarItem(placement: .topBarTrailing) {
