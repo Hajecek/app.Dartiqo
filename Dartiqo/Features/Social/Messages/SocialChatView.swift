@@ -514,6 +514,13 @@ struct SocialChatView: View {
                 .gesture(replySwipe(item, enabled: canReply))
             }
             .animation(.snappy, value: showsAvatar)
+            // Upravená zpráva: lehký odznak pod bublinou, zarovnaný k jejímu okraji (do zprávy nezasahuje).
+            if Self.showsEditedBadge(item) {
+                SocialChatEditedBadge(mine: mine)
+                    .padding(mine ? .trailing : .leading, mine ? 6 : SocialChatSenderAvatar.size + SocialChatSenderAvatar.gap + 6)
+                    .offset(x: offset)
+                    .transition(.scale(scale: 0.6, anchor: mine ? .topTrailing : .topLeading).combined(with: .opacity))
+            }
             if let status {
                 Text(status)
                     .font(.caption2.weight(.semibold))
@@ -537,6 +544,7 @@ struct SocialChatView: View {
         .padding(mine ? .leading : .trailing, mine ? 56 : 40)
         .padding(.top, groupedWithPrevious ? 0 : 6)
         .animation(.snappy, value: item.status)
+        .animation(.snappy, value: item.message.edited)
     }
 
     @ViewBuilder
@@ -595,15 +603,6 @@ struct SocialChatView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .background(mine ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Color(white: 0.16)), in: shape)
-            // Upravená zpráva: lehký odznak visící na spodním okraji bubliny (jako reakce).
-            .overlay(alignment: mine ? .bottomTrailing : .bottomLeading) {
-                if item.message.edited {
-                    SocialChatEditedBadge(mine: mine)
-                        .offset(x: mine ? -12 : 12, y: SocialChatEditedBadge.overhang)
-                        .transition(.scale(scale: 0.5).combined(with: .opacity))
-                }
-            }
-            .padding(.bottom, item.message.edited ? SocialChatEditedBadge.overhang : 0)
             .opacity(item.status == .sent ? 1 : 0.6)
             .contentShape(.contextMenuPreview, shape)
             .accessibilityElement(children: .ignore)
@@ -687,6 +686,12 @@ struct SocialChatView: View {
                 reporting = ReportItem(target: .message(item.message.id))
             }
         }
+    }
+
+    /// Odznak „upraveno“ jen u textové zprávy, která je vidět (ne smazaná, ne příloha).
+    private static func showsEditedBadge(_ item: SocialChatModel.ChatItem) -> Bool {
+        let message = item.message
+        return message.edited && !message.deleted && !message.hiddenForMe && message.attachment == nil && item.outgoing == nil
     }
 
     private static func canReply(_ item: SocialChatModel.ChatItem) -> Bool {

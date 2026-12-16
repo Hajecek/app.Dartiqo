@@ -105,12 +105,9 @@ struct SocialChatEditingHighlight: ViewModifier {
     }
 }
 
-/// Lehký odznak upravené zprávy: kapsle s tužkou a „upraveno“, visí přes spodní okraj bubliny.
+/// Lehký odznak upravené zprávy: kapsle s tužkou a „upraveno“ pod bublinou.
 struct SocialChatEditedBadge: View {
     var mine: Bool
-
-    /// O kolik odznak přesahuje pod bublinu (řádek si na to nechá místo).
-    static let overhang: CGFloat = 11
 
     var body: some View {
         HStack(spacing: 3) {
@@ -124,9 +121,6 @@ struct SocialChatEditedBadge: View {
         .padding(.vertical, 3)
         .background(Color(white: 0.1), in: Capsule())
         .overlay(Capsule().strokeBorder(mine ? Theme.brand.opacity(0.35) : .white.opacity(0.14), lineWidth: 1))
-        // Okraj v barvě pozadí chatu odsadí odznak od bubliny.
-        .padding(2)
-        .background(Color(white: 0.05), in: Capsule())
         .accessibilityHidden(true)
     }
 
