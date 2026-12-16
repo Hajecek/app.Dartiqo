@@ -37,13 +37,7 @@ struct HomeView: View {
                 .padding(.bottom, 14)
                 VStack(spacing: 14) {
                     // Klepnutí: nastavení lokální hry. Podržení: rychlá hra.
-                    Text("Hrát lokálně")
-                        .font(.system(size: 19, weight: .bold).width(.expanded))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 60)
-                        .background(Color.white, in: Capsule())
-                        .contentShape(Capsule())
+                    HomeLocalPlayLabel()
                         .overlay {
                             TapOrHoldOverlay(
                                 onTap: {
@@ -567,6 +561,81 @@ private struct TapOrHoldOverlay: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: TapOrHoldControl, context: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions()
+    }
+}
+
+/// Bílé tlačítko „Hrát lokálně“: jemné tečky pomalu plují a zhruba jednou za 8 s
+/// se kapsle zleva „naplní“ jako při podržení a popisek ukáže, že podržení spustí rychlou hru.
+private struct HomeLocalPlayLabel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hint = false
+    @State private var fill: CGFloat = 0
+
+    var body: some View {
+        ZStack {
+            Capsule().fill(Color.white)
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+                let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+                Canvas { gc, size in
+                    let step: CGFloat = 11
+                    let drift = CGFloat(t.truncatingRemainder(dividingBy: 22) / 22) * step
+                    var y: CGFloat = step / 2
+                    var row = 0
+                    while y < size.height {
+                        var x = -step + drift + (row.isMultiple(of: 2) ? 0 : step / 2)
+                        while x < size.width + step {
+                            // Tečky jsou nejvýraznější po stranách, pod textem skoro mizí.
+                            let edge = abs(x / size.width - 0.5) * 2
+                            let pulse = 0.5 + 0.5 * sin(t * 1.3 + Double(x) / 40 + Double(row))
+                            let alpha = 0.03 + 0.07 * edge * pulse
+                            gc.fill(Path(ellipseIn: CGRect(x: x - 1.25, y: y - 1.25, width: 2.5, height: 2.5)), with: .color(.black.opacity(alpha)))
+                            x += step
+                        }
+                        y += step
+                        row += 1
+                    }
+                }
+            }
+            // Nápověda: kapsle se zleva naplní jako při podržení.
+            GeometryReader { geo in
+                Capsule()
+                    .fill(Color.black.opacity(0.08))
+                    .frame(width: max(geo.size.height, geo.size.width * fill))
+                    .opacity(fill > 0 ? 1 : 0)
+            }
+            ZStack {
+                Text("Hrát lokálně")
+                    .font(.system(size: 19, weight: .bold).width(.expanded))
+                    .opacity(hint ? 0 : 1)
+                    .offset(y: hint ? -10 : 0)
+                Label("Podrž pro rychlou hru", systemImage: "hand.tap.fill")
+                    .font(.system(size: 15, weight: .bold).width(.expanded))
+                    .opacity(hint ? 1 : 0)
+                    .offset(y: hint ? 0 : 10)
+            }
+            .foregroundStyle(.black)
+        }
+        .clipShape(Capsule())
+        .frame(maxWidth: .infinity)
+        .frame(height: 60)
+        .contentShape(Capsule())
+        .task(id: reduceMotion) { await loop() }
+    }
+
+    private func loop() async {
+        try? await Task.sleep(for: .seconds(3))
+        while !Task.isCancelled {
+            withAnimation(.easeInOut(duration: 0.35)) { hint = true }
+            if !reduceMotion {
+                withAnimation(.easeInOut(duration: 1.1).delay(0.15)) { fill = 1 }
+            }
+            try? await Task.sleep(for: .seconds(2.2))
+            withAnimation(.easeOut(duration: 0.35)) {
+                hint = false
+                fill = 0
+            }
+            try? await Task.sleep(for: .seconds(8))
+        }
     }
 }
 
