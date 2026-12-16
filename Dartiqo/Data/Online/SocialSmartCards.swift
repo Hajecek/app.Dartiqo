@@ -121,6 +121,10 @@ struct SocialCheckout: Decodable, Equatable {
     var score: Int
     var routes: [Route]
     var setup: Setup?
+    /// Deterministické rady ke každé cestě (stejné pořadí jako `routes`); starší server je neposílá.
+    var tips: [[String]]? = nil
+    /// Server umí nadstandardní AI vysvětlení (zapnuté a s klíčem).
+    var aiExplain: Bool? = nil
 
     struct Box: Decodable { var checkout: SocialCheckout }
 }

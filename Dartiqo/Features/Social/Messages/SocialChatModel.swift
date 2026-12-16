@@ -19,6 +19,11 @@ final class SocialChatModel {
     let other: SocialAuthor
     private(set) var conversationId: String?
     private let api: SocialAPI?
+    /// Skupinová konverzace (id je známé vždy); `group` se obnoví s každou stránkou.
+    let isGroup: Bool
+    private(set) var group: SocialGroupInfo?
+    /// Ze skupiny jsem odešel nebo mě odebrali: zprávy už nejdou.
+    private(set) var leftGroup = false
 
     private(set) var messages: [ChatItem] = []
     private(set) var canMessage = true
@@ -86,14 +91,18 @@ final class SocialChatModel {
     /// Upravit jde jen tolik sekund od odeslání (stejně jako server, ten rozhoduje).
     static let editWindow: TimeInterval = 900
     static let closedText = "Konverzace už není dostupná."
+    static let groupClosedText = "Už nejsi členem skupiny."
 
-    init(other: SocialAuthor, conversationId: String?, api: SocialAPI?) {
+    init(other: SocialAuthor, conversationId: String?, api: SocialAPI?, group: SocialGroupInfo? = nil) {
         self.other = other
         self.conversationId = conversationId
         self.api = api
+        self.isGroup = group != nil
+        self.group = group
+        let outboxKey = group != nil ? "group:\(conversationId ?? "")" : other.publicId
         defer {
             // Zprávy, které čekaly na připojení, když jsem chat zavřel, jsou zpátky na konci.
-            if let waiting = Self.outbox[other.publicId], !waiting.isEmpty {
+            if let waiting = Self.outbox[outboxKey], !waiting.isEmpty {
                 messages += waiting.filter { item in !messages.contains { $0.id == item.id } }
             }
         }
@@ -179,9 +188,9 @@ final class SocialChatModel {
         return now.timeIntervalSince(SocialDate.parse(item.message.createdAt)) <= editWindow
     }
 
-    /// Náhled zprávy pro citaci (jako server: nejvýš 140 znaků).
+    /// Náhled zprávy pro citaci (jako server: nejvýš 140 znaků). Ve skupině je jméno autora ze zprávy.
     static func preview(of message: SocialMessage, otherName: String) -> SocialReplyPreview {
-        SocialReplyPreview(id: message.id, mine: message.mine, authorName: message.mine ? nil : otherName,
+        SocialReplyPreview(id: message.id, mine: message.mine, authorName: message.mine ? nil : (message.author?.displayName ?? otherName),
                            body: message.deleted ? nil : message.body.map { String($0.prefix(140)) },
                            deleted: message.deleted, kind: message.kind.rawValue)
     }
@@ -196,7 +205,10 @@ final class SocialChatModel {
         guard let api else { return }
         do {
             let page: SocialAPI.MessagesPage?
-            if let id = conversationId {
+            if isGroup, let id = conversationId {
+                // Skupina: psát smí každý člen, oprávnění hlídá server při odeslání.
+                page = try await api.messages(id)
+            } else if let id = conversationId {
                 // Známá konverzace: oprávnění a zprávy souběžně, ne po sobě.
                 async let withResult = api.conversation(with: other.publicId)
                 async let pageResult = api.messages(id)
@@ -227,7 +239,8 @@ final class SocialChatModel {
             // a `.task` to při dalším zobrazení zkusí znovu.
             if Self.isCancellation(error) { return }
             if let http = error as? SocialHTTPError, http.status == 404, conversationId != nil {
-                closedReason = Self.closedText
+                closedReason = isGroup ? Self.groupClosedText : Self.closedText
+                if isGroup { leftGroup = true }
             } else if !loaded {
                 self.error = error.localizedDescription
             }
@@ -267,7 +280,8 @@ final class SocialChatModel {
             // Server zase odpovídá: čekající zprávy můžou jít (i když systém síť ještě nehlásí).
             if messages.contains(where: { $0.status == .waiting }) { Task { await self.flushWaiting() } }
         } catch let http as SocialHTTPError where http.status == 404 {
-            closedReason = Self.closedText
+            closedReason = isGroup ? Self.groupClosedText : Self.closedText
+            if isGroup { leftGroup = true }
             stop()
         } catch {
             // Výpadek sítě: další kolo to zkusí znovu.
@@ -373,6 +387,7 @@ final class SocialChatModel {
 
     private func apply(_ conversation: SocialConversation) {
         conversationId = conversation.id
+        if conversation.isGroup { group = conversation.group }
         otherLastReadCursor = conversation.otherLastReadCursor
         lastActiveAt = conversation.lastActiveAt
         activeNow = conversation.activeNow
@@ -540,7 +555,7 @@ final class SocialChatModel {
         case .achievement(let achievement): .achievement(achievement)
         case .match(let match): .match(match)
         // Karty, které počítá server (výzva, checkout, statistiky), do odpovědi ukazují lokální náhled z `outgoing`.
-        case .battle, .checkout, .statistics, .duel: nil
+        case .battle, .checkout, .statistics, .duel, .watch: nil
         }
     }
 
@@ -553,11 +568,11 @@ final class SocialChatModel {
                 let progress: @Sendable (Double) -> Void = { [weak self] value in
                     Task { @MainActor in self?.setProgress(clientId, value) }
                 }
-                result = try await api.sendAttachment(to: other.publicId, clientId: clientId, caption: body, replyTo: replyTo,
+                result = try await api.sendAttachment(target: sendTarget, clientId: clientId, caption: body, replyTo: replyTo,
                                                       attachment: attachment, progress: progress)
                 Self.cacheSentMedia(attachment, message: result.message)
             } else {
-                result = try await api.sendMessage(to: other.publicId, clientId: clientId, body: body, replyTo: replyTo, effect: effect)
+                result = try await api.sendMessage(target: sendTarget, clientId: clientId, body: body, replyTo: replyTo, effect: effect)
             }
             apply(result.conversation)
             messages = Self.merge(messages, [result.message])
@@ -577,6 +592,34 @@ final class SocialChatModel {
         } catch {
             fail(clientId, message: nil)
         }
+    }
+
+    /// Skupina: zprávy jdou do konverzace; jinak hráči (konverzace vznikne sama).
+    private var sendTarget: SocialSendTarget {
+        if isGroup, let conversationId { return .group(conversationId) }
+        return .player(other.publicId)
+    }
+
+    private var outboxKey: String { isGroup ? "group:\(conversationId ?? "")" : other.publicId }
+
+    /// Odešel jsem ze skupiny: chat se zavře, konverzace zmizí ze seznamu.
+    func leaveGroup() async -> Bool {
+        guard let api, let id = conversationId, isGroup else { return false }
+        do {
+            try await api.leaveGroup(id)
+            leftGroup = true
+            stop()
+            SocialMessagesModel.shared.remove(id)
+            return true
+        } catch {
+            self.error = (error as? SocialHTTPError)?.message ?? error.localizedDescription
+            return false
+        }
+    }
+
+    /// Skupina se změnila (název, členové) mimo chat: hlavička se obnoví hned.
+    func applyGroup(_ conversation: SocialConversation) {
+        apply(conversation)
     }
 
     private func setProgress(_ clientId: String, _ value: Double) {
@@ -626,7 +669,7 @@ final class SocialChatModel {
     /// Čekající zprávy si pamatuje i po zavření chatu.
     private func saveOutbox() {
         let waiting = messages.filter { $0.status == .waiting }
-        Self.outbox[other.publicId] = waiting.isEmpty ? nil : waiting
+        Self.outbox[outboxKey] = waiting.isEmpty ? nil : waiting
     }
 
     private func fail(_ clientId: String, message: String?) {
@@ -976,6 +1019,88 @@ final class SocialChatModel {
     }
 
     var duelAPI: SocialAPI? { api }
+
+    // MARK: Group League a Watch Together
+
+    /// Akce na kartě ligy (přihlásit, odmítnout, spustit…). Karta se obnoví z odpovědi.
+    func league(_ league: SocialLeague, _ action: SocialLeague.Action) async {
+        guard let api, !battleBusy.contains(league.leagueId) else { return }
+        battleBusy.insert(league.leagueId)
+        defer { battleBusy.remove(league.leagueId) }
+        sendError = nil
+        do {
+            let key = action == .newSeason ? UUID().uuidString.lowercased() : nil
+            updateLeague(try await api.leagueAction(league.leagueId, action, clientKey: key))
+            await poll()
+        } catch {
+            sendError = (error as? SocialHTTPError).map { $0.message.isEmpty ? "Akce se nepovedla." : $0.message } ?? error.localizedDescription
+        }
+    }
+
+    /// Ligový zápas: spustí online lobby (nebo do ní vstoupí). Vrátí id lobby.
+    func leagueMatch(_ fixture: SocialLeagueFixture) async -> String? {
+        guard let api, !battleBusy.contains(fixture.matchId) else { return nil }
+        battleBusy.insert(fixture.matchId)
+        defer { battleBusy.remove(fixture.matchId) }
+        sendError = nil
+        do {
+            return try await api.leagueMatch(fixture.matchId, join: fixture.actions.contains(.join)).id
+        } catch {
+            sendError = (error as? SocialHTTPError).map { $0.message.isEmpty ? "Zápas se nepodařilo spustit." : $0.message } ?? error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Nahradí ligu ve všech kartách, které ji ukazují.
+    func updateLeague(_ league: SocialLeague) {
+        for i in messages.indices {
+            if case .league(let l)? = messages[i].message.attachment, l.leagueId == league.leagueId {
+                messages[i].message.attachment = .league(league)
+            }
+        }
+    }
+
+    /// Tip na vítěze sdíleného zápasu. Ukáže se hned, při chybě se vrátí.
+    func vote(_ watch: SocialWatch, pick: String) async {
+        guard let api, watch.canVote, !battleBusy.contains(watch.watchId) else { return }
+        battleBusy.insert(watch.watchId)
+        defer { battleBusy.remove(watch.watchId) }
+        sendError = nil
+        updateWatch(Self.voted(watch, pick: pick))
+        do {
+            updateWatch(try await api.voteWatch(watch.watchId, pick: pick))
+        } catch {
+            updateWatch(watch)
+            sendError = (error as? SocialHTTPError).map { $0.message.isEmpty ? "Tip se nepodařilo uložit." : $0.message } ?? error.localizedDescription
+        }
+    }
+
+    /// Okamžitý stav tipů: můj starý tip pryč, nový přidaný.
+    nonisolated static func voted(_ watch: SocialWatch, pick: String) -> SocialWatch {
+        var next = watch
+        if let old = watch.myVote {
+            if old == "home" { next.votes.home = max(0, next.votes.home - 1) } else { next.votes.away = max(0, next.votes.away - 1) }
+            next.votes.total = max(0, next.votes.total - 1)
+        }
+        if pick == "home" { next.votes.home += 1 } else { next.votes.away += 1 }
+        next.votes.total += 1
+        next.myVote = pick
+        return next
+    }
+
+    /// Živé skóre sdíleného zápasu (karta ho obnovuje, dokud je vidět a zápas běží).
+    func refreshWatch(_ id: String) async {
+        guard let api, let fresh = try? await api.watch(id) else { return }
+        updateWatch(fresh)
+    }
+
+    private func updateWatch(_ watch: SocialWatch) {
+        for i in messages.indices {
+            if case .watch(let w)? = messages[i].message.attachment, w.watchId == watch.watchId, w != watch {
+                messages[i].message.attachment = .watch(watch)
+            }
+        }
+    }
 
     // MARK: Reakce
 

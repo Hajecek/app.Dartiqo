@@ -21,12 +21,15 @@ enum TrainingCatalog {
             DoubleTraining.definitionID, "bobs-27", "around-clock-doubles", "double-trouble"
         ]),
         TrainingShelf(id: "checkout", title: "Checkouty", detail: "Zavírání v limitu šipek", symbol: "flag.checkered", games: [
-            "checkout-descent"
+            "checkout-descent", SavedCheckouts.definitionID
         ])
     ]
     static var showcase: [String] { shelves.flatMap(\.games) }
     static var showcaseGames: [TrainingDefinition] { showcase.compactMap(find) }
-    static func find(_ id: String) -> TrainingDefinition? { all.first { $0.id == id } }
+    static func find(_ id: String) -> TrainingDefinition? {
+        if id == SavedCheckouts.definitionID { return SavedCheckouts.definition }
+        return all.first { $0.id == id }
+    }
 
     /// Tréninky stejného typu jako zvolený režim zápasu (X01 → X01 practice atd.).
     static func ids(for mode: GameMode, startingScore: Int = 501) -> [String] {
