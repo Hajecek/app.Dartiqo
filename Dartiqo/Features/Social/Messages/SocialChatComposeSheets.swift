@@ -5,7 +5,7 @@ import SwiftUI
 /// Položka menu „+“. Ukazují se jen funkce, které opravdu fungují (žádná mrtvá tlačítka).
 enum SocialChatComposeItem: String, Identifiable, CaseIterable {
     case media, invite
-    case battle, statistics, match, checkout, achievement
+    case battle, duel, statistics, match, checkout, achievement
 
     var id: String { rawValue }
 
@@ -14,6 +14,7 @@ enum SocialChatComposeItem: String, Identifiable, CaseIterable {
         case .media: "Fotka a video"
         case .invite: "Pozvat do lobby"
         case .battle: "Dart Battle"
+        case .duel: "Daily Duel"
         case .statistics: "Statistiky"
         case .match: "Výsledek zápasu"
         case .checkout: "Checkout"
@@ -26,6 +27,7 @@ enum SocialChatComposeItem: String, Identifiable, CaseIterable {
         case .media: "Z galerie"
         case .invite: "Do otevřené lobby"
         case .battle: "Vyzvi na zápas"
+        case .duel: "Denní výzva"
         case .statistics: "Tvoje čísla"
         case .match: "Dohraný zápas"
         case .checkout: "Cesta zavření"
@@ -38,6 +40,7 @@ enum SocialChatComposeItem: String, Identifiable, CaseIterable {
         case .media: "photo.on.rectangle"
         case .invite: "door.left.hand.open"
         case .battle: "bolt.fill"
+        case .duel: "target"
         case .statistics: "chart.bar.xaxis"
         case .match: "flag.checkered"
         case .checkout: "scope"
@@ -50,6 +53,7 @@ enum SocialChatComposeItem: String, Identifiable, CaseIterable {
         case .media: Theme.sky
         case .invite: Theme.opponent
         case .battle: Theme.challenge
+        case .duel: Theme.gold
         case .statistics: Theme.sky
         case .match: Theme.positive
         case .checkout: Theme.brand
@@ -58,7 +62,7 @@ enum SocialChatComposeItem: String, Identifiable, CaseIterable {
     }
 
     static let classic: [SocialChatComposeItem] = [.media, .invite]
-    static let dartiqo: [SocialChatComposeItem] = [.battle, .statistics, .match, .checkout, .achievement]
+    static let dartiqo: [SocialChatComposeItem] = [.battle, .duel, .statistics, .match, .checkout, .achievement]
 }
 
 /// Bottom sheet menu „+“: klasické zprávy a Dartiqo funkce zvlášť.

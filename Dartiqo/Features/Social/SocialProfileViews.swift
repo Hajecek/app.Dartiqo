@@ -503,11 +503,34 @@ struct SocialPostTile: View {
             opponentTile(search)
         } else if let achievement = post.achievement, post.kind == .achievement {
             SocialAchievementTile(achievement: achievement)
+        } else if let duel = post.duel, post.kind == .duel {
+            duelTile(duel)
         } else if let moment = post.moment {
             momentTile(moment)
         } else {
             textTile
         }
+    }
+
+    /// Daily Duel: výzva a výsledky obou hráčů.
+    private func duelTile(_ duel: SocialDuelPost) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: SocialDuelChallenge.icon(duel.challenge.key))
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(Theme.brand)
+            Text(duel.challenge.title)
+                .font(.caption.weight(.heavy))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Text("\(duel.author.display ?? "–") · \(duel.opponent.display ?? "–")")
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.7))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LinearGradient(colors: [Color(white: 0.2), Color(white: 0.08)], startPoint: .top, endPoint: .bottom))
     }
 
     /// Zápas: terčové kroužky, trofej vítěze, skóre, kdo proti komu a průměr vítěze.
@@ -748,6 +771,7 @@ struct SocialPostTile: View {
         case .achievement: ("Úspěch", "trophy.fill")
         case .challenge: ("Výzva", "flag.checkered")
         case .findOpponent: ("Hledám soupeře", "person.2.fill")
+        case .duel: ("Daily Duel", "target")
         case .moment: post.moment?.hasVideo == true ? ("Video", "play.fill") : ("Moment", "sparkles")
         case .photo: ("Fotka", "photo.fill")
         case .post:
@@ -958,6 +982,7 @@ struct SocialReplyCard: View {
         case .achievement: return reply.post.achievement?.title ?? "Úspěch"
         case .challenge: return "Výzva"
         case .findOpponent: return "Hledám soupeře"
+        case .duel: return reply.post.duel.map { "Daily Duel · \($0.challenge.title)" } ?? "Daily Duel"
         case .text, .post, .unknown: return "Příspěvek"
         }
     }
@@ -973,6 +998,7 @@ struct SocialReplyCard: View {
         case .achievement: "trophy.fill"
         case .challenge: "flag.checkered"
         case .findOpponent: "person.2.fill"
+        case .duel: "target"
         case .text, .post, .unknown: "text.bubble.fill"
         }
     }

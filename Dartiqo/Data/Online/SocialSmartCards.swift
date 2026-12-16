@@ -226,6 +226,12 @@ struct SocialConversationHub: Decodable, Equatable {
     var activeBattles: [SocialBattle]
     var scheduledBattles: [SocialBattle]
     var recentBattles: [SocialBattle]
+    /// Rozehrané a poslední dohrané Daily Duely.
+    var activeDuels: [SocialDuel] = []
+    var recentDuels: [SocialDuel] = []
+    /// Společná série; `nil` u staršího serveru.
+    var streak: SocialStreakDetails? = nil
+    var streakNotifications: Bool = true
 }
 
 extension SocialAPI {
@@ -243,6 +249,10 @@ extension SocialAPI {
         var activeBattles: [SocialBattle]
         var scheduledBattles: [SocialBattle]
         var recentBattles: [SocialBattle]
+        var activeDuels: [SocialDuel]?
+        var recentDuels: [SocialDuel]?
+        var streak: SocialStreakDetails?
+        var streakNotifications: Bool?
     }
 
     private struct HeadToHeadResult: Decodable { var headToHead: SocialHeadToHead }
@@ -260,7 +270,9 @@ extension SocialAPI {
     func conversationHub(_ id: String) async throws -> SocialConversationHub {
         let r = try await request(HubResult.self, "api/v1/social/messages/\(id)/hub", method: "GET")
         return SocialConversationHub(me: r.me, other: r.other, friends: r.friends, headToHead: r.headToHead,
-                                     activeBattles: r.activeBattles, scheduledBattles: r.scheduledBattles, recentBattles: r.recentBattles)
+                                     activeBattles: r.activeBattles, scheduledBattles: r.scheduledBattles, recentBattles: r.recentBattles,
+                                     activeDuels: r.activeDuels ?? [], recentDuels: r.recentDuels ?? [], streak: r.streak,
+                                     streakNotifications: r.streakNotifications ?? true)
     }
 
     /// Další stránka historie Head to Head.

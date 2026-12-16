@@ -63,6 +63,10 @@ enum SocialPostTypes {
             if let achievement = post.achievement {
                 SocialAchievementCard(achievement: achievement)
             }
+        case .duel:
+            if let duel = post.duel {
+                SocialDuelPostCard(duel: duel)
+            }
         case .post:
             if let media = post.media, !media.isEmpty {
                 SocialPostMediaCarousel(postID: post.id, media: media, onDoubleTap: onDoubleTap)

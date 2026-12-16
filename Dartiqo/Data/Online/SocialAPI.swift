@@ -18,11 +18,13 @@ struct SocialAuthor: Codable, Equatable, Hashable {
 
 nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
     case text, photo, moment, match, poll, post, achievement, thisOrThat, quiz, challenge, findOpponent
+    /// Výsledek Daily Duelu sdílený ze zpráv (obsah sestaví server).
+    case duel
     /// Druh, který tahle verze appky nezná (novější server).
     case unknown(String)
 
     /// Druhy, které appka umí zobrazit. Posílá se serveru v hlavičce `X-Social-Kinds`.
-    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post, .achievement, .thisOrThat, .quiz, .challenge, .findOpponent]
+    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post, .achievement, .thisOrThat, .quiz, .challenge, .findOpponent, .duel]
 
     init(rawValue: String) {
         self = Self.supported.first { $0.rawValue == rawValue } ?? .unknown(rawValue)
@@ -50,6 +52,7 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .quiz: "quiz"
         case .challenge: "challenge"
         case .findOpponent: "find_opponent"
+        case .duel: "duel"
         case .unknown(let value): value
         }
     }
@@ -68,6 +71,7 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .quiz: "Kvíz"
         case .challenge: "Výzva"
         case .findOpponent: "Hledám soupeře"
+        case .duel: "Daily Duel"
         case .post, .unknown: "Příspěvek"
         }
     }
@@ -84,6 +88,7 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .quiz: "questionmark.circle.fill"
         case .challenge: "flag.checkered"
         case .findOpponent: "person.2.fill"
+        case .duel: "target"
         }
     }
 }
@@ -710,6 +715,8 @@ struct SocialPost: Codable, Identifiable, Equatable {
     /// Nečitelná výzva nebo hledání soupeře se dekóduje jako nil.
     @LenientDecoded var challenge: SocialChallenge?
     @LenientDecoded var opponent: SocialOpponentSearch?
+    /// Výsledek Daily Duelu (`duel`).
+    @LenientDecoded var duel: SocialDuelPost?
     var photo: SocialPhotoSize?
     var poll: SocialPoll?
     /// Pro koho příspěvek je. Starší server klíč neposílá (= všichni).

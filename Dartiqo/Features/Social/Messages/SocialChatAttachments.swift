@@ -52,6 +52,8 @@ struct SocialChatAttachmentBubble: View {
             SocialChatPendingCard(icon: "scope", text: "Počítám checkout \(score)…")
         case .statistics(let period)? where item.message.attachment == nil:
             SocialChatPendingCard(icon: "chart.bar.xaxis", text: "Počítám statistiky · \(period.title)…")
+        case .duel? where item.message.attachment == nil:
+            SocialChatPendingCard(icon: "target", text: "Posílám Daily Duel…")
         default:
             switch item.message.attachment {
             case .photo(let media)?:
@@ -81,6 +83,10 @@ struct SocialChatAttachmentBubble: View {
                 SocialChatStatsCard(share: share)
             case .event(let event)?:
                 SocialChatEventRow(event: event)
+            case .duel(let duel)?:
+                SocialChatDuelCard(duel: duel, busy: busy, onAction: onCard)
+            case .duelResult(let duel)?:
+                SocialChatDuelCard(duel: duel, result: true, busy: busy, onAction: onCard)
             case nil:
                 Text(item.message.body ?? "")
                     .font(.body)
@@ -104,6 +110,8 @@ struct SocialChatAttachmentBubble: View {
         case .checkout(let checkout)?: return "Checkout \(checkout.score)"
         case .statistics(let share)?: return "Statistiky \(share.player.displayName), \(share.period.title)"
         case .event(let event)?: return event.text
+        case .duel(let duel)?: return "Daily Duel \(duel.challenge.title), \(SocialDuelStatusPill.text(duel))" + caption
+        case .duelResult?: return message.body ?? "Výsledek Daily Duelu"
         case nil: return message.body ?? ""
         }
     }
@@ -515,6 +523,7 @@ struct SocialChatDraftAttachment: View {
         case .battle(let draft): "Dart Battle · \(draft.rules.summary)"
         case .checkout(let score): "Checkout \(score)"
         case .statistics(let period): "Statistiky · \(period.title)"
+        case .duel: "Daily Duel"
         }
     }
 
@@ -541,6 +550,8 @@ struct SocialChatDraftAttachment: View {
             icon("scope")
         case .statistics:
             icon("chart.bar.xaxis")
+        case .duel:
+            icon("target")
         }
     }
 
@@ -575,7 +586,7 @@ struct SocialChatPendingCard: View {
 enum SocialChatPicker: String, Identifiable {
     case invite, achievement, match
     /// Menu „+“ a Dartiqo karty.
-    case compose, battle, checkout, statistics
+    case compose, battle, checkout, statistics, duel
     var id: String { rawValue }
 }
 
