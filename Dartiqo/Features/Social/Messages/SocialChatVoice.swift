@@ -320,7 +320,13 @@ struct SocialChatVoiceBubble: View {
                 SocialVoiceWaveform(bars: voice.waveform, progress: progress, mine: mine, active: current && player.playing)
                     .frame(width: Self.waveWidth, height: 28)
                     .contentShape(Rectangle())
-                    .gesture(scrubGesture)
+                    // Posouvat prstem jde jen u puštěné (nebo pozastavené) hlasovky; jinak tah
+                    // patří zprávě (stav, odpověď) a klepnutí pustí nahrávku od toho místa.
+                    .gesture(scrubGesture, isEnabled: current)
+                    .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+                        guard !current else { return }
+                        player.seek(id: id, voice: voice, fraction: tap.location.x / Self.waveWidth)
+                    }, isEnabled: !current)
                     .sensoryFeedback(.selection, trigger: scrub.map { Int($0 * 24) })
                 HStack(spacing: 6) {
                     Text(Self.time(current || scrub != nil ? progress * Double(voice.durationMs) : Double(voice.durationMs)))
