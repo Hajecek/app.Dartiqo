@@ -496,6 +496,10 @@ struct SocialChatView: View {
                     .opacity(1 - min(1, offset / Self.replySwipeThreshold))
                     .accessibilityHidden(true)
                 }
+                // Upravená zpráva: kolečko s tužkou vedle bubliny, na straně ke středu obrazovky.
+                if mine, Self.showsEditedBadge(item) {
+                    editedIcon(mine: true, offset: offset)
+                }
             bubble(item)
                 .modifier(SocialChatEditingHighlight(active: model.editing?.id == item.message.id))
                 .contextMenu { messageActions(item) }
@@ -512,15 +516,11 @@ struct SocialChatView: View {
                     }
                 }
                 .gesture(replySwipe(item, enabled: canReply))
+                if !mine, Self.showsEditedBadge(item) {
+                    editedIcon(mine: false, offset: offset)
+                }
             }
             .animation(.snappy, value: showsAvatar)
-            // Upravená zpráva: lehký odznak pod bublinou, zarovnaný k jejímu okraji (do zprávy nezasahuje).
-            if Self.showsEditedBadge(item) {
-                SocialChatEditedBadge(mine: mine)
-                    .padding(mine ? .trailing : .leading, mine ? 6 : SocialChatSenderAvatar.size + SocialChatSenderAvatar.gap + 6)
-                    .offset(x: offset)
-                    .transition(.scale(scale: 0.6, anchor: mine ? .topTrailing : .topLeading).combined(with: .opacity))
-            }
             if let status {
                 Text(status)
                     .font(.caption2.weight(.semibold))
@@ -545,6 +545,13 @@ struct SocialChatView: View {
         .padding(.top, groupedWithPrevious ? 0 : 6)
         .animation(.snappy, value: item.status)
         .animation(.snappy, value: item.message.edited)
+    }
+
+    private func editedIcon(mine: Bool, offset: CGFloat) -> some View {
+        SocialChatEditedIcon(mine: mine)
+            .padding(.bottom, 6)
+            .offset(x: offset)
+            .transition(.scale(scale: 0.4).combined(with: .opacity))
     }
 
     @ViewBuilder
@@ -664,7 +671,7 @@ struct SocialChatView: View {
         // Zástupná bublina „Smazal jsi jen pro sebe“ nemá žádné akce (ani kontextové menu).
         let sent = item.status == .sent && !item.message.hiddenForMe
         // Upravená zpráva: nahoře v nabídce kdy (jen informace, ne akce).
-        if item.message.edited, !item.message.deleted, let edited = SocialChatEditedBadge.editedAt(item.message) {
+        if item.message.edited, !item.message.deleted, let edited = SocialChatEditedIcon.editedAt(item.message) {
             Section {
                 Label("Upraveno \(Self.label(edited).lowercasedFirst)", systemImage: "pencil")
             }

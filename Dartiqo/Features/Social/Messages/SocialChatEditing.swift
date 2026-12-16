@@ -105,23 +105,20 @@ struct SocialChatEditingHighlight: ViewModifier {
     }
 }
 
-/// Lehký odznak upravené zprávy: kapsle s tužkou a „upraveno“ pod bublinou.
-struct SocialChatEditedBadge: View {
+/// Značka upravené zprávy: malé kolečko s tužkou vedle bubliny (kdy, ukáže menu po podržení).
+struct SocialChatEditedIcon: View {
     var mine: Bool
 
+    static let size: CGFloat = 20
+
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "pencil")
-                .font(.system(size: 8, weight: .heavy))
-            Text("upraveno")
-                .font(.system(size: 10, weight: .semibold))
-        }
-        .foregroundStyle(mine ? Theme.brand : .white.opacity(0.7))
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Color(white: 0.1), in: Capsule())
-        .overlay(Capsule().strokeBorder(mine ? Theme.brand.opacity(0.35) : .white.opacity(0.14), lineWidth: 1))
-        .accessibilityHidden(true)
+        Image(systemName: "pencil")
+            .font(.system(size: 9, weight: .heavy))
+            .foregroundStyle(mine ? Theme.brand : .white.opacity(0.7))
+            .frame(width: Self.size, height: Self.size)
+            .background(Color(white: 0.13), in: Circle())
+            .overlay(Circle().strokeBorder(mine ? Theme.brand.opacity(0.3) : .white.opacity(0.12), lineWidth: 1))
+            .accessibilityHidden(true)
     }
 
     /// Kdy byla zpráva upravená (verze zprávy ze serveru), nebo `nil`, když to nejde říct.
