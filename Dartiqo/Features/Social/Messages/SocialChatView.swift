@@ -70,6 +70,16 @@ struct SocialChatView: View {
     /// Oznámení „… je v chatu“ po příchodu druhého hráče.
     @State private var arrived = false
     @State private var arrivedTask: Task<Void, Never>?
+    /// Hlasová zpráva: nahrávání, posun prstu (doleva zrušit, nahoru zamknout) a zamčené nahrávání bez držení.
+    @State private var recorder = SocialVoiceRecorder()
+    @State private var voiceDrag: CGSize = .zero
+    @State private var voiceLocked = false
+    @State private var voicePressed = false
+    @State private var voiceCancelPulse = 0
+    @State private var voiceLockPulse = 0
+    /// Krátké klepnutí na mikrofon: „Podrž a mluv“.
+    @State private var voiceHint = false
+    @State private var voiceHintTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
 
@@ -195,6 +205,9 @@ struct SocialChatView: View {
         .onDisappear {
             onScreen = false
             pause()
+            recorder.cancel()
+            voiceLocked = false
+            SocialVoicePlayer.shared.stop()
         }
         .onChange(of: scenePhase) { _, phase in
             // Zakrytý chat se po návratu do popředí neprobouzí (neoznačí přečtené, nepotlačí push).
@@ -972,10 +985,55 @@ struct SocialChatView: View {
         .transition(.opacity)
     }
 
+    /// Prázdné pole bez přílohy a úpravy: místo odeslání je mikrofon.
+    private var showsMic: Bool {
+        recorder.recording || (model.editing == nil && draft == nil && !preparingMedia
+            && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
     private var composer: some View {
         let editing = model.editing != nil
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (draft == nil || editing)
         return HStack(alignment: .bottom, spacing: 8) {
+            if recorder.recording {
+                SocialChatRecordingBar(recorder: recorder, dragX: voiceDrag.width, locked: voiceLocked, onCancel: cancelVoice)
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+            } else {
+                textRow(editing: editing)
+                    .transition(.opacity)
+            }
+            if showsMic {
+                micButton
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            } else {
+                sendButton(editing: editing, empty: empty)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.22), value: showsMic)
+        .animation(.snappy(duration: 0.22), value: recorder.recording)
+        .overlay(alignment: .bottomTrailing) {
+            if voiceHint {
+                Text("Podrž a mluv, puštěním odešleš")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .glassEffect(.regular, in: Capsule())
+                    .offset(y: -54)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottomTrailing)))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.snappy, value: voiceHint)
+        .sensoryFeedback(.impact(weight: .medium), trigger: recorder.recording) { _, new in new }
+        .sensoryFeedback(.warning, trigger: voiceCancelPulse)
+        .sensoryFeedback(.success, trigger: voiceLockPulse)
+        .onChange(of: recorder.reachedLimit) { _, _ in finishVoice() }
+    }
+
+    private func textRow(editing: Bool) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
             if !editing {
                 attachMenu
                     .transition(.opacity.combined(with: .scale(scale: 0.6)))
@@ -1000,6 +1058,10 @@ struct SocialChatView: View {
                     // Úprava staré zprávy není psaní nové.
                     if model.editing == nil { model.typingChanged(new) }
                 }
+        }
+    }
+
+    private func sendButton(editing: Bool, empty: Bool) -> some View {
             Button(action: send) {
                 HStack(spacing: 5) {
                     Image(systemName: editing ? "checkmark" : "arrow.up")
@@ -1018,7 +1080,66 @@ struct SocialChatView: View {
             .buttonStyle(SocialTileStyle())
             .disabled(empty || savingEdit || preparingMedia)
             .accessibilityLabel(editing ? "Uložit úpravu" : "Odeslat")
+    }
+
+    /// Mikrofon: podržet = nahrávat, pustit = odeslat, doleva = zrušit, nahoru = zamknout.
+    /// Po zamčení je z něj tlačítko odeslání.
+    @ViewBuilder
+    private var micButton: some View {
+        if voiceLocked {
+            Button(action: finishVoice) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.brand, in: Circle())
+            }
+            .buttonStyle(SocialTileStyle())
+            .accessibilityLabel("Odeslat hlasovou zprávu")
+        } else {
+            Image(systemName: "mic.fill")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(recorder.recording ? .clear : .white)
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular, in: .circle)
+                .contentShape(Circle())
+                .overlay {
+                    if recorder.recording {
+                        SocialChatRecordingMic(level: recorder.level, drag: voiceDrag, locked: voiceLocked)
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    }
+                }
+                .gesture(micGesture)
+                .accessibilityLabel("Nahrát hlasovou zprávu")
+                .accessibilityHint("Podrž a mluv, puštěním odešleš")
+                .accessibilityAction { voiceAccessibilityToggle() }
         }
+    }
+
+    private var micGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                // Jedno stisknutí = jeden pokus o nahrávání (i když po zamčení prst ještě jede).
+                if !voicePressed {
+                    voicePressed = true
+                    if !recorder.recording { beginVoice() }
+                }
+                guard recorder.recording, !voiceLocked else { return }
+                voiceDrag = CGSize(width: min(0, value.translation.width), height: min(0, value.translation.height))
+                if value.translation.width < -110 {
+                    cancelVoice()
+                } else if value.translation.height < -80 {
+                    voiceLocked = true
+                    voiceDrag = .zero
+                    voiceLockPulse += 1
+                }
+            }
+            .onEnded { _ in
+                voicePressed = false
+                guard !voiceLocked else { return }
+                voiceDrag = .zero
+                if recorder.recording { finishVoice() }
+            }
     }
 
     /// „+“ vedle pole: fotka nebo video, pozvánka na zápas, úspěch, zápas.
@@ -1091,6 +1212,69 @@ struct SocialChatView: View {
     }
 
     // MARK: Akce
+
+    private func beginVoice() {
+        switch SocialVoiceRecorder.permission {
+        case .undetermined:
+            // Systémový dotaz přeruší držení; po povolení se drží znovu.
+            Task {
+                if await SocialVoiceRecorder.requestPermission() { showVoiceHint() }
+            }
+        case .denied:
+            model.sendError = "Hlasovou zprávu nahraješ, až povolíš mikrofon v Nastavení → Dartiqo."
+        case .granted:
+            SocialVoicePlayer.shared.stop()
+            focused = false
+            voiceHint = false
+            model.sendError = nil
+            if !recorder.start() {
+                model.sendError = "Mikrofon se nepodařilo spustit."
+            }
+        }
+    }
+
+    /// Pošle nahrávku; příliš krátká (krátké klepnutí) se zahodí a ukáže se nápověda.
+    private func finishVoice() {
+        let wasLocked = voiceLocked
+        voiceLocked = false
+        voicePressed = false
+        voiceDrag = .zero
+        guard let result = recorder.finish() else {
+            if !wasLocked { showVoiceHint() }
+            return
+        }
+        sentPulse += 1
+        Task { await model.send(.voice(result.url, durationMs: result.durationMs, waveform: result.waveform)) }
+    }
+
+    private func cancelVoice() {
+        guard recorder.recording else { return }
+        recorder.cancel()
+        voiceLocked = false
+        voicePressed = false
+        voiceDrag = .zero
+        voiceCancelPulse += 1
+    }
+
+    /// VoiceOver: první dvojí klepnutí začne zamčené nahrávání, druhé odešle.
+    private func voiceAccessibilityToggle() {
+        if recorder.recording {
+            finishVoice()
+        } else {
+            beginVoice()
+            if recorder.recording { voiceLocked = true }
+        }
+    }
+
+    private func showVoiceHint() {
+        voiceHint = true
+        voiceHintTask?.cancel()
+        voiceHintTask = Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            guard !Task.isCancelled else { return }
+            voiceHint = false
+        }
+    }
 
     private func send() {
         let body = text

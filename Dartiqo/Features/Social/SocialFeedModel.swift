@@ -680,6 +680,22 @@ final class SocialMediaCache {
         }
     }
 
+    /// Právě odeslaná hlasová zpráva: zkopíruje se k sobě (originál zůstane, kdyby se zrovna přehrával).
+    func storeMessageAudio(from url: URL, path: String) {
+        let file = Self.messageFile(path, ext: "m4a")
+        guard !FileManager.default.fileExists(atPath: file.path) else { return }
+        try? FileManager.default.copyItem(at: url, to: file)
+    }
+
+    /// Hlasová zpráva jako soubor: z disku, nebo stažená (je malá, stáhne se celá). `nil` při chybě.
+    func messageAudio(path: String) async -> URL? {
+        let file = Self.messageFile(path, ext: "m4a")
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        guard let data = try? await SocialAPI()?.media(path: path, timeout: 60) else { return nil }
+        try? data.write(to: file, options: .atomic)
+        return file
+    }
+
     /// Video zprávy, pokud je na disku.
     func cachedMessageVideo(path: String) -> URL? {
         let file = Self.messageFile(path, ext: "mp4")

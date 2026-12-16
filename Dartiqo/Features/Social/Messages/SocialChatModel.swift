@@ -501,6 +501,8 @@ final class SocialChatModel {
     private static func localAttachment(_ attachment: SocialOutgoingAttachment) -> SocialMessageAttachment? {
         switch attachment {
         case .photo, .video: nil
+        // Nahrávka se dá přehrát hned z telefonu, ještě než ji server potvrdí.
+        case .voice(let url, let durationMs, let waveform): .voice(SocialMessageVoice(durationMs: durationMs, waveform: waveform, url: url.absoluteString))
         case .invite(_, let rules): .invite(rules)
         case .achievement(let achievement): .achievement(achievement)
         case .match(let match): .match(match)
@@ -553,6 +555,8 @@ final class SocialChatModel {
         case (.video(let url, _, let poster), .video(let media)?):
             if let thumb = media.thumbUrl { SocialMediaCache.shared.storeMessage(poster, path: thumb) }
             SocialMediaCache.shared.storeMessageVideo(from: url, path: media.url)
+        case (.voice(let url, _, _), .voice(let voice)?):
+            SocialMediaCache.shared.storeMessageAudio(from: url, path: voice.url)
         default:
             break
         }

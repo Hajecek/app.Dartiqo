@@ -50,6 +50,9 @@ struct SocialChatAttachmentBubble: View {
             case .video(let media)?:
                 SocialChatMediaTile(local: nil, media: media, isVideo: true, progress: nil)
                     .onTapGesture { onOpenMedia(.video(media)) }
+            case .voice(let voice)?:
+                SocialChatVoiceBubble(id: item.message.id, voice: voice, mine: mine,
+                                      uploading: item.status == .sending ? (item.progress ?? 0) : nil)
             case .invite(let invite)?:
                 SocialChatInviteCard(invite: invite, mine: mine, other: other, sent: item.status == .sent,
                                      onAccept: onAccept, onDecline: onDecline, onOpenLobby: { onOpenLobby(invite.matchId) })
@@ -72,6 +75,7 @@ struct SocialChatAttachmentBubble: View {
         switch message.attachment {
         case .photo?: return "Fotka" + caption
         case .video?: return "Video" + caption
+        case .voice(let voice)?: return "Hlasová zpráva, \(SocialChatVoiceBubble.spoken(voice.durationMs))" + caption
         case .invite(let invite)?: return "Pozvánka do online zápasu, \(invite.summary), \(SocialChatInviteCard.statusText(invite.status))" + caption
         case .achievement(let achievement)?: return "Úspěch \(achievement.title)" + caption
         case .match(let match)?: return "Zápas \(match.title)" + caption
@@ -479,6 +483,7 @@ struct SocialChatDraftAttachment: View {
         switch attachment {
         case .photo: "Fotka"
         case .video(_, let ms, _): "Video · \(SocialChatMediaTile.duration(ms))"
+        case .voice(_, let ms, _): "Hlasová zpráva · \(SocialChatMediaTile.duration(ms))"
         case .invite: "Pozvánka do zápasu"
         case .achievement(let achievement): achievement.title
         case .match(let match): match.title
@@ -494,6 +499,8 @@ struct SocialChatDraftAttachment: View {
             } else {
                 Color(white: 0.2)
             }
+        case .voice:
+            icon("mic.fill")
         case .invite:
             icon("target")
         case .achievement:
@@ -851,5 +858,6 @@ enum SocialChatMediaLoader {
     /// Výsledek, který už nikdo nechce (zrušeno): dočasný soubor videa se smaže.
     static func discard(_ attachment: SocialOutgoingAttachment) {
         if case .video(let url, _, _) = attachment { try? FileManager.default.removeItem(at: url) }
+        if case .voice(let url, _, _) = attachment { try? FileManager.default.removeItem(at: url) }
     }
 }

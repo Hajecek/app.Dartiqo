@@ -72,7 +72,7 @@ extension SocialMessage {
 
 /// Druh zprávy. Neznámý (novější server) se zobrazí jako text z `body`.
 nonisolated enum SocialMessageKind: Decodable, Hashable {
-    case text, photo, video, invite, achievement, match
+    case text, photo, video, voice, invite, achievement, match
     case unknown(String)
 
     init(rawValue: String) {
@@ -80,6 +80,7 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case "text": self = .text
         case "photo": self = .photo
         case "video": self = .video
+        case "voice": self = .voice
         case "invite": self = .invite
         case "achievement": self = .achievement
         case "match": self = .match
@@ -96,6 +97,7 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case .text: "text"
         case .photo: "photo"
         case .video: "video"
+        case .voice: "voice"
         case .invite: "invite"
         case .achievement: "achievement"
         case .match: "match"
@@ -118,6 +120,29 @@ struct SocialMessageMedia: Decodable, Equatable {
     var aspect: CGFloat {
         guard let width, let height, width > 0, height > 0 else { return 4.0 / 3.0 }
         return CGFloat(width) / CGFloat(height)
+    }
+}
+
+/// Hlasová zpráva: délka a průběh hlasitosti (0–100 na sloupec) pro vlnu v bublině.
+/// `url` je adresa na serveru, u právě odesílané zprávy `file://` k nahrávce v telefonu.
+struct SocialMessageVoice: Decodable, Equatable {
+    var durationMs: Int
+    var waveform: [Int] = []
+    var url: String
+
+    private enum CodingKeys: String, CodingKey { case durationMs, waveform, url }
+
+    init(durationMs: Int, waveform: [Int], url: String) {
+        self.durationMs = durationMs
+        self.waveform = waveform
+        self.url = url
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        durationMs = try c.decode(Int.self, forKey: .durationMs)
+        waveform = (try? c.decodeIfPresent([Int].self, forKey: .waveform)) ?? []
+        url = try c.decode(String.self, forKey: .url)
     }
 }
 
@@ -162,6 +187,7 @@ struct SocialMessageInvite: Decodable, Equatable {
 enum SocialMessageAttachment: Equatable {
     case photo(SocialMessageMedia)
     case video(SocialMessageMedia)
+    case voice(SocialMessageVoice)
     case invite(SocialMessageInvite)
     case achievement(SocialAchievement)
     case match(SocialMatchCard)
@@ -173,6 +199,7 @@ enum SocialMessageAttachment: Equatable {
         switch kind {
         case .photo: .photo(try SocialMessageMedia(from: decoder))
         case .video: .video(try SocialMessageMedia(from: decoder))
+        case .voice: .voice(try SocialMessageVoice(from: decoder))
         case .invite: .invite(try SocialMessageInvite(from: decoder))
         case .achievement: .achievement(try AchievementBox(from: decoder).achievement)
         case .match: .match(try MatchBox(from: decoder).match)
@@ -412,6 +439,11 @@ extension SocialAPI {
                 MultipartFile(name: "poster", filename: "poster.jpg", mime: "image/jpeg", source: .data(poster)),
             ]
             return try await multipart(SendResult.self, path, fields: Self.formFields(fields), files: files, progress: progress)
+        case .voice(let url, let durationMs, let waveform):
+            fields["duration_ms"] = String(durationMs)
+            fields["waveform"] = waveform.map(String.init).joined(separator: ",")
+            let file = MultipartFile(name: "media", filename: "voice.m4a", mime: "audio/mp4", source: .file(url))
+            return try await multipart(SendResult.self, path, fields: Self.formFields(fields), files: [file], progress: progress)
         case .invite(let matchId, _):
             fields["match"] = matchId
         case .achievement(let achievement):
@@ -474,6 +506,8 @@ enum SocialOutgoingAttachment: Equatable {
     case photo(Data)
     /// Video v souboru (mp4/mov), `poster` je JPEG náhled.
     case video(URL, durationMs: Int, poster: Data)
+    /// Hlasová zpráva v souboru (M4A) s průběhem hlasitosti 0–100.
+    case voice(URL, durationMs: Int, waveform: [Int])
     /// Pozvánka do mé online lobby; `rules` je popis pro lokální bublinu.
     case invite(matchId: String, rules: SocialMessageInvite)
     case achievement(SocialAchievement)
@@ -483,6 +517,7 @@ enum SocialOutgoingAttachment: Equatable {
         switch self {
         case .photo: "photo"
         case .video: "video"
+        case .voice: "voice"
         case .invite: "invite"
         case .achievement: "achievement"
         case .match: "match"
