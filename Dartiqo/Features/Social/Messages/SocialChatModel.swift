@@ -1020,45 +1020,7 @@ final class SocialChatModel {
 
     var duelAPI: SocialAPI? { api }
 
-    // MARK: Group League a Watch Together
-
-    /// Akce na kartě ligy (přihlásit, odmítnout, spustit…). Karta se obnoví z odpovědi.
-    func league(_ league: SocialLeague, _ action: SocialLeague.Action) async {
-        guard let api, !battleBusy.contains(league.leagueId) else { return }
-        battleBusy.insert(league.leagueId)
-        defer { battleBusy.remove(league.leagueId) }
-        sendError = nil
-        do {
-            let key = action == .newSeason ? UUID().uuidString.lowercased() : nil
-            updateLeague(try await api.leagueAction(league.leagueId, action, clientKey: key))
-            await poll()
-        } catch {
-            sendError = (error as? SocialHTTPError).map { $0.message.isEmpty ? "Akce se nepovedla." : $0.message } ?? error.localizedDescription
-        }
-    }
-
-    /// Ligový zápas: spustí online lobby (nebo do ní vstoupí). Vrátí id lobby.
-    func leagueMatch(_ fixture: SocialLeagueFixture) async -> String? {
-        guard let api, !battleBusy.contains(fixture.matchId) else { return nil }
-        battleBusy.insert(fixture.matchId)
-        defer { battleBusy.remove(fixture.matchId) }
-        sendError = nil
-        do {
-            return try await api.leagueMatch(fixture.matchId, join: fixture.actions.contains(.join)).id
-        } catch {
-            sendError = (error as? SocialHTTPError).map { $0.message.isEmpty ? "Zápas se nepodařilo spustit." : $0.message } ?? error.localizedDescription
-            return nil
-        }
-    }
-
-    /// Nahradí ligu ve všech kartách, které ji ukazují.
-    func updateLeague(_ league: SocialLeague) {
-        for i in messages.indices {
-            if case .league(let l)? = messages[i].message.attachment, l.leagueId == league.leagueId {
-                messages[i].message.attachment = .league(league)
-            }
-        }
-    }
+    // MARK: Watch Together
 
     /// Tip na vítěze sdíleného zápasu. Ukáže se hned, při chybě se vrátí.
     func vote(_ watch: SocialWatch, pick: String) async {

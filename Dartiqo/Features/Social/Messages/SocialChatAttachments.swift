@@ -89,10 +89,6 @@ struct SocialChatAttachmentBubble: View {
                 SocialChatDuelCard(duel: duel, busy: busy, onAction: onCard)
             case .duelResult(let duel)?:
                 SocialChatDuelCard(duel: duel, result: true, busy: busy, onAction: onCard)
-            case .league(let league)?:
-                SocialChatLeagueCard(league: league, busy: busy, onAction: onCard)
-            case .leagueResult(let result)?:
-                SocialChatLeagueResultCard(result: result, onAction: onCard)
             case .watch(let watch)?:
                 SocialChatWatchCard(watch: watch, busy: busy, onAction: onCard)
             case nil:
@@ -120,8 +116,6 @@ struct SocialChatAttachmentBubble: View {
         case .event(let event)?: return event.text
         case .duel(let duel)?: return "Daily Duel \(duel.challenge.title), \(SocialDuelStatusPill.text(duel))" + caption
         case .duelResult?: return message.body ?? "Výsledek Daily Duelu"
-        case .league(let league)?: return "Liga \(league.title), \(league.status.title)"
-        case .leagueResult?: return message.body ?? "Výsledek ligy"
         case .watch(let watch)?: return "Sledujeme spolu: \(watch.homeName) proti \(watch.awayName)"
         case nil: return message.body ?? ""
         }

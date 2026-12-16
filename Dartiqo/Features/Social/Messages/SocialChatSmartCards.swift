@@ -7,9 +7,6 @@ enum SocialChatCardAction {
     case battle(SocialBattle, SocialBattle.Action)
     case duel(SocialDuel, SocialDuel.Action)
     case openHub
-    /// Group League: akce na lize a spuštění ligového zápasu.
-    case league(SocialLeague, SocialLeague.Action)
-    case leagueMatch(SocialLeagueFixture)
     /// Watch Together: tip na vítěze a obnova živého skóre.
     case vote(SocialWatch, String)
     case refreshWatch(String)
@@ -829,8 +826,6 @@ struct SocialChatEventRow: View {
         case "member_left": return ("figure.walk", Color(red: 1, green: 0.55, blue: 0.25))
         case "renamed": return ("pencil", Theme.sky)
         case "avatar": return ("photo.fill", Theme.quiz)
-        case "league_started": return ("trophy.fill", Theme.brand)
-        case "league_cancelled": return ("xmark", Theme.negative)
         case "streak_milestone": return ("flame.fill", Color(red: 1, green: 0.55, blue: 0.25))
         default: return (icon, .white.opacity(0.7))
         }

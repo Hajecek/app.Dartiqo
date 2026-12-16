@@ -1,13 +1,13 @@
 import PhotosUI
 import SwiftUI
 
-/// Úprava skupiny vyvolaná z menu chatu nebo z League Hubu.
+/// Úprava skupiny vyvolaná z menu chatu nebo ze stránky skupiny.
 enum SocialGroupEdit: Hashable {
     case addMembers, rename, photo, removePhoto
 }
 
 extension View {
-    /// Přidání členů, přejmenování a fotka skupiny na jednom místě (chat i League Hub).
+    /// Přidání členů, přejmenování a fotka skupiny na jednom místě (chat i stránka skupiny).
     /// Nastav `edit` a modifikátor otevře výběr přátel, pole pro název nebo galerii; výsledek ze serveru
     /// pošle do `onChanged`. Co smí kdo měnit, hlídá server (správce skupiny).
     func socialGroupEditor(conversationId: String?, group: SocialGroupInfo?, edit: Binding<SocialGroupEdit?>,
@@ -139,7 +139,7 @@ private struct SocialGroupEditor: ViewModifier {
     }
 }
 
-/// Položky úprav skupiny do menu (chat ⋯, League Hub). Jen pro správce; ostatním nic.
+/// Položky úprav skupiny do menu (chat ⋯, stránka skupiny). Jen pro správce; ostatním nic.
 struct SocialGroupEditMenuItems: View {
     let group: SocialGroupInfo?
     @Binding var edit: SocialGroupEdit?
