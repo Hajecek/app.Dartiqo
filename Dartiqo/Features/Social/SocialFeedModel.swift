@@ -627,6 +627,61 @@ final class SocialMediaCache {
         return data
     }
 
+    // MARK: Média zpráv (v paměti i na disku, ať se po spuštění nestahují znovu)
+
+    private static let messageFolder: URL = {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SocialMessageMedia", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+
+    /// Soubor na disku pro adresu média zprávy (adresa nese uuid zprávy, takže se nemění).
+    static func messageFile(_ path: String, ext: String) -> URL {
+        let name = path.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : "_" }.joined()
+        return messageFolder.appendingPathComponent("\(name).\(ext)")
+    }
+
+    /// Fotka nebo náhled zprávy, pokud už je v paměti nebo na disku.
+    func cachedMessageImage(path: String) -> Data? {
+        if let data = images[path] { return data }
+        guard let data = try? Data(contentsOf: Self.messageFile(path, ext: "img")) else { return nil }
+        images[path] = data
+        return data
+    }
+
+    /// Fotka nebo náhled zprávy: paměť, disk, nebo stažení. `nil`, když se stáhnout nepodařilo.
+    func messageImage(path: String) async -> Data? {
+        if let data = cachedMessageImage(path: path) { return data }
+        let key = "message:" + path
+        if let task = running[key] { return await task.value }
+        let task = Task { try? await SocialAPI()?.media(path: path, timeout: 20) }
+        running[key] = task
+        let data = await task.value
+        running[key] = nil
+        if let data { storeMessage(data, path: path) }
+        return data
+    }
+
+    /// Právě odeslaná fotka nebo náhled pod adresou ze serveru (nestahuje se znovu ani po spuštění).
+    func storeMessage(_ data: Data, path: String) {
+        images[path] = data
+        try? data.write(to: Self.messageFile(path, ext: "img"), options: .atomic)
+    }
+
+    /// Právě odeslané video: zkopíruje se k sobě, ať se přehraje hned z disku.
+    func storeMessageVideo(from url: URL, path: String) {
+        let file = Self.messageFile(path, ext: "mp4")
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.copyItem(at: url, to: file)
+    }
+
+    /// Video zprávy, pokud je na disku.
+    func cachedMessageVideo(path: String) -> URL? {
+        let file = Self.messageFile(path, ext: "mp4")
+        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+    }
+
     /// Video Momentu z karuselu jako soubor (stejný přehrávač jako u příspěvku s Momentem).
     func video(path: String) async throws -> URL {
         let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("SocialVideos", isDirectory: true)

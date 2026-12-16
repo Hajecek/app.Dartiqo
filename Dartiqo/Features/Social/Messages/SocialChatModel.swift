@@ -404,13 +404,14 @@ final class SocialChatModel {
     }
 
     /// Právě odeslaná fotka (nebo náhled videa) se dá do mezipaměti pod adresou ze serveru,
-    /// takže bublina po potvrzení nebliká a nestahuje to, co telefon už má.
+    /// i na disk, takže bublina po potvrzení nebliká a nestahuje to, co telefon už má (ani po spuštění).
     private static func cacheSentMedia(_ attachment: SocialOutgoingAttachment, message: SocialMessage) {
         switch (attachment, message.attachment) {
         case (.photo(let data), .photo(let media)?):
-            SocialMediaCache.shared.store(data, path: media.url)
-        case (.video(_, _, let poster), .video(let media)?):
-            if let thumb = media.thumbUrl { SocialMediaCache.shared.store(poster, path: thumb) }
+            SocialMediaCache.shared.storeMessage(data, path: media.url)
+        case (.video(let url, _, let poster), .video(let media)?):
+            if let thumb = media.thumbUrl { SocialMediaCache.shared.storeMessage(poster, path: thumb) }
+            SocialMediaCache.shared.storeMessageVideo(from: url, path: media.url)
         default:
             break
         }

@@ -98,6 +98,8 @@ enum SocialChatMediaTarget: Identifiable {
 }
 
 /// Náhled fotky nebo videa v bublině: zachová poměr stran, video má ikonu přehrání a délku.
+/// Obrázek se dekóduje jednou a rovnou na velikost bubliny; když se stáhnout nepovede,
+/// ukáže se chyba s opakováním místo nekonečného kolečka.
 struct SocialChatMediaTile: View {
     var local: Data?
     var media: SocialMessageMedia?
@@ -106,7 +108,10 @@ struct SocialChatMediaTile: View {
     var progress: Double?
 
     static let maxWidth: CGFloat = 240
-    @State private var loaded: Data?
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var attempt = 0
+    @Environment(\.displayScale) private var displayScale
 
     private var path: String? {
         guard let media, !media.url.isEmpty else { return nil }
@@ -114,10 +119,13 @@ struct SocialChatMediaTile: View {
     }
 
     private var aspect: CGFloat {
-        if let data = local ?? loaded, let image = UIImage(data: data), image.size.height > 0 {
-            return image.size.width / image.size.height
-        }
+        if let image, image.size.height > 0 { return image.size.width / image.size.height }
         return media?.aspect ?? 4.0 / 3.0
+    }
+
+    /// Klíč úlohy načítání: jiná adresa, jiná lokální data nebo nový pokus.
+    private var loadKey: String {
+        "\(path ?? "local-\(local?.count ?? 0)")#\(attempt)"
     }
 
     var body: some View {
@@ -127,21 +135,40 @@ struct SocialChatMediaTile: View {
         Color(white: 0.14)
             .frame(width: Self.maxWidth, height: Self.maxWidth / ratio)
             .overlay {
-                if let data = local ?? loaded, let image = UIImage(data: data) {
+                if let image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
+                } else if failed {
+                    Button {
+                        attempt += 1
+                    } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 20, weight: .bold))
+                            Text(isVideo ? "Náhled videa se nenačetl" : "Fotka se nenačetla")
+                                .font(.caption.weight(.semibold))
+                            Text("Klepni pro nové načtení")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.6))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 } else {
                     ProgressView().tint(.white)
                 }
             }
             .overlay {
-                if isVideo {
+                if isVideo, image != nil || local != nil {
                     Image(systemName: "play.fill")
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 52, height: 52)
                         .background(.black.opacity(0.45), in: Circle())
+                        .allowsHitTesting(false)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -165,17 +192,41 @@ struct SocialChatMediaTile: View {
             .clipShape(shape)
             .contentShape(.contextMenuPreview, shape)
             .contentShape(shape)
-            .task(id: path) {
-                guard local == nil, let path else { return }
-                if let cached = SocialMediaCache.shared.cachedImage(path: path) {
-                    loaded = cached
-                } else {
-                    loaded = await SocialMediaCache.shared.image(path: path)
-                }
-            }
+            .task(id: loadKey) { await load() }
             .accessibilityElement()
-            .accessibilityLabel(isVideo ? "Video" : "Fotka")
+            .accessibilityLabel(failed ? (isVideo ? "Video, náhled se nenačetl" : "Fotku se nepodařilo načíst") : (isVideo ? "Video" : "Fotka"))
             .accessibilityAddTraits(.isButton)
+    }
+
+    private func load() async {
+        failed = false
+        let data: Data?
+        if let local {
+            data = local
+        } else if let path {
+            data = await SocialMediaCache.shared.messageImage(path: path)
+        } else {
+            return
+        }
+        guard !Task.isCancelled else { return }
+        guard let data else {
+            if image == nil { failed = true }
+            return
+        }
+        let side = Self.maxWidth * displayScale * 1.5
+        let decoded = await Task.detached(priority: .userInitiated) {
+            guard let full = UIImage(data: data) else { return nil as UIImage? }
+            return full.preparingThumbnail(of: Self.fit(full.size, side: side)) ?? full
+        }.value
+        guard !Task.isCancelled else { return }
+        if let decoded { image = decoded } else if image == nil { failed = true }
+    }
+
+    /// Velikost náhledu: delší strana nejvýš `side` (menší obrázky se nezvětšují).
+    nonisolated static func fit(_ size: CGSize?, side: CGFloat) -> CGSize {
+        guard let size, size.width > 0, size.height > 0 else { return CGSize(width: side, height: side) }
+        let scale = min(1, side / max(size.width, size.height))
+        return CGSize(width: size.width * scale, height: size.height * scale)
     }
 
     static func duration(_ ms: Int) -> String {
@@ -330,6 +381,16 @@ struct SocialChatMediaViewer: View {
             switch target {
             case .photo, .localPhoto:
                 SocialPhotoViewer(data: photo)
+                    .overlay {
+                        if photo == nil {
+                            if failed {
+                                Text("Fotku se nepodařilo načíst.")
+                                    .foregroundStyle(.white.opacity(0.7))
+                            } else {
+                                ProgressView().tint(.white)
+                            }
+                        }
+                    }
             case .video, .localVideo:
                 ZStack(alignment: .topTrailing) {
                     Color.black.ignoresSafeArea()
@@ -363,14 +424,19 @@ struct SocialChatMediaViewer: View {
         case .localPhoto(let data):
             photo = data
         case .photo(let media):
-            photo = SocialMediaCache.shared.cachedImage(path: media.url)
-            if photo == nil { photo = await SocialMediaCache.shared.image(path: media.url) }
+            photo = await SocialMediaCache.shared.messageImage(path: media.url)
+            if photo == nil { failed = true }
         case .localVideo(let url):
             player = AVPlayer(url: url)
         case .video(let media):
-            do {
-                player = AVPlayer(url: try await SocialMediaCache.shared.video(path: media.url))
-            } catch {
+            // Odeslané video je na disku; jinak se přehrává rovnou ze serveru po částech
+            // (nečeká se na stažení celého souboru).
+            if let file = SocialMediaCache.shared.cachedMessageVideo(path: media.url) {
+                player = AVPlayer(url: file)
+            } else if let api = SocialAPI(), let url = api.mediaURL(media.url) {
+                let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": api.mediaHeaders])
+                player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            } else {
                 failed = true
             }
         }
