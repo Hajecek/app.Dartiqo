@@ -5,7 +5,7 @@ import SwiftUI
 /// Položka menu „+“. Ukazují se jen funkce, které opravdu fungují (žádná mrtvá tlačítka).
 enum SocialChatComposeItem: String, Identifiable, CaseIterable {
     case media, invite
-    case battle, duel, statistics, match, checkout, achievement
+    case battle, duel, statistics, match, checkout, achievement, watch
 
     var id: String { rawValue }
 
@@ -19,6 +19,7 @@ enum SocialChatComposeItem: String, Identifiable, CaseIterable {
         case .match: "Výsledek zápasu"
         case .checkout: "Checkout"
         case .achievement: "Achievement"
+        case .watch: "Sledujme spolu"
         }
     }
 
@@ -32,6 +33,7 @@ enum SocialChatComposeItem: String, Identifiable, CaseIterable {
         case .match: "Dohraný zápas"
         case .checkout: "Cesta zavření"
         case .achievement: "Tvůj úspěch"
+        case .watch: "Živý zápas a tipy"
         }
     }
 
@@ -45,6 +47,7 @@ enum SocialChatComposeItem: String, Identifiable, CaseIterable {
         case .match: "flag.checkered"
         case .checkout: "scope"
         case .achievement: "trophy.fill"
+        case .watch: "tv.fill"
         }
     }
 
@@ -58,15 +61,21 @@ enum SocialChatComposeItem: String, Identifiable, CaseIterable {
         case .match: Theme.positive
         case .checkout: Theme.brand
         case .achievement: Theme.gold
+        case .watch: Theme.opponent
         }
     }
 
     static let classic: [SocialChatComposeItem] = [.media, .invite]
-    static let dartiqo: [SocialChatComposeItem] = [.battle, .duel, .statistics, .match, .checkout, .achievement]
+    static let dartiqo: [SocialChatComposeItem] = [.battle, .duel, .statistics, .match, .checkout, .achievement, .watch]
+    /// Ve skupině jen to, co server do skupiny pustí (výzvy a duely jsou 1:1).
+    static let groupClassic: [SocialChatComposeItem] = [.media]
+    static let groupDartiqo: [SocialChatComposeItem] = [.statistics, .checkout, .watch]
 }
 
 /// Bottom sheet menu „+“: klasické zprávy a Dartiqo funkce zvlášť.
 struct SocialChatComposeMenu: View {
+    /// Skupinový chat: nabídka bez výzev 1:1.
+    var group = false
     var onPick: (SocialChatComposeItem) -> Void
     var onClose: () -> Void
     @State private var picked = 0
@@ -76,8 +85,9 @@ struct SocialChatComposeMenu: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                section("Zprávy", items: SocialChatComposeItem.classic, offset: 0)
-                section("Dartiqo", items: SocialChatComposeItem.dartiqo, offset: SocialChatComposeItem.classic.count)
+                let classic = group ? SocialChatComposeItem.groupClassic : SocialChatComposeItem.classic
+                section("Zprávy", items: classic, offset: 0)
+                section("Dartiqo", items: group ? SocialChatComposeItem.groupDartiqo : SocialChatComposeItem.dartiqo, offset: classic.count)
                 Text("Hlasovou zprávu nahraješ podržením mikrofonu. Checkout spočítá i zpráva „@dartiqo checkout 121“.")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.45))

@@ -54,6 +54,8 @@ struct SocialChatAttachmentBubble: View {
             SocialChatPendingCard(icon: "chart.bar.xaxis", text: "Počítám statistiky · \(period.title)…")
         case .duel? where item.message.attachment == nil:
             SocialChatPendingCard(icon: "target", text: "Posílám Daily Duel…")
+        case .watch(let match)? where item.message.attachment == nil:
+            SocialChatPendingCard(icon: "tv.fill", text: "Sdílím \(match.home.name) vs \(match.away.name)…")
         default:
             switch item.message.attachment {
             case .photo(let media)?:
@@ -87,6 +89,12 @@ struct SocialChatAttachmentBubble: View {
                 SocialChatDuelCard(duel: duel, busy: busy, onAction: onCard)
             case .duelResult(let duel)?:
                 SocialChatDuelCard(duel: duel, result: true, busy: busy, onAction: onCard)
+            case .league(let league)?:
+                SocialChatLeagueCard(league: league, busy: busy, onAction: onCard)
+            case .leagueResult(let result)?:
+                SocialChatLeagueResultCard(result: result, onAction: onCard)
+            case .watch(let watch)?:
+                SocialChatWatchCard(watch: watch, busy: busy, onAction: onCard)
             case nil:
                 Text(item.message.body ?? "")
                     .font(.body)
@@ -112,6 +120,9 @@ struct SocialChatAttachmentBubble: View {
         case .event(let event)?: return event.text
         case .duel(let duel)?: return "Daily Duel \(duel.challenge.title), \(SocialDuelStatusPill.text(duel))" + caption
         case .duelResult?: return message.body ?? "Výsledek Daily Duelu"
+        case .league(let league)?: return "Liga \(league.title), \(league.status.title)"
+        case .leagueResult?: return message.body ?? "Výsledek ligy"
+        case .watch(let watch)?: return "Sledujeme spolu: \(watch.homeName) proti \(watch.awayName)"
         case nil: return message.body ?? ""
         }
     }
@@ -524,6 +535,7 @@ struct SocialChatDraftAttachment: View {
         case .checkout(let score): "Checkout \(score)"
         case .statistics(let period): "Statistiky · \(period.title)"
         case .duel: "Daily Duel"
+        case .watch(let match): "Sledujeme spolu · \(match.home.name) vs \(match.away.name)"
         }
     }
 
@@ -552,6 +564,8 @@ struct SocialChatDraftAttachment: View {
             icon("chart.bar.xaxis")
         case .duel:
             icon("target")
+        case .watch:
+            icon("tv.fill")
         }
     }
 
@@ -587,6 +601,8 @@ enum SocialChatPicker: String, Identifiable {
     case invite, achievement, match
     /// Menu „+“ a Dartiqo karty.
     case compose, battle, checkout, statistics, duel
+    /// Watch Together: výběr zápasu ke sdílení.
+    case watch
     var id: String { rawValue }
 }
 

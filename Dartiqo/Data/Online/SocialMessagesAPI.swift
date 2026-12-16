@@ -34,6 +34,8 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
     var reactions: [SocialMessageReaction] = []
     /// Efekt zprávy (180, bullseye…); `verified` = spočítal ho server z ověřeného výsledku.
     var effect: SocialMessageEffect? = nil
+    /// Autor zprávy ve skupině (u zprávy 1:1 a systémové `nil`).
+    var author: SocialAuthor? = nil
 
     /// Text bubliny: u přílohy jen popisek; u textu a u přílohy, kterou appka nezná, `body` (zástupný text).
     var displayText: String? { attachment == nil ? body : caption }
@@ -52,7 +54,7 @@ struct SocialMessage: Decodable, Identifiable, Equatable {
 extension SocialMessage {
     private enum CodingKeys: String, CodingKey {
         case id, cursor, clientId, mine, body, deleted, createdAt, edited, replyTo, updatedAt, hiddenForMe, kind, caption, attachment, system
-        case reactions, effect
+        case reactions, effect, author
     }
 
     /// Nová pole (`edited`, `replyTo`, `updatedAt`, `hiddenForMe`) jsou nepovinná, starší server je neposílá.
@@ -74,6 +76,7 @@ extension SocialMessage {
         system = try c.decodeIfPresent(Bool.self, forKey: .system) ?? false
         reactions = (try? c.decodeIfPresent([SocialMessageReaction].self, forKey: .reactions)) ?? []
         effect = try? c.decodeIfPresent(SocialMessageEffect.self, forKey: .effect)
+        author = try? c.decodeIfPresent(SocialAuthor.self, forKey: .author)
         // Neznámá nebo poškozená příloha nesmí shodit celou stránku zpráv: zůstane zástupný text v `body`.
         attachment = try? SocialMessageAttachment.decode(kind: kind, from: c.superDecoder(forKey: .attachment))
         if kind != .text, attachment == nil { kind = .unknown(kind.rawValue) }
@@ -87,6 +90,8 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
     case dartChallenge, matchResult, checkout, playerStatistics, systemEvent
     /// Daily Duel a jeho výsledek.
     case dailyDuel, duelResult
+    /// Group League (karta ligy a výsledek) a Watch Together.
+    case league, leagueResult, watchMatch
     case unknown(String)
 
     init(rawValue: String) {
@@ -105,6 +110,9 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case "system_event": self = .systemEvent
         case "daily_duel": self = .dailyDuel
         case "duel_result": self = .duelResult
+        case "league": self = .league
+        case "league_result": self = .leagueResult
+        case "watch_match": self = .watchMatch
         default: self = .unknown(rawValue)
         }
     }
@@ -129,6 +137,9 @@ nonisolated enum SocialMessageKind: Decodable, Hashable {
         case .systemEvent: "system_event"
         case .dailyDuel: "daily_duel"
         case .duelResult: "duel_result"
+        case .league: "league"
+        case .leagueResult: "league_result"
+        case .watchMatch: "watch_match"
         case .unknown(let value): value
         }
     }
@@ -228,6 +239,9 @@ enum SocialMessageAttachment: Equatable {
     /// Daily Duel (`daily_duel`) i jeho výsledek (`duel_result`) nesou živý stav duelu.
     case duel(SocialDuel)
     case duelResult(SocialDuel)
+    case league(SocialLeague)
+    case leagueResult(SocialLeagueResult)
+    case watch(SocialWatch)
 
     private struct AchievementBox: Decodable { var achievement: SocialAchievement }
     private struct MatchBox: Decodable { var match: SocialMatchCard }
@@ -247,6 +261,9 @@ enum SocialMessageAttachment: Equatable {
         case .systemEvent: .event(try SocialChatEvent.Box(from: decoder).event)
         case .dailyDuel: .duel(try SocialDuel.Box(from: decoder).duel)
         case .duelResult: .duelResult(try SocialDuel.Box(from: decoder).duel)
+        case .league: .league(try SocialLeague.Box(from: decoder).league)
+        case .leagueResult: .leagueResult(try SocialLeagueResult.Box(from: decoder).leagueResult)
+        case .watchMatch: .watch(try SocialWatch.Box(from: decoder).watch)
         case .text, .unknown: nil
         }
     }
@@ -308,6 +325,14 @@ struct SocialConversation: Decodable, Identifiable, Equatable {
     var streak: SocialStreak? = nil
     /// Chci upozornění na milníky série (`nil` = starší server).
     var streakNotifications: Bool? = nil
+    /// `pair` | `group` (`nil` = starší server, tedy dvojice).
+    var type: String? = nil
+    /// Skupina (jen u `type == group`); `other` je pak první další člen.
+    var group: SocialGroupInfo? = nil
+
+    var isGroup: Bool { type == "group" }
+    /// Název v seznamu a v hlavičce: skupina, nebo jméno hráče.
+    var title: String { group?.title ?? other.displayName }
 }
 
 // MARK: - API
@@ -336,6 +361,8 @@ extension SocialAPI {
     struct ChatPresence: Decodable, Equatable {
         var inChat = false
         var typing = false
+        /// Ve skupině: kdo právě píše.
+        var typingNames: [String]? = nil
     }
 
     struct MessagesPage: Decodable, Equatable {
@@ -393,14 +420,16 @@ extension SocialAPI {
 
     /// Seznam konverzací ve schránce. `before` je `nextCursor` předchozí stránky (server ho čte jako `cursor`).
     func conversations(box: SocialConversation.Box = .inbox, before: Int? = nil) async throws -> ConversationsPage {
-        var query = [URLQueryItem(name: "box", value: box.rawValue)]
+        // `groups=1`: appka umí skupiny (starší appky je v seznamu nedostanou).
+        var query = [URLQueryItem(name: "box", value: box.rawValue), URLQueryItem(name: "groups", value: "1")]
         if let before { query.append(URLQueryItem(name: "cursor", value: String(before))) }
         return try await request(ConversationsPage.self, "api/v1/social/messages/conversations", method: "GET", query: query)
     }
 
     /// Počty nepřečtených (badge): konverzace a žádosti.
     func messageUnread() async throws -> MessageCounts {
-        try await request(MessageCounts.self, "api/v1/social/messages/unread", method: "GET")
+        try await request(MessageCounts.self, "api/v1/social/messages/unread", method: "GET",
+                          query: [URLQueryItem(name: "groups", value: "1")])
     }
 
     /// Existující konverzace s hráčem a zda mu mohu psát.
@@ -463,18 +492,29 @@ extension SocialAPI {
     /// Odeslání zprávy. Opakování se stejným `clientId` je idempotentní. `replyTo` je id citované zprávy.
     func sendMessage(to publicId: String, clientId: String, body: String, replyTo: String? = nil,
                      effect: SocialMessageEffect.Key? = nil) async throws -> SendResult {
+        try await sendMessage(target: .player(publicId), clientId: clientId, body: body, replyTo: replyTo, effect: effect)
+    }
+
+    func sendMessage(target: SocialSendTarget, clientId: String, body: String, replyTo: String? = nil,
+                     effect: SocialMessageEffect.Key? = nil) async throws -> SendResult {
         var payload: [String: Any] = ["body": body, "client_id": clientId]
         if let replyTo { payload["reply_to"] = replyTo }
         if let effect { payload["effect"] = effect.rawValue }
-        return try await request(SendResult.self, "api/v1/social/messages/to/\(publicId)", body: payload)
+        return try await request(SendResult.self, target.path, body: payload)
     }
 
     /// Odeslání zprávy s přílohou. Fotka a video jdou multipartem (`media`, `poster`), ostatní jako JSON.
     func sendAttachment(to publicId: String, clientId: String, caption: String, replyTo: String? = nil,
                         attachment: SocialOutgoingAttachment, progress: (@Sendable (Double) -> Void)? = nil) async throws -> SendResult {
+        try await sendAttachment(target: .player(publicId), clientId: clientId, caption: caption, replyTo: replyTo,
+                                 attachment: attachment, progress: progress)
+    }
+
+    func sendAttachment(target: SocialSendTarget, clientId: String, caption: String, replyTo: String? = nil,
+                        attachment: SocialOutgoingAttachment, progress: (@Sendable (Double) -> Void)? = nil) async throws -> SendResult {
         var fields: [String: Any] = ["body": caption, "client_id": clientId, "kind": attachment.kind]
         if let replyTo { fields["reply_to"] = replyTo }
-        let path = "api/v1/social/messages/to/\(publicId)"
+        let path = target.path
         switch attachment {
         case .photo(let data):
             if let size = Self.imageSize(data) { fields["width"] = String(size.width); fields["height"] = String(size.height) }
@@ -511,6 +551,9 @@ extension SocialAPI {
         case .duel(let challenge, let rematchOf):
             if let challenge { fields["challenge"] = challenge }
             if let rematchOf { fields["rematch_of"] = rematchOf }
+        case .watch(let match):
+            fields["source"] = match.source
+            fields["ref"] = match.ref
         }
         return try await request(SendResult.self, path, body: fields)
     }
@@ -581,9 +624,12 @@ enum SocialOutgoingAttachment: Equatable {
     case statistics(SocialStatsPeriod)
     /// Daily Duel: klíč výzvy (`nil` = výzva dne), případně odveta.
     case duel(challenge: String?, rematchOf: String? = nil)
+    /// Watch Together: sdílený zápas (stav a tipy drží server).
+    case watch(SocialWatchMatch)
 
     var kind: String {
         switch self {
+        case .watch: "watch_match"
         case .duel: "daily_duel"
         case .battle: "dart_challenge"
         case .checkout: "checkout"

@@ -4,6 +4,8 @@ import SwiftUI
 struct SocialChatTarget: Hashable, Identifiable {
     var other: SocialAuthor
     var conversationId: String?
+    /// Skupinová konverzace (jinak chat 1:1).
+    var group: SocialGroupInfo? = nil
     var id: String { conversationId ?? other.publicId }
 }
 
@@ -18,6 +20,7 @@ struct SocialMessagesView: View {
     @State private var box: Box = .inbox
     @State private var chat: SocialChatTarget?
     @State private var composing = false
+    @State private var creatingGroup = false
     @State private var refreshingTitle = false
     @State private var opening = false
     /// Seznam je opravdu vidět (ne zakrytý chatem).
@@ -109,12 +112,18 @@ struct SocialMessagesView: View {
             .sharedBackgroundVisibility(.hidden)
             if signedIn {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { composing = true } label: {
+                    Menu {
+                        Button("Nová zpráva", systemImage: "square.and.pencil") { composing = true }
+                        Button("Nová skupina", systemImage: "person.3") { creatingGroup = true }
+                    } label: {
                         Image(systemName: "square.and.pencil")
                             .font(.system(size: 17, weight: .semibold))
+                    } primaryAction: {
+                        composing = true
                     }
                     .tint(.white)
                     .accessibilityLabel("Nová zpráva")
+                    .accessibilityHint("Podržením založíš skupinu.")
                 }
             }
         }
@@ -141,16 +150,20 @@ struct SocialMessagesView: View {
         }
         .onDisappear { onScreen = false }
         .navigationDestination(item: $chat) { target in
-            SocialChatView(other: target.other, conversationId: target.conversationId)
+            SocialChatView(other: target.other, conversationId: target.conversationId, group: target.group)
                 // Jiný cíl (push) = nový chat s vlastním modelem, ne přepsaný starý.
                 .id(target.id)
         }
         .sheet(isPresented: $composing) {
             SocialNewMessageView { author in
                 composing = false
-                let existing = (model.inbox + model.requests).first { $0.other.publicId == author.publicId }
+                let existing = (model.inbox + model.requests).first { !$0.isGroup && $0.other.publicId == author.publicId }
                 chat = SocialChatTarget(other: author, conversationId: existing?.id)
             }
+        }
+        .sheet(isPresented: $creatingGroup) {
+            SocialFriendPickerSheet(title: "Nová skupina", confirm: "Založit", askTitle: true, onDone: { _ in nil },
+                                    onDoneWithTitle: { title, members in await createGroup(title, members) })
         }
     }
 
@@ -205,7 +218,7 @@ struct SocialMessagesView: View {
 
     private func row(_ conversation: SocialConversation) -> some View {
         Button {
-            chat = SocialChatTarget(other: conversation.other, conversationId: conversation.id)
+            chat = SocialChatTarget(other: conversation.other, conversationId: conversation.id, group: conversation.group)
         } label: {
             SocialConversationRow(conversation: conversation)
         }
@@ -297,14 +310,32 @@ struct SocialMessagesView: View {
     }
 
     private func find(_ target: String) -> SocialConversation? {
-        (model.inbox + model.requests).first { $0.id == target || $0.other.publicId == target }
+        (model.inbox + model.requests).first { $0.id == target || (!$0.isGroup && $0.other.publicId == target) }
     }
 
     private func show(_ conversation: SocialConversation) {
         box = conversation.box == .requests ? .requests : .inbox
-        let next = SocialChatTarget(other: conversation.other, conversationId: conversation.id)
+        let next = SocialChatTarget(other: conversation.other, conversationId: conversation.id, group: conversation.group)
         guard chat?.id != next.id else { return }
         chat = next
+    }
+
+    /// Založí skupinu a otevře její chat. Vrací chybu pro výběr přátel.
+    private func createGroup(_ title: String, _ members: [SocialAuthor]) async -> String? {
+        guard let api = SocialAPI() else { return "Nejsi přihlášený." }
+        do {
+            let conversation = try await api.createGroup(title: title, members: members.map(\.publicId), clientKey: UUID().uuidString)
+            box = .inbox
+            await model.reload()
+            Task {
+                // Výběr se nejdřív zavře, pak se otevře chat.
+                try? await Task.sleep(for: .milliseconds(450))
+                show(conversation)
+            }
+            return nil
+        } catch {
+            return (error as? SocialHTTPError)?.message ?? error.localizedDescription
+        }
     }
 }
 
@@ -314,9 +345,15 @@ struct SocialConversationRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            SocialAvatar(author: conversation.other, size: 52)
+            Group {
+                if conversation.isGroup {
+                    SocialGroupAvatar(members: conversation.group?.others ?? [conversation.other], size: 52)
+                } else {
+                    SocialAvatar(author: conversation.other, size: 52)
+                }
+            }
                 .overlay(alignment: .bottomTrailing) {
-                    if conversation.lastActiveAt != nil {
+                    if !conversation.isGroup, conversation.lastActiveAt != nil {
                         TimelineView(.periodic(from: .now, by: SocialDate.tick)) { context in
                             if SocialLastActive.isNow(conversation.lastActiveAt, activeNow: conversation.activeNow, now: context.date) {
                                 Circle()
@@ -331,7 +368,7 @@ struct SocialConversationRow: View {
                 }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(conversation.other.displayName)
+                    Text(conversation.title)
                         .font(.body.weight(conversation.unread ? .heavy : .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -390,6 +427,8 @@ struct SocialConversationRow: View {
                 Text("Zpráva byla smazána").italic()
             } else if last.mine {
                 Text("Ty: \(last.body ?? "")")
+            } else if conversation.isGroup, let author = last.author {
+                Text("\(author.first.isEmpty ? author.displayName : author.first): \(last.body ?? "")")
             } else {
                 Text(last.body ?? "")
             }

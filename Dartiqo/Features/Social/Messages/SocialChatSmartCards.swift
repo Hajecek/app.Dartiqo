@@ -7,6 +7,12 @@ enum SocialChatCardAction {
     case battle(SocialBattle, SocialBattle.Action)
     case duel(SocialDuel, SocialDuel.Action)
     case openHub
+    /// Group League: akce na lize a spuštění ligového zápasu.
+    case league(SocialLeague, SocialLeague.Action)
+    case leagueMatch(SocialLeagueFixture)
+    /// Watch Together: tip na vítěze a obnova živého skóre.
+    case vote(SocialWatch, String)
+    case refreshWatch(String)
 }
 
 /// Společný vzhled karet v chatu (stejný jako pozvánka do zápasu).
@@ -390,6 +396,12 @@ enum SocialBattleFormat {
 struct SocialChatCheckoutCard: View {
     let checkout: SocialCheckout
     @State private var selected = 0
+    @State private var saved = false
+    @State private var savePulse = 0
+    /// Nadstandardní vysvětlení (AI, nebo pravidla, když AI není); po cestách.
+    @State private var explanations: [Int: SocialCheckoutExplanation] = [:]
+    @State private var explaining = false
+    @State private var explainError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -446,10 +458,76 @@ struct SocialChatCheckoutCard: View {
                             .foregroundStyle(.white.opacity(0.75))
                     }
                 }
+                let index = min(selected, checkout.routes.count - 1)
+                if let tips = checkout.tips, index < tips.count, !tips[index].isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(tips[index].enumerated()), id: \.offset) { _, tip in
+                            Label(tip, systemImage: "lightbulb")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                }
+                if let explanation = explanations[index] {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(explanation.source == "ai" ? "Vysvětlení (AI)" : "Vysvětlení", systemImage: "sparkles")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Theme.brand)
+                        Text(explanation.text)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else if checkout.aiExplain == true {
+                    SocialBattleButton(title: "Vysvětlit podrobněji", icon: "sparkles", busy: explaining) {
+                        Task { await explain(index) }
+                    }
+                }
+                if let explainError {
+                    Text(explainError)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
+            }
+            if !checkout.routes.isEmpty {
+                SocialBattleButton(title: saved ? "Uloženo v tréninku" : "Uložit do tréninku",
+                                   icon: saved ? "checkmark" : "tray.and.arrow.down", prominent: !saved) {
+                    toggleSaved()
+                }
+                .accessibilityHint(saved ? "Odebere checkout z tréninku Moje checkouty." : "Přidá checkout do tréninku Moje checkouty.")
             }
         }
+        .onAppear { saved = SavedCheckouts.contains(checkout.score) }
+        .sensoryFeedback(.success, trigger: savePulse)
         .smartCard()
         .accessibilityLabel("Checkout \(checkout.score): " + (checkout.routes.first?.darts.map(\.label).joined(separator: ", ") ?? "nejde zavřít"))
+    }
+}
+
+extension SocialChatCheckoutCard {
+    private func toggleSaved() {
+        if saved {
+            SavedCheckouts.remove(checkout.score)
+        } else {
+            SavedCheckouts.save(checkout.score)
+            savePulse += 1
+        }
+        saved.toggle()
+    }
+
+    /// AI jen na vyžádání: cesta je spočítaná pevně, AI ji pouze vysvětlí (server ji cachuje a omezuje).
+    private func explain(_ index: Int) async {
+        guard !explaining, let api = SocialAPI() else { return }
+        explaining = true
+        defer { explaining = false }
+        do {
+            explanations[index] = try await api.explainCheckout(score: checkout.score, route: index)
+            explainError = nil
+        } catch {
+            explainError = (error as? SocialHTTPError)?.message ?? "Vysvětlení se nepodařilo načíst."
+        }
     }
 }
 
