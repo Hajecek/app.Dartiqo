@@ -41,7 +41,7 @@ struct SocialMessagesView: View {
                     notice(icon: "person.crop.circle.badge.exclamationmark", title: "Přihlas se",
                            text: "Zprávy jsou svázané s účtem Dartiqo. Přihlásit se můžeš v profilu.")
                 } else {
-                    boxToggle
+                    messagesHeader
                         .padding(.bottom, 6)
                     if !model.loaded {
                         ProgressView().tint(.white).padding(.top, 60)
@@ -182,45 +182,80 @@ struct SocialMessagesView: View {
 
     // MARK: Přepínač
 
+    /// Nadpis jako ve Feedu: velký název vybrané složky a vpravo kompaktní filtr.
+    private var messagesHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(box == .inbox ? "Konverzace" : "Žádosti")
+                    .font(.system(size: 34, weight: .black).width(.expanded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .contentTransition(.interpolate)
+                Text(headerSubtitle)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.brand)
+                    .contentTransition(.interpolate)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            boxToggle
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 4)
+        .sensoryFeedback(.selection, trigger: box)
+    }
+
+    private var headerSubtitle: String {
+        if box == .inbox {
+            let unread = model.inbox.filter(\.unread).count
+            return unread > 0 ? "Nepřečtené: \(unread)" : "Chaty a skupiny"
+        }
+        return model.requestCount > 0 ? "Čeká na tebe: \(model.requestCount)" : "Od hráčů, které nesleduješ"
+    }
+
+    /// Kompaktní filtr: dvě kolečka s ikonou, vybrané je žluté; žádosti s počtem.
     private var boxToggle: some View {
         HStack(spacing: 2) {
-            boxButton("Konverzace", .inbox, count: 0)
-            boxButton("Žádosti", .requests, count: model.requestCount)
+            boxButton("Konverzace", icon: "bubble.left.and.bubble.right.fill", .inbox, count: 0)
+            boxButton("Žádosti", icon: "tray.fill", .requests, count: model.requestCount)
         }
         .padding(4)
         .glassEffect(.regular, in: .capsule)
         .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
-        .sensoryFeedback(.selection, trigger: box)
     }
 
-    private func boxButton(_ title: String, _ value: Box, count: Int) -> some View {
+    private func boxButton(_ title: String, icon: String, _ value: Box, count: Int) -> some View {
         let selected = box == value
         return Button {
             withAnimation(.snappy) { box = value }
         } label: {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.subheadline.weight(.bold))
-                if count > 0 {
-                    Text(count > 99 ? "99+" : "\(count)")
-                        .font(.caption2.weight(.heavy))
-                        .foregroundStyle(selected ? Theme.brand : .black)
-                        .padding(.horizontal, 6)
-                        .frame(minWidth: 18, minHeight: 18)
-                        .background(selected ? Color.black : Theme.brand, in: Capsule())
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(selected ? .black : .white.opacity(0.7))
+                .symbolEffect(.bounce, value: selected)
+                .frame(width: 42, height: 42)
+                .background {
+                    if selected {
+                        Circle()
+                            .fill(Theme.brand)
+                            .shadow(color: Theme.brand.opacity(0.45), radius: 10, y: 2)
+                            .matchedGeometryEffect(id: "box", in: boxSlider)
+                    }
                 }
-            }
-            .foregroundStyle(selected ? .black : .white.opacity(0.75))
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .background {
-                if selected {
-                    Capsule()
-                        .fill(Theme.brand)
-                        .shadow(color: Theme.brand.opacity(0.4), radius: 10, y: 2)
-                        .matchedGeometryEffect(id: "box", in: boxSlider)
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text(count > 99 ? "99+" : "\(count)")
+                            .font(.system(size: 10, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 17, minHeight: 17)
+                            .background(Theme.negative, in: Capsule())
+                            .offset(x: 3, y: -3)
+                    }
                 }
-            }
-            .contentShape(Capsule())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(count > 0 ? "\(title), \(count) čeká" : title)
