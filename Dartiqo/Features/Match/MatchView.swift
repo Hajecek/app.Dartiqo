@@ -3690,28 +3690,35 @@ struct MatchView: View {
             UIView.setAnimationsEnabled(true)
         }
     }
-    /// Uloží zápas a hned odjede na Domů. Potvrzení ukáže banner nahoře na Domů.
+    /// Uloží zápas a hned odjede na Domů. Potvrzení vyteče z Dynamic Islandu na Domů.
     private func saveAndLeave() {
         guard !leavingHome else { return }
         leavingHome = true
         flushClock()
         leavingSnapshot = activeMatch
         let notice = activeMatch.map(MatchExitNotice.init(saved:))
-        showLeave = false
-        store.returnHome()
-        store.exitNotice = notice
-        dismiss()
+        leave(notice: notice)
     }
 
     private func deleteAndLeave() {
         guard !leavingHome else { return }
         leavingHome = true
         leavingSnapshot = activeMatch
-        showLeave = false
         activeMatch = nil
-        store.returnHome()
-        store.exitNotice = .deleted
-        dismiss()
+        leave(notice: .deleted)
+    }
+
+    /// Nejdřív odjede list „Přerušit zápas?“, pak zápas. Zavřít obojí naráz by zápas
+    /// shodilo bez animace a banner by vyjel schovaný pod ním.
+    private func leave(notice: MatchExitNotice?) {
+        let sheetOpen = showLeave
+        showLeave = false
+        Task { @MainActor in
+            if sheetOpen { try? await Task.sleep(nanoseconds: 420_000_000) }
+            store.returnHome()
+            store.exitNotice = notice
+            dismiss()
+        }
     }
 
     private func leaveToHome() {

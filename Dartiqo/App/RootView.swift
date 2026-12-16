@@ -157,8 +157,6 @@ struct MainTabView: View {
                     if store.exitNotice?.id == notice.id { store.exitNotice = nil }
                 }
                 .id(notice.id)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .ignoresSafeArea(edges: .top)
             }
         }
         .environment(profileZoom)

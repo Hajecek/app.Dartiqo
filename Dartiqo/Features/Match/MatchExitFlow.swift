@@ -288,22 +288,58 @@ struct MatchLeaveSheet: View {
     }
 }
 
-// MARK: - Banner na Domů
+// MARK: - Banner z Dynamic Islandu
 
-/// Potvrzení nahoře na Domů po odchodu ze zápasu. Sám zmizí, jde odsunout nahoru.
+/// Potvrzení na Domů: černá kapsle vyteče z Dynamic Islandu (jako kapka u obnovy), roztáhne se
+/// do šířky lišty a po chvíli se zase vtáhne zpátky. Jde odsunout nahoru nebo zavřít klepnutím.
 struct MatchExitToast: View {
     let notice: MatchExitNotice
     var onResume: () -> Void
     var onClose: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = false
-    @State private var drag: CGFloat = 0
+    /// 0 = schovaná v ostrůvku, 1 = venku. Pružina ji nechá lehce přestřelit.
+    @State private var progress: CGFloat = 0
+    @State private var closing = false
+    @State private var arrived = false
 
     var body: some View {
+        IslandToastStage(progress: progress, island: Self.island, topInset: SocialChatIsland.topInset) {
+            content
+                .contentShape(Capsule())
+                .onTapGesture { close() }
+                .gesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { value in
+                            guard !closing else { return }
+                            // Tah nahoru ji vrací do ostrůvku za prstem.
+                            progress = max(0.4, 1 + min(0, value.translation.height) / 140)
+                        }
+                        .onEnded { value in
+                            if value.translation.height < -28 {
+                                close()
+                            } else {
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { progress = 1 }
+                            }
+                        }
+                )
+        }
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.7), trigger: arrived) { _, now in now }
+        .task(id: notice.id) { await play() }
+    }
+
+    /// Skutečný ostrůvek, nebo bez něj místo nad horním okrajem, odkud kapsle sjede.
+    private static var island: CGRect {
+        if let rect = SocialChatIsland.rect { return rect }
+        let width = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first?.screen.bounds.width ?? 393
+        return CGRect(x: (width - 88) / 2, y: -44, width: 88, height: 32)
+    }
+
+    private var content: some View {
         HStack(spacing: 12) {
             icon
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(notice.title)
                     .font(AppFont.body(15, weight: .semibold))
                     .foregroundStyle(.white)
@@ -311,15 +347,13 @@ struct MatchExitToast: View {
                     Text(detail)
                         .font(AppFont.caption(13, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.6))
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 6)
             if notice.resumable {
-                Button {
-                    onResume()
-                } label: {
+                Button(action: onResume) {
                     Text("Pokračovat")
                         .font(AppFont.caption(13, weight: .bold))
                         .foregroundStyle(.black)
@@ -331,36 +365,8 @@ struct MatchExitToast: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 10)
-        .padding(.vertical, 10)
-        .glassEffect(.regular.tint(Color.black.opacity(0.35)), in: Capsule())
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
         .padding(.horizontal, 14)
-        .padding(.top, Self.topInset + 4)
-        .offset(y: shown ? min(drag, 12) : -(Self.topInset + 140))
-        .opacity(shown ? 1 : 0)
-        .gesture(
-            DragGesture(minimumDistance: 6)
-                .onChanged { drag = $0.translation.height }
-                .onEnded { value in
-                    if value.translation.height < -24 { close() } else {
-                        withAnimation(.spring(duration: 0.3)) { drag = 0 }
-                    }
-                }
-        )
-        .onTapGesture { close() }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isStaticText)
-        .task(id: notice.id) { await play() }
-    }
-
-    /// Overlay nad celou aplikací nemá safe area. Banner patří pod Dynamic Island.
-    private static var topInset: CGFloat {
-        let scene = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive }
-        return scene?.keyWindow?.safeAreaInsets.top ?? 54
     }
 
     private var icon: some View {
@@ -370,30 +376,118 @@ struct MatchExitToast: View {
         case .deleted: ("trash.fill", MatchColors.coral)
         }
         return Image(systemName: symbol)
-            .font(.system(size: 15, weight: .bold))
+            .font(.system(size: 14, weight: .bold))
             .foregroundStyle(.white)
-            .frame(width: 36, height: 36)
+            .frame(width: 34, height: 34)
             .background(tint, in: Circle())
-            .symbolEffect(.bounce, value: shown)
+            .symbolEffect(.bounce, value: arrived)
             .accessibilityHidden(true)
     }
 
     private func play() async {
-        drag = 0
-        // Počká, až zápas sjede dolů, ať banner nevyjede pod ním.
-        try? await Task.sleep(nanoseconds: 380_000_000)
-        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.32)) { shown = true }
+        // Počká, až zápas sjede dolů, ať kapsle nevyteče pod ním.
+        try? await Task.sleep(nanoseconds: 520_000_000)
+        guard !Task.isCancelled else { return }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(response: 0.62, dampingFraction: 0.66)) {
+            progress = 1
+        }
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        arrived = true
         AccessibilityNotification.Announcement([notice.title, notice.detail].compactMap { $0 }.joined(separator: ". ")).post()
-        try? await Task.sleep(nanoseconds: notice.resumable ? 5_000_000_000 : 3_200_000_000)
+        try? await Task.sleep(nanoseconds: notice.resumable ? 4_500_000_000 : 3_000_000_000)
         guard !Task.isCancelled else { return }
         close()
     }
 
     private func close() {
-        withAnimation(.easeIn(duration: 0.22)) { shown = false }
+        guard !closing else { return }
+        closing = true
+        withAnimation(reduceMotion ? .easeIn(duration: 0.2) : .spring(response: 0.6, dampingFraction: 0.88)) {
+            progress = 0
+        }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 240_000_000)
+            try? await Task.sleep(nanoseconds: 650_000_000)
             onClose()
         }
     }
+}
+
+/// Ostrůvek a kapsle jako jedna tekutá hmota (rozmazání + práh průhlednosti, stejně jako kapka u obnovy).
+/// Celé to řídí jedno animované `progress`: kapsle se odlepí na krčku, sjede, roztáhne se a ukáže obsah.
+private struct IslandToastStage<Content: View>: View, Animatable {
+    var progress: CGFloat
+    let island: CGRect
+    let topInset: CGFloat
+    @ViewBuilder let content: Content
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    private static var height: CGFloat { 62 }
+
+    var body: some View {
+        GeometryReader { geo in
+            let full = CGRect(
+                x: 12,
+                y: max(topInset, island.maxY) + 6,
+                width: geo.size.width - 24,
+                height: Self.height
+            )
+            let pill = Self.pill(progress, island: island, full: full)
+            ZStack(alignment: .topLeading) {
+                Canvas { context, _ in
+                    guard progress > 0.002 else { return }
+                    context.addFilter(.alphaThreshold(min: 0.5, color: .black))
+                    context.addFilter(.blur(radius: 9))
+                    context.drawLayer { layer in
+                        layer.fill(Path(roundedRect: island.insetBy(dx: 2, dy: 0), cornerRadius: island.height / 2),
+                                   with: .color(.black))
+                        // Krček mezi ostrůvkem a kapslí: tenčí se, až praskne.
+                        let neck = 28 * (1 - Self.smooth(progress, 0.3, 0.75))
+                        if neck > 0.5 {
+                            layer.fill(
+                                Path(roundedRect: CGRect(x: island.midX - neck / 2, y: island.midY,
+                                                         width: neck, height: max(0, pill.midY - island.midY)),
+                                     cornerRadius: neck / 2),
+                                with: .color(.black)
+                            )
+                        }
+                        // Rozmazání a práh tvar trochu zmenší: kreslí se o kousek větší.
+                        let body = pill.insetBy(dx: -3, dy: -3)
+                        layer.fill(Path(roundedRect: body, cornerRadius: body.height / 2), with: .color(.black))
+                    }
+                }
+                .allowsHitTesting(false)
+
+                content
+                    .frame(width: full.width, height: full.height)
+                    .scaleEffect(0.86 + 0.14 * Self.smooth(progress, 0.6, 1))
+                    .opacity(Self.smooth(progress, 0.72, 0.97))
+                    .position(x: pill.midX, y: pill.midY)
+                    .allowsHitTesting(progress > 0.9)
+            }
+        }
+        .frame(height: max(topInset, island.maxY) + Self.height + 40)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
+    }
+
+    /// Kapsle podle průběhu: nejdřív sjede jako malá kapka, pak se roztáhne do šířky lišty.
+    private static func pill(_ p: CGFloat, island: CGRect, full: CGRect) -> CGRect {
+        let overshoot = max(0, p - 1)
+        let grow = smooth(p, 0.28, 1) + overshoot * 0.12
+        let width = lerp(island.width * 0.7, full.width, grow)
+        let height = lerp(island.height * 0.9, full.height, smooth(p, 0.15, 0.85) + overshoot * 0.2)
+        let midY = lerp(island.midY, full.midY, p)
+        return CGRect(x: full.midX - width / 2, y: midY - height / 2, width: max(0, width), height: max(0, height))
+    }
+
+    private static func smooth(_ x: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
+        let t = min(1, max(0, (x - from) / (to - from)))
+        return t * t * (3 - 2 * t)
+    }
+
+    private static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
 }
