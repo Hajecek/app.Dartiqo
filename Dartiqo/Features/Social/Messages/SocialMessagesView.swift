@@ -97,10 +97,6 @@ struct SocialMessagesView: View {
                     .accessibilityHidden(true)
             }
             .sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .topBarLeading) {
-                SocialSwitchButton(side: .social)
-            }
-            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .principal) {
                 Text("Zprávy")
                     .font(.system(size: 18, weight: .bold).width(.expanded))

@@ -18,17 +18,24 @@ enum SocialSentWave {
         /// Bez potvrzení: vlna odnese obrazovku a odkryje živou aplikaci pod sebou (návrat ze zápasu
         /// na Domů). Okno vlny nebere dotyky, ať jde na Domů hned ťukat.
         case reveal
+        /// Jako `reveal`, jen svižnější: přepnutí mezi Dartiqo a Social z kulatého tlačítka v liště.
+        case flip
+
+        /// Bez potvrzovací obrazovky, vlna odkryje živou appku pod sebou.
+        var revealsApp: Bool { self == .reveal || self == .flip }
     }
 
     /// - Parameters:
     ///   - source: rámeček tlačítka v souřadnicích okna (`.global`).
     ///   - onLaunch: zavolá se, jakmile vlna opustí tlačítko.
-    static func play(from source: CGRect, kind: Kind = .post, onLaunch: (() -> Void)? = nil) {
+    /// - Returns: `false`, když už jiná vlna běží (nová se nespustí).
+    @discardableResult
+    static func play(from source: CGRect, kind: Kind = .post, onLaunch: (() -> Void)? = nil) -> Bool {
         guard window == nil,
               let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }),
-              let key = scene.keyWindow else { return }
+              let key = scene.keyWindow else { return false }
 
         let snapshot = UIGraphicsImageRenderer(bounds: key.bounds).image { _ in
             key.drawHierarchy(in: key.bounds, afterScreenUpdates: false)
@@ -44,9 +51,10 @@ enum SocialSentWave {
         host.view.backgroundColor = .clear
         host.safeAreaRegions = []
         overlay.rootViewController = host
-        overlay.isUserInteractionEnabled = kind != .reveal
+        overlay.isUserInteractionEnabled = !kind.revealsApp
         overlay.isHidden = false
         window = overlay
+        return true
     }
 }
 
@@ -103,22 +111,33 @@ private struct SocialSentWaveView: View {
         return style
     }()
 
+    /// Přepnutí Dartiqo ↔ Social: stejná vlna, kratší nádech a rychlejší běh, ať přepínání nezdržuje.
+    private static let quick: DistortionWaveStyle = {
+        var style = Self.style
+        style.anticipation = 0.38
+        style.travel = 1.7
+        style.particleLife = 1.8
+        style.rimFade = 2.2
+        style.hairlineLinger = 0.5
+        return style
+    }()
+
     var body: some View {
         DistortionWave(
             isRevealed: revealed,
             source: source,
-            style: Self.style,
+            style: kind == .flip ? Self.quick : Self.style,
             appearance: .dark,
             onLaunch: { _ in
                 launched = true
-                leave(after: 2.9)
+                leave(after: kind == .flip ? 1.7 : 2.9)
             }
         ) {
             Image(uiImage: snapshot)
                 .resizable()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } revealed: {
-            if kind == .reveal {
+            if kind.revealsApp {
                 Color.clear
             } else {
                 SocialSentScreen(appeared: launched, kind: kind)

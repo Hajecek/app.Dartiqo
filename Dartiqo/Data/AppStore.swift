@@ -124,7 +124,9 @@ struct JSONDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 enum AppSection: Hashable {
-    case home, play, training
+    case home, history, training
+    /// Kulaté tlačítko vpravo od lišty: není záložka, přepne vlnou do Dartiqo Social.
+    case social
 }
 
 /// Kdy se má po návratu z pozadí ukázat zámek s biometrií.

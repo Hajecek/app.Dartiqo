@@ -3,6 +3,8 @@ import SwiftUI
 /// Záložky sociální sítě Dartiqo. Zatím jen kostra, obsah přijde postupně.
 enum SocialTab: String, CaseIterable, Identifiable, Hashable {
     case feed, discover, compose, messages, profile
+    /// Poslední položka lišty: není záložka, vrátí vlnou do Dartiqo.
+    case dartiqo
 
     var id: Self { self }
 
@@ -13,6 +15,7 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
         case .compose: "Přidat"
         case .messages: "Zprávy"
         case .profile: "Profil"
+        case .dartiqo: "Dartiqo"
         }
     }
 
@@ -23,6 +26,7 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
         case .compose: "plus.circle.fill"
         case .messages: "bubble.left.and.bubble.right.fill"
         case .profile: "person.crop.circle.fill"
+        case .dartiqo: "target"
         }
     }
 
@@ -33,6 +37,7 @@ enum SocialTab: String, CaseIterable, Identifiable, Hashable {
         case .compose: "Nový příspěvek."
         case .messages: "Domluv si zápas nebo pošli gratulaci po výhře."
         case .profile: "Tvůj veřejný profil, jak ho uvidí ostatní."
+        case .dartiqo: "Zpátky do Dartiqo."
         }
     }
 }
@@ -43,12 +48,15 @@ struct SocialRootView: View {
     @State private var tab: SocialTab = .feed
     @State private var request: SocialComposeRequest?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(SocialSwitch.self) private var social
 
     var body: some View {
         TabView(selection: Binding(
             get: { tab },
             set: { item in
-                if item == .compose { compose() } else { tab = item }
+                if item == .compose { compose() }
+                else if item == .dartiqo { social.set(open: false) }
+                else { tab = item }
             }
         )) {
             // Ikona Social: široké protáhlé O jako v nápisu nahoře.
@@ -66,7 +74,10 @@ struct SocialRootView: View {
             Tab(SocialTab.messages.title, systemImage: SocialTab.messages.icon, value: SocialTab.messages) { stack(.messages) }
                 // Konverzace s nepřečtenými zprávami (žádosti se nepočítají).
                 .badge(SocialMessagesModel.shared.unread)
-            Tab(SocialTab.profile.title, systemImage: SocialTab.profile.icon, value: SocialTab.profile) { stack(.profile) }
+            // Profil je na avataru nahoře ve feedu; na jeho místě v liště je cesta zpátky do Dartiqo.
+            Tab(SocialTab.dartiqo.title, systemImage: SocialTab.dartiqo.icon, value: SocialTab.dartiqo) {
+                Color.black
+            }
         }
         .tint(Theme.brand)
         .preferredColorScheme(.dark)
@@ -133,6 +144,8 @@ struct SocialHomeView: View {
     @State private var showingStanding = false
     @State private var notifications = SocialNotificationsModel.shared
     @State private var showNotifications = false
+    /// Můj profil z avataru nahoře (v liště už Profil není).
+    @State private var showMyProfile = false
     @State private var profileFor: SocialAuthor?
     /// Příspěvek otevřený v detailu (z feedu nebo z mřížky profilu).
     @State private var openedPost: String?
@@ -318,12 +331,6 @@ struct SocialHomeView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
           if isProfile {
-            if !isPushed {
-                ToolbarItem(placement: .topBarLeading) {
-                    SocialSwitchButton(side: .social)
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 5) {
                     Text("@\(profile.profile?.author.username ?? profileAuthor?.username ?? account.user?.username ?? "")")
@@ -372,10 +379,6 @@ struct SocialHomeView: View {
                     .accessibilityHidden(true)
             }
             .sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .topBarLeading) {
-                SocialSwitchButton(side: .social)
-            }
-            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .principal) {
                 header
             }
@@ -385,6 +388,21 @@ struct SocialHomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     SocialNotificationsBell(unread: notifications.unread) { showNotifications = true }
                 }
+                // Avatar: můj profil (v liště už není).
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showMyProfile = true } label: {
+                        if let me {
+                            SocialAvatar(author: me, size: 40)
+                        } else {
+                            Image(systemName: "person.crop.circle.fill")
+                                .font(.system(size: 30))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Můj profil")
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
           }
         }
@@ -461,6 +479,7 @@ struct SocialHomeView: View {
         .navigationDestination(item: $openedPost) { id in postDetail(id) }
         .navigationDestination(isPresented: $showPrivacy) { SocialPrivacySettingsView() }
         .navigationDestination(isPresented: $showNotifications) { SocialNotificationsView() }
+        .navigationDestination(isPresented: $showMyProfile) { SocialHomeView(tab: .profile, request: $request) }
         .onChange(of: notifications.openRequest) { _, _ in openNotificationsFromPush() }
         .onAppear { openNotificationsFromPush() }
         .navigationDestination(item: $profileFor) { author in

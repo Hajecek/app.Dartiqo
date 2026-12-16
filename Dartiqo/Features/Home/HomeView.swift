@@ -140,11 +140,6 @@ struct HomeView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             .sharedBackgroundVisibility(.hidden)
-            // Vedle loga tlačítko do sociální sítě Dartiqo.
-            ToolbarItem(placement: .topBarLeading) {
-                SocialSwitchButton()
-            }
-            .sharedBackgroundVisibility(.hidden)
             // Ikona vedle avataru: klepnutím se rozbalí animovaný detail výher a levelu.
             ToolbarItem(placement: .topBarTrailing) {
                 HomeStatsButton()

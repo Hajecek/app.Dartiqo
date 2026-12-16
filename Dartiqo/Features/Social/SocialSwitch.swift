@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Přepínač mezi Dartiqo a sociální sítí Dartiqo.
-/// Přepíná se tlačítkem v horní liště vedle loga. Sociální síť se rozbalí jako kruh přímo z tlačítka
-/// a Dartiqo za ní ustoupí do hloubky. Zpátky se kruh stáhne do stejného tlačítka.
+/// Přepíná se kulatým tlačítkem vpravo od spodní lišty (Social v Dartiqo, Dartiqo v Social):
+/// vlna jako po přidání příspěvku odnese jednu stranu a odkryje druhou.
 @Observable
 final class SocialSwitch {
     enum Side { case home, social }
@@ -17,8 +17,6 @@ final class SocialSwitch {
     /// Střed tlačítka na obrazovce (globálně). Odtud se sociální síť rozbalí a sem se zase stáhne.
     var buttonCenter: CGPoint?
 
-    private var animationID = 0
-
     init() {
         #if DEBUG
         // Jen pro ladění animace: zastaví přechod v dané fázi (SOCIAL_PROGRESS=0.4).
@@ -31,46 +29,25 @@ final class SocialSwitch {
 
     func toggle() { set(open: !isOpen) }
 
-    /// Přepne na Dartiqo nebo na sociální síť. Jde to i uprostřed přechodu, pružina se jen otočí.
+    /// Přepne na Dartiqo nebo na sociální síť jako po přidání příspěvku: vlna vyrazí od poslední
+    /// položky lišty, odnese snímek obrazovky a odkryje druhou stranu, živou pod sebou.
     func set(open: Bool) {
         guard open != isOpen else { return }
-        animationID += 1
-        let id = animationID
+        // Vlna si nejdřív vyfotí, co je vidět; když už jiná běží, nepřepíná se.
+        guard SocialSentWave.play(from: Self.barButtonFrame(), kind: .flip) else { return }
         isOpen = open
-        moving = true
-        UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(.spring(response: 0.58, dampingFraction: 0.9)) {
-            progress = open ? 1 : 0
-        } completion: { [weak self] in
-            guard let self, self.animationID == id else { return }
-            self.moving = false
-            UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.6)
-        }
+        var quiet = Transaction(animation: nil)
+        quiet.disablesAnimations = true
+        withTransaction(quiet) { progress = open ? 1 : 0 }
     }
-}
 
-/// Tlačítko do horní lišty vedle loga: na Dartiqo otevře sociální síť, na sociální síti vrátí do Dartiqo.
-struct SocialSwitchButton: View {
-    @Environment(SocialSwitch.self) private var social
-    /// Na které obrazovce tlačítko je.
-    var side: SocialSwitch.Side = .home
-
-    var body: some View {
-        Button { social.set(open: side == .home) } label: {
-            Image(systemName: side == .home ? "person.2.fill" : "target")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .glassEffect(.regular.interactive(), in: .circle)
-        }
-        .buttonStyle(.plain)
-        .onGeometryChange(for: CGPoint.self) { proxy in
-            let frame = proxy.frame(in: .global)
-            return CGPoint(x: frame.midX, y: frame.midY)
-        } action: { center in
-            // Tlačítko je na obou obrazovkách na stejném místě, stačí poloha z té, která je zrovna vidět.
-            if !social.moving && social.isOpen == (side == .social) { social.buttonCenter = center }
-        }
-        .accessibilityLabel(side == .home ? "Dartiqo Social" : "Zpět do Dartiqo")
+    /// Poslední položka spodní lišty (Social v Dartiqo, Dartiqo v Social) v souřadnicích okna.
+    /// Systém její rámeček nedává, poloha odpovídá plovoucí liště iOS 26+.
+    private static func barButtonFrame() -> CGRect {
+        let bounds = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.bounds }
+            .first ?? CGRect(x: 0, y: 0, width: 402, height: 874)
+        let size: CGFloat = 62
+        return CGRect(x: bounds.maxX - 68 - size / 2, y: bounds.maxY - 52 - size / 2, width: size, height: size)
     }
 }

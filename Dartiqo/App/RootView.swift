@@ -120,25 +120,31 @@ struct MainTabView: View {
     }
 
     private var tabs: some View {
-        TabView(selection: $store.section) {
-            NavigationStack { HomeView() }
-                .id(store.homeStackGeneration)
-                .tabItem { Label("Domů", systemImage: "house.fill") }
-                .tag(AppSection.home)
-            NavigationStack {
-                SetupView(mode: .x01, preset: store.lastSetup) {
-                    store.section = .home
-                }
+        TabView(selection: Binding(
+            get: { store.section },
+            set: { item in
+                // Social není záložka: přepne celou appku vlnou a lišta zůstane na původní záložce.
+                if item == .social { social.set(open: true) } else { store.section = item }
             }
-                .id(store.homeGeneration)
-                .tabItem { Label("Hrát", systemImage: "target") }
-                .tag(AppSection.play)
-            NavigationStack { TrainingCenterView() }
-                .id(store.homeGeneration)
-                .tabItem { Label("Trénink", systemImage: "scope") }
-                .tag(AppSection.training)
+        )) {
+            Tab("Domů", systemImage: "house.fill", value: AppSection.home) {
+                NavigationStack { HomeView() }
+                    .id(store.homeStackGeneration)
+            }
+            Tab("Moje hry", systemImage: "clock.arrow.circlepath", value: AppSection.history) {
+                NavigationStack { HistoryView() }
+                    .id(store.homeGeneration)
+            }
+            Tab("Trénink", systemImage: "scope", value: AppSection.training) {
+                NavigationStack { TrainingCenterView() }
+                    .id(store.homeGeneration)
+            }
+            // Social není záložka: klepnutí přepne vlnou do Social (stejné místo jako Dartiqo v Social).
+            Tab("Social", systemImage: "person.2.fill", value: AppSection.social) {
+                Color.black
+            }
         }
-        .tabViewBottomAccessory(isEnabled: store.activeMatch != nil && store.section != .play && !store.localSetupCoversBar) {
+        .tabViewBottomAccessory(isEnabled: store.activeMatch != nil && !store.localSetupCoversBar) {
             if let match = store.activeMatch {
                 MatchTabAccessory(match: match) {
                     store.tapHaptic()
