@@ -140,7 +140,8 @@ struct MainTabView: View {
                     .id(store.homeGeneration)
             }
             // Social není záložka: klepnutí přepne vlnou do Social (stejné místo jako Dartiqo v Social).
-            Tab("Social", systemImage: "person.2.fill", value: AppSection.social) {
+            // Ikona je široké O jako na záložce Social uvnitř sociální sítě.
+            Tab("Social", image: "SocialWideO", value: AppSection.social) {
                 Color.black
             }
         }
