@@ -1127,7 +1127,8 @@ struct SocialChatView: View {
                 guard recorder.recording, !voiceLocked else { return }
                 voiceDrag = CGSize(width: min(0, value.translation.width), height: min(0, value.translation.height))
                 if value.translation.width < -110 {
-                    cancelVoice()
+                    // Prst pořád drží: nové nahrávání začne až dalším stisknutím.
+                    cancelVoice(keepPress: true)
                 } else if value.translation.height < -80 {
                     voiceLocked = true
                     voiceDrag = .zero
@@ -1227,8 +1228,14 @@ struct SocialChatView: View {
             focused = false
             voiceHint = false
             model.sendError = nil
-            if !recorder.start() {
-                model.sendError = "Mikrofon se nepodařilo spustit."
+            guard !recorder.start() else { return }
+            // Zvuk po přehrávání nebo předchozí nahrávce ještě dobíhá: za chvilku znovu, pokud prst pořád drží.
+            Task {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard voicePressed, !recorder.recording else { return }
+                if !recorder.start() {
+                    model.sendError = "Mikrofon se nepodařilo spustit. Zkus to znovu."
+                }
             }
         }
     }
@@ -1248,10 +1255,14 @@ struct SocialChatView: View {
     }
 
     private func cancelVoice() {
+        cancelVoice(keepPress: false)
+    }
+
+    private func cancelVoice(keepPress: Bool) {
         guard recorder.recording else { return }
         recorder.cancel()
         voiceLocked = false
-        voicePressed = false
+        if !keepPress { voicePressed = false }
         voiceDrag = .zero
         voiceCancelPulse += 1
     }

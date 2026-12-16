@@ -27,6 +27,7 @@ final class SocialVoiceRecorder {
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
     private var url: URL?
+    private var deactivateTask: Task<Void, Never>?
 
     enum Permission { case granted, undetermined, denied }
 
@@ -45,6 +46,12 @@ final class SocialVoiceRecorder {
     /// Začne nahrávat (oprávnění musí být povolené). `false`, když se mikrofon nepodařilo spustit.
     func start() -> Bool {
         guard !recording, Self.permission == .granted else { return false }
+        // Mikrofon se po předchozí nahrávce nebo přehrávání někdy hned nechytí: jeden pokus navíc.
+        return begin() || begin()
+    }
+
+    private func begin() -> Bool {
+        deactivateTask?.cancel()
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
@@ -62,7 +69,10 @@ final class SocialVoiceRecorder {
         ]
         guard let next = try? AVAudioRecorder(url: file, settings: settings) else { return false }
         next.isMeteringEnabled = true
-        guard next.record(forDuration: Self.maxDuration) else { return false }
+        guard next.prepareToRecord(), next.record(forDuration: Self.maxDuration) else {
+            try? FileManager.default.removeItem(at: file)
+            return false
+        }
         recorder = next
         url = file
         samples = []
@@ -123,7 +133,16 @@ final class SocialVoiceRecorder {
         url = nil
         recording = false
         level = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        // Zvuk se vypne až za chvíli (a jen když se mezitím nenahrává znovu): okamžité vypnutí hned
+        // po zastavení nahrávání umí zablokovat další start mikrofonu.
+        deactivateTask?.cancel()
+        deactivateTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            // Mezitím puštěnou hlasovku nesmí umlčet.
+            let player = SocialVoicePlayer.shared
+            guard !Task.isCancelled, self?.recording == false, player.currentId == nil else { return }
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        }
     }
 
     /// Průběh hlasitosti zhuštěný na `bars` sloupců (maximum z úseku), nejhlasitější = 100.
@@ -554,8 +573,8 @@ struct SocialChatRecordingBar: View {
     }
 
     static func timer(_ seconds: TimeInterval) -> String {
-        let tenths = Int(seconds * 10)
-        return "\(tenths / 600):" + String(format: "%02d", (tenths / 10) % 60) + ",\(tenths % 10)"
+        let whole = Int(seconds)
+        return "\(whole / 60):" + String(format: "%02d", whole % 60)
     }
 }
 
