@@ -42,6 +42,16 @@ final class SocialChatModel {
     private(set) var outgoingRequest = false
     /// Kdy byl druhý naposledy aktivní (ISO), obnovuje se s každým pollingem.
     private(set) var lastActiveAt: String?
+    /// Cizí zprávy, které přišly do otevřeného chatu a ještě se neukázaly s animací.
+    private(set) var arrivedIds: Set<String> = []
+    /// Počítadlo příchodů (pro ťuknutí).
+    private(set) var arrivals = 0
+
+    /// Animace příchodu doběhla (nebo se nepouští): zpráva už je běžná.
+    func arrivalShown(_ id: String) {
+        arrivedIds.remove(id)
+    }
+
     /// Druhý hráč má chat otevřený a případně píše (z každé odpovědi pollingu).
     private(set) var presence = SocialAPI.ChatPresence()
     /// Kdy jsem naposledy poslal „píšu“ (`nil` = nepíšu).
@@ -175,7 +185,14 @@ final class SocialChatModel {
             apply(page.conversation)
             presence = page.presence
             let before = messages.count
+            let known = Set(messages.map(\.id))
             messages = Self.merge(messages, page.messages, changed: page.changed)
+            // Nové cizí zprávy, které přišly, zatímco je chat otevřený: view je ukáže s animací.
+            let fresh = page.messages.filter { !$0.mine && !known.contains($0.clientId) }.map(\.clientId)
+            if !fresh.isEmpty {
+                arrivedIds.formUnion(fresh)
+                arrivals += 1
+            }
             if let token = page.changedSince { changedSince = token }
             if page.messages.contains(where: { !$0.mine }) || messages.count > before { markRead() }
         } catch let http as SocialHTTPError where http.status == 404 {

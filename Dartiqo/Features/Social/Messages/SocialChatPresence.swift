@@ -37,19 +37,81 @@ struct SocialChatTypingDots: View {
     }
 }
 
-/// Bublina „píše“ na místě další příchozí zprávy.
+/// Bublina „píše“ na místě další příchozí zprávy, s avatarem jako příchozí zprávy.
 struct SocialChatTypingBubble: View {
-    var name: String
+    var author: SocialAuthor
 
     var body: some View {
-        SocialChatTypingDots(color: .white.opacity(0.9), size: 7)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-            .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 4)
-            .accessibilityElement()
-            .accessibilityLabel("\(name) píše")
+        HStack(alignment: .bottom, spacing: SocialChatSenderAvatar.gap) {
+            SocialChatSenderAvatar(author: author, visible: true)
+            SocialChatTypingDots(color: .white.opacity(0.9), size: 7)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
+        .accessibilityElement()
+        .accessibilityLabel("\(author.displayName) píše")
+    }
+}
+
+/// Profilovka odesílatele vlevo od příchozí zprávy. Jen u poslední zprávy série, jinde prázdné místo,
+/// aby bubliny série stály pod sebou.
+struct SocialChatSenderAvatar: View {
+    static let size: CGFloat = 28
+    static let gap: CGFloat = 8
+    var author: SocialAuthor
+    var visible: Bool
+
+    var body: some View {
+        Group {
+            if visible {
+                SocialAvatar(author: author, size: Self.size)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+            } else {
+                Color.clear
+            }
+        }
+        .frame(width: Self.size, height: Self.size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Příchozí zpráva, která přišla do otevřeného chatu: vyskočí zdola zleva (pružina, z rozostření)
+/// a krátce se rozsvítí okraj. Po doběhnutí zavolá `done`, ať se při dalším zobrazení nepouští znovu.
+struct SocialChatArrival: ViewModifier {
+    var active: Bool
+    var done: () -> Void
+    @State private var shown = false
+    @State private var glow = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let hidden = active && !shown
+        content
+            .scaleEffect(hidden && !reduceMotion ? 0.55 : 1, anchor: .bottomLeading)
+            .offset(y: hidden && !reduceMotion ? 16 : 0)
+            .opacity(hidden ? 0 : 1)
+            .blur(radius: hidden && !reduceMotion ? 6 : 0)
+            .shadow(color: Theme.brand.opacity(glow ? 0.45 : 0), radius: glow ? 14 : 0)
+            .onAppear {
+                guard active, !shown else { return }
+                withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(response: 0.42, dampingFraction: 0.6)) {
+                    shown = true
+                }
+                guard !reduceMotion else {
+                    done()
+                    return
+                }
+                withAnimation(.easeOut(duration: 0.2)) { glow = true }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    withAnimation(.easeInOut(duration: 0.7)) { glow = false }
+                    try? await Task.sleep(for: .milliseconds(750))
+                    done()
+                }
+            }
     }
 }
 
@@ -125,7 +187,7 @@ struct SocialChatArrivalBanner: View {
 
 #Preview("Píše a je v chatu") {
     VStack(spacing: 24) {
-        SocialChatTypingBubble(name: "Matěj")
+        SocialChatTypingBubble(author: SocialAuthor(publicId: "p-x", username: "matej", first: "Matěj", last: "Novák", photo: nil))
         HStack(spacing: 6) {
             Text("píše").font(.caption2.weight(.semibold)).foregroundStyle(Theme.positive)
             SocialChatTypingDots(color: Theme.positive, size: 3.5)

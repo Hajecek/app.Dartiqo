@@ -114,6 +114,10 @@ struct SocialChatView: View {
                 }
                 ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, item in
                     let previous = index > 0 ? model.messages[index - 1] : nil
+                    let next = index + 1 < model.messages.count ? model.messages[index + 1] : nil
+                    // Avatar u poslední zprávy série (další je moje, po pauze, nebo žádná a druhý zrovna nepíše).
+                    let lastOfRun = next.map { $0.message.mine != item.message.mine || Self.breaks($0.message, item.message) }
+                        ?? !model.presence.typing
                     // Oddělovač i bublina jsou jeden cíl scrollu (`id` zprávy).
                     VStack(spacing: 4) {
                         if let separator = Self.separator(before: item.message, previous: previous?.message) {
@@ -127,11 +131,15 @@ struct SocialChatView: View {
                         }
                         bubbleRow(item,
                                   status: statusText(item, lastMine: lastMine, read: read),
-                                  groupedWithPrevious: previous?.message.mine == item.message.mine && !Self.breaks(item.message, previous?.message))
+                                  groupedWithPrevious: previous?.message.mine == item.message.mine && !Self.breaks(item.message, previous?.message),
+                                  showsAvatar: lastOfRun)
                     }
+                    .modifier(SocialChatArrival(active: model.arrivedIds.contains(item.id)) {
+                        model.arrivalShown(item.id)
+                    })
                 }
                 if model.presence.typing {
-                    SocialChatTypingBubble(name: other.displayName)
+                    SocialChatTypingBubble(author: other)
                         .transition(.asymmetric(
                             insertion: .scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity),
                             removal: .scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity)))
@@ -215,6 +223,7 @@ struct SocialChatView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: model.presence.inChat) { _, now in now }
         // Druhý začal psát: když jsem dole, posunout, ať je bublina vidět.
+        .sensoryFeedback(.impact(weight: .light), trigger: model.arrivals)
         .onChange(of: model.presence.typing) { _, typing in
             guard typing, atBottom else { return }
             withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
@@ -468,11 +477,22 @@ struct SocialChatView: View {
 
     // MARK: Bubliny
 
-    private func bubbleRow(_ item: SocialChatModel.ChatItem, status: String?, groupedWithPrevious: Bool) -> some View {
+    private func bubbleRow(_ item: SocialChatModel.ChatItem, status: String?, groupedWithPrevious: Bool, showsAvatar: Bool) -> some View {
         let mine = item.message.mine
         let canReply = Self.canReply(item)
         let offset = swipeId == item.id ? swipeOffset : 0
         return VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+            HStack(alignment: .bottom, spacing: SocialChatSenderAvatar.gap) {
+                if !mine {
+                    Button { showProfile = true } label: {
+                        SocialChatSenderAvatar(author: other, visible: showsAvatar)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!showsAvatar)
+                    // Při tažení na odpověď ustoupí šipce.
+                    .opacity(1 - min(1, offset / Self.replySwipeThreshold))
+                    .accessibilityHidden(true)
+                }
             bubble(item)
                 .contextMenu { messageActions(item) }
                 .accessibilityActions { messageActions(item) }
@@ -488,6 +508,8 @@ struct SocialChatView: View {
                     }
                 }
                 .gesture(replySwipe(item, enabled: canReply))
+            }
+            .animation(.snappy, value: showsAvatar)
             if let status {
                 Text(status)
                     .font(.caption2.weight(.semibold))
@@ -508,7 +530,7 @@ struct SocialChatView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .padding(mine ? .leading : .trailing, 56)
+        .padding(mine ? .leading : .trailing, mine ? 56 : 40)
         .padding(.top, groupedWithPrevious ? 0 : 6)
         .animation(.snappy, value: item.status)
     }
