@@ -2658,9 +2658,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/Messages/SocialChatView.swift": {
-    "mtime": 1797444299.9917717,
-    "seen": 1797444488.505852,
-    "ast_hash": "a1ec2aa3504074b50db80313d58904a2",
+    "mtime": 1797446025.842243,
+    "seen": 1797446177.570225,
+    "ast_hash": "3ba525e37e1fb89c9e112ac364f1226b",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/Messages/SocialMessagesView.swift": {
@@ -2766,9 +2766,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/Messages/SocialChatInfo.swift": {
-    "mtime": 1797432829.3186255,
-    "seen": 1797434092.837346,
-    "ast_hash": "c3b8553c94f82b4a270799a740a870ea",
+    "mtime": 1797446025.8413122,
+    "seen": 1797446177.5702221,
+    "ast_hash": "54c17d51c439abc79ae668ffcb5bef95",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/Messages/SocialChatVoice.swift": {
@@ -2880,9 +2880,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/Messages/SocialGroupInfoView.swift": {
-    "mtime": 1797444261.9049296,
-    "seen": 1797444488.505855,
-    "ast_hash": "febeaa81ffb40ba5ccc6f198298af430",
+    "mtime": 1797446045.4877155,
+    "seen": 1797446177.570227,
+    "ast_hash": "f815ff7439ea28b75dac8b11cfaa8914",
     "semantic_hash": ""
   },
   "DartiqoTests/SocialGroupTests.swift": {
