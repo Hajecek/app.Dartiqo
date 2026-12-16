@@ -68,8 +68,7 @@ struct MatchLeaveSheet: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var saving: SaveState = .idle
-    @State private var armedDelete = false
-    @State private var disarm: Task<Void, Never>?
+    @State private var confirmDelete = false
 
     private enum SaveState { case idle, saving, saved }
 
@@ -78,12 +77,6 @@ struct MatchLeaveSheet: View {
             header
                 .padding(.bottom, 18)
             scoreboard
-                .padding(.bottom, 14)
-            Label("Uloží se i rozehrané kolo. Navážeš tam, kde jsi skončil.", systemImage: "tray.and.arrow.down.fill")
-                .font(AppFont.caption(13, weight: .medium))
-                .foregroundStyle(.white.opacity(0.55))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
                 .padding(.bottom, 22)
             actions
         }
@@ -91,8 +84,7 @@ struct MatchLeaveSheet: View {
         .padding(.top, 26)
         .padding(.bottom, 12)
         .sensoryFeedback(.success, trigger: saving == .saved) { _, now in haptics && now }
-        .sensoryFeedback(.warning, trigger: armedDelete) { _, now in haptics && now }
-        .onDisappear { disarm?.cancel() }
+        .sensoryFeedback(.warning, trigger: confirmDelete) { _, now in haptics && now }
     }
 
     // MARK: Hlavička
@@ -244,24 +236,28 @@ struct MatchLeaveSheet: View {
             .glassEffect(.regular.interactive(), in: Capsule())
             .disabled(saving != .idle)
 
-            Button(action: tapDelete) {
-                Label(armedDelete ? "Klepni znovu – zápas se nevrátí" : "Vymazat zápas", systemImage: "trash")
-                    .font(AppFont.body(15, weight: .semibold))
-                    .foregroundStyle(armedDelete ? Color.white : MatchColors.coral)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .background(armedDelete ? MatchColors.coral.opacity(0.9) : Color.clear, in: Capsule())
+            Button { confirmDelete = true } label: {
+                Label("Vymazat zápas", systemImage: "trash.fill")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 54)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .glassEffect(.regular.tint(MatchColors.coral.opacity(0.85)).interactive(), in: Capsule())
             .disabled(saving != .idle)
-            .accessibilityHint(armedDelete ? "Klepni znovu pro trvalé vymazání" : "Vymaže zápas bez uložení")
+            .accessibilityHint("Vymaže zápas bez uložení, po potvrzení")
+            .confirmationDialog("Vymazat zápas?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Vymazat zápas", role: .destructive, action: onDelete)
+                Button("Zrušit", role: .cancel) {}
+            } message: {
+                Text("Zápas se neuloží a nepůjde vrátit.")
+            }
         }
     }
 
     private func save() {
         guard saving == .idle else { return }
-        disarm?.cancel()
-        armedDelete = false
         let fast = reduceMotion
         withAnimation(.snappy(duration: 0.25)) { saving = .saving }
         Task { @MainActor in
@@ -271,55 +267,56 @@ struct MatchLeaveSheet: View {
             onSave()
         }
     }
-
-    private func tapDelete() {
-        if armedDelete {
-            disarm?.cancel()
-            onDelete()
-            return
-        }
-        withAnimation(.snappy(duration: 0.22)) { armedDelete = true }
-        disarm?.cancel()
-        disarm = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled else { return }
-            withAnimation(.snappy(duration: 0.22)) { armedDelete = false }
-        }
-    }
 }
 
 // MARK: - Banner z Dynamic Islandu
 
-/// Potvrzení na Domů: černá kapsle vyteče z Dynamic Islandu (jako kapka u obnovy), roztáhne se
-/// do šířky lišty a po chvíli se zase vtáhne zpátky. Jde odsunout nahoru nebo zavřít klepnutím.
+/// Potvrzení na Domů jako tekutá kapka z Dynamic Islandu:
+/// 1. ostrůvek se nafoukne a vypustí kulatou kapku na krčku,
+/// 2. kapka odkápne a krček praskne,
+/// 3. kapka se rozlije do šířky lišty s pružným překmitem a vynoří se obsah.
+/// Zpátky stejně obráceně: obsah se rozplyne, kapsle se stáhne do kapky a ostrůvek ji vsaje.
 struct MatchExitToast: View {
     let notice: MatchExitNotice
     var onResume: () -> Void
     var onClose: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 0 = schovaná v ostrůvku, 1 = venku. Pružina ji nechá lehce přestřelit.
-    @State private var progress: CGFloat = 0
+    /// Svislá dráha kapky: 0 = v ostrůvku, 1 = pod ním.
+    @State private var drop: CGFloat = 0
+    /// Rozlití do šířky: 0 = kulatá kapka, 1 = kapsle lišty.
+    @State private var spread: CGFloat = 0
+    /// Obsah kapsle (text, tlačítko).
+    @State private var reveal: CGFloat = 0
     @State private var closing = false
     @State private var arrived = false
 
     var body: some View {
-        IslandToastStage(progress: progress, island: Self.island, topInset: SocialChatIsland.topInset) {
+        IslandToastStage(drop: drop, spread: spread, island: Self.island, topInset: SocialChatIsland.topInset) {
             content
+                .opacity(reveal)
+                .blur(radius: (1 - reveal) * 6)
+                .scaleEffect(0.92 + 0.08 * reveal)
+                .allowsHitTesting(reveal > 0.9 && !closing)
                 .contentShape(Capsule())
                 .onTapGesture { close() }
                 .gesture(
                     DragGesture(minimumDistance: 6)
                         .onChanged { value in
                             guard !closing else { return }
-                            // Tah nahoru ji vrací do ostrůvku za prstem.
-                            progress = max(0.4, 1 + min(0, value.translation.height) / 140)
+                            // Tah nahoru: kapsle se za prstem stahuje zpátky k ostrůvku.
+                            let pull = min(0, value.translation.height)
+                            drop = max(0.55, 1 + pull / 160)
+                            spread = max(0.6, 1 + pull / 220)
                         }
                         .onEnded { value in
                             if value.translation.height < -28 {
                                 close()
                             } else {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { progress = 1 }
+                                withAnimation(.spring(response: 0.38, dampingFraction: 0.62)) {
+                                    drop = 1
+                                    spread = 1
+                                }
                             }
                         }
                 )
@@ -385,13 +382,19 @@ struct MatchExitToast: View {
     }
 
     private func play() async {
-        // Počká, až zápas sjede dolů, ať kapsle nevyteče pod ním.
+        // Domovská obrazovka se nejdřív rozsvítí ze tmy, pak teprve kapka odkápne.
         try? await Task.sleep(nanoseconds: 520_000_000)
         guard !Task.isCancelled else { return }
-        withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(response: 0.62, dampingFraction: 0.66)) {
-            progress = 1
+        if reduceMotion {
+            withAnimation(.easeOut(duration: 0.25)) { drop = 1; spread = 1; reveal = 1 }
+        } else {
+            // Kapka odkápne…
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.68)) { drop = 1 }
+            // …a ještě v letu se začne rozlévat; pružina s překmitem ji rozhoupe jako želé.
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.58).delay(0.2)) { spread = 1 }
+            withAnimation(.easeOut(duration: 0.28).delay(0.42)) { reveal = 1 }
         }
-        try? await Task.sleep(nanoseconds: 250_000_000)
+        try? await Task.sleep(nanoseconds: 450_000_000)
         arrived = true
         AccessibilityNotification.Announcement([notice.title, notice.detail].compactMap { $0 }.joined(separator: ". ")).post()
         try? await Task.sleep(nanoseconds: notice.resumable ? 4_500_000_000 : 3_000_000_000)
@@ -402,27 +405,36 @@ struct MatchExitToast: View {
     private func close() {
         guard !closing else { return }
         closing = true
-        withAnimation(reduceMotion ? .easeIn(duration: 0.2) : .spring(response: 0.6, dampingFraction: 0.88)) {
-            progress = 0
+        if reduceMotion {
+            withAnimation(.easeIn(duration: 0.2)) { reveal = 0; spread = 0; drop = 0 }
+        } else {
+            withAnimation(.easeIn(duration: 0.16)) { reveal = 0 }
+            // Kapsle se stáhne do kapky…
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.78).delay(0.08)) { spread = 0 }
+            // …a ostrůvek ji vsaje.
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.82).delay(0.3)) { drop = 0 }
         }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 650_000_000)
+            try? await Task.sleep(nanoseconds: reduceMotion ? 260_000_000 : 900_000_000)
             onClose()
         }
     }
 }
 
-/// Ostrůvek a kapsle jako jedna tekutá hmota (rozmazání + práh průhlednosti, stejně jako kapka u obnovy).
-/// Celé to řídí jedno animované `progress`: kapsle se odlepí na krčku, sjede, roztáhne se a ukáže obsah.
+/// Ostrůvek a kapka jako jedna tekutá hmota (rozmazání + práh průhlednosti, jako kapka u obnovy).
 private struct IslandToastStage<Content: View>: View, Animatable {
-    var progress: CGFloat
+    var drop: CGFloat
+    var spread: CGFloat
     let island: CGRect
     let topInset: CGFloat
     @ViewBuilder let content: Content
 
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(drop, spread) }
+        set {
+            drop = newValue.first
+            spread = newValue.second
+        }
     }
 
     private static var height: CGFloat { 62 }
@@ -435,17 +447,19 @@ private struct IslandToastStage<Content: View>: View, Animatable {
                 width: geo.size.width - 24,
                 height: Self.height
             )
-            let pill = Self.pill(progress, island: island, full: full)
+            let pill = Self.pill(drop: drop, spread: spread, island: island, full: full)
             ZStack(alignment: .topLeading) {
                 Canvas { context, _ in
-                    guard progress > 0.002 else { return }
+                    guard drop > 0.002 || spread > 0.002 else { return }
                     context.addFilter(.alphaThreshold(min: 0.5, color: .black))
-                    context.addFilter(.blur(radius: 9))
+                    context.addFilter(.blur(radius: 10))
                     context.drawLayer { layer in
-                        layer.fill(Path(roundedRect: island.insetBy(dx: 2, dy: 0), cornerRadius: island.height / 2),
-                                   with: .color(.black))
-                        // Krček mezi ostrůvkem a kapslí: tenčí se, až praskne.
-                        let neck = 28 * (1 - Self.smooth(progress, 0.3, 0.75))
+                        // Ostrůvek se při vypouštění i vsávání kapky lehce nafoukne.
+                        let swell = 5 * sin(.pi * min(1, max(0, drop)))
+                        let isle = island.insetBy(dx: 2 - swell, dy: -swell * 0.35)
+                        layer.fill(Path(roundedRect: isle, cornerRadius: isle.height / 2), with: .color(.black))
+                        // Krček: s délkou se tenčí a pak praskne.
+                        let neck = 30 * (1 - Self.smooth(drop, 0.32, 0.78))
                         if neck > 0.5 {
                             layer.fill(
                                 Path(roundedRect: CGRect(x: island.midX - neck / 2, y: island.midY,
@@ -463,10 +477,7 @@ private struct IslandToastStage<Content: View>: View, Animatable {
 
                 content
                     .frame(width: full.width, height: full.height)
-                    .scaleEffect(0.86 + 0.14 * Self.smooth(progress, 0.6, 1))
-                    .opacity(Self.smooth(progress, 0.72, 0.97))
                     .position(x: pill.midX, y: pill.midY)
-                    .allowsHitTesting(progress > 0.9)
             }
         }
         .frame(height: max(topInset, island.maxY) + Self.height + 40)
@@ -474,13 +485,18 @@ private struct IslandToastStage<Content: View>: View, Animatable {
         .ignoresSafeArea()
     }
 
-    /// Kapsle podle průběhu: nejdřív sjede jako malá kapka, pak se roztáhne do šířky lišty.
-    private static func pill(_ p: CGFloat, island: CGRect, full: CGRect) -> CGRect {
-        let overshoot = max(0, p - 1)
-        let grow = smooth(p, 0.28, 1) + overshoot * 0.12
-        let width = lerp(island.width * 0.7, full.width, grow)
-        let height = lerp(island.height * 0.9, full.height, smooth(p, 0.15, 0.85) + overshoot * 0.2)
-        let midY = lerp(island.midY, full.midY, p)
+    /// Tvar kapky: kulatá kapka (na krčku protažená dolů), rozlitím kapsle se zachováním „objemu“
+    /// – když se při překmitu natáhne do šířky, o kousek splaskne.
+    private static func pill(drop: CGFloat, spread: CGFloat, island: CGRect, full: CGRect) -> CGRect {
+        let ball: CGFloat = 34
+        let s = max(0, spread)
+        let width = lerp(ball, full.width, min(s, 1)) + max(0, s - 1) * 60
+        var height = lerp(ball, full.height, smooth(s, 0, 0.75))
+        height *= 1 - max(0, s - 1) * 0.9
+        // Na krčku se kapka protáhne dolů, po utržení se zakulatí.
+        let hanging = 1 - smooth(drop, 0.35, 0.8)
+        height += 10 * hanging * min(1, drop * 2.5) * (1 - min(s, 1))
+        let midY = lerp(island.midY, full.midY, drop)
         return CGRect(x: full.midX - width / 2, y: midY - height / 2, width: max(0, width), height: max(0, height))
     }
 

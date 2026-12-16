@@ -114,6 +114,8 @@ struct MatchView: View {
     @State private var leavingHome = false
     /// Poslední stav zápasu při odchodu. Dohraný nebo vymazaný zápas ve storu zmizí dřív, než obrazovka sjede dolů.
     @State private var leavingSnapshot: Match?
+    /// Odchod domů: obsah se stáhne nahoru k ostrůvku a rozplyne do tmavého pozadí.
+    @State private var leaveFade = false
     /// Začátek právě běžícího úseku hry. Stopky stojí při pauze, mimo hru a na pozadí.
     @State private var clockStart: Date?
     /// Poslední hod, zápis nebo krok ve hře. Po dvou minutách ticha se zápas sám pozastaví.
@@ -254,6 +256,10 @@ struct MatchView: View {
             }
             .safeAreaPadding(.top, ceremonyChromeGap)
             .allowsHitTesting(!leavingHome)
+            .scaleEffect(leaveFade ? 0.84 : 1, anchor: .top)
+            .offset(y: leaveFade ? -36 : 0)
+            .blur(radius: leaveFade ? 14 : 0)
+            .opacity(leaveFade ? 0 : 1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MatchColors.background)
@@ -283,7 +289,7 @@ struct MatchView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .preferredColorScheme(.dark)
         .tint(.white)
-        .toolbar(hidesMatchChrome ? .hidden : .automatic, for: .navigationBar)
+        .toolbar(hidesMatchChrome || leaveFade ? .hidden : .automatic, for: .navigationBar)
         .statusBarHidden(hidesMatchChrome)
         .transaction(value: hidesMatchChrome) { transaction in
             transaction.animation = nil
@@ -3708,13 +3714,15 @@ struct MatchView: View {
         leave(notice: .deleted)
     }
 
-    /// Nejdřív odjede list „Přerušit zápas?“, pak zápas. Zavřít obojí naráz by zápas
-    /// shodilo bez animace a banner by vyjel schovaný pod ním.
+    /// Nejdřív odjede list „Přerušit zápas?“, pak se obsah zápasu stáhne k ostrůvku a rozplyne do tmy.
+    /// Na ni plynule naváže domovská obrazovka (rozsvítí se ze tmy) a z ostrůvku vyteče potvrzení.
     private func leave(notice: MatchExitNotice?) {
         let sheetOpen = showLeave
         showLeave = false
         Task { @MainActor in
-            if sheetOpen { try? await Task.sleep(nanoseconds: 420_000_000) }
+            if sheetOpen { try? await Task.sleep(nanoseconds: 380_000_000) }
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .easeIn(duration: 0.34)) { leaveFade = true }
+            try? await Task.sleep(nanoseconds: reduceMotion ? 200_000_000 : 330_000_000)
             store.returnHome()
             store.exitNotice = notice
             dismiss()
