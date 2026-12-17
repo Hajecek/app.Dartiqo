@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import UIKit
 
 /// Ukázková data pro vývoj (`DARTIQO_FANTASY_DEMO=1`). Hráči, turnaje i body jsou SMYŠLENÉ a aplikace
 /// to v ukázkovém režimu viditelně hlásí. Napodobuje odpovědi serveru jen tak, aby šly projít obrazovky;
@@ -48,6 +49,8 @@ final class FantasyDemoBackend: FantasyBackend {
     var clubName = "Double Top FC"
     var clubEmblem = "bullseye"
     var clubColor = "#FAFF00"
+    /// Ukázkové logo (obrázek drží FantasyDemoLogo v paměti, server se nevolá).
+    var clubLogo: String?
 
     private func money(_ v: Int) -> FantasyMoney {
         let m = Double(v) / 1_000_000
@@ -78,7 +81,7 @@ final class FantasyDemoBackend: FantasyBackend {
     }
 
     private var clubPayload: FantasyClub {
-        FantasyClub(id: 1, name: clubName, emblem: .init(code: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F"), country: "CZE", foundedAt: "2027-01-10 10:00:00", visibility: privacy,
+        FantasyClub(id: 1, name: clubName, emblem: .init(code: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F"), country: "CZE", foundedAt: "2027-01-10 10:00:00", visibility: privacy, logo: clubLogo, logoPending: false,
                     manager: .init(level: 3, name: "Contender", xp: 2_450, currentFloor: 2_000, nextAt: 4_000), trophies: 1,
                     season: .init(id: 1, code: "DEMO", name: "Ukázková sezóna", status: "ACTIVE", totalPoints: 412, gameweeksPlayed: 6, globalRank: 128, finance: finance))
     }
@@ -264,6 +267,15 @@ final class FantasyDemoBackend: FantasyBackend {
         return FantasyChips(chips: list.map { .init(code: $0.0, name: $0.1, description: $0.2, granted: $0.3, used: $0.4, left: $0.3 - $0.4, availableNow: $0.5 && $0.3 > $0.4 && activeChip == nil, activeNow: activeChip == $0.0) })
     }
 
+    func uploadLogo(_ jpeg: Data) async throws -> FantasyAPI.LogoResult {
+        try await Task.sleep(for: .milliseconds(600))
+        let path = FantasyDemoLogo.store(jpeg)
+        clubLogo = path
+        return .init(logo: path, logoPending: false, state: "APPROVED")
+    }
+
+    func removeLogo() async throws { clubLogo = nil }
+
     func activateChip(_ code: String, target: Int?) async throws { activeChip = code }
     func deactivateChip() async throws { activeChip = nil }
 
@@ -273,9 +285,23 @@ final class FantasyDemoBackend: FantasyBackend {
             FantasyLeaderboard.Entry(rank: i + 1, previousRank: i + 1 + [2, -1, 0, 3, -2, 1, 0, -3, 2, 0][i], movement: [2, -1, 0, 3, -2, 1, 0, -3, 2, 0][i], bestRank: i + 1,
                                      points: Double(520 - i * 13), lastGameweekPoints: Double(90 - i * 4), gameweeksPlayed: 6,
                                      club: .init(id: i == 3 ? 1 : 100 + i, name: i == 3 ? clubName : n, emblem: i == 3 ? clubEmblem : ["bullseye", "crown", "flame", "wolf", "star"][i % 5],
-                                                 primaryColor: i == 3 ? clubColor : ["#FAFF00", "#FF5A5F", "#4DA3FF", "#33D17A", "#C17CFF"][i % 5], secondaryColor: "#0B0B0F", country: "CZE", managerLevel: 5 - i % 4))
+                                                 primaryColor: i == 3 ? clubColor : ["#FAFF00", "#FF5A5F", "#4DA3FF", "#33D17A", "#C17CFF"][i % 5], secondaryColor: "#0B0B0F", country: "CZE", managerLevel: 5 - i % 4, logo: i == 3 ? clubLogo : nil))
         }
         return FantasyLeaderboard(entries: entries, total: 1_204, page: 1, perPage: 50, me: entries[3])
     }
+}
+
+/// Ukázkové logo klubu v paměti (adresa `demo-logo:…`), aby šel výběr loga vyzkoušet bez serveru.
+@MainActor
+enum FantasyDemoLogo {
+    private static var images: [String: UIImage] = [:]
+
+    static func store(_ data: Data) -> String {
+        let path = "demo-logo:" + UUID().uuidString
+        images[path] = UIImage(data: data)
+        return path
+    }
+
+    static func image(_ path: String) -> UIImage? { images[path] }
 }
 #endif

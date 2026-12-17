@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 // MARK: - Trh
 
@@ -896,7 +897,7 @@ struct FantasyLeaderboardTab: View {
     private func row(_ e: FantasyLeaderboard.Entry, top: Double, mine: Bool) -> some View {
         HStack(spacing: 12) {
             FantasyRankBadge(rank: e.rank)
-            FantasyEmblemBadge(code: e.club.emblem, primary: FantasyStyle.color(hex: e.club.primaryColor), secondary: FantasyStyle.color(hex: e.club.secondaryColor), size: 34)
+            FantasyEmblemBadge(code: e.club.emblem, primary: FantasyStyle.color(hex: e.club.primaryColor), secondary: FantasyStyle.color(hex: e.club.secondaryColor), size: 34, logo: e.club.logo)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(e.club.name).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
@@ -936,11 +937,28 @@ struct FantasyLeaderboardTab: View {
 /// Profil klubu: emblém, úroveň a XP, trofeje, finance, historie kol a účetní pohyby.
 struct FantasyClubTab: View {
     @EnvironmentObject private var store: FantasyStore
+    @EnvironmentObject private var appStore: AppStore
     @State private var history: [FantasyHistoryRow] = []
     @State private var wallet: FantasyWallet?
-    @State private var scrolled = false
+    // Logo klubu
+    @State private var logoItem: PhotosPickerItem?
+    @State private var pickingLogo = false
+    @State private var uploadingLogo = false
+    // Dynamic Island (stejně jako profil chatu): logo se při scrollu změní v kapku a vteče do ostrůvku
+    @State private var offset: CGFloat = 0
+    @State private var emblemY: CGFloat = 0
+    @State private var nameBottom: CGFloat = .infinity
+    @State private var viewport: CGFloat = 0
+
+    private static let emblemSize: CGFloat = 104
 
     var body: some View {
+        let island = SocialChatIsland.rect
+        let targetY = island?.midY ?? SocialChatIsland.topInset / 2
+        let restY = emblemY + offset
+        let travel = max(1, restY - targetY)
+        let progress = min(1, max(0, offset / travel))
+
         ScrollView {
             VStack(spacing: 0) {
                 if let club = store.club {
@@ -958,21 +976,75 @@ struct FantasyClubTab: View {
             .padding(.bottom, 30)
             .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
+            .frame(minHeight: viewport + travel + 100, alignment: .top)
         }
         .scrollIndicators(.hidden)
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 120 } action: { _, new in
-            withAnimation(.easeOut(duration: 0.2)) { scrolled = new }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, new in
+            offset = new
         }
-        .navigationTitle(scrolled ? (store.club?.name ?? "Klub") : "")
+        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, new in
+            viewport = new
+        }
+        .overlay(alignment: .top) {
+            if let club = store.club {
+                GeometryReader { proxy in
+                    let originY = proxy.frame(in: .global).minY
+                    SocialChatIslandAvatar(
+                        author: SocialAuthor(publicId: "", username: "", first: "", last: "", photo: nil),
+                        size: Self.emblemSize,
+                        centerX: proxy.size.width / 2,
+                        naturalY: emblemY - originY,
+                        restY: restY - originY,
+                        progress: progress,
+                        stretch: max(0, -offset),
+                        island: island.map { $0.offsetBy(dx: 0, dy: -originY) },
+                        content: AnyView(emblem(club))
+                    )
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(store.club?.name ?? "Klub")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .opacity(Double(SocialChatIslandAvatar.smooth(SocialChatIsland.topInset + 44 - nameBottom, 0, 16)))
+            }
+        }
+        .scrollEdgeEffectHidden(true, for: .top)
+        .photosPicker(isPresented: $pickingLogo, selection: $logoItem, matching: .images, photoLibrary: .shared())
+        .onChange(of: logoItem) { _, item in
+            guard let item else { return }
+            logoItem = nil
+            Task { await uploadLogo(item) }
+        }
         .task(id: store.revision) { await load() }
         .islandRefresh(fill: false) { await load() }
     }
 
-    /// Velký emblém se září, název klubu a sezóna.
+    private func emblem(_ club: FantasyClub) -> some View {
+        FantasyEmblemBadge(code: club.emblem.code, primary: FantasyStyle.color(hex: club.emblem.primaryColor),
+                           secondary: FantasyStyle.color(hex: club.emblem.secondaryColor), size: Self.emblemSize, logo: club.logo)
+            .shadow(color: store.clubColor.opacity(0.55), radius: 26, y: 8)
+    }
+
+    /// Velké logo (kreslí ho překryv kvůli animaci do ostrůvku), název klubu, sezóna a úprava loga.
     private func header(_ club: FantasyClub) -> some View {
         VStack(spacing: 12) {
-            FantasyEmblemBadge(code: club.emblem.code, primary: FantasyStyle.color(hex: club.emblem.primaryColor), secondary: FantasyStyle.color(hex: club.emblem.secondaryColor), size: 96)
-                .shadow(color: store.clubColor.opacity(0.55), radius: 26, y: 8)
+            // Místo pro logo: jen měří polohu, logo samotné kreslí překryv
+            Color.clear
+                .frame(width: Self.emblemSize, height: Self.emblemSize)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { emblemY = $0 }
+                .overlay {
+                    if uploadingLogo {
+                        ProgressView().tint(.white)
+                            .frame(width: Self.emblemSize, height: Self.emblemSize)
+                            .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: Self.emblemSize * 0.3, style: .continuous))
+                    }
+                }
             VStack(spacing: 6) {
                 if let season = club.season {
                     HStack(spacing: 6) {
@@ -980,6 +1052,7 @@ struct FantasyClubTab: View {
                         Text(season.name.uppercased())
                     }
                     .font(.caption2.weight(.heavy)).kerning(1.4).foregroundStyle(store.clubColor)
+                    .modifier(SocialChatFadeUnderBar())
                 }
                 Text(club.name)
                     .font(FantasyStyle.display(30)).kerning(-1)
@@ -987,6 +1060,8 @@ struct FantasyClubTab: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
+                    .modifier(SocialChatFadeUnderBar())
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { nameBottom = $0 }
                 HStack(spacing: 10) {
                     if let c = club.country { Label(c, systemImage: "mappin") }
                     if let d = FantasyText.date(club.foundedAt) {
@@ -996,11 +1071,74 @@ struct FantasyClubTab: View {
                 .labelStyle(FantasyCompactLabel())
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .modifier(SocialChatFadeUnderBar())
             }
+            logoControls(club)
+                .modifier(SocialChatFadeUnderBar())
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
         .padding(.top, 8)
+    }
+
+    /// Nastavení vlastního loga; nové logo ostatní uvidí až po kontrole obsahu.
+    @ViewBuilder
+    private func logoControls(_ club: FantasyClub) -> some View {
+        HStack(spacing: 8) {
+            Menu {
+                Button(club.logo == nil && club.logoPending != true ? "Nahrát vlastní logo" : "Vybrat nové logo", systemImage: "photo.on.rectangle") {
+                    pickingLogo = true
+                }
+                if club.logo != nil || club.logoPending == true {
+                    Button("Odebrat logo", systemImage: "trash", role: .destructive) { Task { await removeLogo() } }
+                }
+            } label: {
+                Label(club.logo == nil ? "Vlastní logo" : "Upravit logo", systemImage: "photo")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+            }
+            .buttonStyle(.glass)
+            .tint(.white)
+            .disabled(uploadingLogo || store.backend == nil)
+            if club.logoPending == true {
+                Label("Čeká na schválení", systemImage: "clock")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.orange.opacity(0.14), in: Capsule())
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func uploadLogo(_ item: PhotosPickerItem) async {
+        guard let backend = store.backend else { return }
+        uploadingLogo = true
+        defer { uploadingLogo = false }
+        guard let raw = try? await item.loadTransferable(type: Data.self), let jpeg = await SocialMediaPrep.photo(raw) else {
+            store.error = "Obrázek se nepodařilo načíst."
+            return
+        }
+        do {
+            let result = try await backend.uploadLogo(jpeg)
+            appStore.tapHaptic(.medium)
+            store.toast = result.logoPending ? "Logo čeká na schválení" : "Logo klubu nastaveno"
+            await store.load()
+        } catch {
+            store.error = error.localizedDescription
+        }
+    }
+
+    private func removeLogo() async {
+        do {
+            try await store.backend?.removeLogo()
+            store.toast = "Klub má zase emblém"
+            await store.load()
+        } catch {
+            store.error = error.localizedDescription
+        }
     }
 
     /// Úroveň manažera s kruhem postupu do další úrovně.

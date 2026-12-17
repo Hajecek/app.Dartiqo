@@ -267,6 +267,8 @@ nonisolated struct FantasyShareCard: Codable, Equatable, Hashable, Sendable {
         var primaryColor: String
         var secondaryColor: String?
         var managerLevel: Int?
+        /// Vlastní logo klubu (schválené); bez něj emblém.
+        var logo: String?
     }
     struct Gameweek: Codable, Equatable, Hashable, Sendable {
         var id: Int

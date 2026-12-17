@@ -38,6 +38,9 @@ protocol FantasyBackend {
     func notificationPreferences() async throws -> [FantasyNotificationPreference]
     func setNotificationPreference(_ type: String, enabled: Bool) async throws -> [FantasyNotificationPreference]
     func sharePreview(_ ref: FantasyShareRef) async throws -> FantasyShareCard
+    // Logo klubu
+    func uploadLogo(_ jpeg: Data) async throws -> FantasyAPI.LogoResult
+    func removeLogo() async throws
 }
 
 extension FantasyAPI: FantasyBackend {}

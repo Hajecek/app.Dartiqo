@@ -29,6 +29,20 @@ struct FantasyAPI {
         return try await request(ClubResponse.self, "club", body: body, idempotencyKey: key).club
     }
 
+    /// Vlastní logo klubu (JPEG). Ostatním se ukáže až po kontrole obsahu na serveru.
+    func uploadLogo(_ jpeg: Data) async throws -> LogoResult {
+        let boundary = "dartiqo-\(UUID().uuidString)"
+        var body = Data()
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"logo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8))
+        body.append(jpeg)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return try await request(LogoResult.self, "club/logo", rawBody: body, contentType: "multipart/form-data; boundary=\(boundary)")
+    }
+
+    func removeLogo() async throws {
+        _ = try await request(Empty.self, "club/logo/remove", body: [:])
+    }
+
     func club() async throws -> FantasyClub {
         try await request(ClubResponse.self, "club", method: "GET").club
     }
@@ -106,6 +120,7 @@ struct FantasyAPI {
 
     private struct EmblemsResponse: Decodable { var emblems: [FantasyEmblem] }
     private struct ClubResponse: Decodable { var club: FantasyClub }
+    struct LogoResult: Decodable { var logo: String?; var logoPending: Bool; var state: String }
     private struct HistoryResponse: Decodable { var history: [FantasyHistoryRow] }
     private struct GameweeksResponse: Decodable { var gameweeks: [FantasyGameweek] }
     private struct TeamResponse: Decodable { var team: FantasyTeam }
@@ -119,7 +134,8 @@ struct FantasyAPI {
         var message: String?
     }
 
-    func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", query: [String: String] = [:], body: [String: Any]? = nil, idempotencyKey: String? = nil) async throws -> T {
+    func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", query: [String: String] = [:], body: [String: Any]? = nil, idempotencyKey: String? = nil,
+                               rawBody: Data? = nil, contentType: String? = nil) async throws -> T {
         var url = baseURL.appending(path: "api/v1/fantasy/" + path)
         if !query.isEmpty {
             url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
@@ -133,6 +149,11 @@ struct FantasyAPI {
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let rawBody, let contentType {
+            request.httpBody = rawBody
+            request.timeoutInterval = 60
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
         let data: Data
         let response: URLResponse
@@ -295,6 +316,10 @@ struct FantasyClub: Decodable, Hashable {
     var foundedAt: String
     /// Kdo vidí fantasy profil: EVERYONE, FRIENDS (přátelé a spoluhráči z ligy), NOBODY.
     var visibility: String?
+    /// Vlastní logo klubu (schválené kontrolou obsahu); bez něj emblém.
+    var logo: String?
+    /// Nové logo čeká na kontrolu (vidí jen majitel).
+    var logoPending: Bool?
     var manager: Manager
     var trophies: Int
     var season: Season?
@@ -643,6 +668,7 @@ struct FantasyLeaderboard: Decodable {
         var secondaryColor: String
         var country: String?
         var managerLevel: Int
+        var logo: String?
     }
     struct Entry: Decodable, Hashable, Identifiable {
         var rank: Int

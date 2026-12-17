@@ -355,6 +355,8 @@ struct SocialChatIslandAvatar: View {
     /// Přetažení dolů: profilovka se trochu zvětší.
     var stretch: CGFloat
     var island: CGRect?
+    /// Vlastní obsah místo profilovky (např. logo fantasy klubu); animace je stejná.
+    var content: AnyView? = nil
 
     var body: some View {
         let p = progress
@@ -389,7 +391,9 @@ struct SocialChatIslandAvatar: View {
 
     @ViewBuilder
     private var avatar: some View {
-        if let group {
+        if let content {
+            content
+        } else if let group {
             SocialGroupAvatar(title: group.title, photo: group.photo, size: size)
         } else {
             SocialAvatar(author: author, size: size)
