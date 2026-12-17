@@ -46,6 +46,21 @@ struct FantasyMarketTab: View {
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.immediately)
         }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Hledat hráče")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Řazení", selection: $sort) {
+                        Label("Nejdražší", systemImage: "arrow.down").tag("price_desc")
+                        Label("Nejlevnější", systemImage: "arrow.up").tag("price_asc")
+                        Label("Body v kole", systemImage: "star").tag("points")
+                        Label("Jméno", systemImage: "textformat").tag("name")
+                    }
+                } label: {
+                    Label("Řazení", systemImage: "arrow.up.arrow.down")
+                }
+            }
+        }
         .task(id: "\(category.rawValue)|\(sort)|\(query)|\(gameweekID ?? 0)|\(store.revision)") {
             try? await Task.sleep(for: .milliseconds(query.isEmpty ? 0 : 300))
             await load()
@@ -65,7 +80,6 @@ struct FantasyMarketTab: View {
                 onPicked()
             }
             .presentationDetents([.medium, .large])
-            .presentationBackground(Color(white: 0.07))
         }
     }
 
@@ -82,10 +96,10 @@ struct FantasyMarketTab: View {
                                 if current?.playerId == nil { Image(systemName: "plus.circle.fill").font(.system(size: 11)) }
                             }
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(category == c ? .black : .white.opacity(0.8))
+                            .foregroundStyle(category == c ? .black : .white.opacity(0.85))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(category == c ? Color.white : FantasyStyle.surface, in: Capsule())
+                            .glassEffect(category == c ? .regular.tint(.white) : .regular, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -93,34 +107,6 @@ struct FantasyMarketTab: View {
                 .padding(.horizontal, 20)
             }
             .scrollIndicators(.hidden)
-            HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(FantasyStyle.dim)
-                    TextField("Hledat hráče", text: $query)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .foregroundStyle(.white)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .background(FantasyStyle.surface, in: Capsule())
-                Menu {
-                    Picker("Řazení", selection: $sort) {
-                        Text("Nejdražší").tag("price_desc")
-                        Text("Nejlevnější").tag("price_asc")
-                        Text("Body v kole").tag("points")
-                        Text("Jméno").tag("name")
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(FantasyStyle.surface, in: Circle())
-                }
-                .accessibilityLabel("Řazení")
-            }
-            .padding(.horizontal, 20)
             if let current = store.lineup.first(where: { $0.slot == category.rawValue }), let name = current.name {
                 Text("Ve slotu \(category.name): \(name)\(current.owned.map { " · prodej \($0.sellingPrice.display)" } ?? "")")
                     .font(.system(size: 12, weight: .semibold))
@@ -274,6 +260,7 @@ struct FantasyGameweekTab: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+        .navigationSubtitle(results?.gameweek.name ?? "")
         .task(id: selectedID) { await load() }
         .onAppear {
             if selectedID == nil {
@@ -284,12 +271,10 @@ struct FantasyGameweekTab: View {
         .sheet(item: $share) { ref in
             FantasyShareSheet(ref: ref)
                 .presentationDetents([.large])
-                .presentationBackground(Color(white: 0.07))
         }
         .sheet(item: $detail) { p in
             pointsSheet(p)
                 .presentationDetents([.medium, .large])
-                .presentationBackground(Color(white: 0.07))
         }
     }
 

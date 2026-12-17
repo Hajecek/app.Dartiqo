@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Vizuální jazyk Fantasy: černé plochy, žlutý akcent Dartiqo, výrazná široká typografie.
 enum FantasyStyle {
-    static let surface = Color(white: 0.085)
-    static let raised = Color(white: 0.13)
+    static let surface = Color.white.opacity(0.075)
+    static let raised = Color.white.opacity(0.13)
     static let line = Color.white.opacity(0.08)
     static let dim = Color.white.opacity(0.45)
 

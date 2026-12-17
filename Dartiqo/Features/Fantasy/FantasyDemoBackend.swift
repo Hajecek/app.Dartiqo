@@ -114,7 +114,7 @@ final class FantasyDemoBackend: FantasyBackend {
     }
 
     func history() async throws -> [FantasyHistoryRow] {
-        [(6, 88.0, 54, "ALL_IN", 1_000_000), (5, 61.5, 210, nil, 500_000), (4, 74.0, 120, nil, 750_000), (3, 42.0, 640, nil, 0), (2, 69.0, 180, "TRIPLE_CAPTAIN", 750_000), (1, 77.5, 96, nil, 1_000_000)].map {
+        Self.rounds.map {
             FantasyHistoryRow(gameweekId: $0.0, sequence: $0.0, name: "Kolo \($0.0)", points: $0.1, rank: $0.2, percentile: Double($0.2) / 12, status: "FINAL", chip: $0.3, paidTransfers: 0, reward: $0.4 > 0 ? money($0.4) : nil)
         }
     }
@@ -147,11 +147,21 @@ final class FantasyDemoBackend: FantasyBackend {
         return FantasyMarketPage(gameweek: gameweek, total: players.count, page: 1, perPage: 60, players: players)
     }
 
+    /// Odehraná ukázková kola: (kolo, body, pořadí, karta, odměna). Součet = body sezóny (412), výsledky kola z nich vycházejí.
+    static let rounds: [(Int, Double, Int, String?, Int)] = [(6, 88.0, 54, "ALL_IN", 1_000_000), (5, 61.5, 210, nil, 500_000), (4, 74.0, 120, nil, 750_000),
+                                                              (3, 42.0, 640, nil, 0), (2, 69.0, 180, "TRIPLE_CAPTAIN", 750_000), (1, 77.5, 96, nil, 1_000_000)]
+
     func results(_ id: Int) async throws -> FantasyResults {
         let picked = Array(pros.filter { [101, 104, 107, 110, 113].contains($0.id) })
-        let lineup = picked.map { p -> FantasyResults.LineupPlayer in
+        let round = Self.rounds.first { $0.0 == id }
+        // Body hráčů přepočtené tak, aby součet seděl s historií kola
+        let raw = picked.reduce(0.0) { acc, p in
+            acc + p.points * [1.0, 1.15, 1.3, 1.5, 1.75][FantasyCategory.allCases.firstIndex(of: p.category) ?? 0] * (p.id == 101 ? 2 : 1)
+        }
+        let factor = round.map { $0.1 / raw } ?? 1
+        var lineup = picked.map { p -> FantasyResults.LineupPlayer in
             let cap = p.id == 101
-            let base = p.points
+            let base = (p.points * factor * 2).rounded() / 2
             let mult = [1.0, 1.15, 1.3, 1.5, 1.75][FantasyCategory.allCases.firstIndex(of: p.category) ?? 0]
             let total = (base * mult * (cap ? 2 : 1) * 100).rounded() / 100
             return .init(playerId: p.id, name: p.name, slot: p.category.rawValue, category: p.category.rawValue, role: p.id == 104 ? "MATCH_WINNER" : nil, isCaptain: cap, isViceCaptain: p.id == 104,
@@ -159,11 +169,17 @@ final class FantasyDemoBackend: FantasyBackend {
                          breakdown: .init(events: ["MATCH_WIN": 20, "LEG_WON": base - 20 > 0 ? base - 20 : 4], base: base, roleBonus: p.id == 104 ? 10 : 0, categoryMultiplier: mult, captainFactor: cap ? 2 : 1,
                                           chipExtra: 0, tournamentMultiplier: 1, total: total, benched: nil))
         }
+        if let target = round?.1, let i = lineup.firstIndex(where: { $0.isCaptain }) {
+            // Zaokrouhlovací rozdíl dorovná kapitán, aby celkem sedělo přesně
+            let others = lineup.enumerated().filter { $0.offset != i }.reduce(0.0) { $0 + ($1.element.points ?? 0) }
+            lineup[i].points = target - others
+            lineup[i].breakdown?.total = target - others
+        }
         let sum = lineup.reduce(0) { $0 + ($1.points ?? 0) }
         return FantasyResults(gameweek: FantasyGameweek(id: id, sequence: id, name: "Kolo \(id)", status: "COMPLETED", competition: "MAIN", startsAt: nil, endsAt: nil, deadlineAt: nil, month: nil,
                                                         scoringProfile: "BASIC", tournamentMultiplier: 1, dataVerification: "VERIFIED", tournaments: []),
                               topPlayers: pros.sorted { $0.points > $1.points }.prefix(5).map { .init(playerId: $0.id, name: $0.name, points: $0.points, matchesPlayed: 3, dataStatus: "VERIFIED") },
-                              myLineup: .init(status: "SCORED", valid: true, invalidReason: nil, chip: nil, totalPoints: sum, playersPoints: sum, transferPenalty: 0, rank: 54, participants: 1_204,
+                              myLineup: .init(status: "SCORED", valid: true, invalidReason: nil, chip: nil, totalPoints: sum, playersPoints: sum, transferPenalty: 0, rank: round?.2 ?? 54, participants: 1_204,
                                               percentile: 4.5, pointsStatus: "FINAL", effectiveCaptainPlayerId: 101, reward: .init(band: "TOP5", amount: money(1_000_000)), players: lineup))
     }
 

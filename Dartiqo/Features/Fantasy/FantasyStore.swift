@@ -92,6 +92,8 @@ final class FantasyStore: ObservableObject {
 
     var club: FantasyClub? { dashboard?.club }
     var nextGameweek: FantasyGameweek? { dashboard?.nextGameweek }
+    /// Barva klubu pro akcenty a pozadí.
+    var clubColor: Color { club.map { FantasyStyle.color(hex: $0.emblem.primaryColor) } ?? Theme.brand }
 
     // MARK: Načtení
 

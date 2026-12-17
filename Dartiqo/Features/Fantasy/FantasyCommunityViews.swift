@@ -74,17 +74,14 @@ struct FantasyMyLeaguesView: View {
         .sheet(item: $opened, onDismiss: { Task { await load() } }) { o in
             FantasyLeagueDetailSheet(leagueID: o.id)
                 .presentationDetents([.large])
-                .presentationBackground(Color(white: 0.07))
         }
         .sheet(isPresented: $creating, onDismiss: { Task { await load() } }) {
             FantasyCreateLeagueSheet { id in opened = .init(id: id) }
                 .presentationDetents([.large])
-                .presentationBackground(Color(white: 0.07))
         }
         .sheet(isPresented: $joining, onDismiss: { Task { await load() } }) {
             FantasyJoinLeagueSheet { id in opened = .init(id: id) }
                 .presentationDetents([.large])
-                .presentationBackground(Color(white: 0.07))
         }
     }
 
@@ -244,12 +241,10 @@ struct FantasyLeagueDetailSheet: View {
         .sheet(isPresented: $inviting) {
             FantasyInviteFriendsSheet(leagueID: leagueID)
                 .presentationDetents([.medium, .large])
-                .presentationBackground(Color(white: 0.07))
         }
         .sheet(item: $share) { ref in
             FantasyShareSheet(ref: ref)
                 .presentationDetents([.large])
-                .presentationBackground(Color(white: 0.07))
         }
         .confirmationDialog("Opustit ligu?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Opustit", role: .destructive) { Task { await leave() } }

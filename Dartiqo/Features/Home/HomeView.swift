@@ -378,7 +378,7 @@ struct HomeView: View {
             .accessibilityLabel("Turnaje")
             .accessibilityHint("Skutečné šipkové turnaje ve tvém okolí")
 
-            NavigationLink { FantasyHomeView() } label: {
+            FantasyLaunchLink {
                 HomeCell(symbol: "person.3.sequence.fill", label: "FANTASY") {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Fantasy")
@@ -556,7 +556,7 @@ struct HomeView: View {
                 )
             }
             .accessibilityHint("Otevře tvoje kariéry")
-            NavigationLink { FantasyHomeView() } label: {
+            FantasyLaunchLink {
                 LobbyCard(
                     title: "Fantasy",
                     detail: "Tým z profesionálů PDC",
