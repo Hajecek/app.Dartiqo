@@ -185,8 +185,8 @@ struct FantasyTabRoot<Content: View>: View {
         NavigationStack {
             content
                 .background { FantasyBackdrop(color: store.clubColor) }
-                // Tým má vlastní hlavičku s erbem; titulek do lišty si nastavuje sám až po odscrollování
-                .modifier(FantasyRootTitle(title: tab == .team ? nil : tab.title))
+                // Tým a Kolo mají vlastní hlavičku; titulek do lišty si nastavuje sám až po odscrollování
+                .modifier(FantasyRootTitle(title: tab == .team || tab == .gameweek ? nil : tab.title))
                 .toolbar {
                     FantasyCloseItem()
                     ToolbarItem(placement: .topBarTrailing) {

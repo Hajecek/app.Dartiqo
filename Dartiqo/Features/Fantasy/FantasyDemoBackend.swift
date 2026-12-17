@@ -178,9 +178,12 @@ final class FantasyDemoBackend: FantasyBackend {
         let sum = lineup.reduce(0) { $0 + ($1.points ?? 0) }
         return FantasyResults(gameweek: FantasyGameweek(id: id, sequence: id, name: "Kolo \(id)", status: "COMPLETED", competition: "MAIN", startsAt: nil, endsAt: nil, deadlineAt: nil, month: nil,
                                                         scoringProfile: "BASIC", tournamentMultiplier: 1, dataVerification: "VERIFIED", tournaments: []),
-                              topPlayers: pros.sorted { $0.points > $1.points }.prefix(5).map { .init(playerId: $0.id, name: $0.name, points: $0.points, matchesPlayed: 3, dataStatus: "VERIFIED") },
+                              // Základní body hráčů kola ve stejném měřítku jako sestava (bez násobitelů kategorie a kapitána)
+                              topPlayers: pros.map { (p: $0, pts: ($0.points * factor * 2).rounded() / 2) }
+                                  .sorted { $0.pts > $1.pts }.prefix(8)
+                                  .map { .init(playerId: $0.p.id, name: $0.p.name, points: $0.pts, matchesPlayed: 3, dataStatus: "VERIFIED") },
                               myLineup: .init(status: "SCORED", valid: true, invalidReason: nil, chip: nil, totalPoints: sum, playersPoints: sum, transferPenalty: 0, rank: round?.2 ?? 54, participants: 1_204,
-                                              percentile: 4.5, pointsStatus: "FINAL", effectiveCaptainPlayerId: 101, reward: .init(band: "TOP5", amount: money(1_000_000)), players: lineup))
+                                              percentile: Double(round?.2 ?? 54) / 1_204 * 100, pointsStatus: "FINAL", effectiveCaptainPlayerId: 101, reward: .init(band: "TOP5", amount: money(1_000_000)), players: lineup))
     }
 
     func team() async throws -> FantasyTeam {
