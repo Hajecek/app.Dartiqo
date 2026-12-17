@@ -48,14 +48,21 @@ struct DartiqoWelcomeView: View {
     private func scene(at date: Date) -> some View {
         let time = reduceMotion ? 0 : intro.elapsed(at: date)
         let tilt = reduceMotion ? .zero : motion.tilt
-        return ZStack {
+        return GeometryReader { outer in
+            let safeTop = outer.safeAreaInsets.top
+            ZStack {
             GeometryReader { geo in
                 let logoSize = min(geo.size.width * 0.46, 220)
                 let parallax = CGSize(width: tilt.width * 10, height: tilt.height * 10)
                 let center = CGPoint(x: geo.size.width / 2 + parallax.width, y: geo.size.height * 0.47 + parallax.height)
                 ZStack {
                     AmbientLightingView(time: time, tilt: tilt, intensity: intro.progress(.background, at: date))
-                    RadialWavesView(center: center, time: time, reveal: intro.progress(.rings, at: date))
+                    RadialWavesView(
+                        center: center,
+                        obstacle: Self.dynamicIsland(screenWidth: geo.size.width, screenHeight: geo.size.height, safeTop: safeTop),
+                        time: time,
+                        reveal: intro.progress(.rings, at: date)
+                    )
                     MetallicLogoView(size: logoSize, time: time, tilt: tilt, reveal: intro.progress(.logo, at: date))
                         .position(x: center.x + tilt.width * 6, y: center.y + tilt.height * 6)
                 }
@@ -74,11 +81,20 @@ struct DartiqoWelcomeView: View {
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            }
         }
     }
 
+    /// Přibližná poloha Dynamic Islandu. Systém ji nezveřejňuje; telefony s ostrůvkem mají horní
+    /// bezpečnou oblast aspoň 51 bodů a ostrůvek 126 × 37 bodů zhruba 11 bodů od horního okraje.
+    private static func dynamicIsland(screenWidth: CGFloat, screenHeight: CGFloat, safeTop: CGFloat) -> CGRect? {
+        guard UIDevice.current.userInterfaceIdiom == .phone, safeTop >= 51, screenHeight > screenWidth else { return nil }
+        let size = CGSize(width: 126, height: 37.33)
+        return CGRect(x: (screenWidth - size.width) / 2, y: 11.33, width: size.width, height: size.height)
+    }
+
     private func headline(progress: Double) -> some View {
-        Text("You Have Entered\nthe World of Darts.")
+        Text("Vstupuješ do\nsvěta šipek.")
             .font(.system(size: 30, weight: .semibold))
             .foregroundStyle(.white)
             .multilineTextAlignment(.center)
@@ -97,7 +113,7 @@ struct DartiqoWelcomeView: View {
                 sheet = .getStarted
             } label: {
                 HStack(spacing: 8) {
-                    Text("Get Started")
+                    Text("Začít")
                     Image(systemName: "arrow.right")
                         .font(.system(size: 15, weight: .bold))
                 }
@@ -114,7 +130,7 @@ struct DartiqoWelcomeView: View {
             Button {
                 sheet = .signIn
             } label: {
-                Text("Sign In")
+                Text("Přihlásit se")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)

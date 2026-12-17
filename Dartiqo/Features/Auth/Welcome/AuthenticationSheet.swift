@@ -2,7 +2,7 @@ import AuthenticationServices
 import SwiftUI
 
 /// Přihlášení k webovému účtu Dartiqo, registrace, nebo vstup bez účtu na místní profil.
-/// Otevírá se z úvodní obrazovky; „Začít“ nabídne vytvoření účtu, „Přihlásit se“ formulář.
+/// Otevírá se z úvodní obrazovky: „Začít“ nabídne vytvoření účtu, „Přihlásit se“ formulář.
 struct AuthenticationSheet: View {
     enum Mode: String, Identifiable {
         case getStarted, signIn
