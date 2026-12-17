@@ -20,10 +20,10 @@ struct RadialWavesView: View {
             // Rohová světla vlevo nahoře a vpravo dole: linie tam září, uprostřed jsou tlumené.
             let shading = GraphicsContext.Shading.linearGradient(
                 Gradient(stops: [
-                    .init(color: WelcomePalette.ice, location: 0),
-                    .init(color: WelcomePalette.ice.opacity(0.4), location: 0.4),
-                    .init(color: WelcomePalette.ice.opacity(0.4), location: 0.6),
-                    .init(color: WelcomePalette.ice, location: 1),
+                    .init(color: WelcomePalette.ringTint, location: 0),
+                    .init(color: WelcomePalette.ringTint.opacity(0.4), location: 0.4),
+                    .init(color: WelcomePalette.ringTint.opacity(0.4), location: 0.6),
+                    .init(color: WelcomePalette.ringTint, location: 1),
                 ]),
                 startPoint: .zero,
                 endPoint: CGPoint(x: size.width, y: size.height)

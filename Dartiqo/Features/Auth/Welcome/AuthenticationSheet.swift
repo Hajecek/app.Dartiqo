@@ -106,9 +106,9 @@ struct AuthenticationSheet: View {
 
     private var sheetBackground: some View {
         ZStack {
-            LinearGradient(colors: [WelcomePalette.navy, WelcomePalette.oled], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [WelcomePalette.electric.opacity(0.28), .clear], center: .topLeading, startRadius: 0, endRadius: 380)
-            RadialGradient(colors: [WelcomePalette.electric.opacity(0.16), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 320)
+            LinearGradient(colors: [WelcomePalette.panel, WelcomePalette.oled], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [WelcomePalette.glow.opacity(0.14), .clear], center: .topLeading, startRadius: 0, endRadius: 380)
+            RadialGradient(colors: [WelcomePalette.glow.opacity(0.08), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 320)
         }
     }
 
@@ -194,7 +194,7 @@ struct AuthenticationSheet: View {
                     Image(systemName: "arrow.right").font(.subheadline.weight(.bold))
                 }
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(WelcomePalette.ice)
+                .foregroundStyle(WelcomePalette.glow)
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
             }
@@ -275,8 +275,8 @@ struct AuthenticationSheet: View {
                 .foregroundStyle(WelcomePalette.ink)
                 .frame(maxWidth: .infinity)
                 .frame(height: 54)
-                .background(.white, in: Capsule())
-                .shadow(color: WelcomePalette.electric.opacity(canLogin ? 0.4 : 0), radius: 20, y: 6)
+                .background(WelcomePalette.glow, in: Capsule())
+                .shadow(color: WelcomePalette.glow.opacity(canLogin ? 0.35 : 0), radius: 20, y: 6)
                 .contentShape(Capsule())
             }
             .buttonStyle(WelcomePressStyle())
@@ -295,7 +295,7 @@ struct AuthenticationSheet: View {
                 Button { switchMode(to: .signIn) } label: {
                     HStack(spacing: 4) {
                         Text("Už máš účet?").foregroundStyle(.white.opacity(0.5))
-                        Text("Přihlas se").foregroundStyle(WelcomePalette.ice).bold()
+                        Text("Přihlas se").foregroundStyle(WelcomePalette.glow).bold()
                     }
                     .font(.subheadline)
                 }
@@ -303,7 +303,7 @@ struct AuthenticationSheet: View {
                 Button { switchMode(to: .getStarted) } label: {
                     HStack(spacing: 4) {
                         Text("Nemáš účet?").foregroundStyle(.white.opacity(0.5))
-                        Text("Vytvoř si ho").foregroundStyle(WelcomePalette.ice).bold()
+                        Text("Vytvoř si ho").foregroundStyle(WelcomePalette.glow).bold()
                     }
                     .font(.subheadline)
                 }
@@ -369,7 +369,7 @@ private struct ErrorNote: View {
     }
 }
 
-/// Samostatné pole s ikonou. Při psaní se ikona i okraj zbarví do ledově modré.
+/// Samostatné pole s ikonou. Při psaní se ikona i okraj zbarví do značkové žluté.
 private struct FieldRow<Content: View>: View {
     var icon: String
     var focused: Bool
@@ -379,12 +379,12 @@ private struct FieldRow<Content: View>: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(focused ? WelcomePalette.ice : .white.opacity(0.4))
+                .foregroundStyle(focused ? WelcomePalette.glow : .white.opacity(0.4))
                 .frame(width: 22)
             content
                 .font(.system(size: 17))
                 .foregroundStyle(.white)
-                .tint(WelcomePalette.ice)
+                .tint(WelcomePalette.glow)
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
@@ -392,7 +392,7 @@ private struct FieldRow<Content: View>: View {
         .background(.white.opacity(focused ? 0.09 : 0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(focused ? WelcomePalette.ice.opacity(0.85) : .white.opacity(0.12), lineWidth: focused ? 1.5 : 1)
+                .strokeBorder(focused ? WelcomePalette.glow.opacity(0.85) : .white.opacity(0.12), lineWidth: focused ? 1.5 : 1)
         )
     }
 }
@@ -426,7 +426,7 @@ private struct ServerSheet: View {
                 if server != defaultServer {
                     Button("Obnovit výchozí") { server = defaultServer }
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(WelcomePalette.ice)
+                        .foregroundStyle(WelcomePalette.glow)
                 }
                 Spacer()
             }
@@ -436,12 +436,12 @@ private struct ServerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Hotovo") { dismiss() }
-                        .tint(WelcomePalette.ice)
+                        .tint(WelcomePalette.glow)
                 }
             }
         }
         .presentationDetents([.medium])
-        .presentationBackground(WelcomePalette.navy)
+        .presentationBackground(WelcomePalette.panel)
         .environment(\.colorScheme, .dark)
     }
 }

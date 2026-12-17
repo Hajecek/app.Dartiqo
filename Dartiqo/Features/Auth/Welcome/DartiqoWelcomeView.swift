@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Úvodní obrazovka pro nepřihlášené: chromové logo Dartiqo uprostřed soustředných vln
-/// v elektricky modrém světle. Přihlášení a registrace se otevírají v `AuthenticationSheet`.
+/// ve žlutém světle značky. Přihlášení a registrace se otevírají v `AuthenticationSheet`.
 struct DartiqoWelcomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -84,7 +84,7 @@ struct DartiqoWelcomeView: View {
             .multilineTextAlignment(.center)
             .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
-            .shadow(color: WelcomePalette.electric.opacity(0.35), radius: 18)
+            .shadow(color: WelcomePalette.glow.opacity(0.22), radius: 18)
             .opacity(progress)
             .offset(y: reduceMotion ? 0 : (1 - progress) * 12)
             .blur(radius: reduceMotion ? 0 : (1 - progress) * 6)
@@ -105,8 +105,8 @@ struct DartiqoWelcomeView: View {
                 .foregroundStyle(WelcomePalette.ink)
                 .frame(maxWidth: .infinity)
                 .frame(height: 56)
-                .background(.white, in: Capsule())
-                .shadow(color: WelcomePalette.electric.opacity(0.45), radius: 24, y: 8)
+                .background(WelcomePalette.glow, in: Capsule())
+                .shadow(color: WelcomePalette.glow.opacity(0.4), radius: 24, y: 8)
                 .contentShape(Capsule())
             }
             .buttonStyle(WelcomePressStyle())
@@ -133,17 +133,19 @@ struct DartiqoWelcomeView: View {
 
 /// Barvy úvodní obrazovky a přihlašovacího sheetu.
 enum WelcomePalette {
-    static let oled = Color(red: 0.004, green: 0.008, blue: 0.016)
-    static let navy = Color(red: 0.02, green: 0.05, blue: 0.11)
-    static let deepBlue = Color(red: 0.0, green: 0.09, blue: 0.3)
-    static let royal = Color(red: 0.02, green: 0.22, blue: 0.72)
-    static let electric = Color(red: 0.05, green: 0.42, blue: 1.0)
-    /// Nejsvětlejší jádro rohových světel.
-    static let hot = Color(red: 0.2, green: 0.6, blue: 1.0)
-    static let ice = Color(red: 0.62, green: 0.8, blue: 1.0)
-    static let steel = Color(red: 0.34, green: 0.44, blue: 0.54)
-    static let bodyMetal = Color(red: 0.03, green: 0.06, blue: 0.12)
-    static let ink = Color(red: 0.03, green: 0.04, blue: 0.07)
+    static let oled = Color(white: 0.008)
+    /// Pozadí sheetu nahoře.
+    static let panel = Color(white: 0.075)
+    /// Teplý stín u okrajů obrazovky.
+    static let edgeShade = Color(red: 0.07, green: 0.065, blue: 0.0)
+    /// Doběh rohových světel.
+    static let glowMid = Color(red: 0.55, green: 0.52, blue: 0.0)
+    /// Značková žlutá: světla, záře, hlavní tlačítka a zvýraznění.
+    static let glow = Theme.brand
+    /// Bledě žluté linie soustředných kružnic.
+    static let ringTint = Color(red: 1.0, green: 0.98, blue: 0.7)
+    static let bodyMetal = Color(white: 0.06)
+    static let ink = Color.black
 }
 
 /// Jemné zmáčknutí tlačítek.
