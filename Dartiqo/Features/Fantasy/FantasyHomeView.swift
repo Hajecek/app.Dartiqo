@@ -1,49 +1,34 @@
 import SwiftUI
 
-/// Vstup do DARTIQO FANTASY. Hlavička s notifikacemi a spodní menu (bez vnořených navigací):
-/// Tým (grafická sestava), Přestupy, Kolo (body), Ligy (s přáteli a žebříčky), Klub. Bez klubu provede onboardingem.
+/// Vstup do DARTIQO FANTASY jako samostatná obrazovka přes celý displej se systémovým TabView:
+/// Tým (sestava a body), Přestupy, Kolo, Ligy a Klub. Každá záložka má vlastní navigaci s velkým titulkem,
+/// toolbarem (zavřít, notifikace, menu akcí) a jemným barevným přechodem nahoře. Bez klubu provede onboardingem.
 struct FantasyHomeView: View {
     @EnvironmentObject private var appStore: AppStore
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var store = FantasyStore()
     @State private var tab: FantasyTab = .team
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()
-            switch store.phase {
-            case .loading:
-                VStack(spacing: 14) {
-                    FantasySkeleton(height: 190)
-                    FantasySkeleton(height: 110)
-                    FantasySkeleton(height: 260)
-                }
-                .padding(.top, 70)
-            case .signedOut:
-                FantasyPlaceholder(symbol: "person.crop.circle.badge.exclamationmark", title: "Přihlas se",
-                                   text: "Fantasy klub se ukládá na server Dartiqo. Přihlas se ke svému účtu v Profilu.")
-                    .padding(.top, 120)
-            case .notOpen(let message):
-                FantasyPlaceholder(symbol: "hourglass", title: "Fantasy se připravuje", text: message)
-                    .padding(.top, 120)
-            case .failed(let message):
-                VStack(spacing: 8) {
-                    FantasyPlaceholder(symbol: "wifi.exclamationmark", title: "Nepodařilo se načíst", text: message, tint: .orange)
-                    Button("Zkusit znovu") { Task { await store.load() } }
-                        .buttonStyle(FantasyPrimaryButtonStyle())
-                        .frame(maxWidth: 240)
-                }
-                .padding(.top, 100)
-            case .onboarding:
-                FantasyOnboardingView(store: store)
-            case .ready:
+        Group {
+            if store.phase == .ready {
                 shell
+            } else {
+                NavigationStack {
+                    phaseContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .background { FantasyBackdrop() }
+                        .navigationTitle(store.phase == .onboarding ? "" : "Fantasy")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { FantasyCloseItem() }
+                }
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
+        .tint(Theme.brand)
+        .preferredColorScheme(.dark)
         .environment(\.colorScheme, .dark)
         .environmentObject(store)
+        .environment(\.fantasyClose, FantasyCloseAction { dismiss() })
         .task { await store.load() }
         .overlay(alignment: .top) { toast }
         .alert("Fantasy", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
@@ -53,43 +38,85 @@ struct FantasyHomeView: View {
         }
     }
 
-    private var shell: some View {
-        VStack(spacing: 0) {
-            FantasyHeader(tab: tab)
-            Group {
-                switch tab {
-                case .team: FantasyTeamTab(tab: $tab)
-                case .market: FantasyMarketTab { tab = .team }
-                case .gameweek: FantasyGameweekTab()
-                case .leagues: FantasyLeaguesTab()
-                case .club: FantasyClubTab()
-                }
+    @ViewBuilder private var phaseContent: some View {
+        switch store.phase {
+        case .loading:
+            VStack(spacing: 14) {
+                FantasySkeleton(height: 190)
+                FantasySkeleton(height: 110)
+                FantasySkeleton(height: 260)
             }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .transition(.opacity)
+            .padding(.top, 20)
+        case .signedOut:
+            FantasyPlaceholder(symbol: "person.crop.circle.badge.exclamationmark", title: "Přihlas se",
+                               text: "Fantasy klub se ukládá na server Dartiqo. Přihlas se ke svému účtu v Profilu.")
+                .padding(.top, 80)
+        case .notOpen(let message):
+            FantasyPlaceholder(symbol: "hourglass", title: "Fantasy se připravuje", text: message)
+                .padding(.top, 80)
+        case .failed(let message):
+            VStack(spacing: 8) {
+                FantasyPlaceholder(symbol: "wifi.exclamationmark", title: "Nepodařilo se načíst", text: message, tint: .orange)
+                Button("Zkusit znovu") { Task { await store.load() } }
+                    .buttonStyle(.glassProminent)
+            }
+            .padding(.top, 60)
+        case .onboarding:
+            FantasyOnboardingView(store: store)
+        case .ready:
+            EmptyView()
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            FantasyBottomBar(tab: $tab, dots: store.hasDraft ? [.team] : [])
+    }
+
+    private var shell: some View {
+        TabView(selection: $tab) {
+            Tab(FantasyTab.team.title, systemImage: FantasyTab.team.symbol, value: FantasyTab.team) {
+                FantasyTabRoot(tab: .team) { FantasyTeamTab(tab: $tab) }
+            }
+            Tab(FantasyTab.market.title, systemImage: FantasyTab.market.symbol, value: FantasyTab.market) {
+                FantasyTabRoot(tab: .market) { FantasyMarketTab { tab = .team } }
+            }
+            Tab(FantasyTab.gameweek.title, systemImage: FantasyTab.gameweek.symbol, value: FantasyTab.gameweek) {
+                FantasyTabRoot(tab: .gameweek) { FantasyGameweekTab() }
+            }
+            Tab(FantasyTab.leagues.title, systemImage: FantasyTab.leagues.symbol, value: FantasyTab.leagues) {
+                FantasyTabRoot(tab: .leagues) { FantasyLeaguesTab() }
+            }
+            Tab(FantasyTab.club.title, systemImage: FantasyTab.club.symbol, value: FantasyTab.club) {
+                FantasyTabRoot(tab: .club) { FantasyClubTab() }
+            }
         }
-        .animation(.snappy(duration: 0.2), value: tab)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory(isEnabled: store.hasDraft) { FantasyDraftAccessory() }
         .onChange(of: tab) { appStore.tapHaptic(.light) }
     }
 
     @ViewBuilder private var toast: some View {
         if let text = store.toast {
-            Text(text)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.black)
+            Label(text, systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
-                .background(Theme.brand, in: Capsule())
-                .padding(.top, 8)
+                .glassEffect(.regular, in: Capsule())
+                .padding(.top, 6)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .task(id: text) {
                     try? await Task.sleep(for: .seconds(2.4))
                     withAnimation { store.toast = nil }
                 }
         }
+    }
+}
+
+/// Otevře Fantasy přes celý displej (vlastní tab bar a navigace modulu).
+struct FantasyLaunchLink<Label: View>: View {
+    @ViewBuilder var label: Label
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: { label }
+            .fullScreenCover(isPresented: $open) { FantasyHomeView() }
     }
 }
 
@@ -109,73 +136,147 @@ enum FantasyTab: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .team: "tshirt.fill"
+        case .team: "tshirt"
         case .market: "arrow.left.arrow.right"
-        case .gameweek: "chart.bar.fill"
-        case .leagues: "trophy.fill"
+        case .gameweek: "chart.bar.xaxis"
+        case .leagues: "trophy"
         case .club: "shield.lefthalf.filled"
         }
     }
 }
 
-/// Hlavička: název sekce, klub a zvonek s notifikacemi.
-private struct FantasyHeader: View {
+/// Zavření celé Fantasy obrazovky (z toolbaru libovolné záložky).
+struct FantasyCloseAction {
+    var action: () -> Void = {}
+    func callAsFunction() { action() }
+}
+
+private struct FantasyCloseKey: EnvironmentKey {
+    static let defaultValue = FantasyCloseAction()
+}
+
+extension EnvironmentValues {
+    var fantasyClose: FantasyCloseAction {
+        get { self[FantasyCloseKey.self] }
+        set { self[FantasyCloseKey.self] = newValue }
+    }
+}
+
+/// Tlačítko Zavřít v levé části toolbaru.
+struct FantasyCloseItem: ToolbarContent {
+    @Environment(\.fantasyClose) private var close
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Zavřít", systemImage: "xmark") { close() }
+        }
+    }
+}
+
+/// Kořen záložky: navigace s velkým titulkem, přechodem v barvě klubu a toolbarem (zavřít, notifikace).
+/// Vlastní akce záložky si přidává obsah do toolbaru sám.
+struct FantasyTabRoot<Content: View>: View {
     var tab: FantasyTab
+    @ViewBuilder var content: Content
     @EnvironmentObject private var store: FantasyStore
     @State private var showNotifications = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                if let club = store.club {
-                    FantasyEmblemBadge(code: club.emblem.code, primary: FantasyStyle.color(hex: club.emblem.primaryColor),
-                                       secondary: FantasyStyle.color(hex: club.emblem.secondaryColor), size: 34)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("FANTASY · DARTIQO")
-                        .font(.system(size: 10, weight: .heavy))
-                        .kerning(1.6)
-                        .foregroundStyle(Theme.brand)
-                    Text(tab == .team ? (store.club?.name ?? "Můj tým") : tab.title)
-                        .font(FantasyStyle.display(22))
-                        .kerning(-0.6)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .contentTransition(.opacity)
-                }
-                Spacer()
-                Button { showNotifications = true } label: {
-                    Image(systemName: "bell.fill")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 40, height: 40)
-                        .background(FantasyStyle.surface, in: Circle())
-                        .overlay(alignment: .topTrailing) {
-                            if store.unread > 0 {
-                                Text("\(min(store.unread, 99))")
-                                    .font(.system(size: 10, weight: .black))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
-                                    .background(Color.red, in: Capsule())
-                                    .offset(x: 4, y: -2)
-                            }
+        NavigationStack {
+            content
+                .background { FantasyBackdrop(color: store.clubColor) }
+                .navigationTitle(tab == .team ? (store.club?.name ?? "Můj tým") : tab.title)
+                .navigationBarTitleDisplayMode(.large)
+                .toolbar {
+                    FantasyCloseItem()
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showNotifications = true } label: {
+                            Label("Notifikace", systemImage: store.unread > 0 ? "bell.badge" : "bell")
                         }
+                        .badge(store.unread)
+                        .accessibilityLabel(store.unread > 0 ? "Notifikace, \(store.unread) nepřečtené" : "Notifikace")
+                    }
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
-                .buttonStyle(FantasyPressStyle())
-                .accessibilityLabel(store.unread > 0 ? "Notifikace, \(store.unread) nepřečtené" : "Notifikace")
+                .safeAreaBar(edge: .top) {
+                    if store.isDemo {
+                        FantasyDemoBanner()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 4)
+                    }
+                }
+                .sheet(isPresented: $showNotifications) {
+                    FantasyNotificationsSheet()
+                        .presentationDetents([.large])
+                }
+        }
+    }
+}
+
+/// Pozadí obrazovek: černá s jemným světlem v barvě klubu nahoře, které se ztrácí do tmy.
+struct FantasyBackdrop: View {
+    var color: Color = Theme.brand
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black
+            LinearGradient(stops: [
+                .init(color: color.opacity(0.17), location: 0),
+                .init(color: color.opacity(0.05), location: 0.5),
+                .init(color: .clear, location: 1),
+            ], startPoint: .top, endPoint: .bottom)
+            .frame(height: 520)
+            RadialGradient(colors: [color.opacity(0.14), .clear], center: UnitPoint(x: 0.85, y: 0), startRadius: 0, endRadius: 380)
+                .frame(height: 520)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+/// Nativní lišta nad tab barem s rozpracovanou změnou: co spočítal server, Vrátit a Uložit.
+struct FantasyDraftAccessory: View {
+    @EnvironmentObject private var store: FantasyStore
+    @EnvironmentObject private var appStore: AppStore
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        let valid = store.preview?.preview.valid ?? false
+        HStack(spacing: 12) {
+            Image(systemName: valid ? "tshirt.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(valid ? Theme.brand : .orange)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Neuložené změny").font(.subheadline.weight(.semibold)).lineLimit(1)
+                if placement != .inline, let p = store.preview {
+                    Text(stats(p)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .contentTransition(.numericText())
+                }
             }
-            .padding(.horizontal, 20)
-            if store.isDemo { FantasyDemoBanner().padding(.horizontal, 20) }
+            Spacer(minLength: 4)
+            if store.previewing || store.saving { ProgressView().controlSize(.small) }
+            Button("Zahodit", systemImage: "arrow.uturn.backward") { store.discardDraft() }
+                .labelStyle(.iconOnly)
+            Button {
+                Task { if await store.confirm() { appStore.tapHaptic(.heavy) } }
+            } label: {
+                Text((store.preview?.penalty ?? 0) > 0 ? "Uložit s pen." : "Uložit")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(valid ? .black : .secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(valid ? Theme.brand : Color.white.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!valid || store.saving || store.previewing)
         }
-        .padding(.top, 4)
-        .padding(.bottom, 8)
-        .background(Color.black)
-        .sheet(isPresented: $showNotifications) {
-            FantasyNotificationsSheet()
-                .presentationDetents([.large])
-                .presentationBackground(Color(white: 0.07))
-        }
+        .padding(.horizontal, 16)
+    }
+
+    private func stats(_ p: FantasyPreview) -> String {
+        var parts = ["Hotovost \(p.preview.cashAfter.display)", "\(p.preview.freeLeftAfter) zdarma"]
+        if p.penalty > 0 { parts.append("−\(FantasyText.points(p.penalty)) b.") }
+        return parts.joined(separator: " · ")
     }
 }
 
