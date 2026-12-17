@@ -157,8 +157,11 @@ struct FantasyLeagueDetail: Decodable, Hashable, Identifiable {
     var canRemove: Bool
     var standings: [Standing]
     var history: [Round]
+    /// Head-to-Head liga: tabulka 3/1/0 a zápasy (u bodové ligy nil).
+    var headToHead: FantasyHeadToHead?
 
     var isPublic: Bool { visibility == "PUBLIC" }
+    var isHeadToHead: Bool { type == "HEAD_TO_HEAD" }
 }
 
 struct FantasyLeagueForm {
@@ -166,10 +169,12 @@ struct FantasyLeagueForm {
     var description = ""
     var logo = "bullseye"
     var isPublic = false
+    /// Head-to-Head: každé kolo proti jednomu soupeři z ligy (výhra 3, remíza 1).
+    var headToHead = false
 
     var body: [String: Any] {
         ["name": name.trimmingCharacters(in: .whitespacesAndNewlines), "description": description.trimmingCharacters(in: .whitespacesAndNewlines),
-         "logo": logo, "visibility": isPublic ? "PUBLIC" : "PRIVATE"]
+         "logo": logo, "visibility": isPublic ? "PUBLIC" : "PRIVATE", "type": headToHead ? "HEAD_TO_HEAD" : "CLASSIC"]
     }
 
     var isValid: Bool { (3...40).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).count) }

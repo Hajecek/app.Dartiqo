@@ -5,11 +5,12 @@ import SwiftUI
 /// Ligy, porovnání s přáteli a žebříčky. Pořadí lig počítá server ze stejných bodů jako globální žebříček.
 struct FantasyLeaguesTab: View {
     enum Section: String, CaseIterable, Identifiable {
-        case leagues = "Ligy", friends = "Přátelé", rankings = "Žebříčky"
+        case leagues = "Ligy", competitions = "Soutěže", friends = "Přátelé", rankings = "Žebříčky"
         var id: String { rawValue }
         var symbol: String {
             switch self {
             case .leagues: "person.3.fill"
+            case .competitions: "flag.checkered"
             case .friends: "person.2.fill"
             case .rankings: "list.number"
             }
@@ -26,6 +27,7 @@ struct FantasyLeaguesTab: View {
                 .padding(.bottom, 4)
             switch section {
             case .leagues: FantasyMyLeaguesView()
+            case .competitions: FantasyCompetitionsView()
             case .friends: FantasyFriendsView()
             case .rankings: FantasyLeaderboardTab()
             }
@@ -187,10 +189,9 @@ struct FantasyLeagueRow: View {
             FantasyEmblemBadge(code: league.logo, primary: store.clubColor, secondary: .black, size: 48)
             VStack(alignment: .leading, spacing: 5) {
                 Text(league.name).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                HStack(spacing: 6) {
-                    tag(league.isPublic ? "Veřejná" : "Soukromá", symbol: league.isPublic ? "globe" : "lock.fill")
-                    tag("\(league.members)", symbol: "person.2.fill")
-                    tag("od K\(league.startGameweekSequence)", symbol: "flag.fill")
+                ViewThatFits(in: .horizontal) {
+                    tags(full: true)
+                    tags(full: false)
                 }
             }
             .layoutPriority(1)
@@ -214,6 +215,15 @@ struct FantasyLeagueRow: View {
         .padding(14)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+
+    private func tags(full: Bool) -> some View {
+        HStack(spacing: 6) {
+            if league.type == "HEAD_TO_HEAD" { tag("H2H", symbol: "person.2.circle.fill") }
+            tag(full ? (league.isPublic ? "Veřejná" : "Soukromá") : "", symbol: league.isPublic ? "globe" : "lock.fill")
+            tag("\(league.members)", symbol: "person.2.fill")
+            if full { tag("od K\(league.startGameweekSequence)", symbol: "flag.fill") }
+        }
     }
 
     private func tag(_ text: String, symbol: String) -> some View {
@@ -251,7 +261,10 @@ struct FantasyLeagueDetailSheet: View {
                     VStack(spacing: 0) {
                         header(l)
                         if l.isMember { memberActions(l) } else { joinButton(l) }
-                        FantasySectionTitle(title: "Pořadí", trailing: "od kola \(l.startGameweekSequence)")
+                        if let h2h = l.headToHead {
+                            FantasyHeadToHeadSection(h2h: h2h)
+                        }
+                        FantasySectionTitle(title: l.isHeadToHead ? "Body celkem" : "Pořadí", trailing: "od kola \(l.startGameweekSequence)")
                         standings(l)
                         if !l.history.isEmpty {
                             FantasySectionTitle(title: "Historie kol")
@@ -305,7 +318,7 @@ struct FantasyLeagueDetailSheet: View {
             Text(l.name).font(FantasyStyle.display(24)).kerning(-0.6).foregroundStyle(.white).multilineTextAlignment(.center)
             HStack(spacing: 6) {
                 Image(systemName: l.isPublic ? "globe" : "lock.fill")
-                Text("\(l.isPublic ? "Veřejná" : "Soukromá") · \(l.members)/\(l.maxMembers) členů · klasická")
+                Text("\(l.isPublic ? "Veřejná" : "Soukromá") · \(l.members)/\(l.maxMembers) členů · \(l.isHeadToHead ? "head-to-head" : "klasická")")
             }
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(FantasyStyle.dim)
@@ -499,6 +512,12 @@ struct FantasyCreateLeagueSheet: View {
                         }
                     }
                     .padding(.vertical, 6)
+                }
+                Section {
+                    Toggle("Head-to-Head", isOn: $form.headToHead)
+                } footer: {
+                    Text(form.headToHead ? "Každé kolo hraješ proti jednomu soupeři z ligy: kdo má víc bodů kola, vyhrává (výhra 3, remíza 1). Soupeři se losují při uzávěrce kola, liga má nejvýš 20 členů."
+                                         : "Bodová liga: pořadí podle součtu bodů od začátku ligy.")
                 }
                 Section {
                     Toggle("Veřejná liga", isOn: $form.isPublic)

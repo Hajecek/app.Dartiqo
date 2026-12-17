@@ -18,6 +18,7 @@ struct FantasyMarketTab: View {
     @State private var page: FantasyMarketPage?
     @State private var loading = false
     @State private var detail: FantasyMarketPlayer?
+    @State private var scouting = false
 
     private var gameweekID: Int? { store.team?.gameweek?.id }
 
@@ -57,6 +58,9 @@ struct FantasyMarketTab: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Hledat hráče")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button { scouting = true } label: { Label("Scout", systemImage: "binoculars") }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Řazení", selection: $sort) {
                         Label("Nejdražší", systemImage: "arrow.down").tag("price_desc")
@@ -68,6 +72,9 @@ struct FantasyMarketTab: View {
                     Label("Řazení", systemImage: "arrow.up.arrow.down")
                 }
             }
+        }
+        .sheet(isPresented: $scouting) {
+            FantasyScoutSheet().presentationDetents([.large])
         }
         .task(id: "\(category.rawValue)|\(sort)|\(query)|\(gameweekID ?? 0)|\(store.revision)") {
             try? await Task.sleep(for: .milliseconds(query.isEmpty ? 0 : 300))
@@ -393,6 +400,7 @@ struct FantasyGameweekTab: View {
                 if let r = results {
                     header(r)
                     score(r)
+                    FantasyMissionsSection(gameweekID: r.gameweek.id)
                     if let l = r.myLineup { lineup(l) }
                     top(r)
                 } else if loading {
@@ -965,6 +973,7 @@ struct FantasyClubTab: View {
                     header(club)
                     level(club).padding(.top, 18)
                     stats(club).padding(.top, 10)
+                    FantasyCareerSection()
                 }
                 if let f = store.club?.season?.finance { finance(f) }
                 if !history.isEmpty { historySection }

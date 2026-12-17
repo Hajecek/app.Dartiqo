@@ -51,6 +51,10 @@ final class FantasyDemoBackend: FantasyBackend {
     var clubColor = "#FAFF00"
     /// Ukázkové logo (obrázek drží FantasyDemoLogo v paměti, server se nevolá).
     var clubLogo: String?
+    /// Fáze 9 (ukázka): vybraná kosmetika a výběr na večer Premier League.
+    var demoTitle: String? = "professional"
+    var demoFrame: String? = "frame_silver"
+    var demoNightEntry: (picks: [Int], captain: Int)?
 
     private func money(_ v: Int) -> FantasyMoney {
         let m = Double(v) / 1_000_000
@@ -82,7 +86,7 @@ final class FantasyDemoBackend: FantasyBackend {
 
     private var clubPayload: FantasyClub {
         FantasyClub(id: 1, name: clubName, emblem: .init(code: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F"), country: "CZE", foundedAt: "2027-01-10 10:00:00", visibility: privacy, logo: clubLogo, logoPending: false,
-                    manager: .init(level: 3, name: "Contender", xp: 2_450, currentFloor: 2_000, nextAt: 4_000), trophies: 1,
+                    manager: .init(level: 3, name: "Professional", xp: 6_350, currentFloor: 5_000, nextAt: 15_000), trophies: 4,
                     season: .init(id: 1, code: "DEMO", name: "Ukázková sezóna", status: "ACTIVE", totalPoints: 412, gameweeksPlayed: 6, globalRank: 128, finance: finance))
     }
 
