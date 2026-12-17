@@ -45,18 +45,18 @@ struct FantasyStage: View {
                 }
             }
         }
-        .padding(.top, 34)
-        .padding(.bottom, 24)
+        .padding(.vertical, 26)
         .frame(maxWidth: .infinity)
-        .background {
-            FantasyStageBackdrop(accent: accent)
-                .overlay(alignment: .bottom) {
-                    LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 160)
-                }
+        // Hrací pole je samostatná vystouplá plocha: rozmazané barvy uvnitř, světlá hrana nahoře a záře pod ním
+        .background { FantasyStageBackdrop(accent: accent) }
+        .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 34, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [.white.opacity(0.32), .white.opacity(0.06), accent.opacity(0.25)],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(Color.white.opacity(0.1)))
+        .shadow(color: accent.opacity(0.22), radius: 28, y: 14)
+        .shadow(color: .black.opacity(0.6), radius: 10, y: 6)
         .padding(.horizontal, 16)
     }
 }
