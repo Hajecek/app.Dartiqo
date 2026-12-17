@@ -88,7 +88,7 @@ struct RootView: View {
                 }
                 else { MainTabView() }
             }
-            else { LoginView() }
+            else { DartiqoWelcomeView() }
         }
     }
 }
