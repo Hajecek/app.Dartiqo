@@ -34,7 +34,7 @@ struct MetallicLogoView: View {
                 chrome(LetterWithCutout(), finish: 0, light: light)
                 chrome(DartPiece(), finish: 1, light: light)
             }
-            .shadow(color: .black.opacity(0.6), radius: size * 0.07, x: -yaw * 0.6, y: size * 0.05)
+            .shadow(color: .black.opacity(0.3), radius: size * 0.08, x: -yaw * 0.6, y: size * 0.04)
         }
         .frame(width: size, height: height)
         .rotation3DEffect(.degrees(yaw), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
