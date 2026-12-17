@@ -7,6 +7,13 @@ struct FantasyLeaguesTab: View {
     enum Section: String, CaseIterable, Identifiable {
         case leagues = "Ligy", friends = "Přátelé", rankings = "Žebříčky"
         var id: String { rawValue }
+        var symbol: String {
+            switch self {
+            case .leagues: "person.3.fill"
+            case .friends: "person.2.fill"
+            case .rankings: "list.number"
+            }
+        }
     }
 
     @EnvironmentObject private var store: FantasyStore
@@ -14,12 +21,9 @@ struct FantasyLeaguesTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Sekce", selection: $section) {
-                ForEach(Section.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
+            FantasyChipPicker(options: Section.allCases, selection: $section, tint: store.clubColor,
+                              label: \.rawValue, symbol: \.symbol)
+                .padding(.bottom, 4)
             switch section {
             case .leagues: FantasyMyLeaguesView()
             case .friends: FantasyFriendsView()
@@ -43,8 +47,8 @@ struct FantasyMyLeaguesView: View {
             VStack(spacing: 0) {
                 actions
                 if let invites = data?.invites, !invites.isEmpty {
-                    FantasySectionTitle(title: "Pozvánky")
-                    VStack(spacing: 10) { ForEach(invites) { invite($0) } }.padding(.horizontal, 20)
+                    FantasySectionTitle(title: "Pozvánky", trailing: "\(invites.count)")
+                    VStack(spacing: 10) { ForEach(invites) { invite($0) } }.padding(.horizontal, 16)
                 }
                 FantasySectionTitle(title: "Moje ligy", trailing: data.map { "\($0.leagues.count)" })
                 if let leagues = data?.leagues, !leagues.isEmpty {
@@ -54,7 +58,7 @@ struct FantasyMyLeaguesView: View {
                                 .buttonStyle(FantasyPressStyle())
                         }
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 16)
                 } else if loading && data == nil {
                     FantasySkeleton(height: 160)
                 } else {
@@ -62,7 +66,7 @@ struct FantasyMyLeaguesView: View {
                                        text: "Založ ligu pro kamarády nebo se připoj kódem. Liga počítá body od kola, kdy vznikla.")
                 }
                 Text("Ligy jsou jen o bodech a pořadí. Nic se nesází a o nic skutečného se nehraje.")
-                    .font(.system(size: 12)).foregroundStyle(FantasyStyle.dim).multilineTextAlignment(.center).padding(24)
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(24)
             }
             .padding(.bottom, 30)
             .frame(maxWidth: 700)
@@ -85,52 +89,72 @@ struct FantasyMyLeaguesView: View {
         }
     }
 
+    /// Dvě velké skleněné dlaždice: založit a připojit se kódem.
     private var actions: some View {
-        HStack(spacing: 10) {
-            Button { creating = true } label: {
-                Label("Založit ligu", systemImage: "plus")
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                actionTile("Založit ligu", "pro kamarády", symbol: "plus", prominent: true) { creating = true }
+                actionTile("Připojit se", "kódem pozvánky", symbol: "ticket.fill", prominent: false) { joining = true }
             }
-            .buttonStyle(FantasyPrimaryButtonStyle())
-            Button { joining = true } label: {
-                Label("Připojit se", systemImage: "ticket.fill")
-                    .font(.system(size: 17, weight: .heavy).width(.expanded))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 17)
-                    .background(FantasyStyle.surface, in: Capsule())
-            }
-            .buttonStyle(FantasyPressStyle())
         }
-        .labelStyle(.titleAndIcon)
-        .padding(.horizontal, 20)
-        .padding(.top, 6)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
+    private func actionTile(_ title: String, _ sub: String, symbol: String, prominent: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.headline.weight(.heavy))
+                    .foregroundStyle(prominent ? .black : store.clubColor)
+                    .frame(width: 38, height: 38)
+                    .background(prominent ? Color.black.opacity(0.12) : store.clubColor.opacity(0.16), in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.headline.weight(.bold))
+                    Text(sub).font(.caption).opacity(0.65)
+                }
+                .foregroundStyle(prominent ? .black : .white)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .glassEffect(prominent ? .regular.tint(store.clubColor).interactive() : .regular.interactive(),
+                         in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func invite(_ i: FantasyLeagueInvite) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                FantasyEmblemBadge(code: i.league.logo, primary: Theme.brand, secondary: .black, size: 42)
+                FantasyEmblemBadge(code: i.league.logo, primary: store.clubColor, secondary: .black, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(i.league.name).font(.system(size: 16, weight: .heavy)).foregroundStyle(.white).lineLimit(1)
-                    Text("Zve \(i.inviter.name) · \(i.league.members) členů").font(.system(size: 13)).foregroundStyle(FantasyStyle.dim).lineLimit(1)
+                    Text("POZVÁNKA").font(.caption2.weight(.heavy)).kerning(1.2).foregroundStyle(store.clubColor)
+                    Text(i.league.name).font(.headline.weight(.bold)).lineLimit(1)
+                    Text("Zve \(i.inviter.name) · \(i.league.members) členů").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
             HStack(spacing: 10) {
-                Button("Odmítnout") { Task { await respond(i, accept: false) } }
-                    .font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
-                    .background(FantasyStyle.raised, in: Capsule())
-                Button("Přijmout") { Task { await respond(i, accept: true) } }
-                    .font(.system(size: 15, weight: .heavy)).foregroundStyle(.black)
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
-                    .background(Theme.brand, in: Capsule())
+                Button { Task { await respond(i, accept: false) } } label: {
+                    Text("Odmítnout").frame(maxWidth: .infinity).padding(.vertical, 4)
+                }
+                .buttonStyle(.glass)
+                .foregroundStyle(.white)
+                Button { Task { await respond(i, accept: true) } } label: {
+                    Text("Přijmout").frame(maxWidth: .infinity).padding(.vertical, 4)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(store.clubColor)
+                .foregroundStyle(.black)
             }
-            .buttonStyle(FantasyPressStyle())
+            .font(.subheadline.weight(.bold))
         }
         .padding(16)
-        .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.brand.opacity(0.35), lineWidth: 1))
+        .background {
+            LinearGradient(colors: [store.clubColor.opacity(0.2), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     private func respond(_ i: FantasyLeagueInvite, accept: Bool) async {
@@ -156,37 +180,54 @@ struct FantasyLeagueOpen: Identifiable, Hashable { var id: Int }
 
 struct FantasyLeagueRow: View {
     var league: FantasyLeagueSummary
+    @EnvironmentObject private var store: FantasyStore
 
     var body: some View {
         HStack(spacing: 14) {
-            FantasyEmblemBadge(code: league.logo, primary: Theme.brand, secondary: .black, size: 46)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(league.name).font(.system(size: 16, weight: .heavy)).foregroundStyle(.white).lineLimit(1)
+            FantasyEmblemBadge(code: league.logo, primary: store.clubColor, secondary: .black, size: 48)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(league.name).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
                 HStack(spacing: 6) {
-                    Image(systemName: league.isPublic ? "globe" : "lock.fill").font(.system(size: 10, weight: .bold))
-                    Text("\(league.members) členů · od kola \(league.startGameweekSequence)")
+                    tag(league.isPublic ? "Veřejná" : "Soukromá", symbol: league.isPublic ? "globe" : "lock.fill")
+                    tag("\(league.members)", symbol: "person.2.fill")
+                    tag("od K\(league.startGameweekSequence)", symbol: "flag.fill")
                 }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(FantasyStyle.dim)
-                .lineLimit(1)
             }
-            Spacer(minLength: 0)
+            .layoutPriority(1)
+            Spacer(minLength: 4)
             if let rank = league.myRank {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(rank).").font(.system(size: 22, weight: .black).width(.expanded)).foregroundStyle(Theme.brand)
-                    if let m = league.myMovement, m != 0 {
-                        Label("\(abs(m))", systemImage: m > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
-                            .font(.system(size: 11, weight: .bold)).foregroundStyle(m > 0 ? Theme.positive : .red)
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text("\(rank).")
+                        .font(.system(size: 24, weight: .black).width(.expanded))
+                        .foregroundStyle(rank <= 3 ? store.clubColor : .white)
+                    if let p = league.myPoints {
+                        Text("\(FantasyText.points(p)) b.").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                     }
+                    FantasyMovement(value: league.myMovement)
                 }
+                .fixedSize()
             } else if league.myRole != nil {
-                Text("—").font(.system(size: 20, weight: .black)).foregroundStyle(FantasyStyle.dim)
+                Text("—").font(.title3.weight(.black)).foregroundStyle(.secondary)
             }
-            Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(FantasyStyle.dim)
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
         }
         .padding(14)
-        .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+
+    private func tag(_ text: String, symbol: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+            Text(text)
+        }
+        .font(.system(size: 11, weight: .bold))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Color.white.opacity(0.08), in: Capsule())
     }
 }
 
@@ -625,13 +666,16 @@ struct FantasyFriendsView: View {
         ScrollView {
             VStack(spacing: 0) {
                 if let d = data, d.entries.count > 1 {
+                    FantasySectionTitle(title: "Porovnání s přáteli", trailing: "\(d.entries.count)")
                     VStack(spacing: 0) {
-                        ForEach(d.entries) { e in row(e) }
+                        ForEach(Array(d.entries.enumerated()), id: \.element.id) { i, e in
+                            if i > 0 { Divider().overlay(Color.white.opacity(0.06)).padding(.leading, 60) }
+                            row(e)
+                        }
                     }
-                    .padding(4)
-                    .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .padding(.horizontal, 20)
-                    .padding(.top, 6)
+                    .padding(.vertical, 4)
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 16)
                 } else if data == nil {
                     FantasySkeleton(height: 260).padding(.top, 6)
                 } else {
@@ -642,8 +686,8 @@ struct FantasyFriendsView: View {
                     FantasySectionTitle(title: "Přátelé bez klubu")
                     FantasyCard(padding: 14) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(without.map(\.user.displayName).joined(separator: ", ")).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                            Text("Pozvi je do své ligy – pozvánka počká, než si klub založí.").font(.system(size: 12)).foregroundStyle(FantasyStyle.dim)
+                            Text(without.map(\.user.displayName).joined(separator: ", ")).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            Text("Pozvi je do své ligy – pozvánka počká, než si klub založí.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -660,24 +704,31 @@ struct FantasyFriendsView: View {
 
     private func row(_ e: FantasyFriends.Entry) -> some View {
         HStack(spacing: 12) {
-            Text("\(e.rank)").font(.system(size: 16, weight: .heavy).width(.expanded)).foregroundStyle(e.isMe ? .black : .white).frame(width: 30, alignment: .leading)
-            FantasyEmblemBadge(code: e.club.emblem, primary: FantasyStyle.color(hex: e.club.primaryColor), secondary: FantasyStyle.color(hex: e.club.secondaryColor ?? "#0B0B0F"), size: 32)
+            FantasyRankBadge(rank: e.rank)
+            FantasyEmblemBadge(code: e.club.emblem, primary: FantasyStyle.color(hex: e.club.primaryColor), secondary: FantasyStyle.color(hex: e.club.secondaryColor ?? "#0B0B0F"), size: 34)
             VStack(alignment: .leading, spacing: 2) {
-                Text(e.isMe ? "Já" : (e.user?.displayName ?? "Kamarád")).font(.system(size: 15, weight: .heavy)).foregroundStyle(e.isMe ? .black : .white).lineLimit(1)
-                Text(e.club.name + (e.globalRank.map { " · \($0). celkově" } ?? "")).font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(e.isMe ? .black.opacity(0.6) : FantasyStyle.dim).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(e.isMe ? "Já" : (e.user?.displayName ?? "Kamarád")).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    if e.isMe {
+                        Text("TY").font(.system(size: 9, weight: .black)).foregroundStyle(.black)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(store.clubColor, in: Capsule())
+                    }
+                }
+                Text(e.club.name + (e.globalRank.map { " · \($0). celkově" } ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 1) {
-                Text(FantasyText.points(e.points)).font(.system(size: 16, weight: .heavy).width(.expanded)).foregroundStyle(e.isMe ? .black : .white)
+                Text(FantasyText.points(e.points)).font(.system(size: 16, weight: .heavy).width(.expanded))
+                    .foregroundStyle(e.isMe ? store.clubColor : .white)
                 if let g = e.lastGameweekPoints {
-                    Text("kolo \(FantasyText.points(g))").font(.system(size: 10, weight: .bold)).foregroundStyle(e.isMe ? .black.opacity(0.6) : FantasyStyle.dim)
+                    Text("kolo \(FantasyText.points(g))").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 }
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(e.isMe ? Theme.brand : Color.clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.vertical, 10)
+        .background(e.isMe ? store.clubColor.opacity(0.1) : .clear)
         .accessibilityElement(children: .combine)
     }
 

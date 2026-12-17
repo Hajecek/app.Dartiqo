@@ -220,50 +220,6 @@ struct FantasyShirtFlame: Shape {
     }
 }
 
-/// Pozadí scény: tmavá aréna se světlem shora a terčem v perspektivě jako podlahou.
-struct FantasyArena: View {
-    var body: some View {
-        Canvas { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
-                Gradient(colors: [Color.white.opacity(0.06), Color.white.opacity(0.015)]),
-                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-
-            // Terč: 20 výsečí, dvojité a trojité pole, bull. Zploštěný do perspektivy.
-            let center = CGPoint(x: size.width / 2, y: size.height * 0.56)
-            let r = min(size.width * 0.62, size.height * 0.95)
-            var board = ctx
-            board.translateBy(x: center.x, y: center.y)
-            board.scaleBy(x: 1, y: 0.46)
-            board.opacity = 0.55
-            let dark = Color(white: 0.085), light = Color(white: 0.13)
-            let red = Color(red: 0.55, green: 0.1, blue: 0.12), green = Color(red: 0.08, green: 0.4, blue: 0.22)
-            let rings: [(CGFloat, CGFloat, Bool)] = [(0.62, 1.0, false), (0.58, 0.62, true), (0.12, 0.58, false), (0.08, 0.12, true)]
-            for i in 0..<20 {
-                let a0 = Angle.degrees(Double(i) * 18 - 99), a1 = Angle.degrees(Double(i + 1) * 18 - 99)
-                for (inner, outer, scoring) in rings {
-                    var seg = Path()
-                    seg.addArc(center: .zero, radius: r * outer, startAngle: a0, endAngle: a1, clockwise: false)
-                    seg.addArc(center: .zero, radius: r * inner, startAngle: a1, endAngle: a0, clockwise: true)
-                    seg.closeSubpath()
-                    let even = i % 2 == 0
-                    board.fill(seg, with: .color(scoring ? (even ? red : green).opacity(0.55) : (even ? dark : light)))
-                }
-            }
-            board.fill(Path(ellipseIn: CGRect(x: -r * 0.08, y: -r * 0.08, width: r * 0.16, height: r * 0.16)), with: .color(green.opacity(0.6)))
-            board.fill(Path(ellipseIn: CGRect(x: -r * 0.035, y: -r * 0.035, width: r * 0.07, height: r * 0.07)), with: .color(red.opacity(0.8)))
-            board.stroke(Path(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r)), with: .color(Theme.brand.opacity(0.35)), lineWidth: 2)
-
-            // Světlo reflektoru a odlesk
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(
-                Gradient(colors: [Color.white.opacity(0.10), .clear]),
-                center: CGPoint(x: size.width / 2, y: 0), startRadius: 0, endRadius: size.height * 0.75))
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Výběr hráče (trh jako list)
-
 /// Trh otevřený z hráče na scéně: rovnou na jeho kategorii; výběr přidá hráče do rozpracované sestavy a zavře se.
 struct FantasyPickSheet: View {
     var category: FantasyCategory
