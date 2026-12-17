@@ -266,14 +266,3 @@ struct FantasyCountdown: View {
     }
 }
 
-/// Štítek ukázkových dat (jen DEBUG demo režim).
-struct FantasyDemoBanner: View {
-    var body: some View {
-        Label("Ukázková data – smyšlení hráči a výsledky", systemImage: "testtube.2")
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.black)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color.orange, in: Capsule())
-    }
-}

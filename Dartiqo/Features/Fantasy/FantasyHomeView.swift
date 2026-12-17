@@ -185,8 +185,8 @@ struct FantasyTabRoot<Content: View>: View {
         NavigationStack {
             content
                 .background { FantasyBackdrop(color: store.clubColor) }
-                .navigationTitle(tab == .team ? (store.club?.name ?? "Můj tým") : tab.title)
-                .navigationBarTitleDisplayMode(.large)
+                // Tým má vlastní hlavičku s erbem; titulek do lišty si nastavuje sám až po odscrollování
+                .modifier(FantasyRootTitle(title: tab == .team ? nil : tab.title))
                 .toolbar {
                     FantasyCloseItem()
                     ToolbarItem(placement: .topBarTrailing) {
@@ -198,18 +198,23 @@ struct FantasyTabRoot<Content: View>: View {
                     }
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
-                .safeAreaBar(edge: .top) {
-                    if store.isDemo {
-                        FantasyDemoBanner()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 4)
-                    }
-                }
                 .sheet(isPresented: $showNotifications) {
                     FantasyNotificationsSheet()
                         .presentationDetents([.large])
                 }
+        }
+    }
+}
+
+/// Velký titulek záložky; bez titulku (Tým) jen malá lišta, titulek si obrazovka řídí sama.
+private struct FantasyRootTitle: ViewModifier {
+    var title: String?
+
+    func body(content: Content) -> some View {
+        if let title {
+            content.navigationTitle(title).navigationBarTitleDisplayMode(.large)
+        } else {
+            content.navigationBarTitleDisplayMode(.inline)
         }
     }
 }
@@ -312,7 +317,6 @@ struct FantasyOnboardingView: View {
             }
             .padding(.horizontal, 22)
             .padding(.top, 12)
-            if store.isDemo { FantasyDemoBanner().padding(.top, 10) }
 
             Group {
                 switch step {
