@@ -3078,15 +3078,15 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyStageViews.swift": {
-    "mtime": 1797512694.1975787,
-    "seen": 1797513247.958317,
-    "ast_hash": "cb5d36c5f035def8a27f7252a0d0ecaa",
+    "mtime": 1797513302.2960556,
+    "seen": 1797513449.291719,
+    "ast_hash": "8053b655642242f39c9c4ec1737ed1f5",
     "semantic_hash": ""
   },
-  "Dartiqo/Features/Fantasy/FantasyStage3D.swift": {
-    "mtime": 1797513155.0544715,
-    "seen": 1797513247.958316,
-    "ast_hash": "c33ec42066ee0d35efc0a2f078574f1a",
+  "Dartiqo/Features/Fantasy/FantasyStageBackdrop.swift": {
+    "mtime": 1797513302.2297447,
+    "seen": 1797513449.291718,
+    "ast_hash": "7b163ed49ccdc85a8b97d65749e88fba",
     "semantic_hash": ""
   }
 }
