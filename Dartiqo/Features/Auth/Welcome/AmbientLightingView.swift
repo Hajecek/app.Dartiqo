@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Světlo pozadí: OLED černá uprostřed, tmavě modré okraje a elektricky modrá světla
+/// Světlo pozadí: OLED černá uprostřed, tmavé teplé okraje a žlutá světla
 /// v levém horním a pravém dolním rohu. Světla pomalu putují a dýchají, náklon je posune.
 struct AmbientLightingView: View {
     /// Nepřetržitý čas v sekundách (pod Reduce Motion stojí na nule).
@@ -21,7 +21,7 @@ struct AmbientLightingView: View {
                 EllipticalGradient(
                     stops: [
                         .init(color: .clear, location: 0.62),
-                        .init(color: WelcomePalette.deepBlue.opacity(0.75), location: 1),
+                        .init(color: WelcomePalette.edgeShade.opacity(0.6), location: 1),
                     ],
                     center: .center,
                     startRadiusFraction: 0,
@@ -29,10 +29,9 @@ struct AmbientLightingView: View {
                 )
                 RadialGradient(
                     stops: [
-                        .init(color: WelcomePalette.hot.opacity(topBreath), location: 0),
-                        .init(color: WelcomePalette.electric.opacity(0.9 * topBreath), location: 0.08),
-                        .init(color: WelcomePalette.electric.opacity(0.55 * topBreath), location: 0.2),
-                        .init(color: WelcomePalette.royal.opacity(0.3 * topBreath), location: 0.45),
+                        .init(color: WelcomePalette.glow.opacity(0.62 * topBreath), location: 0),
+                        .init(color: WelcomePalette.glow.opacity(0.3 * topBreath), location: 0.2),
+                        .init(color: WelcomePalette.glowMid.opacity(0.22 * topBreath), location: 0.45),
                         .init(color: .clear, location: 1),
                     ],
                     center: UnitPoint(x: 0.0 + drift.width + shift.width, y: 0.0 + drift.height + shift.height),
@@ -41,10 +40,9 @@ struct AmbientLightingView: View {
                 )
                 RadialGradient(
                     stops: [
-                        .init(color: WelcomePalette.hot.opacity(bottomBreath), location: 0),
-                        .init(color: WelcomePalette.electric.opacity(0.9 * bottomBreath), location: 0.08),
-                        .init(color: WelcomePalette.electric.opacity(0.5 * bottomBreath), location: 0.18),
-                        .init(color: WelcomePalette.royal.opacity(0.28 * bottomBreath), location: 0.42),
+                        .init(color: WelcomePalette.glow.opacity(0.62 * bottomBreath), location: 0),
+                        .init(color: WelcomePalette.glow.opacity(0.26 * bottomBreath), location: 0.18),
+                        .init(color: WelcomePalette.glowMid.opacity(0.2 * bottomBreath), location: 0.42),
                         .init(color: .clear, location: 1),
                     ],
                     center: UnitPoint(x: 1.0 - drift.width + shift.width, y: 0.76 - drift.height + shift.height),
