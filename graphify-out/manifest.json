@@ -6,8 +6,8 @@
     "semantic_hash": ""
   },
   "Dartiqo/App/RootView.swift": {
-    "mtime": 1797495637.0715673,
-    "seen": 1797495642.7238941,
+    "mtime": 1797495705.9787626,
+    "seen": 1797495712.117216,
     "ast_hash": "7595f74ac8a14affed90b016689c1bb6",
     "semantic_hash": ""
   },
@@ -2982,9 +2982,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/DartiqoWelcomeView.swift": {
-    "mtime": 1797495601.566468,
-    "seen": 1797495642.723968,
-    "ast_hash": "eb5c79313717b8a30d3051d018366401",
+    "mtime": 1797495661.5489066,
+    "seen": 1797495712.117292,
+    "ast_hash": "bea62d99a0aeb1e4d1cdf9226a3a6194",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/MetallicLogoView.swift": {
