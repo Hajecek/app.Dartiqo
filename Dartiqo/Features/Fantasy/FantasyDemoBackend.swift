@@ -1,0 +1,255 @@
+#if DEBUG
+import Foundation
+
+/// Ukázková data pro vývoj (`DARTIQO_FANTASY_DEMO=1`). Hráči, turnaje i body jsou SMYŠLENÉ a aplikace
+/// to v ukázkovém režimu viditelně hlásí. Napodobuje odpovědi serveru jen tak, aby šly projít obrazovky;
+/// skutečná pravidla (ceny, rotace, penalizace) počítá vždy jen server.
+@MainActor
+final class FantasyDemoBackend: FantasyBackend {
+    static let shared = FantasyDemoBackend()
+
+    private struct Pro { var id: Int; var name: String; var country: String; var category: FantasyCategory; var price: Int; var points: Double; var selected: Int }
+
+    private let pros: [Pro] = {
+        let names: [FantasyCategory: [(String, String)]] = [
+            .superstar: [("Viktor Kestrel", "NED"), ("Ronan Ashby", "ENG"), ("Mats Dahlgren", "SWE")],
+            .elite: [("Tomás Vey", "IRL"), ("Gideon Pratt", "WAL"), ("Lukas Ferr", "GER")],
+            .challenger: [("Owen Hale", "SCO"), ("Pavel Zrník", "CZE"), ("Dario Lenz", "AUT")],
+            .contender: [("Kai Morrow", "AUS"), ("Hugo Brandt", "BEL"), ("Sam Quill", "ENG")],
+            .underdog: [("Jiří Šafr", "CZE"), ("Nils Arvo", "FIN"), ("Teo Marin", "ESP")],
+        ]
+        let base: [FantasyCategory: Int] = [.superstar: 28_000_000, .elite: 19_000_000, .challenger: 13_000_000, .contender: 7_000_000, .underdog: 4_000_000]
+        var out: [Pro] = []
+        var id = 100
+        for c in FantasyCategory.allCases {
+            for (i, n) in (names[c] ?? []).enumerated() {
+                id += 1
+                out.append(Pro(id: id, name: n.0, country: n.1, category: c, price: (base[c] ?? 0) + (2 - i) * 750_000, points: Double([46, 31, 18][i]) - Double(c.hashValue % 3), selected: [62, 35, 18][i]))
+            }
+        }
+        return out
+    }()
+
+    private var owned: [String: (id: Int, purchase: Int)] = [:]
+    private var captain: Int?
+    private var vice: Int?
+    private var roles: [Int: String] = [:]
+    private var cash = 100_000_000
+    private var version = 1
+    private var activeChip: String?
+    private var hasClub = ProcessInfo.processInfo.environment["DARTIQO_FANTASY_DEMO"] == "club"
+    private var clubName = "Double Top FC"
+    private var clubEmblem = "bullseye"
+    private var clubColor = "#FAFF00"
+
+    private func money(_ v: Int) -> FantasyMoney {
+        let m = Double(v) / 1_000_000
+        return FantasyMoney(amount: v, display: "£" + (m == m.rounded() ? String(Int(m)) : String(format: "%.2f", m).replacingOccurrences(of: #"0$"#, with: "", options: .regularExpression)) + "M")
+    }
+
+    private var gameweek: FantasyGameweek {
+        FantasyGameweek(id: 7, sequence: 7, name: "Kolo 7 · Ukázka", status: "OPEN", competition: "MAIN", startsAt: deadline(plus: 30 * 60), endsAt: deadline(plus: 3 * 86_400),
+                        deadlineAt: deadline(plus: 0), month: nil, scoringProfile: "BASIC", tournamentMultiplier: 1, dataVerification: "PENDING",
+                        tournaments: [.init(id: 1, name: "Ukázkový Players Championship", category: "PLAYERS_CHAMPIONSHIP", startDate: nil, endDate: nil, venue: "Smyšlená aréna", status: "SCHEDULED")])
+    }
+
+    private func deadline(plus seconds: TimeInterval) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f.string(from: Date().addingTimeInterval(2 * 86_400 + 5 * 3600 + seconds))
+    }
+
+    private var squadValue: Int { owned.values.reduce(0) { $0 + (price($1.id)) } }
+    private func price(_ id: Int) -> Int { pros.first { $0.id == id }?.price ?? 0 }
+    private func pro(_ id: Int) -> Pro? { pros.first { $0.id == id } }
+
+    private var finance: FantasyFinance {
+        FantasyFinance(startingCapital: money(100_000_000), rewardsTotal: money(1_500_000), cash: money(cash), squadPurchaseValue: money(squadValue), squadMarketValue: money(squadValue),
+                       squadSellingValue: money(squadValue), realizedProfit: money(0), totalAvailableValue: money(cash + squadValue))
+    }
+
+    private var clubPayload: FantasyClub {
+        FantasyClub(id: 1, name: clubName, emblem: .init(code: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F"), country: "CZE", foundedAt: "2027-01-10 10:00:00",
+                    manager: .init(level: 3, name: "Contender", xp: 2_450, currentFloor: 2_000, nextAt: 4_000), trophies: 1,
+                    season: .init(id: 1, code: "DEMO", name: "Ukázková sezóna", status: "ACTIVE", totalPoints: 412, gameweeksPlayed: 6, globalRank: 128, finance: finance))
+    }
+
+    func dashboard() async throws -> FantasyDashboard {
+        try await Task.sleep(for: .milliseconds(250))
+        let season = FantasySeason(id: 1, code: "DEMO", name: "Ukázková sezóna", status: "ACTIVE", startsOn: nil, endsOn: nil, startingBudget: money(100_000_000))
+        if !hasClub { return FantasyDashboard(onboarding: true, season: season, startingBudget: money(100_000_000), emblems: try await emblems(), club: nil, nextGameweek: nil) }
+        return FantasyDashboard(onboarding: false, season: season, startingBudget: nil, emblems: nil, club: clubPayload, nextGameweek: gameweek)
+    }
+
+    func emblems() async throws -> [FantasyEmblem] {
+        ["bullseye", "crossed_darts", "crown", "lightning", "flame", "shield", "wolf", "eagle", "lion", "star", "treble_twenty", "nine_darter"].map {
+            FantasyEmblem(code: $0, name: $0.replacingOccurrences(of: "_", with: " ").capitalized, locked: $0 == "treble_twenty" || $0 == "nine_darter", unlock: $0 == "treble_twenty" ? "level:3" : nil)
+        }
+    }
+
+    func createClub(name: String, emblem: String, primary: String?, key: String) async throws -> FantasyClub {
+        try await Task.sleep(for: .milliseconds(400))
+        clubName = name
+        clubEmblem = emblem
+        clubColor = primary ?? clubColor
+        hasClub = true
+        return clubPayload
+    }
+
+    func wallet() async throws -> FantasyWallet {
+        FantasyWallet(finance: finance, transactions: [
+            .init(id: 3, kind: "REWARD", amount: money(1_500_000), balanceAfter: money(cash), note: "Odměna za kolo: TOP1", at: "2027-02-20 22:10:00"),
+            .init(id: 2, kind: "PURCHASE", amount: money(-28_000_000), balanceAfter: money(cash - 1_500_000), note: nil, at: "2027-01-10 10:05:00"),
+            .init(id: 1, kind: "STARTING_CAPITAL", amount: money(100_000_000), balanceAfter: money(100_000_000), note: nil, at: "2027-01-10 10:00:00"),
+        ])
+    }
+
+    func history() async throws -> [FantasyHistoryRow] {
+        [(6, 88.0, 54, "ALL_IN", 1_000_000), (5, 61.5, 210, nil, 500_000), (4, 74.0, 120, nil, 750_000), (3, 42.0, 640, nil, 0), (2, 69.0, 180, "TRIPLE_CAPTAIN", 750_000), (1, 77.5, 96, nil, 1_000_000)].map {
+            FantasyHistoryRow(gameweekId: $0.0, sequence: $0.0, name: "Kolo \($0.0)", points: $0.1, rank: $0.2, percentile: Double($0.2) / 12, status: "FINAL", chip: $0.3, paidTransfers: 0, reward: $0.4 > 0 ? money($0.4) : nil)
+        }
+    }
+
+    func gameweeks() async throws -> [FantasyGameweek] {
+        var done = (1...6).map { i in
+            FantasyGameweek(id: i, sequence: i, name: "Kolo \(i)", status: "COMPLETED", competition: "MAIN", startsAt: nil, endsAt: nil, deadlineAt: nil, month: nil,
+                            scoringProfile: "BASIC", tournamentMultiplier: i == 4 ? 1.5 : 1, dataVerification: "VERIFIED", tournaments: [])
+        }
+        done.append(gameweek)
+        return done.reversed()
+    }
+
+    func gameweekPlayers(_ id: Int, category: String?, query: String?, sort: String, page: Int) async throws -> FantasyMarketPage {
+        try await Task.sleep(for: .milliseconds(150))
+        var list = pros.filter { category == nil || $0.category.rawValue == category }
+        if let q = query?.lowercased(), !q.isEmpty { list = list.filter { $0.name.lowercased().contains(q) } }
+        switch sort {
+        case "price_asc": list.sort { $0.price < $1.price }
+        case "points": list.sort { $0.points > $1.points }
+        case "name": list.sort { $0.name < $1.name }
+        default: list.sort { $0.price > $1.price }
+        }
+        let players = list.map { p in
+            FantasyMarketPlayer(playerId: p.id, name: p.name, country: p.country, category: p.category.rawValue, price: money(p.price),
+                                entryStatus: p.name == "Sam Quill" ? "WITHDRAWN" : (p.name == "Mats Dahlgren" ? "ROTATION_LOCKED" : "CONFIRMED"), events: .init(entered: 1, total: 1),
+                                tournaments: [.init(tournamentId: 1, tournament: "Ukázkový Players Championship", status: "CONFIRMED")], points: p.points, selectedBy: p.selected,
+                                rotation: .init(used: p.name == "Mats Dahlgren" ? 3 : 1, max: 3, remaining: p.name == "Mats Dahlgren" ? 0 : 2, blocked: p.name == "Mats Dahlgren", availableFromSequence: p.name == "Mats Dahlgren" ? 9 : nil))
+        }
+        return FantasyMarketPage(gameweek: gameweek, total: players.count, page: 1, perPage: 60, players: players)
+    }
+
+    func results(_ id: Int) async throws -> FantasyResults {
+        let picked = Array(pros.filter { [101, 104, 107, 110, 113].contains($0.id) })
+        let lineup = picked.map { p -> FantasyResults.LineupPlayer in
+            let cap = p.id == 101
+            let base = p.points
+            let mult = [1.0, 1.15, 1.3, 1.5, 1.75][FantasyCategory.allCases.firstIndex(of: p.category) ?? 0]
+            let total = (base * mult * (cap ? 2 : 1) * 100).rounded() / 100
+            return .init(playerId: p.id, name: p.name, slot: p.category.rawValue, category: p.category.rawValue, role: p.id == 104 ? "MATCH_WINNER" : nil, isCaptain: cap, isViceCaptain: p.id == 104,
+                         isTemporary: false, played: true, points: total,
+                         breakdown: .init(events: ["MATCH_WIN": 20, "LEG_WON": base - 20 > 0 ? base - 20 : 4], base: base, roleBonus: p.id == 104 ? 10 : 0, categoryMultiplier: mult, captainFactor: cap ? 2 : 1,
+                                          chipExtra: 0, tournamentMultiplier: 1, total: total, benched: nil))
+        }
+        let sum = lineup.reduce(0) { $0 + ($1.points ?? 0) }
+        return FantasyResults(gameweek: FantasyGameweek(id: id, sequence: id, name: "Kolo \(id)", status: "COMPLETED", competition: "MAIN", startsAt: nil, endsAt: nil, deadlineAt: nil, month: nil,
+                                                        scoringProfile: "BASIC", tournamentMultiplier: 1, dataVerification: "VERIFIED", tournaments: []),
+                              topPlayers: pros.sorted { $0.points > $1.points }.prefix(5).map { .init(playerId: $0.id, name: $0.name, points: $0.points, matchesPlayed: 3, dataStatus: "VERIFIED") },
+                              myLineup: .init(status: "SCORED", valid: true, invalidReason: nil, chip: nil, totalPoints: sum, playersPoints: sum, transferPenalty: 0, rank: 54, participants: 1_204,
+                                              percentile: 4.5, pointsStatus: "FINAL", effectiveCaptainPlayerId: 101, reward: .init(band: "TOP5", amount: money(1_000_000)), players: lineup))
+    }
+
+    func team() async throws -> FantasyTeam {
+        try await Task.sleep(for: .milliseconds(200))
+        let slots = FantasyCategory.allCases.map(\.rawValue)
+        let players = slots.compactMap { slot -> FantasyTeam.Player? in
+            guard let o = owned[slot], let p = pro(o.id) else { return nil }
+            let blocked = p.name == "Mats Dahlgren"
+            return FantasyTeam.Player(playerId: p.id, name: p.name, slot: slot, category: slot, role: roles[p.id], isCaptain: captain == p.id, isViceCaptain: vice == p.id,
+                                      purchasePrice: money(o.purchase), marketPrice: money(p.price), sellingPrice: money(o.purchase + max(0, p.price - o.purchase) / 2 + min(0, p.price - o.purchase)),
+                                      entryStatus: p.name == "Sam Quill" ? "WITHDRAWN" : "CONFIRMED", events: .init(entered: 1, total: 1),
+                                      rotation: .init(used: blocked ? 3 : 1, max: 3, remaining: blocked ? 0 : 2, blocked: blocked, availableFromSequence: blocked ? 9 : nil),
+                                      mandatoryTransfer: p.name == "Sam Quill" ? "WITHDRAWN" : nil)
+        }
+        return FantasyTeam(gameweek: .init(id: 7, sequence: 7, name: "Kolo 7 · Ukázka", deadlineAt: gameweek.deadlineAt, scoringProfile: "BASIC"), editable: true, players: players,
+                           squadSize: 5, slots: slots, complete: players.count == 5, version: version, finance: finance,
+                           transfers: .init(initialPhase: players.count < 5, freeLeft: 2, freeTotal: 2, paid: 0, penaltyPerTransfer: 4, penaltyTotal: 0),
+                           chip: activeChip.map { .init(code: $0, status: "PENDING", targetPlayerId: nil) }, duplicate: nil, penalty: nil)
+    }
+
+    func preview(_ change: FantasyTeamChange) async throws -> FantasyPreview {
+        try await Task.sleep(for: .milliseconds(200))
+        var cashAfter = cash
+        var errors: [FantasyPreview.Problem] = []
+        var transfers: [FantasyPreview.Transfer] = []
+        let initial = owned.count < 5
+        var free = 2
+        for t in change.transfers {
+            if let o = t.out { cashAfter += price(o) }
+            if let i = t.in { cashAfter -= price(i) }
+            if pro(t.in ?? 0)?.name == "Mats Dahlgren" { errors.append(.init(code: "ROTATION_LOCKED", message: "Mats Dahlgren má vyčerpanou rotaci (3/3), znovu od kola 9.")) }
+            let mandatory = pro(t.out ?? 0)?.name == "Sam Quill"
+            let kind = initial ? "INITIAL" : mandatory ? "MANDATORY" : (free > 0 ? "FREE" : "PAID")
+            if kind == "FREE" { free -= 1 }
+            transfers.append(.init(out: t.out, incoming: t.in, kind: kind, mandatoryReason: mandatory ? "WITHDRAWN" : nil, soldPrice: t.out.map(price), boughtPrice: t.in.map(price), slot: nil, penalty: kind == "PAID" ? 4 : 0))
+        }
+        if cashAfter < 0 { errors.append(.init(code: "INSUFFICIENT_FUNDS", message: "Na přestupy chybí \(money(-cashAfter).display).")) }
+        let counted = (initial: transfers.filter { $0.kind == "INITIAL" }.count, mandatory: transfers.filter { $0.kind == "MANDATORY" }.count,
+                       free: transfers.filter { $0.kind == "FREE" }.count, paid: transfers.filter { $0.kind == "PAID" }.count)
+        let penalty = Double(counted.paid * 4)
+        return FantasyPreview(transfers: transfers, counts: .init(initial: counted.initial, mandatory: counted.mandatory, free: counted.free, paid: counted.paid), penalty: penalty, errors: errors,
+                              preview: .init(cashAfter: money(cashAfter), penaltyPoints: penalty, freeLeftAfter: free, valid: errors.isEmpty))
+    }
+
+    func confirm(_ change: FantasyTeamChange, key: String) async throws -> FantasyTeam {
+        let p = try await preview(change)
+        if let e = p.errors.first { throw FantasyAPIError(message: e.message, code: e.code, status: 422) }
+        for t in change.transfers {
+            if let o = t.out, let slot = owned.first(where: { $0.value.id == o })?.key { owned[slot] = nil; cash += price(o) }
+            if let i = t.in, let pr = pro(i) { owned[pr.category.rawValue] = (i, pr.price); cash -= pr.price }
+        }
+        if let c = change.captain { captain = c }
+        if let v = change.viceCaptain { vice = v }
+        for (id, r) in change.roles { roles[id] = r ?? nil }
+        version += 1
+        var t = try await team()
+        t.penalty = p.penalty
+        return t
+    }
+
+    func autopick() async throws -> FantasyAutopick {
+        let picks = FantasyCategory.allCases.compactMap { c in pros.filter { $0.category == c && $0.name != "Mats Dahlgren" && $0.name != "Sam Quill" }.max { $0.points < $1.points } }
+        return FantasyAutopick(players: picks.map { .init(playerId: $0.id, name: $0.name, category: $0.category.rawValue, price: money($0.price), recentPoints: $0.points) },
+                               cost: money(picks.reduce(0) { $0 + $1.price }), budget: money(cash + squadValue))
+    }
+
+    func transfers() async throws -> [FantasyTransferRecord] { [] }
+
+    func chips() async throws -> FantasyChips {
+        let list: [(String, String, String, Int, Int, Bool)] = [
+            ("TRIPLE_CAPTAIN", "Triple Captain", "Kapitán získá 3× body místo 2×.", 2, 1, true),
+            ("MONEY_BOOST", "Money Boost", "Dočasný rozpočet +£10M jen na toto kolo.", 2, 0, true),
+            ("FREE_PASS", "Free Pass", "Obejde limit rotace jednoho hráče.", 3, 0, true),
+            ("MAXIMUM_STORM", "Maximum Storm", "Dvojnásobné základní body za 180.", 2, 0, false),
+            ("GIANT_KILLER", "Giant Killer", "Dvojnásobek základních bodů Underdoga.", 2, 0, true),
+            ("ALL_IN", "All In", "+25 % celkových kladných bodů týmu.", 1, 1, false),
+        ]
+        return FantasyChips(chips: list.map { .init(code: $0.0, name: $0.1, description: $0.2, granted: $0.3, used: $0.4, left: $0.3 - $0.4, availableNow: $0.5 && $0.3 > $0.4 && activeChip == nil, activeNow: activeChip == $0.0) })
+    }
+
+    func activateChip(_ code: String, target: Int?) async throws { activeChip = code }
+    func deactivateChip() async throws { activeChip = nil }
+
+    func leaderboard(scope: String, key: String, page: Int) async throws -> FantasyLeaderboard {
+        let names = ["Bullseye Bandits", "Treble Trouble", "Oche Lords", "Double Top FC", "Checkout Kings", "Madhouse 1", "Arrows of Brno", "Shanghai Crew", "Leg Hunters", "Ton Eighty"]
+        let entries = names.enumerated().map { i, n in
+            FantasyLeaderboard.Entry(rank: i + 1, previousRank: i + 1 + [2, -1, 0, 3, -2, 1, 0, -3, 2, 0][i], movement: [2, -1, 0, 3, -2, 1, 0, -3, 2, 0][i], bestRank: i + 1,
+                                     points: Double(520 - i * 13), lastGameweekPoints: Double(90 - i * 4), gameweeksPlayed: 6,
+                                     club: .init(id: i == 3 ? 1 : 100 + i, name: i == 3 ? clubName : n, emblem: i == 3 ? clubEmblem : ["bullseye", "crown", "flame", "wolf", "star"][i % 5],
+                                                 primaryColor: i == 3 ? clubColor : ["#FAFF00", "#FF5A5F", "#4DA3FF", "#33D17A", "#C17CFF"][i % 5], secondaryColor: "#0B0B0F", country: "CZE", managerLevel: 5 - i % 4))
+        }
+        return FantasyLeaderboard(entries: entries, total: 1_204, page: 1, perPage: 50, me: entries[3])
+    }
+}
+#endif

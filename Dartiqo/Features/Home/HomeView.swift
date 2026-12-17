@@ -377,6 +377,24 @@ struct HomeView: View {
             }
             .accessibilityLabel("Turnaje")
             .accessibilityHint("Skutečné šipkové turnaje ve tvém okolí")
+
+            NavigationLink { FantasyHomeView() } label: {
+                HomeCell(symbol: "person.3.sequence.fill", label: "FANTASY") {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Fantasy")
+                            .font(.system(size: 18, weight: .heavy).width(.expanded))
+                            .kerning(-0.4)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text("Tým z profesionálů PDC")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.45))
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .accessibilityLabel("Fantasy")
+            .accessibilityHint("Fantasy manažer nad skutečnými výsledky profesionálů")
         }
         .buttonStyle(HomePressStyle())
         .padding(.horizontal, 20)
@@ -526,18 +544,31 @@ struct HomeView: View {
     }
 
     private var wideCards: some View {
-        NavigationLink { CareerHomeView() } label: {
-            LobbyCard(
-                title: "Kariéra",
-                detail: "Od klubových turnajů po Tour Card",
-                symbol: "trophy.fill",
-                colors: [Color(red: 0.28, green: 0.24, blue: 0.08), Color(red: 0.12, green: 0.10, blue: 0.05)],
-                height: 136,
-                wide: true
-            )
+        HStack(spacing: 12) {
+            NavigationLink { CareerHomeView() } label: {
+                LobbyCard(
+                    title: "Kariéra",
+                    detail: "Od klubových turnajů po Tour Card",
+                    symbol: "trophy.fill",
+                    colors: [Color(red: 0.28, green: 0.24, blue: 0.08), Color(red: 0.12, green: 0.10, blue: 0.05)],
+                    height: 136,
+                    wide: true
+                )
+            }
+            .accessibilityHint("Otevře tvoje kariéry")
+            NavigationLink { FantasyHomeView() } label: {
+                LobbyCard(
+                    title: "Fantasy",
+                    detail: "Tým z profesionálů PDC",
+                    symbol: "person.3.sequence.fill",
+                    colors: [Color(red: 0.16, green: 0.16, blue: 0.18), Color(red: 0.05, green: 0.05, blue: 0.06)],
+                    height: 136,
+                    wide: true
+                )
+            }
+            .accessibilityHint("Fantasy manažer nad skutečnými výsledky profesionálů")
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Otevře tvoje kariéry")
     }
 }
 
