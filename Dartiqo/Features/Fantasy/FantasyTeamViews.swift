@@ -41,7 +41,7 @@ struct FantasyTeamTab: View {
             withAnimation(.easeInOut(duration: 0.2)) { scrolled = now }
         }
         .navigationTitle(scrolled ? (store.club?.name ?? "Můj tým") : "")
-        .refreshable { await store.load(); await loadHistory() }
+        .islandRefresh(fill: false) { await store.load(); await loadHistory() }
         .task(id: store.revision) { await loadHistory() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { menu }

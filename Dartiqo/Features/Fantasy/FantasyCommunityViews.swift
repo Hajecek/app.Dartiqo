@@ -70,7 +70,7 @@ struct FantasyMyLeaguesView: View {
         }
         .scrollIndicators(.hidden)
         .task(id: store.revision) { await load() }
-        .refreshable { await load() }
+        .islandRefresh(fill: false) { await load() }
         .sheet(item: $opened, onDismiss: { Task { await load() } }) { o in
             FantasyLeagueDetailSheet(leagueID: o.id)
                 .presentationDetents([.large])
@@ -655,7 +655,7 @@ struct FantasyFriendsView: View {
         }
         .scrollIndicators(.hidden)
         .task { await load() }
-        .refreshable { await load() }
+        .islandRefresh(fill: false) { await load() }
     }
 
     private func row(_ e: FantasyFriends.Entry) -> some View {
