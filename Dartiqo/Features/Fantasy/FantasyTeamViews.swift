@@ -80,48 +80,65 @@ struct FantasyTeamTab: View {
         // Jen „Kolo N“ – doplňky názvu za tečkou patří do detailu kola
         let gameweek = (t?.gameweek?.name ?? store.nextGameweek?.name)?
             .components(separatedBy: " · ").first
-        return HStack(spacing: 14) {
+        return HStack(alignment: .center, spacing: 16) {
             FantasyEmblemBadge(code: club?.emblem.code ?? "",
                                primary: FantasyStyle.color(hex: club?.emblem.primaryColor ?? ""),
                                secondary: FantasyStyle.color(hex: club?.emblem.secondaryColor ?? "#0B0B0F"),
-                               size: 60)
-                .shadow(color: store.clubColor.opacity(0.45), radius: 14, y: 4)
-            VStack(alignment: .leading, spacing: 7) {
-                Text(club?.name ?? "Můj tým")
-                    .font(FantasyStyle.display(24))
-                    .kerning(-0.5)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                HStack(spacing: 6) {
-                    if let gameweek { pill(Text(gameweek), icon: "calendar") }
-                    if let t {
-                        if t.editable {
-                            pill(FantasyCountdown(deadline: t.gameweek?.deadlineAt), icon: "lock.open.fill", tint: Theme.brand)
-                        } else {
-                            pill(Text("Uzamčeno"), icon: "lock.fill")
-                        }
-                        pill(Text(t.transfers.initialPhase ? "∞" : "\(t.transfers.freeLeft)/\(t.transfers.freeTotal)"),
-                             icon: "arrow.left.arrow.right")
-                            .accessibilityLabel(t.transfers.initialPhase ? "Přestupy neomezeně" : "Přestupy zdarma \(t.transfers.freeLeft) z \(t.transfers.freeTotal)")
+                               size: 68)
+                .shadow(color: store.clubColor.opacity(0.5), radius: 18, y: 6)
+            VStack(alignment: .leading, spacing: 4) {
+                // Nadtitulek: kolo a jestli je sestava otevřená
+                if let gameweek {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(t?.editable == false ? Color.secondary : store.clubColor)
+                            .frame(width: 7, height: 7)
+                            .shadow(color: store.clubColor.opacity(t?.editable == false ? 0 : 0.9), radius: 4)
+                        Text("\(gameweek.uppercased()) · \(t?.editable == false ? "UZAMČENO" : "OTEVŘENO")")
                     }
+                    .font(.caption2.weight(.heavy))
+                    .kerning(1.4)
+                    .foregroundStyle(t?.editable == false ? Color.secondary : store.clubColor)
+                }
+                Text(club?.name ?? "Můj tým")
+                    .font(FantasyStyle.display(30))
+                    .kerning(-1)
+                    .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.72)], startPoint: .top, endPoint: .bottom))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                // Uzávěrka a přestupy jako jeden tichý řádek
+                if let t {
+                    HStack(spacing: 10) {
+                        if t.editable {
+                            HStack(spacing: 4) {
+                                Image(systemName: "timer")
+                                Text("za")
+                                FantasyCountdown(deadline: t.gameweek?.deadlineAt).foregroundStyle(.white)
+                            }
+                        }
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.left.arrow.right")
+                            Text(t.transfers.initialPhase ? "neomezeně" : "\(t.transfers.freeLeft)/\(t.transfers.freeTotal) zdarma")
+                                .foregroundStyle(.white)
+                        }
+                        if let trophies = club?.trophies, trophies > 0 {
+                            HStack(spacing: 4) {
+                                Image(systemName: "trophy.fill")
+                                Text("\(trophies)").foregroundStyle(.white)
+                            }
+                        }
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 4)
-    }
-
-    private func pill(_ content: some View, icon: String, tint: Color = .secondary) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).foregroundStyle(tint)
-            content.foregroundStyle(.white)
-        }
-        .font(.caption.weight(.bold))
-        .lineLimit(1)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .glassEffect(.regular, in: Capsule())
+        .padding(.top, 2)
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Body
