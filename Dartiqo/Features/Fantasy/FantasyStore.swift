@@ -21,6 +21,23 @@ protocol FantasyBackend {
     func activateChip(_ code: String, target: Int?) async throws
     func deactivateChip() async throws
     func leaderboard(scope: String, key: String, page: Int) async throws -> FantasyLeaderboard
+    // Komunita
+    func leagues() async throws -> FantasyLeagues
+    func publicLeagues(query: String) async throws -> [FantasyLeagueSummary]
+    func league(_ id: Int) async throws -> FantasyLeagueDetail
+    func createLeague(_ form: FantasyLeagueForm) async throws -> FantasyLeagueDetail
+    func joinLeague(code: String?, leagueID: Int?) async throws -> FantasyLeagueDetail
+    func inviteFriend(league: Int, publicId: String) async throws
+    func respondInvite(_ id: Int, accept: Bool) async throws
+    func leaveLeague(_ id: Int) async throws
+    func removeMember(league: Int, club: Int) async throws
+    func friends() async throws -> FantasyFriends
+    func setPrivacy(_ visibility: String) async throws
+    func notifications() async throws -> FantasyNotifications
+    func markNotificationsRead() async throws
+    func notificationPreferences() async throws -> [FantasyNotificationPreference]
+    func setNotificationPreference(_ type: String, enabled: Bool) async throws -> [FantasyNotificationPreference]
+    func sharePreview(_ ref: FantasyShareRef) async throws -> FantasyShareCard
 }
 
 extension FantasyAPI: FantasyBackend {}
@@ -51,6 +68,8 @@ final class FantasyStore: ObservableObject {
     @Published private(set) var saving = false
     @Published var error: String?
     @Published var toast: String?
+    /// Nepřečtené fantasy notifikace (zvonek v hlavičce).
+    @Published var unread = 0
     /// Zvýší se po každém uložení (obrazovky si načtou svá data znovu).
     @Published private(set) var revision = 0
 
@@ -90,8 +109,10 @@ final class FantasyStore: ObservableObject {
             await refreshTeam()
             async let g = try? backend.gameweeks()
             async let c = try? backend.chips()
+            async let n = try? backend.notifications()
             gameweeks = await g ?? []
             chips = await c?.chips ?? []
+            unread = await n?.unread ?? 0
         } catch let e as FantasyAPIError where e.code == "FANTASY_NOT_OPEN" {
             phase = .notOpen(e.message)
         } catch APIError.unauthorized {

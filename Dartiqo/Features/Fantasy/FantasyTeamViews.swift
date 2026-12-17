@@ -174,6 +174,7 @@ struct FantasyTeamTab: View {
     @State private var showChips = false
     @State private var suggestion: FantasyAutopick?
     @State private var loadingSuggestion = false
+    @State private var share: FantasyShareRef?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -205,6 +206,11 @@ struct FantasyTeamTab: View {
         }
         .sheet(isPresented: $showChips) {
             FantasyChipsSheet()
+                .presentationDetents([.large])
+                .presentationBackground(Color(white: 0.07))
+        }
+        .sheet(item: $share) { ref in
+            FantasyShareSheet(ref: ref)
                 .presentationDetents([.large])
                 .presentationBackground(Color(white: 0.07))
         }
@@ -300,6 +306,18 @@ struct FantasyTeamTab: View {
                 .buttonStyle(FantasyPressStyle())
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
+            }
+            if !t.players.isEmpty && !store.hasDraft {
+                Button { share = FantasyShareRef(kind: .lineup) } label: {
+                    Label("Sdílet sestavu do Social", systemImage: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                }
+                .buttonStyle(FantasyPressStyle())
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
             }
         }
     }

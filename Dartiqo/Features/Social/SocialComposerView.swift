@@ -119,7 +119,7 @@ struct SocialComposerView: View {
             // Formulář kvízu, This or That, výzvy i hledání soupeře je přímo pod textem, začíná se psaním (otázky, názvu).
             formKind = kind
             start = nil
-        case .post, .text, .unknown, .duel, .tournament:
+        case .post, .text, .unknown, .duel, .tournament, .fantasy:
             // Daily Duel se sdílí ze zpráv, turnaj z Tournament Hubu; upravit jde jen text jako u příspěvku.
             formKind = .post
             start = nil
@@ -156,7 +156,7 @@ struct SocialComposerView: View {
     private static func formKind(_ kind: SocialPostKind) -> SocialPostKind {
         switch kind {
         case .poll, .quiz, .thisOrThat, .challenge, .findOpponent, .match, .achievement: kind
-        case .post, .text, .photo, .moment, .unknown, .duel, .tournament: .post
+        case .post, .text, .photo, .moment, .unknown, .duel, .tournament, .fantasy: .post
         }
     }
 

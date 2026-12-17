@@ -248,6 +248,7 @@ struct FantasyGameweekTab: View {
     @State private var results: FantasyResults?
     @State private var loading = false
     @State private var expanded: Int?
+    @State private var share: FantasyShareRef?
 
     var body: some View {
         ScrollView {
@@ -275,6 +276,11 @@ struct FantasyGameweekTab: View {
             }
         }
         .refreshable { await load() }
+        .sheet(item: $share) { ref in
+            FantasyShareSheet(ref: ref)
+                .presentationDetents([.large])
+                .presentationBackground(Color(white: 0.07))
+        }
     }
 
     private var picker: some View {
@@ -324,6 +330,12 @@ struct FantasyGameweekTab: View {
                 }
                 if !l.valid {
                     Text(l.invalidReason ?? "Sestava nebyla platná.").font(.system(size: 13)).foregroundStyle(.orange)
+                } else if l.totalPoints != nil {
+                    Button { share = FantasyShareRef(kind: .result, gameweekID: r.gameweek.id) } label: {
+                        Label("Sdílet výsledek do Social", systemImage: "square.and.arrow.up")
+                            .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.brand)
+                    }
+                    .buttonStyle(FantasyPressStyle())
                 }
             } else {
                 Text("V tomto kole jsi neměl uzamčenou sestavu.").font(.system(size: 15)).foregroundStyle(FantasyStyle.dim)
@@ -539,6 +551,7 @@ struct FantasyClubTab: View {
                 if let club = store.club { profile(club) }
                 if !history.isEmpty { historySection }
                 if let w = wallet, !w.transactions.isEmpty { walletSection(w) }
+                FantasyPrivacyCard()
                 Text("Virtuální rozpočet Fantasy nejde vyplatit ani koupit za skutečné peníze.")
                     .font(.system(size: 12)).foregroundStyle(FantasyStyle.dim).multilineTextAlignment(.center).padding(24)
             }

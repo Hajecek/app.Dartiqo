@@ -43,6 +43,10 @@ struct FantasyEmblemBadge: View {
                 .foregroundStyle(secondary)
         }
         .frame(width: size, height: size)
+        .overlay(
+            // Tenký okraj: emblém zůstane vidět i na stejně barevném podkladu (zvýrazněný řádek)
+            RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).strokeBorder(Color.black.opacity(0.35), lineWidth: max(1, size / 36))
+        )
         .accessibilityHidden(true)
     }
 }
