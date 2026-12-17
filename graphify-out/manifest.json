@@ -6,8 +6,8 @@
     "semantic_hash": ""
   },
   "Dartiqo/App/RootView.swift": {
-    "mtime": 1797495940.310653,
-    "seen": 1797495946.488086,
+    "mtime": 1797496024.2925985,
+    "seen": 1797496030.6005251,
     "ast_hash": "7595f74ac8a14affed90b016689c1bb6",
     "semantic_hash": ""
   },
@@ -2988,9 +2988,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/MetallicLogoView.swift": {
-    "mtime": 1797495869.0173142,
-    "seen": 1797495946.488162,
-    "ast_hash": "b29a7b08c07e7070652f4ef338bdd376",
+    "mtime": 1797495982.3852243,
+    "seen": 1797496030.600644,
+    "ast_hash": "12aedec8eff6eff91d17390b0509c789",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/MotionParallaxManager.swift": {
@@ -3012,9 +3012,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/WelcomeChrome.metal": {
-    "mtime": 1797495914.855191,
-    "seen": 1797495946.4881642,
-    "ast_hash": "335885c98a2d1b2a275a76019945cb99",
+    "mtime": 1797495982.385022,
+    "seen": 1797496030.6006458,
+    "ast_hash": "2eea4004e9df6a11b9c03d5a21cecba2",
     "semantic_hash": ""
   }
 }
