@@ -24,7 +24,7 @@ struct FantasyStageSlot: Identifiable, Equatable {
 struct FantasyStage: View {
     var slots: [FantasyStageSlot]
     var editable = true
-    /// Barva klubu pro letky šipek a protisvětlo.
+    /// Barva klubu pro pozadí hracího pole.
     var accent: Color = Theme.brand
     var onTap: (FantasyStageSlot) -> Void
 
@@ -45,12 +45,11 @@ struct FantasyStage: View {
                 }
             }
         }
-        // Nahoře volné místo pro terč ve scéně, hráči stojí na podlaze
-        .padding(.top, 250)
+        .padding(.top, 34)
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity)
         .background {
-            FantasyArena3D(accent: accent)
+            FantasyStageBackdrop(accent: accent)
                 .overlay(alignment: .bottom) {
                     LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
                         .frame(height: 160)
