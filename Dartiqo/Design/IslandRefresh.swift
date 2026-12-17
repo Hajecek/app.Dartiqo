@@ -229,6 +229,11 @@ extension View {
         modifier(IslandRefreshModifier(action: action))
     }
 
+    /// Totéž bez žluté výplně za přetaženým obsahem (obrazovka s vlastním pozadím).
+    func islandRefresh(fill: Bool, _ action: @escaping () async -> Void) -> some View {
+        modifier(IslandRefreshModifier(action: action, fill: fill))
+    }
+
     /// Totéž, a `active` hlásí, kdy se táhne nebo obnovuje.
     func islandRefresh(active: Binding<Bool>, fill: Bool = true, _ action: @escaping () async -> Void) -> some View {
         modifier(IslandRefreshModifier(action: action, active: active, fill: fill))

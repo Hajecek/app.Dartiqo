@@ -267,7 +267,7 @@ struct FantasyGameweekTab: View {
                 selectedID = store.gameweeks.first(where: { ["IN_PROGRESS", "VERIFYING", "COMPLETED", "LOCKED"].contains($0.status) })?.id ?? store.gameweeks.first?.id
             }
         }
-        .refreshable { await load() }
+        .islandRefresh(fill: false) { await load() }
         .sheet(item: $share) { ref in
             FantasyShareSheet(ref: ref)
                 .presentationDetents([.large])
@@ -529,7 +529,7 @@ struct FantasyLeaderboardTab: View {
         }
         .scrollIndicators(.hidden)
         .task(id: scope) { await load() }
-        .refreshable { await load() }
+        .islandRefresh(fill: false) { await load() }
     }
 
     private func row(_ e: FantasyLeaderboard.Entry, highlight: Bool) -> some View {
@@ -589,7 +589,7 @@ struct FantasyClubTab: View {
         }
         .scrollIndicators(.hidden)
         .task(id: store.revision) { await load() }
-        .refreshable { await load() }
+        .islandRefresh(fill: false) { await load() }
     }
 
     private func profile(_ club: FantasyClub) -> some View {
