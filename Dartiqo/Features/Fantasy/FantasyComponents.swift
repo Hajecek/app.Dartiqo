@@ -140,19 +140,14 @@ struct FantasySectionTitle: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title.uppercased())
-                .font(.system(size: 12, weight: .heavy))
-                .kerning(1.4)
-                .foregroundStyle(FantasyStyle.dim)
+            Text(title).font(.title3.weight(.bold)).foregroundStyle(.white)
             Spacer()
             if let trailing {
-                Text(trailing)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(FantasyStyle.dim)
+                Text(trailing).font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 26)
+        .padding(.horizontal, 20)
+        .padding(.top, 24)
         .padding(.bottom, 10)
         .accessibilityAddTraits(.isHeader)
     }
@@ -166,8 +161,89 @@ struct FantasyCard<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, 20)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 16)
+    }
+}
+
+/// Výběr ze sekcí jako skleněné čipy; vybraný v barvě klubu.
+struct FantasyChipPicker<Value: Hashable>: View {
+    var options: [Value]
+    @Binding var selection: Value
+    var tint: Color
+    var label: (Value) -> String
+    var symbol: ((Value) -> String)? = nil
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(options, id: \.self) { o in
+                        let on = selection == o
+                        Button { withAnimation(.snappy) { selection = o } } label: {
+                            HStack(spacing: 6) {
+                                if let symbol { Image(systemName: symbol(o)).font(.caption.weight(.bold)) }
+                                Text(label(o)).font(.subheadline.weight(on ? .heavy : .semibold))
+                            }
+                            .foregroundStyle(on ? .black : .white.opacity(0.78))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .glassEffect(on ? .regular.tint(tint).interactive() : .regular.interactive(), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+}
+
+/// Pořadí v kruhu; první tři mají medaili.
+struct FantasyRankBadge: View {
+    var rank: Int
+    var size: CGFloat = 30
+
+    var body: some View {
+        let medal: Color? = switch rank {
+        case 1: Color(red: 1.0, green: 0.80, blue: 0.25)
+        case 2: Color(white: 0.78)
+        case 3: Color(red: 0.85, green: 0.55, blue: 0.32)
+        default: nil
+        }
+        Text("\(rank)")
+            .font(.system(size: rank > 99 ? 10 : 13, weight: .heavy).width(.expanded))
+            .foregroundStyle(medal == nil ? Color.secondary : Color.black)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(width: size, height: size)
+            .background {
+                if let medal {
+                    Circle().fill(LinearGradient(colors: [medal, medal.opacity(0.65)], startPoint: .top, endPoint: .bottom))
+                } else {
+                    Circle().fill(Color.white.opacity(0.06))
+                }
+            }
+    }
+}
+
+/// Šipka posunu v pořadí.
+struct FantasyMovement: View {
+    var value: Int?
+
+    var body: some View {
+        if let m = value, m != 0 {
+            HStack(spacing: 2) {
+                Image(systemName: m > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill").font(.system(size: 8))
+                Text("\(abs(m))")
+            }
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(m > 0 ? Theme.positive : .red)
+            .accessibilityLabel(m > 0 ? "posun o \(m) nahoru" : "posun o \(-m) dolů")
+        }
     }
 }
 
