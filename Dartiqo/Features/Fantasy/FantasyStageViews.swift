@@ -24,15 +24,17 @@ struct FantasyStageSlot: Identifiable, Equatable {
 struct FantasyStage: View {
     var slots: [FantasyStageSlot]
     var editable = true
+    /// Barva klubu pro letky šipek a protisvětlo.
+    var accent: Color = Theme.brand
     var onTap: (FantasyStageSlot) -> Void
 
     private let rows: [[String]] = [["SUPERSTAR"], ["ELITE", "CHALLENGER"], ["CONTENDER", "UNDERDOG"]]
 
     var body: some View {
         GlassEffectContainer(spacing: 20) {
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                    HStack(spacing: 22) {
+                    HStack(spacing: i == 0 ? 0 : 26) {
                         ForEach(row, id: \.self) { code in
                             let s = slots.first { $0.slot == code } ?? FantasyStageSlot(slot: code)
                             Button { onTap(s) } label: { FantasyStagePlayer(slot: s, editable: editable) }
@@ -43,11 +45,19 @@ struct FantasyStage: View {
                 }
             }
         }
-        .padding(.vertical, 22)
+        // Nahoře volné místo pro terč ve scéně, hráči stojí na podlaze
+        .padding(.top, 250)
+        .padding(.bottom, 24)
         .frame(maxWidth: .infinity)
-        .background(FantasyArena())
+        .background {
+            FantasyArena3D(accent: accent)
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 160)
+                }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(Color.white.opacity(0.1)))
         .padding(.horizontal, 16)
     }
 }

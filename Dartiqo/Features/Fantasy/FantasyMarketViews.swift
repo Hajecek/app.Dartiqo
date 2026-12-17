@@ -381,7 +381,7 @@ struct FantasyGameweekTab: View {
         }
         return VStack(spacing: 0) {
             FantasySectionTitle(title: "Moje sestava", trailing: "klepni pro rozpad bodů")
-            FantasyStage(slots: slots, editable: false) { s in
+            FantasyStage(slots: slots, editable: false, accent: store.clubColor) { s in
                 detail = l.players.first { $0.slot == s.slot }
             }
         }

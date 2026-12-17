@@ -169,7 +169,7 @@ struct FantasyTeamTab: View {
                              role: s.playerId.flatMap(store.effectiveRole) != nil,
                              warning: Self.needsAttention(s), incoming: s.incoming)
         }
-        return FantasyStage(slots: slots, editable: t.editable) { s in
+        return FantasyStage(slots: slots, editable: t.editable, accent: store.clubColor) { s in
             appStore.tapHaptic(.light)
             guard let slot = store.lineup.first(where: { $0.slot == s.slot }) else { return }
             if slot.playerId == nil {
