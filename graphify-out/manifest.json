@@ -6,8 +6,8 @@
     "semantic_hash": ""
   },
   "Dartiqo/App/RootView.swift": {
-    "mtime": 1797494913.1205385,
-    "seen": 1797494919.935632,
+    "mtime": 1797495069.349349,
+    "seen": 1797495074.8212411,
     "ast_hash": "7595f74ac8a14affed90b016689c1bb6",
     "semantic_hash": ""
   },
@@ -2970,51 +2970,51 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/AmbientLightingView.swift": {
-    "mtime": 1797494862.0104194,
-    "seen": 1797494919.9357061,
-    "ast_hash": "8cfb3ef07b0a0f89d2ad9f7428ba7b90",
+    "mtime": 1797495024.7096505,
+    "seen": 1797495074.821316,
+    "ast_hash": "7b7786f6e6ae2f1d9dcb8e5fa5e974dc",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/AuthenticationSheet.swift": {
-    "mtime": 1797494709.0119781,
-    "seen": 1797494919.9357061,
-    "ast_hash": "1af3b5f7476cc058f96d08180288c7e9",
+    "mtime": 1797494968.478146,
+    "seen": 1797495074.821316,
+    "ast_hash": "5bce64e155a43f30124c668d103d8c80",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/DartiqoWelcomeView.swift": {
-    "mtime": 1797494862.0105488,
-    "seen": 1797494919.9357069,
-    "ast_hash": "d795f4f9a72b9337c9e05d46fa19c449",
+    "mtime": 1797495024.7098503,
+    "seen": 1797495074.8213172,
+    "ast_hash": "2b5209c45f83708756522d1bcd58cea8",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/MetallicLogoView.swift": {
-    "mtime": 1797494815.468106,
-    "seen": 1797494919.9357078,
-    "ast_hash": "e5670dae5624df9d7c09ccdb4cfbb211",
+    "mtime": 1797494974.7883847,
+    "seen": 1797495074.8213172,
+    "ast_hash": "0520c4576296f4cd58b03d3616589c51",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/MotionParallaxManager.swift": {
-    "mtime": 1797494639.5358639,
-    "seen": 1797494919.9357078,
+    "mtime": 1797494968.4148135,
+    "seen": 1797495074.821318,
     "ast_hash": "7afa3abfec871e8e331105c11aa0e132",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/RadialWavesView.swift": {
-    "mtime": 1797494815.467934,
-    "seen": 1797494919.935709,
-    "ast_hash": "9d4937d6b3b1821132578405f452f7bb",
+    "mtime": 1797494968.421289,
+    "seen": 1797495074.821318,
+    "ast_hash": "3d7692bdeffd3d8c3902e4ea33745440",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/WelcomeAnimationController.swift": {
-    "mtime": 1797494639.5341363,
-    "seen": 1797494919.935709,
+    "mtime": 1797494968.4153013,
+    "seen": 1797495074.8213189,
     "ast_hash": "b8ce211b5bd5f62dd08a206b57f42f97",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/WelcomeChrome.metal": {
-    "mtime": 1797494815.4683,
-    "seen": 1797494919.935709,
-    "ast_hash": "848512854cb8767ffd2c737f32ad61d9",
+    "mtime": 1797495024.710031,
+    "seen": 1797495074.8213189,
+    "ast_hash": "84474a33cb09f99c6f67d31bea6ea028",
     "semantic_hash": ""
   }
 }
