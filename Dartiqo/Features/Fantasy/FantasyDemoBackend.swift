@@ -37,10 +37,17 @@ final class FantasyDemoBackend: FantasyBackend {
     private var cash = 100_000_000
     private var version = 1
     private var activeChip: String?
+    /// Komunita (ukázka): ligy, pozvánky, notifikace, soukromí.
+    var privacy = "FRIENDS"
+    var demoLeagues: [FantasyLeagueDetail] = []
+    var demoInvites: [FantasyLeagueInvite] = []
+    var demoNotifications: [FantasyNotification] = []
+    var demoPreferences: [String: Bool] = [:]
+    var nextDemoID = 500
     private var hasClub = ProcessInfo.processInfo.environment["DARTIQO_FANTASY_DEMO"] == "club"
-    private var clubName = "Double Top FC"
-    private var clubEmblem = "bullseye"
-    private var clubColor = "#FAFF00"
+    var clubName = "Double Top FC"
+    var clubEmblem = "bullseye"
+    var clubColor = "#FAFF00"
 
     private func money(_ v: Int) -> FantasyMoney {
         let m = Double(v) / 1_000_000
@@ -71,7 +78,7 @@ final class FantasyDemoBackend: FantasyBackend {
     }
 
     private var clubPayload: FantasyClub {
-        FantasyClub(id: 1, name: clubName, emblem: .init(code: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F"), country: "CZE", foundedAt: "2027-01-10 10:00:00",
+        FantasyClub(id: 1, name: clubName, emblem: .init(code: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F"), country: "CZE", foundedAt: "2027-01-10 10:00:00", visibility: privacy,
                     manager: .init(level: 3, name: "Contender", xp: 2_450, currentFloor: 2_000, nextAt: 4_000), trophies: 1,
                     season: .init(id: 1, code: "DEMO", name: "Ukázková sezóna", status: "ACTIVE", totalPoints: 412, gameweeksPlayed: 6, globalRank: 128, finance: finance))
     }

@@ -52,7 +52,7 @@ nonisolated struct SocialPostEdit: Equatable {
         switch post.kind {
         case .text, .poll, .quiz, .thisOrThat, .challenge: false
         case .post: !(post.media ?? []).isEmpty
-        case .photo, .moment, .match, .achievement, .findOpponent, .duel, .tournament, .unknown: true
+        case .photo, .moment, .match, .achievement, .findOpponent, .duel, .tournament, .fantasy, .unknown: true
         }
     }
 }

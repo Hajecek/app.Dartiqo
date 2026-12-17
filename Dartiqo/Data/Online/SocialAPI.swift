@@ -22,11 +22,13 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
     case duel
     /// Turnaj z Tournament Hubu (obsah doplní server).
     case tournament
+    /// Karta z DARTIQO FANTASY (sestava, výsledek kola, liga, trofej; obsah sestaví server).
+    case fantasy
     /// Druh, který tahle verze appky nezná (novější server).
     case unknown(String)
 
     /// Druhy, které appka umí zobrazit. Posílá se serveru v hlavičce `X-Social-Kinds`.
-    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post, .achievement, .thisOrThat, .quiz, .challenge, .findOpponent, .duel, .tournament]
+    static let supported: [SocialPostKind] = [.text, .photo, .moment, .match, .poll, .post, .achievement, .thisOrThat, .quiz, .challenge, .findOpponent, .duel, .tournament, .fantasy]
 
     init(rawValue: String) {
         self = Self.supported.first { $0.rawValue == rawValue } ?? .unknown(rawValue)
@@ -56,6 +58,7 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .findOpponent: "find_opponent"
         case .duel: "duel"
         case .tournament: "tournament"
+        case .fantasy: "fantasy"
         case .unknown(let value): value
         }
     }
@@ -76,6 +79,7 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .findOpponent: "Hledám soupeře"
         case .duel: "Daily Duel"
         case .tournament: "Turnaj"
+        case .fantasy: "Fantasy"
         case .post, .unknown: "Příspěvek"
         }
     }
@@ -94,6 +98,7 @@ nonisolated enum SocialPostKind: Codable, Hashable, Identifiable {
         case .findOpponent: "person.2.fill"
         case .duel: "target"
         case .tournament: "flag.2.crossed.fill"
+        case .fantasy: "shield.lefthalf.filled"
         }
     }
 }
@@ -724,6 +729,8 @@ struct SocialPost: Codable, Identifiable, Equatable {
     @LenientDecoded var duel: SocialDuelPost?
     /// Sdílený turnaj (`tournament`).
     @LenientDecoded var tournament: SocialTournamentShare?
+    /// Sdílená fantasy karta (`fantasy`).
+    @LenientDecoded var fantasy: FantasyShareCard?
     var photo: SocialPhotoSize?
     var poll: SocialPoll?
     /// Pro koho příspěvek je. Starší server klíč neposílá (= všichni).
@@ -944,6 +951,8 @@ struct SocialDraft {
     var thisOrThat: SocialThisOrThatDraft?
     var challenge: SocialChallengeDraft?
     var opponent: SocialOpponentDraft?
+    /// Odkaz na fantasy kartu (`kind`, id); obsah doplní server z dat autora.
+    var fantasy: [String: Any]?
     var audience: SocialAudience = .everyone
     var comments: SocialCommentPolicy = .everyone
     /// JPEG fotky u druhu photo (jde jako pole `photo`). Když jsou `media`, nepoužije se.
@@ -1080,6 +1089,7 @@ struct SocialAPI {
             "audience": draft.audience.rawValue, "comments": draft.comments.rawValue
         ]
         if let momentID = draft.momentID { fields["momentId"] = momentID.uuidString.lowercased() }
+        if let fantasy = draft.fantasy { fields["fantasy"] = fantasy }
         if let match = draft.match, case let object = jsonObject(match) {
             fields["match"] = object
         }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Vstup do DARTIQO FANTASY. Jedna obrazovka se záložkami (bez vnořených navigací):
-/// Přehled, Tým, Trh, Kolo, Žebříčky, Klub. Bez klubu provede onboardingem.
+/// Přehled, Tým, Trh, Kolo, Ligy (s přáteli a žebříčky), Klub. Bez klubu provede onboardingem.
 struct FantasyHomeView: View {
     @EnvironmentObject private var appStore: AppStore
     @StateObject private var store = FantasyStore()
@@ -62,7 +62,7 @@ struct FantasyHomeView: View {
                 case .team: FantasyTeamTab(tab: $tab)
                 case .market: FantasyMarketTab(tab: $tab)
                 case .gameweek: FantasyGameweekTab()
-                case .leagues: FantasyLeaderboardTab()
+                case .leagues: FantasyLeaguesTab()
                 case .club: FantasyClubTab()
                 }
             }
@@ -101,7 +101,7 @@ enum FantasyTab: String, CaseIterable, Identifiable {
         case .team: "Tým"
         case .market: "Trh"
         case .gameweek: "Kolo"
-        case .leagues: "Žebříčky"
+        case .leagues: "Ligy"
         case .club: "Klub"
         }
     }
@@ -111,6 +111,7 @@ private struct FantasyTabBar: View {
     @Binding var tab: FantasyTab
     @EnvironmentObject private var store: FantasyStore
     @Namespace private var ns
+    @State private var showNotifications = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -126,8 +127,23 @@ private struct FantasyTabBar: View {
                     .kerning(2)
                     .foregroundStyle(Theme.brand)
                 Spacer()
+                Button { showNotifications = true } label: {
+                    Image(systemName: store.unread > 0 ? "bell.badge.fill" : "bell.fill")
+                        .font(.system(size: 17, weight: .bold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(Theme.brand, .white)
+                        .frame(width: 40, height: 40)
+                        .background(FantasyStyle.surface, in: Circle())
+                }
+                .buttonStyle(FantasyPressStyle())
+                .accessibilityLabel(store.unread > 0 ? "Notifikace, \(store.unread) nepřečtené" : "Notifikace")
             }
             .padding(.horizontal, 22)
+            .sheet(isPresented: $showNotifications) {
+                FantasyNotificationsSheet()
+                    .presentationDetents([.large])
+                    .presentationBackground(Color(white: 0.07))
+            }
             if store.isDemo { FantasyDemoBanner().padding(.horizontal, 20) }
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {

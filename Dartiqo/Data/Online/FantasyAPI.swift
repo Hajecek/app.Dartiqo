@@ -119,7 +119,7 @@ struct FantasyAPI {
         var message: String?
     }
 
-    private func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", query: [String: String] = [:], body: [String: Any]? = nil, idempotencyKey: String? = nil) async throws -> T {
+    func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "POST", query: [String: String] = [:], body: [String: Any]? = nil, idempotencyKey: String? = nil) async throws -> T {
         var url = baseURL.appending(path: "api/v1/fantasy/" + path)
         if !query.isEmpty {
             url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
@@ -293,6 +293,8 @@ struct FantasyClub: Decodable, Hashable {
     var emblem: Emblem
     var country: String?
     var foundedAt: String
+    /// Kdo vidí fantasy profil: EVERYONE, FRIENDS (přátelé a spoluhráči z ligy), NOBODY.
+    var visibility: String?
     var manager: Manager
     var trophies: Int
     var season: Season?
