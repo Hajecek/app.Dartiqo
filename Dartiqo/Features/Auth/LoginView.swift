@@ -16,7 +16,6 @@ struct LoginView: View {
     @State private var error: String?
     @State private var appeared = false
     @State private var signingIn = false
-    @State private var logoCenter: CGPoint?
     @FocusState private var focus: Field?
 
     private enum Field { case identity, password }
@@ -63,7 +62,7 @@ struct LoginView: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background { LoginBackdrop(center: logoCenter, reduceMotion: reduceMotion) }
+        .background { LoginBackdrop() }
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showServer) {
             ServerSheet(server: $server, defaultServer: account.serverURL)
@@ -131,15 +130,11 @@ struct LoginView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    /// Chromové logo s názvem. Jeho střed určuje střed kruhů v pozadí.
+    /// Chromové logo s názvem.
     private var emblem: some View {
         VStack(spacing: signingIn ? 14 : 30) {
             ChromeMark(shimmer: appeared && !reduceMotion)
                 .frame(width: signingIn ? 104 : 168)
-                .onGeometryChange(for: CGPoint.self) { proxy in
-                    let frame = proxy.frame(in: .global)
-                    return CGPoint(x: frame.midX, y: frame.midY)
-                } action: { logoCenter = $0 }
             Text("DARTIQO")
                 .font(.system(size: signingIn ? 16 : 22, weight: .bold))
                 .tracking(signingIn ? 6 : 9)
@@ -389,7 +384,7 @@ private enum LoginLook {
     static let ice = Color(red: 0.565, green: 0.761, blue: 0.957)
     static let navy = Color(red: 0.024, green: 0.063, blue: 0.118)
     static let deep = Color(red: 0.004, green: 0.016, blue: 0.031)
-    static let edge = Color(red: 0.039, green: 0.329, blue: 0.659)
+    static let edge = Color(red: 0.035, green: 0.29, blue: 0.6)
     static let steel = Color(red: 0.341, green: 0.439, blue: 0.541)
     static let ink = Color(red: 0.031, green: 0.043, blue: 0.067)
 }
@@ -404,56 +399,38 @@ private extension View {
     }
 }
 
-/// Pozadí: tma uprostřed, modrá k okrajům a tenké kruhy, které se pomalu rozbíhají od loga.
+/// Pozadí podle předlohy (obrazovka 248 × 570): tmavý eliptický střed mírně vpravo nahoře, modrá jen u okrajů, a 44 tenkých soustředných kruhů se středem v polovině šířky a 270/570 výšky.
 private struct LoginBackdrop: View {
-    var center: CGPoint?
-    var reduceMotion: Bool
-
     var body: some View {
         GeometryReader { geo in
-            let origin = geo.frame(in: .global).origin
-            let fallback = CGPoint(x: geo.size.width / 2, y: geo.size.height * 0.48)
-            let point = center.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) } ?? fallback
-            let reach = hypot(geo.size.width, geo.size.height)
             ZStack {
-                LoginLook.deep
-                RadialGradient(
+                EllipticalGradient(
                     stops: [
                         .init(color: LoginLook.deep, location: 0),
-                        .init(color: LoginLook.navy, location: 0.5),
+                        .init(color: LoginLook.deep, location: 0.45),
+                        .init(color: LoginLook.navy, location: 0.8),
                         .init(color: LoginLook.edge, location: 1),
                     ],
-                    center: UnitPoint(x: point.x / max(geo.size.width, 1), y: point.y / max(geo.size.height, 1)),
-                    startRadius: 0,
-                    endRadius: reach * 0.58
+                    center: UnitPoint(x: 0.58, y: 0.44),
+                    startRadiusFraction: 0,
+                    endRadiusFraction: 0.6
                 )
-                TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
-                    Canvas { context, size in
-                        let scale = size.width / 248
-                        let step = 6.6 * scale
-                        let inner = 48 * scale
-                        let cycle = step * 3
-                        let time = timeline.date.timeIntervalSinceReferenceDate
-                        let phase = reduceMotion ? 0 : CGFloat((time * 5).truncatingRemainder(dividingBy: Double(cycle)))
-                        let opacities: [Double] = [0.14, 0.165, 0.19]
-                        var index = 0
-                        var radius = inner - cycle + phase
-                        while radius < reach {
-                            defer { radius += step; index += 1 }
-                            guard radius > inner * 0.6 else { continue }
-                            let fadeIn = min(1, (radius - inner * 0.6) / (inner * 0.6))
-                            let rect = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
-                            context.stroke(
-                                Path(ellipseIn: rect),
-                                with: .color(LoginLook.ice.opacity(opacities[index % 3] * fadeIn)),
-                                lineWidth: 0.65 * scale
-                            )
-                        }
+                Canvas { context, size in
+                    let scale = size.width / 248
+                    let center = CGPoint(x: size.width / 2, y: size.height * 270 / 570)
+                    let opacities: [Double] = [0.14, 0.165, 0.19]
+                    for index in 0..<44 {
+                        let radius = (48 + 6.6 * CGFloat(index)) * scale
+                        let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+                        context.stroke(
+                            Path(ellipseIn: rect),
+                            with: .color(LoginLook.ice.opacity(opacities[index % 3])),
+                            lineWidth: 0.65 * scale
+                        )
                     }
                 }
-                RadialGradient(colors: [LoginLook.ice.opacity(0.16), .clear], center: UnitPoint(x: point.x / max(geo.size.width, 1), y: point.y / max(geo.size.height, 1)), startRadius: 0, endRadius: 140)
             }
-            .animation(.spring(duration: 0.55, bounce: 0.18), value: center)
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
