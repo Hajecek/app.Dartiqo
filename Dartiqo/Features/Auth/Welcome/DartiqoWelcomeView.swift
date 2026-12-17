@@ -171,7 +171,6 @@ enum WelcomePalette {
     static let glow = Theme.brand
     /// Bledě žluté linie soustředných kružnic.
     static let ringTint = Color(red: 1.0, green: 0.98, blue: 0.7)
-    static let bodyMetal = Color(white: 0.06)
     static let ink = Color.black
 }
 
