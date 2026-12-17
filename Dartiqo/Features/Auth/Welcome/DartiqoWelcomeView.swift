@@ -94,14 +94,25 @@ struct DartiqoWelcomeView: View {
     }
 
     private func headline(progress: Double) -> some View {
-        Text("Vstupuješ do\nsvěta šipek.")
-            .font(.system(size: 30, weight: .semibold))
-            .foregroundStyle(.white)
-            .multilineTextAlignment(.center)
-            .lineSpacing(3)
-            .fixedSize(horizontal: false, vertical: true)
-            .shadow(color: WelcomePalette.glow.opacity(0.22), radius: 18)
-            .opacity(progress)
+        // Stejný styl jako „VÍTEJ“ na Domů: SF v řezu black, rozšířené, velkými písmeny a v chromu.
+        VStack(spacing: 6) {
+            Text("VSTUPUJEŠ DO")
+                .font(.system(size: 15, weight: .heavy).width(.expanded))
+                .tracking(4)
+                .foregroundStyle(WelcomePalette.glow)
+            Text("SVĚTA ŠIPEK")
+                .font(.system(size: 38, weight: .black).width(.expanded))
+                .kerning(-1.4)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .foregroundStyle(ProfileChrome.gradient)
+                .shadow(color: .black.opacity(0.5), radius: 8, y: 4)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Vstupuješ do světa šipek")
+        .opacity(progress)
             .offset(y: reduceMotion ? 0 : (1 - progress) * 12)
             .blur(radius: reduceMotion ? 0 : (1 - progress) * 6)
             .accessibilityAddTraits(.isHeader)
