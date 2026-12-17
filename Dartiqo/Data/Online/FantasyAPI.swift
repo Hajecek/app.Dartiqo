@@ -682,7 +682,12 @@ enum FantasyText {
 
     static func points(_ v: Double?) -> String {
         guard let v else { return "—" }
-        return v == v.rounded() ? String(Int(v)) : String(format: "%.2f", v).replacingOccurrences(of: ".", with: ",")
+        // Na setiny, bez koncových nul (88 → „88“, 61,5 → „61,5“, 23,02 → „23,02“)
+        let r = (v * 100).rounded() / 100
+        if r == r.rounded() { return String(Int(r)) }
+        var s = String(format: "%.2f", r)
+        while s.hasSuffix("0") { s.removeLast() }
+        return s.replacingOccurrences(of: ".", with: ",")
     }
 
     static func gameweekStatus(_ s: String) -> String {

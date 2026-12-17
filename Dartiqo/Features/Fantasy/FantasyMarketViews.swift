@@ -241,16 +241,19 @@ struct FantasyGameweekTab: View {
     @State private var share: FantasyShareRef?
     @Namespace private var ns
 
+    @State private var scrolled = false
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 18) {
                 picker
                 if let r = results {
-                    summary(r)
+                    header(r)
+                    score(r)
                     if let l = r.myLineup { lineup(l) }
                     top(r)
                 } else if loading {
-                    VStack(spacing: 12) { FantasySkeleton(height: 150); FantasySkeleton(height: 300) }.padding(.top, 12)
+                    VStack(spacing: 12) { FantasySkeleton(height: 150); FantasySkeleton(height: 300) }.padding(.horizontal, 16)
                 } else if store.gameweeks.isEmpty {
                     FantasyPlaceholder(symbol: "calendar", title: "Zatím žádná kola", text: "Kola vznikají z ověřeného kalendáře PDC.").padding(.top, 30)
                 }
@@ -260,7 +263,19 @@ struct FantasyGameweekTab: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
-        .navigationSubtitle(results?.gameweek.name ?? "")
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 110 } action: { _, now in
+            withAnimation(.easeInOut(duration: 0.2)) { scrolled = now }
+        }
+        .navigationTitle(scrolled ? (results?.gameweek.name.components(separatedBy: " · ").first ?? "Kolo") : "")
+        .toolbar {
+            if let r = results, let l = r.myLineup, l.valid, l.totalPoints != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { share = FantasyShareRef(kind: .result, gameweekID: r.gameweek.id) } label: {
+                        Label("Sdílet výsledek", systemImage: "square.and.arrow.up")
+                    }
+                }
+            }
+        }
         .task(id: selectedID) { await load() }
         .onAppear {
             if selectedID == nil {
@@ -278,86 +293,208 @@ struct FantasyGameweekTab: View {
         }
     }
 
-    /// Kola jako podtržené záložky (nejnovější vlevo), stav pod názvem.
+    // MARK: Výběr kola
+
+    /// Kola jako skleněné čipy (nejnovější vlevo) se stavovou tečkou: otevřené svítí, vyhodnocené mají fajfku.
     private var picker: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 18) {
-                    ForEach(store.gameweeks) { gw in
-                        Button { withAnimation(.snappy) { selectedID = gw.id } } label: {
-                            VStack(spacing: 5) {
-                                Text("K\(gw.sequence)")
-                                    .font(.system(size: 19, weight: selectedID == gw.id ? .heavy : .semibold).width(.expanded))
-                                    .foregroundStyle(selectedID == gw.id ? .white : .white.opacity(0.5))
-                                ZStack {
-                                    Capsule().fill(Color.clear).frame(height: 3)
-                                    if selectedID == gw.id {
-                                        Capsule().fill(Theme.brand).frame(height: 3).matchedGeometryEffect(id: "gw", in: ns)
-                                    }
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach(store.gameweeks) { gw in
+                            let on = selectedID == gw.id
+                            Button { withAnimation(.snappy) { selectedID = gw.id } } label: {
+                                HStack(spacing: 6) {
+                                    statusMark(gw.status, selected: on)
+                                    Text("Kolo \(gw.sequence)")
+                                        .font(.subheadline.weight(on ? .heavy : .semibold))
+                                        .foregroundStyle(on ? .black : .white.opacity(0.75))
                                 }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .glassEffect(on ? .regular.tint(store.clubColor).interactive() : .regular.interactive(), in: Capsule())
                             }
-                            .fixedSize()
+                            .buttonStyle(.plain)
+                            .id(gw.id)
+                            .accessibilityLabel(gw.name + ", " + FantasyText.gameweekStatus(gw.status))
+                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        .id(gw.id)
-                        .accessibilityLabel(gw.name + ", " + FantasyText.gameweekStatus(gw.status))
-                        .accessibilityAddTraits(selectedID == gw.id ? .isSelected : [])
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
                 }
-                .padding(.horizontal, 22)
             }
             .scrollIndicators(.hidden)
             .onAppear { if let id = selectedID { proxy.scrollTo(id, anchor: .center) } }
         }
-        .padding(.top, 4)
-        .padding(.bottom, 10)
+        .padding(.top, 2)
     }
 
-    private func summary(_ r: FantasyResults) -> some View {
-        let l = r.myLineup
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Label(verification(r.gameweek.dataVerification), systemImage: r.gameweek.dataVerification == "VERIFIED" ? "checkmark.seal.fill" : "clock.arrow.circlepath")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(r.gameweek.dataVerification == "VERIFIED" ? Theme.positive : .orange)
-                Spacer()
-                if let s = l?.pointsStatus {
-                    Text(s == "FINAL" ? "FINÁLNÍ BODY" : "PRŮBĚŽNÉ BODY").font(.system(size: 11, weight: .black)).kerning(1).foregroundStyle(s == "FINAL" ? Theme.brand : .orange)
+    @ViewBuilder
+    private func statusMark(_ status: String, selected: Bool) -> some View {
+        switch status {
+        case "COMPLETED":
+            Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(selected ? Color.black : Theme.positive)
+        case "IN_PROGRESS", "VERIFYING", "LOCKED":
+            Circle().fill(selected ? Color.black : Color.orange).frame(width: 7, height: 7)
+        case "OPEN":
+            Circle().fill(selected ? Color.black : store.clubColor).frame(width: 7, height: 7)
+        default:
+            Circle().strokeBorder(selected ? Color.black : Color.white.opacity(0.4), lineWidth: 1.5).frame(width: 7, height: 7)
+        }
+    }
+
+    // MARK: Hlavička
+
+    /// Stav ověření jako nadtitulek, název kola velkým písmem a pod tím stav, Major a turnaje kola.
+    private func header(_ r: FantasyResults) -> some View {
+        let gw = r.gameweek
+        let verified = gw.dataVerification == "VERIFIED"
+        let tint: Color = verified ? Theme.positive : (gw.dataVerification == "PROVISIONAL" ? .orange : .secondary)
+        let tournaments = (gw.tournaments ?? []).map(\.name)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: verified ? "checkmark.seal.fill" : "clock.arrow.circlepath")
+                Text(verification(gw.dataVerification).uppercased())
+                if let s = r.myLineup?.pointsStatus {
+                    Text("·")
+                    Text(s == "FINAL" ? "FINÁLNÍ BODY" : "PRŮBĚŽNÉ BODY")
                 }
             }
+            .font(.caption2.weight(.heavy))
+            .kerning(1.3)
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            Text(gw.name.components(separatedBy: " · ").first ?? gw.name)
+                .font(FantasyStyle.display(30))
+                .kerning(-1)
+                .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.72)], startPoint: .top, endPoint: .bottom))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            HStack(spacing: 10) {
+                Label(FantasyText.gameweekStatus(gw.status), systemImage: "flag.checkered")
+                if gw.tournamentMultiplier != 1 {
+                    Label("Major ×\(FantasyText.points(gw.tournamentMultiplier))", systemImage: "star.fill")
+                        .foregroundStyle(store.clubColor)
+                }
+                if let first = tournaments.first {
+                    Label(tournaments.count > 1 ? "\(first) +\(tournaments.count - 1)" : first, systemImage: "trophy")
+                }
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Body
+
+    /// Karta bodů: moje body v kole, pořadí a kruh s tím, do kolika procent hráčů patřím;
+    /// pod tím penalizace, karta a odměna.
+    private func score(_ r: FantasyResults) -> some View {
+        let l = r.myLineup
+        // Server posílá percentil jako „top X %“ (pořadí / počet × 100)
+        let topPercent: Double? = l.flatMap { l in
+            if let p = l.percentile { return p }
+            guard let rank = l.rank, l.participants > 0 else { return nil }
+            return Double(rank) / Double(l.participants) * 100
+        }
+        return VStack(alignment: .leading, spacing: 16) {
             if let l {
-                HStack(alignment: .center, spacing: 0) {
+                HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(r.gameweek.name).font(.system(size: 20, weight: .heavy).width(.expanded)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
-                        Text(l.rank.map { "\($0). místo z \(l.participants)" } ?? "pořadí zatím není").font(.system(size: 13, weight: .semibold)).foregroundStyle(FantasyStyle.dim)
+                        Text("MOJE BODY")
+                            .font(.caption2.weight(.heavy))
+                            .kerning(1.3)
+                            .foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(FantasyText.points(l.totalPoints))
+                                .font(FantasyStyle.display(58))
+                                .kerning(-2.5)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.5)
+                                .contentTransition(.numericText())
+                            Text("b.").font(.title3.weight(.heavy)).foregroundStyle(.secondary)
+                        }
+                        Text(l.rank.map { "\($0). z \(l.participants.formatted())" } ?? "Pořadí zatím není")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(store.clubColor)
                     }
                     Spacer(minLength: 8)
-                    Rectangle().fill(FantasyStyle.line).frame(width: 1, height: 46).padding(.horizontal, 14)
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(FantasyText.points(l.totalPoints)).font(FantasyStyle.display(40)).kerning(-1.5).foregroundStyle(Theme.brand)
-                        Text("bodů").font(.system(size: 12, weight: .bold)).foregroundStyle(FantasyStyle.dim)
-                    }
-                }
-                HStack {
-                    FantasyStat(label: "Penalizace", value: l.transferPenalty > 0 ? "−\(FantasyText.points(l.transferPenalty))" : "0")
-                    FantasyStat(label: "Karta", value: l.chip.map { c in store.chips.first { $0.code == c }?.name ?? c } ?? "—")
-                    FantasyStat(label: "Odměna", value: l.reward?.amount.display ?? "—", tint: l.reward == nil ? .white : Theme.positive)
+                    if let topPercent { percentileRing(topPercent) }
                 }
                 if !l.valid {
-                    Text(l.invalidReason ?? "Sestava nebyla platná.").font(.system(size: 13)).foregroundStyle(.orange)
-                } else if l.totalPoints != nil {
-                    Button { share = FantasyShareRef(kind: .result, gameweekID: r.gameweek.id) } label: {
-                        Label("Sdílet výsledek do Social", systemImage: "square.and.arrow.up")
-                            .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.brand)
-                    }
-                    .buttonStyle(FantasyPressStyle())
+                    Label(l.invalidReason ?? "Sestava nebyla platná.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+                Divider().overlay(Color.white.opacity(0.1))
+                HStack(spacing: 0) {
+                    metric(l.transferPenalty > 0 ? "−\(FantasyText.points(l.transferPenalty))" : "0", "Penalizace",
+                           tint: l.transferPenalty > 0 ? .red : .white)
+                    metric(l.chip.map { c in store.chips.first { $0.code == c }?.name ?? c } ?? "—", "Karta")
+                    metric(l.reward?.amount.display ?? "—", "Odměna", tint: l.reward == nil ? .white : Theme.positive)
                 }
             } else {
-                Text("V tomto kole jsi neměl uzamčenou sestavu.").font(.system(size: 15)).foregroundStyle(FantasyStyle.dim)
+                Label("V tomto kole jsi neměl uzamčenou sestavu.", systemImage: "moon.zzz")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
         }
+        .foregroundStyle(.white)
         .padding(20)
-        .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background {
+            LinearGradient(colors: [store.clubColor.opacity(0.22), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        }
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, 16)
+    }
+
+    /// Kruh „top X %“: vyplněná část je podíl hráčů, kteří skončili za mnou.
+    private func percentileRing(_ topPercent: Double) -> some View {
+        let top = max(1, Int(topPercent.rounded(.up)))
+        let share = 1 - min(100, max(0, topPercent)) / 100
+        return ZStack {
+            Circle().stroke(Color.white.opacity(0.1), lineWidth: 8)
+            Circle()
+                .trim(from: 0, to: max(0.02, min(1, share)))
+                .stroke(store.clubColor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: store.clubColor.opacity(0.6), radius: 6)
+            VStack(spacing: -2) {
+                Text("TOP").font(.system(size: 9, weight: .heavy)).kerning(1).foregroundStyle(.secondary)
+                Text("\(top) %").font(.system(size: 17, weight: .heavy).width(.expanded)).minimumScaleFactor(0.6)
+            }
+        }
+        .frame(width: 84, height: 84)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Mezi nejlepšími \(top) procenty")
+    }
+
+    private func metric(_ value: String, _ label: String, tint: Color = .white) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.system(size: 17, weight: .heavy).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func sectionTitle(_ title: String, trailing: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.title3.weight(.bold))
+            Spacer()
+            if let trailing { Text(trailing).font(.footnote).foregroundStyle(.secondary) }
+        }
         .padding(.horizontal, 20)
         .padding(.top, 6)
     }
@@ -379,8 +516,8 @@ struct FantasyGameweekTab: View {
                              role: p.role != nil, warning: p.breakdown?.benched != nil,
                              faded: p.played == false)
         }
-        return VStack(spacing: 0) {
-            FantasySectionTitle(title: "Moje sestava", trailing: "klepni pro rozpad bodů")
+        return VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Moje sestava", trailing: "klepni pro rozpad")
             FantasyStage(slots: slots, editable: false, accent: store.clubColor) { s in
                 detail = l.players.first { $0.slot == s.slot }
             }
@@ -446,27 +583,83 @@ struct FantasyGameweekTab: View {
         }
     }
 
+    /// Nejlepší hráči kola: medaile pro první tři, sloupec bodů vůči nejlepšímu a značka hráčů z mé sestavy.
+    @ViewBuilder
     private func top(_ r: FantasyResults) -> some View {
-        VStack(spacing: 0) {
-            if !r.topPlayers.isEmpty {
-                FantasySectionTitle(title: "Nejlepší hráči kola")
-                FantasyCard(padding: 6) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(r.topPlayers.prefix(10).enumerated()), id: \.element.id) { i, p in
-                            HStack {
-                                Text("\(i + 1)").font(.system(size: 14, weight: .heavy)).foregroundStyle(FantasyStyle.dim).frame(width: 26)
-                                Text(p.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                                Spacer()
-                                if p.dataStatus != "VERIFIED" { Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(.orange) }
-                                Text(FantasyText.points(p.points)).font(.system(size: 15, weight: .heavy)).foregroundStyle(.white)
+        if !r.topPlayers.isEmpty {
+            let players = Array(r.topPlayers.prefix(10))
+            let best = max(players.map(\.points).max() ?? 1, 1)
+            let mine = Set(r.myLineup?.players.map(\.playerId) ?? [])
+            VStack(alignment: .leading, spacing: 12) {
+                sectionTitle("Nejlepší hráči kola")
+                VStack(spacing: 0) {
+                    ForEach(Array(players.enumerated()), id: \.element.id) { i, p in
+                        HStack(spacing: 12) {
+                            rankBadge(i + 1)
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 6) {
+                                    Text(p.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    if mine.contains(p.playerId) {
+                                        Text("MŮJ")
+                                            .font(.system(size: 9, weight: .heavy))
+                                            .foregroundStyle(.black)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(store.clubColor, in: Capsule())
+                                    }
+                                    if p.dataStatus != "VERIFIED" {
+                                        Image(systemName: "clock").font(.caption2).foregroundStyle(.orange)
+                                    }
+                                }
+                                GeometryReader { g in
+                                    Capsule().fill(Color.white.opacity(0.08))
+                                        .overlay(alignment: .leading) {
+                                            Capsule()
+                                                .fill(i == 0 ? AnyShapeStyle(store.clubColor) : AnyShapeStyle(Color.white.opacity(0.35)))
+                                                .frame(width: g.size.width * max(0.04, p.points / best))
+                                        }
+                                }
+                                .frame(height: 4)
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
+                            VStack(alignment: .trailing, spacing: 0) {
+                                Text(FantasyText.points(p.points)).font(.body.weight(.heavy)).monospacedDigit()
+                                Text("\(p.matchesPlayed) záp.").font(.caption2).foregroundStyle(.secondary)
+                            }
+                            .frame(minWidth: 52, alignment: .trailing)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .accessibilityElement(children: .combine)
+                        if i < players.count - 1 {
+                            Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 58)
                         }
                     }
                 }
+                .padding(.vertical, 4)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 16)
             }
         }
+    }
+
+    private func rankBadge(_ n: Int) -> some View {
+        let medal: Color? = switch n {
+        case 1: Color(red: 1.0, green: 0.80, blue: 0.25)
+        case 2: Color(white: 0.78)
+        case 3: Color(red: 0.85, green: 0.55, blue: 0.32)
+        default: nil
+        }
+        return Text("\(n)")
+            .font(.system(size: 13, weight: .heavy).width(.expanded))
+            .foregroundStyle(medal == nil ? Color.secondary : Color.black)
+            .frame(width: 30, height: 30)
+            .background {
+                if let medal {
+                    Circle().fill(LinearGradient(colors: [medal, medal.opacity(0.65)], startPoint: .top, endPoint: .bottom))
+                } else {
+                    Circle().fill(Color.white.opacity(0.06))
+                }
+            }
     }
 
     private func load() async {
