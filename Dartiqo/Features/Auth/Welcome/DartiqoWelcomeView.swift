@@ -96,13 +96,13 @@ struct DartiqoWelcomeView: View {
     private func headline(progress: Double) -> some View {
         // Stejný styl jako „VÍTEJ“ na Domů: SF v řezu black, rozšířené, velkými písmeny a v chromu.
         VStack(spacing: 6) {
-            Text("POČÍTÁME ZA TEBE")
+            Text("TVOJE ČÍSLA")
                 .font(.system(size: 15, weight: .heavy).width(.expanded))
                 .tracking(4)
                 .foregroundStyle(WelcomePalette.glow)
-            Text("ZAHOĎ KŘÍDU.")
-                .font(.system(size: 38, weight: .black).width(.expanded))
-                .kerning(-1.4)
+            Text("NELŽOU.")
+                .font(.system(size: 54, weight: .black).width(.expanded))
+                .kerning(-2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .foregroundStyle(ProfileChrome.gradient)
@@ -111,7 +111,7 @@ struct DartiqoWelcomeView: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Počítáme za tebe. Zahoď křídu.")
+        .accessibilityLabel("Tvoje čísla nelžou.")
         .opacity(progress)
             .offset(y: reduceMotion ? 0 : (1 - progress) * 12)
             .blur(radius: reduceMotion ? 0 : (1 - progress) * 6)
