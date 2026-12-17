@@ -118,8 +118,8 @@ struct AuthenticationSheet: View {
                 .font(.system(size: 28, weight: .bold))
                 .contentTransition(.opacity)
             Text(mode == .signIn
-                 ? "Vítej zpět. Statistiky, přátelé a živé zápasy tě čekají."
-                 : "Statistiky, přátelé a živé zápasy na mobilu i\u{00A0}na\u{00A0}webu.")
+                 ? "Vítej zpátky u terče."
+                 : "Skóre, průměry a\u{00A0}zápasy s\u{00A0}kámoši. Na mobilu i\u{00A0}na\u{00A0}webu.")
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.6))
                 .multilineTextAlignment(.center)
