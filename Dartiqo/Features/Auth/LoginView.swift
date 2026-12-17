@@ -2,6 +2,7 @@ import AuthenticationServices
 import SwiftUI
 
 /// Přihlášení k webovému účtu Dartiqo, nebo vstup bez účtu na místní profil.
+/// Úvod s chromovým logem uprostřed soustředných kruhů, přihlášení vyjede zespodu na kartě.
 struct LoginView: View {
     @ObservedObject private var account = DartiqoAccount.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -14,6 +15,8 @@ struct LoginView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var appeared = false
+    @State private var signingIn = false
+    @State private var logoCenter: CGPoint?
     @FocusState private var focus: Field?
 
     private enum Field { case identity, password }
@@ -22,32 +25,45 @@ struct LoginView: View {
         !busy && !identity.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty
     }
 
+    private var modeAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.25) : .spring(duration: 0.55, bounce: 0.18)
+    }
+
     var body: some View {
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 0) {
                     topBar
-                    Spacer(minLength: max(72, geo.size.height * 0.15))
-                    header
+                    headline
+                        .padding(.top, signingIn ? 4 : 28)
                         .reveal(appeared, delay: 0.05, reduceMotion: reduceMotion)
-                    Spacer(minLength: 20)
-                    card
-                        .reveal(appeared, delay: 0.15, reduceMotion: reduceMotion)
-                    Spacer(minLength: 16)
-                    footer
-                        .reveal(appeared, delay: 0.25, reduceMotion: reduceMotion)
+                    Spacer(minLength: signingIn ? 16 : 40)
+                    emblem
+                        .reveal(appeared, delay: 0, reduceMotion: reduceMotion)
+                    Spacer(minLength: signingIn ? 20 : 40)
+                    Group {
+                        if signingIn {
+                            card
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        } else {
+                            welcomeButtons
+                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        }
+                    }
+                    .reveal(appeared, delay: 0.2, reduceMotion: reduceMotion)
+                    registerLink
+                        .padding(.top, 16)
+                        .reveal(appeared, delay: 0.3, reduceMotion: reduceMotion)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
+                .padding(.horizontal, 22)
                 .padding(.bottom, 12)
                 .frame(maxWidth: 460)
                 .frame(maxWidth: .infinity, minHeight: geo.size.height)
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
-            .background { background(size: geo.size) }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background { LoginBackdrop(center: logoCenter, reduceMotion: reduceMotion) }
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showServer) {
             ServerSheet(server: $server, defaultServer: account.serverURL)
@@ -68,83 +84,106 @@ struct LoginView: View {
 
     // MARK: - Části obrazovky
 
-    /// Terč se šipkami přes horní část obrazovky, dole se rozpouští do černé.
-    /// Po otevření pomalu dojede z mírného přiblížení (bez něj, když je snížený pohyb).
-    private func background(size: CGSize) -> some View {
-        let heroHeight = max(size.height * 0.56, 400)
-        return ZStack(alignment: .top) {
-            Color.black
-            Image("LoginBackground")
-                .resizable()
-                .scaledToFill()
-                .frame(width: size.width, height: heroHeight, alignment: .top)
-                .scaleEffect(appeared || reduceMotion ? 1 : 1.08, anchor: .top)
-                .animation(.easeOut(duration: 1.6), value: appeared)
-                .clipped()
-                .mask {
-                    LinearGradient(
-                        stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55), .init(color: .clear, location: 1)],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                }
-                .opacity(appeared ? 1 : 0)
-                .animation(.easeOut(duration: 0.8), value: appeared)
-            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
-                .frame(height: 160)
-            RadialGradient(colors: [Theme.brand.opacity(0.08), .clear], center: UnitPoint(x: 0.5, y: 1), startRadius: 0, endRadius: 420)
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-    }
-
     private var topBar: some View {
         HStack {
-            HStack(spacing: 8) {
-                Image("Logo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 26, height: 26)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Text("Dartiqo")
-                    .font(AppFont.body(16, weight: .bold))
-                    .foregroundStyle(.white)
+            if signingIn {
+                Button {
+                    focus = nil
+                    error = nil
+                    withAnimation(modeAnimation) { signingIn = false }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 38, height: 38)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Zpět")
+                .transition(.opacity)
             }
-            .padding(.leading, 5)
-            .padding(.trailing, 12)
-            .frame(height: 36)
-            .glassEffect(.regular, in: Capsule())
-            .accessibilityElement(children: .combine)
             Spacer()
             Button { showServer = true } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 36, height: 36)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 38, height: 38)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: Circle())
             .accessibilityLabel("Nastavení serveru")
         }
-        .padding(.top, 8)
+        .frame(height: 44)
+        .padding(.top, 4)
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Každá šipka\n\(Text("se počítá.").foregroundStyle(Theme.brand))")
-                .font(AppFont.display(38, weight: .heavy))
+    private var headline: some View {
+        Text(signingIn ? "Vítej zpět." : "Vstupuješ do\nsvěta šipek.")
+            .font(AppFont.display(signingIn ? 24 : 26, weight: .semibold))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .contentTransition(.opacity)
+            .frame(maxWidth: .infinity)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Chromové logo s názvem. Jeho střed určuje střed kruhů v pozadí.
+    private var emblem: some View {
+        VStack(spacing: signingIn ? 14 : 30) {
+            ChromeMark(shimmer: appeared && !reduceMotion)
+                .frame(width: signingIn ? 104 : 168)
+                .onGeometryChange(for: CGPoint.self) { proxy in
+                    let frame = proxy.frame(in: .global)
+                    return CGPoint(x: frame.midX, y: frame.midY)
+                } action: { logoCenter = $0 }
+            Text("DARTIQO")
+                .font(.system(size: signingIn ? 16 : 22, weight: .bold))
+                .tracking(signingIn ? 6 : 9)
                 .foregroundStyle(.white)
-                .lineSpacing(-2)
-                .tracking(-0.8)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text("Statistiky, přátelé a živé zápasy na\u{00A0}mobilu i\u{00A0}na\u{00A0}webu.")
-                .font(AppFont.body(16))
-                .foregroundStyle(.white.opacity(0.62))
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .shadow(color: .black.opacity(0.6), radius: 18)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Dartiqo")
+    }
+
+    private var welcomeButtons: some View {
+        VStack(spacing: 12) {
+            Button {
+                withAnimation(modeAnimation) { signingIn = true }
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Přihlásit se")
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 15, weight: .bold))
+                }
+                .font(AppFont.body(17, weight: .semibold))
+                .foregroundStyle(LoginLook.ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+                .background(.white, in: Capsule())
+                .shadow(color: LoginLook.ice.opacity(0.35), radius: 22, y: 6)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale())
+
+            Button {
+                confirmGuest = true
+            } label: {
+                Text("Hrát bez účtu")
+                    .font(AppFont.body(17, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(LoginLook.navy.opacity(0.75), in: Capsule())
+                    .overlay(Capsule().strokeBorder(LoginLook.steel, lineWidth: 1))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressScale())
+        }
+        .disabled(busy)
     }
 
     /// Přihlášení pohromadě na jedné skleněné kartě.
@@ -156,10 +195,14 @@ struct LoginView: View {
         }
         .padding(14)
         .background {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color(white: 0.07).opacity(0.72))
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(LoginLook.navy.opacity(0.7))
         }
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .strokeBorder(LoginLook.ice.opacity(0.14), lineWidth: 1)
+        }
     }
 
     private var socialButtons: some View {
@@ -186,8 +229,8 @@ struct LoginView: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
-                .background(.white.opacity(0.08), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                .background(.white.opacity(0.07), in: Capsule())
+                .overlay(Capsule().strokeBorder(LoginLook.steel.opacity(0.8), lineWidth: 1))
                 .contentShape(Capsule())
             }
             .buttonStyle(PressScale())
@@ -197,14 +240,14 @@ struct LoginView: View {
 
     private var divider: some View {
         HStack(spacing: 12) {
-            Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+            Rectangle().fill(LoginLook.ice.opacity(0.14)).frame(height: 1)
             Text("nebo e-mailem")
                 .font(AppFont.caption(12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(LoginLook.ice.opacity(0.55))
                 .textCase(.uppercase)
                 .tracking(0.8)
                 .fixedSize()
-            Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+            Rectangle().fill(LoginLook.ice.opacity(0.14)).frame(height: 1)
         }
         .padding(.vertical, 2)
     }
@@ -265,19 +308,19 @@ struct LoginView: View {
                 Task { await login() }
             } label: {
                 HStack(spacing: 10) {
-                    if busy { ProgressView().tint(.black) }
+                    if busy { ProgressView().tint(LoginLook.ink) }
                     Text(busy ? "Přihlašuji…" : "Přihlásit se")
-                        .font(AppFont.body(18, weight: .bold))
+                        .font(AppFont.body(18, weight: .semibold))
                     if !busy {
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.system(size: 15, weight: .bold))
                     }
                 }
-                .foregroundStyle(.black)
+                .foregroundStyle(LoginLook.ink)
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)
-                .background(Theme.brand, in: Capsule())
-                .shadow(color: Theme.brand.opacity(canLogin ? 0.35 : 0), radius: 18, y: 6)
+                .background(.white, in: Capsule())
+                .shadow(color: LoginLook.ice.opacity(canLogin ? 0.35 : 0), radius: 18, y: 6)
                 .contentShape(Capsule())
             }
             .buttonStyle(PressScale())
@@ -290,35 +333,14 @@ struct LoginView: View {
         .animation(.snappy, value: error)
     }
 
-    private var footer: some View {
-        VStack(spacing: 12) {
-            Button {
-                focus = nil
-                confirmGuest = true
-            } label: {
-                HStack(spacing: 6) {
-                    Text("Pokračovat bez účtu")
-                    Image(systemName: "arrow.right")
-                        .font(.subheadline.weight(.bold))
+    @ViewBuilder private var registerLink: some View {
+        if let register = URL(string: account.serverURL + "/register") {
+            Link(destination: register) {
+                HStack(spacing: 4) {
+                    Text("Nemáš účet?").foregroundStyle(.white.opacity(0.5))
+                    Text("Zaregistruj se").foregroundStyle(LoginLook.ice).bold()
                 }
-                .font(AppFont.body(16, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                .frame(maxWidth: .infinity)
-                .frame(height: 46)
-                .contentShape(Capsule())
-            }
-            .buttonStyle(PressScale())
-            .glassEffect(.regular.interactive(), in: Capsule())
-            .disabled(busy)
-
-            if let register = URL(string: account.serverURL + "/register") {
-                Link(destination: register) {
-                    HStack(spacing: 4) {
-                        Text("Nemáš účet?").foregroundStyle(.white.opacity(0.5))
-                        Text("Zaregistruj se").foregroundStyle(Theme.brand).bold()
-                    }
-                    .font(.subheadline)
-                }
+                .font(.subheadline)
             }
         }
     }
@@ -362,6 +384,16 @@ struct LoginView: View {
     }
 }
 
+/// Barvy přihlášení: noční modrá s ledovými kruhy a chromem.
+private enum LoginLook {
+    static let ice = Color(red: 0.565, green: 0.761, blue: 0.957)
+    static let navy = Color(red: 0.024, green: 0.063, blue: 0.118)
+    static let deep = Color(red: 0.004, green: 0.016, blue: 0.031)
+    static let edge = Color(red: 0.039, green: 0.329, blue: 0.659)
+    static let steel = Color(red: 0.341, green: 0.439, blue: 0.541)
+    static let ink = Color(red: 0.031, green: 0.043, blue: 0.067)
+}
+
 private extension View {
     /// Postupné odhalení po otevření obrazovky. Se sníženým pohybem jen prolnutí.
     func reveal(_ shown: Bool, delay: Double, reduceMotion: Bool) -> some View {
@@ -372,7 +404,139 @@ private extension View {
     }
 }
 
-/// Samostatné pole s ikonou. Při psaní se ikona i okraj zbarví do značkové žluté.
+/// Pozadí: tma uprostřed, modrá k okrajům a tenké kruhy, které se pomalu rozbíhají od loga.
+private struct LoginBackdrop: View {
+    var center: CGPoint?
+    var reduceMotion: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let origin = geo.frame(in: .global).origin
+            let fallback = CGPoint(x: geo.size.width / 2, y: geo.size.height * 0.48)
+            let point = center.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) } ?? fallback
+            let reach = hypot(geo.size.width, geo.size.height)
+            ZStack {
+                LoginLook.deep
+                RadialGradient(
+                    stops: [
+                        .init(color: LoginLook.deep, location: 0),
+                        .init(color: LoginLook.navy, location: 0.5),
+                        .init(color: LoginLook.edge, location: 1),
+                    ],
+                    center: UnitPoint(x: point.x / max(geo.size.width, 1), y: point.y / max(geo.size.height, 1)),
+                    startRadius: 0,
+                    endRadius: reach * 0.58
+                )
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
+                    Canvas { context, size in
+                        let scale = size.width / 248
+                        let step = 6.6 * scale
+                        let inner = 48 * scale
+                        let cycle = step * 3
+                        let time = timeline.date.timeIntervalSinceReferenceDate
+                        let phase = reduceMotion ? 0 : CGFloat((time * 5).truncatingRemainder(dividingBy: Double(cycle)))
+                        let opacities: [Double] = [0.14, 0.165, 0.19]
+                        var index = 0
+                        var radius = inner - cycle + phase
+                        while radius < reach {
+                            defer { radius += step; index += 1 }
+                            guard radius > inner * 0.6 else { continue }
+                            let fadeIn = min(1, (radius - inner * 0.6) / (inner * 0.6))
+                            let rect = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
+                            context.stroke(
+                                Path(ellipseIn: rect),
+                                with: .color(LoginLook.ice.opacity(opacities[index % 3] * fadeIn)),
+                                lineWidth: 0.65 * scale
+                            )
+                        }
+                    }
+                }
+                RadialGradient(colors: [LoginLook.ice.opacity(0.16), .clear], center: UnitPoint(x: point.x / max(geo.size.width, 1), y: point.y / max(geo.size.height, 1)), startRadius: 0, endRadius: 140)
+            }
+            .animation(.spring(duration: 0.55, bounce: 0.18), value: center)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+/// Logo Dartiqo v chromu: „D“ se šipkou, přes které občas přejede odlesk.
+private struct ChromeMark: View {
+    var shimmer: Bool
+    @State private var sweep = false
+
+    private static let chrome = LinearGradient(
+        stops: [
+            .init(color: .white, location: 0),
+            .init(color: Color(red: 0.643, green: 0.769, blue: 0.890), location: 0.30),
+            .init(color: Color(red: 0.149, green: 0.235, blue: 0.325), location: 0.49),
+            .init(color: Color(red: 0.843, green: 0.929, blue: 1), location: 0.66),
+            .init(color: Color(red: 0.322, green: 0.443, blue: 0.557), location: 1),
+        ],
+        startPoint: .topLeading,
+        endPoint: UnitPoint(x: 0.8, y: 1)
+    )
+
+    var body: some View {
+        GeometryReader { geo in
+            let line = geo.size.width / 144
+            ZStack {
+                MarkShape(part: .letter).fill(Self.chrome)
+                MarkShape(part: .letter).stroke(Color(red: 0.831, green: 0.898, blue: 0.969), lineWidth: 1.1 * line)
+                MarkShape(part: .dart).fill(Self.chrome)
+                MarkShape(part: .dart).stroke(Color(red: 0.780, green: 0.871, blue: 0.949), lineWidth: 0.6 * line)
+                LinearGradient(colors: [.clear, .white.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: geo.size.width * 0.35)
+                    .rotationEffect(.degrees(20))
+                    .offset(x: sweep ? geo.size.width * 1.4 : -geo.size.width * 1.4)
+                    .blendMode(.plusLighter)
+                    .mask { MarkShape(part: .whole) }
+            }
+        }
+        .aspectRatio(144 / 100, contentMode: .fit)
+        .shadow(color: LoginLook.ice.opacity(0.35), radius: 26)
+        .onChange(of: shimmer, initial: true) { _, on in
+            guard on else { return }
+            withAnimation(.easeInOut(duration: 2.4).delay(0.8).repeatForever(autoreverses: false)) { sweep = true }
+        }
+    }
+}
+
+/// Tvar loga ve výřezu 144 × 100 bodů, přepočtený na velikost rámečku.
+private struct MarkShape: Shape {
+    enum Part { case letter, dart, whole }
+    var part: Part
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        if part != .dart {
+            path.move(to: CGPoint(x: 22, y: 8))
+            path.addLine(to: CGPoint(x: 70, y: 8))
+            path.addCurve(to: CGPoint(x: 70, y: 108), control1: CGPoint(x: 155, y: 8), control2: CGPoint(x: 155, y: 108))
+            path.addLine(to: CGPoint(x: 0, y: 108))
+            path.addLine(to: CGPoint(x: 13, y: 84))
+            path.addLine(to: CGPoint(x: 64, y: 84))
+            path.addCurve(to: CGPoint(x: 67, y: 32), control1: CGPoint(x: 113, y: 84), control2: CGPoint(x: 118, y: 32))
+            path.addLine(to: CGPoint(x: 39, y: 32))
+            path.addLine(to: CGPoint(x: 21, y: 69))
+            path.addLine(to: CGPoint(x: 0, y: 69))
+            path.closeSubpath()
+        }
+        if part != .letter {
+            path.move(to: CGPoint(x: 30, y: 61))
+            path.addLine(to: CGPoint(x: 144, y: 40))
+            path.addLine(to: CGPoint(x: 95, y: 73))
+            path.addLine(to: CGPoint(x: 94, y: 54))
+            path.closeSubpath()
+        }
+        let transform = CGAffineTransform(translationX: rect.minX, y: rect.minY)
+            .scaledBy(x: rect.width / 144, y: rect.height / 100)
+            .translatedBy(x: 0, y: -8)
+        return path.applying(transform)
+    }
+}
+
+/// Samostatné pole s ikonou. Při psaní se ikona i okraj zbarví do ledově modré.
 private struct FieldRow<Content: View>: View {
     var icon: String
     var focused: Bool
@@ -382,20 +546,20 @@ private struct FieldRow<Content: View>: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(focused ? Theme.brand : .white.opacity(0.4))
+                .foregroundStyle(focused ? LoginLook.ice : .white.opacity(0.4))
                 .frame(width: 22)
             content
                 .font(AppFont.body(17))
                 .foregroundStyle(.white)
-                .tint(Theme.brand)
+                .tint(LoginLook.ice)
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
         .frame(height: 52)
-        .background(.white.opacity(focused ? 0.1 : 0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(.white.opacity(focused ? 0.09 : 0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(focused ? Theme.brand.opacity(0.8) : .white.opacity(0.08), lineWidth: focused ? 1.5 : 1)
+                .strokeBorder(focused ? LoginLook.ice.opacity(0.85) : LoginLook.steel.opacity(0.5), lineWidth: focused ? 1.5 : 1)
         )
     }
 }
@@ -437,7 +601,7 @@ private struct ServerSheet: View {
                 if server != defaultServer {
                     Button("Obnovit výchozí") { server = defaultServer }
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.brand)
+                        .foregroundStyle(LoginLook.ice)
                 }
                 Spacer()
             }
@@ -447,12 +611,12 @@ private struct ServerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Hotovo") { dismiss() }
-                        .tint(Theme.brand)
+                        .tint(LoginLook.ice)
                 }
             }
         }
         .presentationDetents([.medium])
-        .presentationBackground(Color(white: 0.07))
+        .presentationBackground(LoginLook.navy)
         .environment(\.colorScheme, .dark)
     }
 }
