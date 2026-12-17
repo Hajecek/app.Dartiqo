@@ -386,7 +386,7 @@ struct FantasyLeagueDetailSheet: View {
                         .font(.system(size: 16, weight: .heavy).width(.expanded))
                         .foregroundStyle(s.isMe ? .black : .white)
                         .frame(width: 34, alignment: .leading)
-                    FantasyEmblemBadge(code: s.club.emblem, primary: FantasyStyle.color(hex: s.club.primaryColor), secondary: FantasyStyle.color(hex: s.club.secondaryColor), size: 32)
+                    FantasyEmblemBadge(code: s.club.emblem, primary: FantasyStyle.color(hex: s.club.primaryColor), secondary: FantasyStyle.color(hex: s.club.secondaryColor), size: 32, logo: s.club.logo)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
                             Text(s.club.name).font(.system(size: 15, weight: .heavy)).foregroundStyle(s.isMe ? .black : .white).lineLimit(1)
@@ -705,7 +705,7 @@ struct FantasyFriendsView: View {
     private func row(_ e: FantasyFriends.Entry) -> some View {
         HStack(spacing: 12) {
             FantasyRankBadge(rank: e.rank)
-            FantasyEmblemBadge(code: e.club.emblem, primary: FantasyStyle.color(hex: e.club.primaryColor), secondary: FantasyStyle.color(hex: e.club.secondaryColor ?? "#0B0B0F"), size: 34)
+            FantasyEmblemBadge(code: e.club.emblem, primary: FantasyStyle.color(hex: e.club.primaryColor), secondary: FantasyStyle.color(hex: e.club.secondaryColor ?? "#0B0B0F"), size: 34, logo: e.club.logo)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(e.isMe ? "Já" : (e.user?.displayName ?? "Kamarád")).font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
@@ -970,7 +970,7 @@ struct FantasyShareCardView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 FantasyEmblemBadge(code: card.club.emblem, primary: FantasyStyle.color(hex: card.club.primaryColor),
-                                   secondary: FantasyStyle.color(hex: card.club.secondaryColor ?? "#0B0B0F"), size: 36)
+                                   secondary: FantasyStyle.color(hex: card.club.secondaryColor ?? "#0B0B0F"), size: 36, logo: card.club.logo)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(card.club.name).font(.system(size: 15, weight: .heavy)).foregroundStyle(.white).lineLimit(1)
                     Text(card.headline).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)

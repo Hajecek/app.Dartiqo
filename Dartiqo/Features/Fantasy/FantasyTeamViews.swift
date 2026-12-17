@@ -84,7 +84,7 @@ struct FantasyTeamTab: View {
             FantasyEmblemBadge(code: club?.emblem.code ?? "",
                                primary: FantasyStyle.color(hex: club?.emblem.primaryColor ?? ""),
                                secondary: FantasyStyle.color(hex: club?.emblem.secondaryColor ?? "#0B0B0F"),
-                               size: 68)
+                               size: 68, logo: club?.logo)
                 .shadow(color: store.clubColor.opacity(0.5), radius: 18, y: 6)
             VStack(alignment: .leading, spacing: 4) {
                 // Nadtitulek: kolo a jestli je sestava otevřená

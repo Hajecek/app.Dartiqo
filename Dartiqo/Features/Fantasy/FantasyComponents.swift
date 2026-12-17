@@ -27,12 +27,16 @@ enum FantasyStyle {
     static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .black).width(.expanded) }
 }
 
-/// Klubový emblém: symbol na barevném štítu.
+/// Klubový emblém: symbol na barevném štítu. Má-li klub vlastní logo (`logo` = adresa ze serveru),
+/// ukáže obrázek; emblém je vidět, než se načte, a když logo není.
 struct FantasyEmblemBadge: View {
     var code: String
     var primary: Color = Theme.brand
     var secondary: Color = .black
     var size: CGFloat = 44
+    var logo: String? = nil
+
+    @State private var image: UIImage?
 
     var body: some View {
         ZStack {
@@ -41,13 +45,36 @@ struct FantasyEmblemBadge: View {
             Image(systemName: FantasyText.emblemSymbol(code))
                 .font(.system(size: size * 0.46, weight: .black))
                 .foregroundStyle(secondary)
+            if let shown = logo == nil ? nil : (image ?? cached) {
+                Image(uiImage: shown)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .transition(.opacity)
+            }
         }
         .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+        .task(id: logo) {
+            guard let logo else { image = nil; return }
+            #if DEBUG
+            if let demo = FantasyDemoLogo.image(logo) { image = demo; return }
+            #endif
+            if let data = await SocialMediaCache.shared.messageImage(path: logo), let ui = UIImage(data: data) {
+                withAnimation(.easeOut(duration: 0.2)) { image = ui }
+            }
+        }
         .overlay(
             // Tenký okraj: emblém zůstane vidět i na stejně barevném podkladu (zvýrazněný řádek)
             RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).strokeBorder(Color.black.opacity(0.35), lineWidth: max(1, size / 36))
         )
         .accessibilityHidden(true)
+    }
+
+    /// Logo už v mezipaměti: ukáže se hned, bez probliknutí emblému.
+    private var cached: UIImage? {
+        guard let logo, let data = SocialMediaCache.shared.cachedMessageImage(path: logo) else { return nil }
+        return UIImage(data: data)
     }
 }
 

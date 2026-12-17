@@ -5,7 +5,7 @@ import Foundation
 /// Pořadí, viditelnost i obsah karet určuje ve skutečnosti výhradně server.
 extension FantasyDemoBackend {
     private var me: FantasyLeaderboard.Club {
-        .init(id: 1, name: clubName, emblem: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F", country: "CZE", managerLevel: 3)
+        .init(id: 1, name: clubName, emblem: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F", country: "CZE", managerLevel: 3, logo: clubLogo)
     }
 
     private func rival(_ i: Int) -> FantasyLeaderboard.Club {
@@ -133,7 +133,7 @@ extension FantasyDemoBackend {
                                  lastGameweekPoints: [64, 72, 40][people.firstIndex { $0.2 == p.2 } ?? 0], rank: 0)
         }
         entries.append(.init(user: FantasyUserRef(publicId: "demo-me", username: "ja", first: "Já", last: nil, photo: nil), isMe: true,
-                             club: .init(id: 1, name: clubName, emblem: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F", managerLevel: 3),
+                             club: .init(id: 1, name: clubName, emblem: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F", managerLevel: 3, logo: clubLogo),
                              points: 389, globalRank: 214, gameweeksPlayed: 6, lastGameweekPoints: 77, rank: 0))
         entries.sort { $0.points > $1.points }
         for i in entries.indices { entries[i].rank = i + 1 }
