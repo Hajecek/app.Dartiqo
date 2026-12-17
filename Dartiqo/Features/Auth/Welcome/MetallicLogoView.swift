@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Původní logo Dartiqo (D s vyříznutou šipkou) jako leštěný chrom.
-/// Vrstvy: žlutá záře, tmavé kovové tělo pro hloubku, chromové D a šipka zvlášť přes Metal shader
+/// Vrstvy: žlutá záře, měkký stín pro hloubku, chromové D a šipka zvlášť přes Metal shader
 /// se zkosenými hranami. Logo levituje a pomalu se natáčí v rozsahu zhruba ±8°.
 struct MetallicLogoView: View {
     var size: CGFloat
@@ -29,14 +29,12 @@ struct MetallicLogoView: View {
                 .foregroundStyle(WelcomePalette.glow)
                 .blur(radius: size * 0.08)
                 .opacity(glowPulse * reveal)
-            ForEach(1..<6, id: \.self) { layer in
-                Silhouette()
-                    .foregroundStyle(WelcomePalette.bodyMetal)
-                    .offset(x: CGFloat(layer) * 0.6 * (1 - yaw / 10), y: CGFloat(layer) * 0.85)
+            // Hloubku dává měkký stín pod celým logem, ne tmavé vrstvy, které dělaly zdvojený okraj.
+            ZStack {
+                chrome(LetterWithCutout(), finish: 0, light: light)
+                chrome(DartPiece(), finish: 1, light: light)
             }
-            chrome(LetterWithCutout(), finish: 0, light: light)
-            chrome(DartPiece(), finish: 1, light: light)
-                .shadow(color: .black.opacity(0.5), radius: 1.5, x: 0.5, y: 1)
+            .shadow(color: .black.opacity(0.6), radius: size * 0.07, x: -yaw * 0.6, y: size * 0.05)
         }
         .frame(width: size, height: height)
         .rotation3DEffect(.degrees(yaw), axis: (x: 0, y: 1, z: 0), perspective: 0.45)

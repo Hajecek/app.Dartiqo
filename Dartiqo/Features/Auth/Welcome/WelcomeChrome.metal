@@ -4,7 +4,7 @@ using namespace metal;
 
 // Chrom loga Dartiqo na úvodní obrazovce.
 // Z průhlednosti vrstvy odhadne normálu u hrany (zkosení), odráží zjednodušené prostředí
-// (světlá obloha, tmavý horizont, žlutý odraz zespodu), přidá lesk podle světla
+// (světlá obloha, tenká tmavá linka horizontu, světlá ocel s teplým odrazem zespodu), přidá lesk podle světla
 // a jednou za čas přes povrch přejede světelný paprsek. Okraj zaostří prahem alfy,
 // takže i zvětšený rastr loga má čistou hranu.
 
@@ -16,10 +16,12 @@ float alpha(SwiftUI::Layer layer, float2 p) {
 
 /// Prostředí, které se v chromu odráží. `s` jde shora (obloha) dolů (odraz podlahy).
 float3 environment(float s) {
-    float3 sky = mix(float3(1.0, 1.0, 0.98), float3(0.66, 0.67, 0.68), smoothstep(0.0, 0.42, s));
-    float3 ground = mix(float3(0.05, 0.05, 0.05), float3(0.42, 0.40, 0.04), smoothstep(0.55, 1.1, s));
-    float3 c = mix(sky, ground, smoothstep(0.42, 0.5, s));
-    c += float3(1.0, 0.98, 0.75) * exp(-pow((s - 0.39) * 36.0, 2.0)) * 0.45;
+    float3 sky = mix(float3(1.0, 1.0, 0.98), float3(0.78, 0.79, 0.80), smoothstep(0.0, 0.45, s));
+    float3 ground = mix(float3(0.34, 0.34, 0.34), float3(0.82, 0.80, 0.58), smoothstep(0.52, 1.15, s));
+    float3 c = mix(sky, ground, smoothstep(0.44, 0.52, s));
+    // Horizont jen jako tenká tmavá linka, ne široký černý pruh.
+    c = mix(c, float3(0.13, 0.13, 0.13), exp(-pow((s - 0.49) * 18.0, 2.0)) * 0.85);
+    c += float3(1.0, 0.98, 0.8) * exp(-pow((s - 0.42) * 36.0, 2.0)) * 0.4;
     return c;
 }
 
@@ -55,14 +57,15 @@ float3 environment(float s) {
     float rimSide = saturate(dot(normalize(n.xy + 1e-4), float2(0.55, 0.83)));
     float3 electric = float3(1.0, 0.96, 0.05);
 
-    float3 color = env * (0.55 + 0.6 * diffuse);
+    float3 color = env * (0.72 + 0.32 * diffuse);
     color += float3(1.0) * spec * 1.2;
     // Druhý, jemnější pruh odlesku přes plochu, aby chrom nepůsobil ploše.
-    color += float3(0.9, 0.88, 0.7) * exp(-pow((s - 0.78) * 9.0, 2.0)) * 0.35;
-    color += electric * edge * rimSide * 1.6;
-    // D je o něco tmavší, šipka je leštěné stříbro.
-    color = mix(color * float3(0.86, 0.86, 0.8), color, finish);
-    color *= mix(0.9, 1.08, finish);
+    color += float3(0.95, 0.94, 0.85) * exp(-pow((s - 0.8) * 9.0, 2.0)) * 0.2;
+    // Žlutá hrana dole vpravo; na úzké šipce slabší, aby ji nepřebila.
+    color += electric * edge * rimSide * mix(1.25, 0.55, finish);
+    // D je tmavší ocel, šipka světlé leštěné stříbro, aby z D vystoupila.
+    color = mix(color * float3(0.7, 0.71, 0.73), color, finish);
+    color *= mix(1.0, 1.05, finish);
 
     // Světelný paprsek jednou za 7 s šikmo přes logo.
     float beamPos = fract(time / 7.0) * 3.2 - 0.9;
