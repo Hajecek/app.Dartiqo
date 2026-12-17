@@ -1,0 +1,653 @@
+import SwiftUI
+
+// MARK: - Trh
+
+/// Přestupový trh otevřeného kola: zafixované ceny kola, účast, rotace a výběrovost.
+/// Výběr hráče jen přidá záměr do rozpracované sestavy; dopad na rozpočet spočítá server v náhledu.
+struct FantasyMarketTab: View {
+    @Binding var tab: FantasyTab
+    @EnvironmentObject private var store: FantasyStore
+    @EnvironmentObject private var appStore: AppStore
+    @State private var category: FantasyCategory = .superstar
+    @State private var query = ""
+    @State private var sort = "price_desc"
+    @State private var page: FantasyMarketPage?
+    @State private var loading = false
+    @State private var detail: FantasyMarketPlayer?
+
+    private var gameweekID: Int? { store.team?.gameweek?.id }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            filters
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    if gameweekID == nil {
+                        FantasyPlaceholder(symbol: "cart", title: "Trh je zavřený", text: "Nakupovat jde, když je otevřené herní kolo.")
+                    } else if let players = page?.players, !players.isEmpty {
+                        ForEach(players) { p in
+                            Button { detail = p } label: { row(p) }
+                                .buttonStyle(FantasyPressStyle())
+                        }
+                    } else if loading {
+                        ForEach(0..<6, id: \.self) { _ in FantasySkeleton(height: 74) }
+                    } else {
+                        FantasyPlaceholder(symbol: "magnifyingglass", title: "Nikdo neodpovídá filtru")
+                    }
+                }
+                .padding(.top, 6)
+                .padding(.bottom, store.hasDraft ? 120 : 40)
+                .frame(maxWidth: 700)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+        }
+        .task(id: "\(category.rawValue)|\(sort)|\(query)|\(gameweekID ?? 0)|\(store.revision)") {
+            try? await Task.sleep(for: .milliseconds(query.isEmpty ? 0 : 300))
+            await load()
+        }
+        .onAppear {
+            // Otevře se na první kategorii, kterou je potřeba obsadit nebo vyměnit
+            if let slot = store.lineup.first(where: { $0.playerId == nil || $0.owned?.mandatoryTransfer != nil || $0.owned?.rotation?.blocked == true })?.slot,
+               let c = FantasyCategory(rawValue: slot) { category = c }
+        }
+        .sheet(item: $detail) { p in
+            FantasyMarketPlayerSheet(player: p) {
+                store.pick(p)
+                appStore.tapHaptic(.medium)
+                store.toast = "\(p.name) v rozpracované sestavě"
+                detail = nil
+                tab = .team
+            }
+            .presentationDetents([.medium, .large])
+            .presentationBackground(Color(white: 0.07))
+        }
+    }
+
+    private var filters: some View {
+        VStack(spacing: 10) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(FantasyCategory.allCases) { c in
+                        let current = store.lineup.first { $0.slot == c.rawValue }
+                        Button { category = c } label: {
+                            HStack(spacing: 6) {
+                                Circle().fill(FantasyStyle.categoryColor(c.rawValue)).frame(width: 8, height: 8)
+                                Text(c.name)
+                                if current?.playerId == nil { Image(systemName: "plus.circle.fill").font(.system(size: 11)) }
+                            }
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(category == c ? .black : .white.opacity(0.8))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(category == c ? Color.white : FantasyStyle.surface, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(FantasyStyle.dim)
+                    TextField("Hledat hráče", text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .background(FantasyStyle.surface, in: Capsule())
+                Menu {
+                    Picker("Řazení", selection: $sort) {
+                        Text("Nejdražší").tag("price_desc")
+                        Text("Nejlevnější").tag("price_asc")
+                        Text("Body v kole").tag("points")
+                        Text("Jméno").tag("name")
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(FantasyStyle.surface, in: Circle())
+                }
+                .accessibilityLabel("Řazení")
+            }
+            .padding(.horizontal, 20)
+            if let current = store.lineup.first(where: { $0.slot == category.rawValue }), let name = current.name {
+                Text("Ve slotu \(category.name): \(name)\(current.owned.map { " · prodej \($0.sellingPrice.display)" } ?? "")")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(FantasyStyle.dim)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 24)
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func row(_ p: FantasyMarketPlayer) -> some View {
+        let inLineup = store.lineup.contains { $0.playerId == p.playerId }
+        let unavailable = p.entryStatus != "CONFIRMED" && p.entryStatus != "UNCONFIRMED"
+        return HStack(spacing: 12) {
+            FantasyPlayerAvatar(name: p.name, category: p.category, size: 46)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(p.name).font(.system(size: 16, weight: .heavy)).foregroundStyle(.white).lineLimit(1)
+                    if let c = p.country { Text(c).font(.system(size: 11, weight: .bold)).foregroundStyle(FantasyStyle.dim) }
+                }
+                HStack(spacing: 10) {
+                    Label(FantasyText.entryShort(p.entryStatus), systemImage: p.entryStatus == "CONFIRMED" ? "checkmark.circle.fill" : unavailable ? "xmark.circle.fill" : "questionmark.circle")
+                        .foregroundStyle(p.entryStatus == "CONFIRMED" ? Theme.positive : unavailable ? .orange : FantasyStyle.dim)
+                        .layoutPriority(1)
+                    if let r = p.rotation {
+                        Label("\(r.used)/\(r.max)", systemImage: "arrow.triangle.2.circlepath")
+                            .foregroundStyle(r.blocked ? .orange : FantasyStyle.dim)
+                    }
+                    Label("\(p.selectedBy)×", systemImage: "person.2.fill").foregroundStyle(FantasyStyle.dim)
+                }
+                .labelStyle(FantasyCompactLabel())
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(p.price.display).font(.system(size: 16, weight: .heavy).width(.expanded)).foregroundStyle(.white)
+                if inLineup {
+                    Text("V SESTAVĚ").font(.system(size: 10, weight: .black)).foregroundStyle(Theme.brand)
+                } else if let pts = p.points {
+                    Text("\(FantasyText.points(pts)) b.").font(.system(size: 12, weight: .bold)).foregroundStyle(FantasyStyle.dim)
+                }
+            }
+        }
+        .padding(12)
+        .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .opacity(unavailable ? 0.55 : 1)
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func load() async {
+        guard let id = gameweekID, let backend = store.backend else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            page = try await backend.gameweekPlayers(id, category: category.rawValue, query: query, sort: sort, page: 1)
+        } catch is CancellationError {
+        } catch {
+            store.error = error.localizedDescription
+        }
+    }
+}
+
+struct FantasyMarketPlayerSheet: View {
+    var player: FantasyMarketPlayer
+    var pick: () -> Void
+    @EnvironmentObject private var store: FantasyStore
+
+    var body: some View {
+        let p = player
+        let current = store.lineup.first { $0.slot == p.category }
+        let inLineup = current?.playerId == p.playerId
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 14) {
+                    FantasyPlayerAvatar(name: p.name, category: p.category, size: 64)
+                    VStack(alignment: .leading, spacing: 6) {
+                        FantasyCategoryTag(code: p.category, showMultiplier: true)
+                        Text(p.name).font(FantasyStyle.display(24)).kerning(-0.6).foregroundStyle(.white)
+                    }
+                }
+                HStack {
+                    FantasyStat(label: "Cena v kole", value: p.price.display, tint: Theme.brand)
+                    FantasyStat(label: "Body v kole", value: FantasyText.points(p.points))
+                    FantasyStat(label: "Vybrán", value: "\(p.selectedBy)×")
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("TURNAJE KOLA").font(.system(size: 12, weight: .heavy)).kerning(1.4).foregroundStyle(FantasyStyle.dim)
+                    if p.tournaments.isEmpty {
+                        Text(FantasyText.entry(p.entryStatus)).font(.system(size: 14)).foregroundStyle(.white)
+                    }
+                    ForEach(p.tournaments, id: \.tournamentId) { t in
+                        HStack {
+                            Text(t.tournament).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                            Spacer()
+                            Text(FantasyText.entry(t.status)).font(.system(size: 12, weight: .bold)).foregroundStyle(t.status == "CONFIRMED" ? Theme.positive : .orange)
+                        }
+                    }
+                }
+                if let r = p.rotation {
+                    Text(r.blocked ? "Za tvůj klub už nastoupil \(r.used)× v posledních 10 kolech. Znovu od kola \(r.availableFromSequence ?? 0)." :
+                            "Rotace: \(r.used) z \(r.max) nasazení v posledních 10 kolech.")
+                        .font(.system(size: 13)).foregroundStyle(r.blocked ? .orange : FantasyStyle.dim)
+                }
+                if let c = current, let name = c.name, !inLineup {
+                    Text("Nahradí ve slotu \(FantasyCategory(rawValue: p.category)?.name ?? p.category) hráče \(name)\(c.owned.map { " (prodej \($0.sellingPrice.display))" } ?? ""). Hotovost a případnou penalizaci ukáže náhled před uložením.")
+                        .font(.system(size: 13)).foregroundStyle(FantasyStyle.dim)
+                }
+                Button(inLineup ? "Už je v sestavě" : "Vybrat do sestavy", action: pick)
+                    .buttonStyle(FantasyPrimaryButtonStyle(enabled: !inLineup && store.team?.editable == true))
+                    .disabled(inLineup || store.team?.editable != true)
+            }
+            .padding(22)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+// MARK: - Kolo
+
+/// Gameweek Center: kola sezóny, moje sestava s body a rozpadem, nejlepší hráči a stav ověření.
+struct FantasyGameweekTab: View {
+    @EnvironmentObject private var store: FantasyStore
+    @State private var selectedID: Int?
+    @State private var results: FantasyResults?
+    @State private var loading = false
+    @State private var expanded: Int?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                picker
+                if let r = results {
+                    summary(r)
+                    if let l = r.myLineup { lineup(l) }
+                    top(r)
+                } else if loading {
+                    VStack(spacing: 12) { FantasySkeleton(height: 150); FantasySkeleton(height: 300) }.padding(.top, 12)
+                } else if store.gameweeks.isEmpty {
+                    FantasyPlaceholder(symbol: "calendar", title: "Zatím žádná kola", text: "Kola vznikají z ověřeného kalendáře PDC.").padding(.top, 30)
+                }
+            }
+            .padding(.bottom, 40)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .task(id: selectedID) { await load() }
+        .onAppear {
+            if selectedID == nil {
+                selectedID = store.gameweeks.first(where: { ["IN_PROGRESS", "VERIFYING", "COMPLETED", "LOCKED"].contains($0.status) })?.id ?? store.gameweeks.first?.id
+            }
+        }
+        .refreshable { await load() }
+    }
+
+    private var picker: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(store.gameweeks) { gw in
+                    Button { selectedID = gw.id } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(gw.name).font(.system(size: 14, weight: .heavy)).lineLimit(1)
+                            Text(FantasyText.gameweekStatus(gw.status)).font(.system(size: 11, weight: .semibold)).opacity(0.6)
+                        }
+                        .foregroundStyle(selectedID == gw.id ? .black : .white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(selectedID == gw.id ? Theme.brand : FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .scrollIndicators(.hidden)
+        .padding(.vertical, 6)
+    }
+
+    private func summary(_ r: FantasyResults) -> some View {
+        let l = r.myLineup
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Label(verification(r.gameweek.dataVerification), systemImage: r.gameweek.dataVerification == "VERIFIED" ? "checkmark.seal.fill" : "clock.arrow.circlepath")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(r.gameweek.dataVerification == "VERIFIED" ? Theme.positive : .orange)
+                Spacer()
+                if let s = l?.pointsStatus {
+                    Text(s == "FINAL" ? "FINÁLNÍ BODY" : "PRŮBĚŽNÉ BODY").font(.system(size: 11, weight: .black)).kerning(1).foregroundStyle(s == "FINAL" ? Theme.brand : .orange)
+                }
+            }
+            if let l {
+                HStack(alignment: .bottom) {
+                    FantasyStat(label: "Body kola", value: FantasyText.points(l.totalPoints), tint: Theme.brand, large: true)
+                    FantasyStat(label: "Pořadí", value: l.rank.map { "\($0). z \(l.participants)" } ?? "—")
+                }
+                HStack {
+                    FantasyStat(label: "Penalizace", value: l.transferPenalty > 0 ? "−\(FantasyText.points(l.transferPenalty))" : "0")
+                    FantasyStat(label: "Karta", value: l.chip.map { c in store.chips.first { $0.code == c }?.name ?? c } ?? "—")
+                    FantasyStat(label: "Odměna", value: l.reward?.amount.display ?? "—", tint: l.reward == nil ? .white : Theme.positive)
+                }
+                if !l.valid {
+                    Text(l.invalidReason ?? "Sestava nebyla platná.").font(.system(size: 13)).foregroundStyle(.orange)
+                }
+            } else {
+                Text("V tomto kole jsi neměl uzamčenou sestavu.").font(.system(size: 15)).foregroundStyle(FantasyStyle.dim)
+            }
+        }
+        .padding(20)
+        .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 20)
+        .padding(.top, 6)
+    }
+
+    private func verification(_ s: String) -> String {
+        switch s {
+        case "VERIFIED": "Výsledky ověřené"
+        case "PROVISIONAL": "Čeká se na ověření výsledků"
+        default: "Výsledky zatím nejsou"
+        }
+    }
+
+    private func lineup(_ l: FantasyResults.Lineup) -> some View {
+        VStack(spacing: 0) {
+            FantasySectionTitle(title: "Moje sestava", trailing: "klepni pro rozpad")
+            VStack(spacing: 8) {
+                ForEach(l.players) { p in
+                    Button { withAnimation(.snappy) { expanded = expanded == p.playerId ? nil : p.playerId } } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 12) {
+                                FantasyPlayerAvatar(name: p.name, category: p.category, size: 42)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        if p.playerId == l.effectiveCaptainPlayerId { FantasyArmband(letter: "C").offset(x: 4, y: 4) }
+                                    }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        FantasyCategoryTag(code: p.category)
+                                        if p.isTemporary { Text("MONEY BOOST").font(.system(size: 9, weight: .black)).foregroundStyle(Theme.brand) }
+                                    }
+                                    Text(p.name).font(.system(size: 16, weight: .heavy)).foregroundStyle(.white)
+                                    if p.breakdown?.benched != nil {
+                                        Text("Nenastoupil – vyčerpaná rotace").font(.system(size: 12)).foregroundStyle(.orange)
+                                    } else if p.played == false {
+                                        Text("Nehrál").font(.system(size: 12)).foregroundStyle(FantasyStyle.dim)
+                                    }
+                                }
+                                Spacer()
+                                Text(FantasyText.points(p.points)).font(FantasyStyle.display(22)).foregroundStyle(.white)
+                            }
+                            if expanded == p.playerId, let b = p.breakdown { breakdown(b) }
+                        }
+                        .padding(12)
+                        .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private func breakdown(_ b: FantasyBreakdown) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach((b.events ?? [:]).sorted { $0.key < $1.key }, id: \.key) { k, v in
+                line(FantasyText.event(k), FantasyText.points(v))
+            }
+            Divider().overlay(FantasyStyle.line)
+            line("Základ", FantasyText.points(b.base))
+            if let r = b.roleBonus, r != 0 { line("Taktická role", "+" + FantasyText.points(r)) }
+            if let m = b.categoryMultiplier { line("Kategorie", "×" + FantasyText.points(m)) }
+            if let c = b.captainFactor, c != 1 { line("Kapitán", "×" + FantasyText.points(c)) }
+            if let x = b.chipExtra, x != 0 { line("Karta", "+" + FantasyText.points(x)) }
+            if let t = b.tournamentMultiplier, t != 1 { line("Major", "×" + FantasyText.points(t)) }
+        }
+        .font(.system(size: 13))
+        .padding(.top, 4)
+    }
+
+    private func line(_ a: String, _ b: String) -> some View {
+        HStack {
+            Text(a).foregroundStyle(FantasyStyle.dim)
+            Spacer()
+            Text(b).foregroundStyle(.white).fontWeight(.bold)
+        }
+    }
+
+    private func top(_ r: FantasyResults) -> some View {
+        VStack(spacing: 0) {
+            if !r.topPlayers.isEmpty {
+                FantasySectionTitle(title: "Nejlepší hráči kola")
+                FantasyCard(padding: 6) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(r.topPlayers.prefix(10).enumerated()), id: \.element.id) { i, p in
+                            HStack {
+                                Text("\(i + 1)").font(.system(size: 14, weight: .heavy)).foregroundStyle(FantasyStyle.dim).frame(width: 26)
+                                Text(p.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                                Spacer()
+                                if p.dataStatus != "VERIFIED" { Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(.orange) }
+                                Text(FantasyText.points(p.points)).font(.system(size: 15, weight: .heavy)).foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func load() async {
+        guard let id = selectedID, let backend = store.backend else { return }
+        loading = true
+        defer { loading = false }
+        results = try? await backend.results(id)
+    }
+}
+
+// MARK: - Žebříčky
+
+struct FantasyLeaderboardTab: View {
+    @EnvironmentObject private var store: FantasyStore
+    @State private var scope = "SEASON"
+    @State private var board: FantasyLeaderboard?
+    @State private var loading = false
+
+    private var key: String {
+        switch scope {
+        case "COUNTRY": store.club?.country ?? ""
+        case "MONTH": store.nextGameweek?.month ?? String(Date().formatted(.iso8601.year().month()))
+        case "GAMEWEEK": String(store.gameweeks.first { $0.status == "COMPLETED" }?.id ?? 0)
+        default: ""
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Picker("Žebříček", selection: $scope) {
+                    Text("Sezóna").tag("SEASON")
+                    Text("Kolo").tag("GAMEWEEK")
+                    Text("Měsíc").tag("MONTH")
+                    Text("Země").tag("COUNTRY")
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                if let me = board?.me { row(me, highlight: true).padding(.horizontal, 20).padding(.bottom, 10) }
+                if let b = board, !b.entries.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(b.entries) { e in row(e, highlight: e.club.id == store.club?.id) }
+                    }
+                    .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 20)
+                    Text("\(b.total) klubů").font(.system(size: 12)).foregroundStyle(FantasyStyle.dim).padding(.top, 10)
+                } else if loading {
+                    FantasySkeleton(height: 400)
+                } else {
+                    FantasyPlaceholder(symbol: "list.number", title: "Žebříček je zatím prázdný", text: "Pořadí vznikne po prvním vyhodnoceném kole.")
+                }
+                Text("Při shodě bodů rozhoduje víc bodů bez taktických karet, potom méně placených přestupů.")
+                    .font(.system(size: 12)).foregroundStyle(FantasyStyle.dim).multilineTextAlignment(.center).padding(24)
+            }
+            .padding(.bottom, 30)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .task(id: scope) { await load() }
+        .refreshable { await load() }
+    }
+
+    private func row(_ e: FantasyLeaderboard.Entry, highlight: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text("\(e.rank)")
+                .font(.system(size: 16, weight: .heavy).width(.expanded))
+                .foregroundStyle(highlight ? .black : .white)
+                .frame(width: 44, alignment: .leading)
+            FantasyEmblemBadge(code: e.club.emblem, primary: FantasyStyle.color(hex: e.club.primaryColor), secondary: FantasyStyle.color(hex: e.club.secondaryColor), size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(e.club.name).font(.system(size: 15, weight: .heavy)).foregroundStyle(highlight ? .black : .white).lineLimit(1)
+                if let m = e.movement, m != 0 {
+                    Label("\(abs(m))", systemImage: m > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(highlight ? .black.opacity(0.6) : (m > 0 ? Theme.positive : .red))
+                }
+            }
+            Spacer()
+            Text(FantasyText.points(e.points)).font(.system(size: 16, weight: .heavy).width(.expanded)).foregroundStyle(highlight ? .black : .white)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(highlight ? Theme.brand : Color.clear, in: RoundedRectangle(cornerRadius: highlight ? 20 : 0, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func load() async {
+        guard let backend = store.backend else { return }
+        loading = true
+        defer { loading = false }
+        board = try? await backend.leaderboard(scope: scope, key: key, page: 1)
+    }
+}
+
+// MARK: - Klub
+
+/// Profil klubu: emblém, úroveň a XP, trofeje, finance, historie kol a účetní pohyby.
+struct FantasyClubTab: View {
+    @EnvironmentObject private var store: FantasyStore
+    @State private var history: [FantasyHistoryRow] = []
+    @State private var wallet: FantasyWallet?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if let club = store.club { profile(club) }
+                if !history.isEmpty { historySection }
+                if let w = wallet, !w.transactions.isEmpty { walletSection(w) }
+                Text("Virtuální rozpočet Fantasy nejde vyplatit ani koupit za skutečné peníze.")
+                    .font(.system(size: 12)).foregroundStyle(FantasyStyle.dim).multilineTextAlignment(.center).padding(24)
+            }
+            .padding(.bottom, 30)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .task(id: store.revision) { await load() }
+        .refreshable { await load() }
+    }
+
+    private func profile(_ club: FantasyClub) -> some View {
+        VStack(spacing: 14) {
+            FantasyEmblemBadge(code: club.emblem.code, primary: FantasyStyle.color(hex: club.emblem.primaryColor), secondary: FantasyStyle.color(hex: club.emblem.secondaryColor), size: 92)
+            Text(club.name).font(FantasyStyle.display(28)).kerning(-0.8).foregroundStyle(.white).multilineTextAlignment(.center)
+            Text("Založen \(FantasyText.date(club.foundedAt)?.formatted(date: .long, time: .omitted) ?? "")")
+                .font(.system(size: 13)).foregroundStyle(FantasyStyle.dim)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Úroveň \(club.manager.level) · \(club.manager.name)").font(.system(size: 14, weight: .heavy)).foregroundStyle(.white)
+                    Spacer()
+                    Text("\(club.manager.xp) XP").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.brand)
+                }
+                if let next = club.manager.nextAt {
+                    ProgressView(value: Double(club.manager.xp - club.manager.currentFloor), total: Double(max(1, next - club.manager.currentFloor)))
+                        .tint(Theme.brand)
+                }
+            }
+            .padding(16)
+            .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            HStack {
+                FantasyStat(label: "Trofeje", value: "\(club.trophies)")
+                FantasyStat(label: "Body", value: FantasyText.points(club.season?.totalPoints))
+                FantasyStat(label: "Hodnota", value: club.season?.finance.totalAvailableValue.display ?? "—")
+            }
+            .padding(16)
+            .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+    }
+
+    private var historySection: some View {
+        VStack(spacing: 0) {
+            FantasySectionTitle(title: "Historie kol")
+            FantasyCard(padding: 4) {
+                VStack(spacing: 0) {
+                    ForEach(history) { h in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(h.name).font(.system(size: 15, weight: .heavy)).foregroundStyle(.white)
+                                Text([h.rank.map { "\($0). místo" }, h.chip.map { c in store.chips.first { $0.code == c }?.name ?? c }, h.status == "FINAL" ? nil : "průběžně"].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.system(size: 12)).foregroundStyle(FantasyStyle.dim)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(FantasyText.points(h.points)).font(.system(size: 17, weight: .heavy).width(.expanded)).foregroundStyle(.white)
+                                if let r = h.reward { Text("+" + r.display).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.positive) }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                    }
+                }
+            }
+        }
+    }
+
+    private func walletSection(_ w: FantasyWallet) -> some View {
+        VStack(spacing: 0) {
+            FantasySectionTitle(title: "Účetní pohyby")
+            FantasyCard(padding: 4) {
+                VStack(spacing: 0) {
+                    ForEach(w.transactions.prefix(20)) { t in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(FantasyText.walletKind(t.kind)).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                                Text(t.note ?? FantasyText.deadline(t.at)).font(.system(size: 12)).foregroundStyle(FantasyStyle.dim).lineLimit(1)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text((t.amount.amount > 0 ? "+" : "") + t.amount.display).font(.system(size: 14, weight: .heavy)).foregroundStyle(t.amount.amount >= 0 ? Theme.positive : .white)
+                                Text(t.balanceAfter.display).font(.system(size: 11)).foregroundStyle(FantasyStyle.dim)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                    }
+                }
+            }
+        }
+    }
+
+    private func load() async {
+        guard let backend = store.backend else { return }
+        async let h = try? backend.history()
+        async let w = try? backend.wallet()
+        history = await h ?? []
+        wallet = await w
+    }
+}
+
+/// Ikona a text těsně u sebe (řádky trhu).
+struct FantasyCompactLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
+    }
+}
