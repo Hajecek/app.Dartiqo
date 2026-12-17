@@ -41,6 +41,16 @@ protocol FantasyBackend {
     // Logo klubu
     func uploadLogo(_ jpeg: Data) async throws -> FantasyAPI.LogoResult
     func removeLogo() async throws
+    // Fáze 9: Scout, mise, XP a trofeje, Hall of Fame, divize, Premier League Fantasy
+    func scout(indicator: String?, category: String?, query: String, sort: String, page: Int) async throws -> FantasyScoutPage
+    func scoutPlayer(_ id: Int) async throws -> FantasyScoutDetail
+    func missions() async throws -> FantasyMissions
+    func progress() async throws -> FantasyProgress
+    func setCosmetics(title: String??, frame: String??) async throws -> FantasyCosmetics.Selected
+    func hallOfFame() async throws -> FantasyHallOfFame
+    func divisions(id: Int?) async throws -> FantasyDivisions
+    func premierLeague() async throws -> FantasyPremierLeague
+    func enterPremierLeague(gameweek: Int, picks: [Int], captain: Int, key: String) async throws -> FantasyPremierLeague.Night
 }
 
 extension FantasyAPI: FantasyBackend {}

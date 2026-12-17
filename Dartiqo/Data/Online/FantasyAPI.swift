@@ -322,6 +322,8 @@ struct FantasyClub: Decodable, Hashable {
     var logoPending: Bool?
     var manager: Manager
     var trophies: Int
+    /// Vybraný titul a rámeček profilu (kosmetika odemčená úrovní manažera).
+    var cosmetics: FantasyCosmetics.Selected?
     var season: Season?
 }
 

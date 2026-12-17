@@ -32,6 +32,10 @@ extension FantasyDemoBackend {
                                     .init(gameweekId: 5, sequence: 5, name: "Kolo 5", final: true, winner: .init(clubId: 202, name: "Oche Lords", points: 81), myPoints: 58, entries: 5),
                                 ]),
         ]
+        let h2h = demoHeadToHead()
+        demoLeagues.append(FantasyLeagueDetail(id: 42, name: "Souboje Ostrava", logo: "flame", visibility: "PRIVATE", type: "HEAD_TO_HEAD", members: 6, startGameweekSequence: 1,
+                                               description: "Každé kolo jeden soupeř. Výhra 3 body, remíza 1.", maxMembers: 20, myRole: "MEMBER", isMember: true, invited: false,
+                                               inviteCode: nil, canManage: false, canRemove: false, standings: standings, history: [], headToHead: h2h))
         demoInvites = [
             FantasyLeagueInvite(id: 9, expiresAt: nil, league: .init(id: 77, name: "Brněnská liga šipek", logo: "flame", visibility: "PRIVATE", type: "CLASSIC", members: 12, startGameweekSequence: 7),
                                 inviter: .init(clubId: 203, name: "Checkout Kings")),
@@ -75,7 +79,7 @@ extension FantasyDemoBackend {
         seed()
         nextDemoID += 1
         let code = String((0..<8).map { _ in "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".randomElement()! })
-        let l = FantasyLeagueDetail(id: nextDemoID, name: form.body["name"] as? String ?? form.name, logo: form.logo, visibility: form.isPublic ? "PUBLIC" : "PRIVATE", type: "CLASSIC",
+        let l = FantasyLeagueDetail(id: nextDemoID, name: form.body["name"] as? String ?? form.name, logo: form.logo, visibility: form.isPublic ? "PUBLIC" : "PRIVATE", type: form.headToHead ? "HEAD_TO_HEAD" : "CLASSIC",
                                     members: 1, startGameweekSequence: 7, description: form.description.isEmpty ? nil : form.description, maxMembers: 50, myRole: "OWNER",
                                     isMember: true, invited: false, inviteCode: code, canManage: true, canRemove: true,
                                     standings: [.init(rank: nil, movement: nil, points: 0, lastGameweekPoints: nil, club: me, role: "OWNER", isMe: true)], history: [])
