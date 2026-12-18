@@ -12,74 +12,89 @@ struct FantasyPlayerSheet: View {
     @EnvironmentObject private var store: FantasyStore
     @Environment(\.dismiss) private var dismiss
 
+    private var color: Color { FantasyStyle.categoryColor(slot.slot) }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 14) {
-                    FantasyPlayerAvatar(name: slot.name ?? "", category: slot.slot, size: 64)
-                    VStack(alignment: .leading, spacing: 6) {
-                        FantasyCategoryTag(code: slot.slot, showMultiplier: true)
+                HStack(spacing: 16) {
+                    FantasyJersey(name: slot.name, shirt: color, ink: .black, width: 76)
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(slot.name ?? "").font(FantasyStyle.display(24)).kerning(-0.6).foregroundStyle(.white)
+                            .lineLimit(2).minimumScaleFactor(0.7)
+                        Text(FantasyCategory(rawValue: slot.slot).map { "\($0.name), body \($0.multiplier.replacingOccurrences(of: ".", with: ","))" } ?? "")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(color)
                     }
                 }
-                if let o = slot.owned {
-                    HStack {
-                        FantasyStat(label: "Nákup", value: o.purchasePrice.display)
-                        FantasyStat(label: "Trh", value: o.marketPrice.display)
-                        FantasyStat(label: "Prodej", value: o.sellingPrice.display, tint: Theme.brand)
-                    }
-                    if let r = o.rotation {
-                        HStack(spacing: 6) {
-                            ForEach(0..<r.max, id: \.self) { i in
-                                Capsule().fill(i < r.used ? (r.blocked ? Color.orange : Theme.brand) : Color.white.opacity(0.15)).frame(height: 6)
-                            }
-                        }
-                        Text(r.blocked ? "Rotace vyčerpaná – znovu od kola \(r.availableFromSequence ?? 0)." : "Nasazení v posledních 10 kolech: \(r.used) z \(r.max).")
-                            .font(.system(size: 13)).foregroundStyle(FantasyStyle.dim)
-                    }
-                    Text("Prodej vrací nákupní cenu a polovinu zhodnocení; ztrátu neseš celou.")
-                        .font(.system(size: 12)).foregroundStyle(FantasyStyle.dim)
-                }
-
                 if store.team?.editable == true, let id = slot.playerId {
                     VStack(spacing: 10) {
                         HStack(spacing: 10) {
                             choice("Kapitán", symbol: "c.circle.fill", on: store.effectiveCaptain == id) { store.setCaptain(id) }
                             choice("Vicekapitán", symbol: "v.circle.fill", on: store.effectiveVice == id) { store.setVice(id) }
                         }
-                        Text("TAKTICKÁ ROLE").font(.system(size: 12, weight: .heavy)).kerning(1.4).foregroundStyle(FantasyStyle.dim).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-                        ForEach(FantasyText.roles(profile: store.team?.gameweek?.scoringProfile ?? "BASIC"), id: \.self) { role in
-                            let on = store.effectiveRole(id) == role
-                            Button { store.setRole(on ? nil : role, for: id) } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(FantasyText.role(role) ?? role).font(.system(size: 15, weight: .heavy))
-                                        Text(FantasyText.roleHelp(role)).font(.system(size: 12)).opacity(0.65)
-                                    }
-                                    Spacer()
-                                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                                }
-                                .foregroundStyle(on ? .black : .white)
-                                .padding(14)
-                                .background(on ? Theme.brand : FantasyStyle.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            }
-                            .buttonStyle(FantasyPressStyle())
-                        }
                         HStack(spacing: 10) {
                             if slot.incoming {
-                                Button("Vrátit změnu") { store.revert(slot: slot.slot); dismiss() }
-                                    .buttonStyle(FantasyPrimaryButtonStyle(enabled: false))
+                                choice("Vrátit", symbol: "arrow.uturn.backward", on: false) { store.revert(slot: slot.slot); dismiss() }
+                                    .accessibilityLabel("Vrátit změnu")
                             }
-                            Button("Vyměnit hráče") { dismiss(); openMarket() }
+                            Button("Vyměnit hráče") { openMarket(); dismiss() }
                                 .buttonStyle(FantasyPrimaryButtonStyle())
                         }
-                        .padding(.top, 8)
                     }
+                    Text("Taktická role").font(.headline).foregroundStyle(.white).padding(.top, 4)
+                    ForEach(FantasyText.roles(profile: store.team?.gameweek?.scoringProfile ?? "BASIC"), id: \.self) { role in
+                        let on = store.effectiveRole(id) == role
+                        Button { store.setRole(on ? nil : role, for: id) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(FantasyText.role(role) ?? role).font(.system(size: 15, weight: .heavy))
+                                    Text(FantasyText.roleHelp(role)).font(.system(size: 13)).opacity(0.65)
+                                }
+                                Spacer()
+                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                            }
+                            .foregroundStyle(on ? .black : .white)
+                            .padding(14)
+                            .background(on ? Theme.brand : FantasyStyle.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+                        .buttonStyle(FantasyPressStyle())
+                    }
+                }
+                if let o = slot.owned {
+                    VStack(spacing: 10) {
+                        detail("Nákupní cena", o.purchasePrice.display)
+                        detail("Cena na trhu", o.marketPrice.display)
+                        detail("Při prodeji dostaneš", o.sellingPrice.display)
+                        if let r = o.rotation {
+                            detail("Nasazení v posledních 10 kolech", "\(r.used) z \(r.max)", tint: r.blocked ? .orange : .white)
+                        }
+                    }
+                    .padding(.top, 4)
+                    if let r = o.rotation, r.blocked {
+                        Text("Hráč musí odpočívat, znovu nastoupí v kole \(r.availableFromSequence ?? 0).")
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
+                    Text("Prodej vrací nákupní cenu a polovinu zhodnocení; ztrátu neseš celou.")
+                        .font(.footnote).foregroundStyle(FantasyStyle.dim)
                 }
             }
             .padding(22)
+            .padding(.top, 8)
         }
+        .scrollIndicators(.hidden)
+        .presentationBackground(Color.black)
+        .presentationDragIndicator(.visible)
         .environment(\.colorScheme, .dark)
+    }
+
+    private func detail(_ label: String, _ value: String, tint: Color = .white) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).fontWeight(.bold).monospacedDigit().foregroundStyle(tint)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 
     private func choice(_ title: String, symbol: String, on: Bool, action: @escaping () -> Void) -> some View {
