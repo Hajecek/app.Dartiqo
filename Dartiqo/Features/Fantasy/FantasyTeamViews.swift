@@ -2,9 +2,8 @@ import SwiftUI
 
 // MARK: - Tým
 
-/// Můj tým: body (poslední kolo, celkem, pořadí), sestava jako karty hráčů nad terčem, stav týmu a tahy kola.
-/// Klepnutí na hráče otevře detail (kapitán, role, výměna), na volné místo rovnou výběr hráče.
-/// Ceny, hotovost po změně i chyby ukazuje server (náhled), aplikace je nepočítá. Uložení je v liště nad tab barem.
+/// Hlavní obrazovka Fantasy: tabule s body a pořadím, sestava z karet, rozpočet a jedno tlačítko,
+/// které vždy říká další krok. Ceny, hotovost i chyby určuje server (náhled). Ostatní akce jsou v menu.
 struct FantasyTeamTab: View {
     @Binding var tab: FantasyTab
     @EnvironmentObject private var store: FantasyStore
@@ -14,42 +13,37 @@ struct FantasyTeamTab: View {
     @State private var pendingPick: FantasyCategory?
     @State private var showChips = false
     @State private var suggestion: FantasyAutopick?
-    @State private var loadingSuggestion = false
     @State private var share: FantasyShareRef?
     @State private var history: [FantasyHistoryRow] = []
-    @State private var scrolled = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
-                score
+            VStack(spacing: 14) {
+                scoreboard
                 if let t = store.team {
-                    stage(t)
-                    status
-                    moves(t)
+                    squad(t)
+                    if t.editable { FantasyBudgetBar(lineup: store.lineup, cash: store.preview?.preview.cashAfter ?? t.finance.cash).padding(.horizontal, 4) }
+                    nextStep(t)
                 } else {
-                    emptyStage
+                    FantasyPlaceholder(symbol: "calendar.badge.clock", title: "Žádné otevřené kolo",
+                                       text: "Sestavu půjde vybrat, jakmile se otevře další kolo.")
+                        .padding(.top, 40)
                 }
             }
-            .padding(.bottom, 30)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 20)
             .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 70 } action: { _, now in
-            withAnimation(.easeInOut(duration: 0.2)) { scrolled = now }
-        }
-        .navigationTitle(scrolled ? (store.club?.name ?? "Můj tým") : "")
+        .navigationTitle(store.club?.name ?? "Můj tým")
         .islandRefresh(fill: false) { await store.load(); await loadHistory() }
         .task(id: store.revision) { await loadHistory() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { menu }
         }
-        .animation(.snappy, value: store.hasDraft)
-        .sheet(item: $selected, onDismiss: {
-            if let p = pendingPick { pendingPick = nil; picking = p }
-        }) { slot in
+        .sheet(item: $selected, onDismiss: { picking = pendingPick; pendingPick = nil }) { slot in
             FantasyPlayerSheet(slot: slot, openMarket: { pendingPick = FantasyCategory(rawValue: slot.slot) })
                 .presentationDetents([.medium, .large])
         }
@@ -71,163 +65,67 @@ struct FantasyTeamTab: View {
         }
     }
 
-    // MARK: Hlavička
+    // MARK: Body a pořadí
 
-    /// Erb a název klubu, pod tím kolo, uzávěrka a přestupy jako malé štítky.
-    private var header: some View {
-        let club = store.club
-        let t = store.team
-        // Jen „Kolo N“ – doplňky názvu za tečkou patří do detailu kola
-        let gameweek = (t?.gameweek?.name ?? store.nextGameweek?.name)?
-            .components(separatedBy: " · ").first
-        return HStack(alignment: .center, spacing: 16) {
-            FantasyEmblemBadge(code: club?.emblem.code ?? "",
-                               primary: FantasyStyle.color(hex: club?.emblem.primaryColor ?? ""),
-                               secondary: FantasyStyle.color(hex: club?.emblem.secondaryColor ?? "#0B0B0F"),
-                               size: 68, logo: club?.logo)
-                .shadow(color: store.clubColor.opacity(0.5), radius: 18, y: 6)
-            VStack(alignment: .leading, spacing: 4) {
-                // Nadtitulek: kolo a jestli je sestava otevřená
-                if let gameweek {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(t?.editable == false ? Color.secondary : store.clubColor)
-                            .frame(width: 7, height: 7)
-                            .shadow(color: store.clubColor.opacity(t?.editable == false ? 0 : 0.9), radius: 4)
-                        Text("\(gameweek.uppercased()) · \(t?.editable == false ? "UZAMČENO" : "OTEVŘENO")")
-                    }
-                    .font(.caption2.weight(.heavy))
-                    .kerning(1.4)
-                    .foregroundStyle(t?.editable == false ? Color.secondary : store.clubColor)
-                }
-                Text(club?.name ?? "Můj tým")
-                    .font(FantasyStyle.display(30))
-                    .kerning(-1)
-                    .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.72)], startPoint: .top, endPoint: .bottom))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-                // Uzávěrka a přestupy jako jeden tichý řádek
-                if let t {
-                    HStack(spacing: 10) {
-                        if t.editable {
-                            HStack(spacing: 4) {
-                                Image(systemName: "timer")
-                                Text("za")
-                                FantasyCountdown(deadline: t.gameweek?.deadlineAt).foregroundStyle(.white)
-                            }
-                        }
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.left.arrow.right")
-                            Text(t.transfers.initialPhase ? "neomezeně" : "\(t.transfers.freeLeft)/\(t.transfers.freeTotal) zdarma")
-                                .foregroundStyle(.white)
-                        }
-                        if let trophies = club?.trophies, trophies > 0 {
-                            HStack(spacing: 4) {
-                                Image(systemName: "trophy.fill")
-                                Text("\(trophies)").foregroundStyle(.white)
-                            }
-                        }
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 2)
-        .padding(.bottom, 4)
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: Body
-
-    /// Karta bodů: body posledního kola velkým písmem, sloupce bodů v posledních kolech a pod tím
-    /// celkové body, pořadí a hotovost. Klepnutí otevře body kola.
-    private var score: some View {
-        let last = history.max { $0.sequence < $1.sequence }
-        let recent = Array(history.sorted { $0.sequence < $1.sequence }.suffix(6))
-        let top = max(recent.map(\.points).max() ?? 1, 1)
+    /// Tabule v barvě klubu: celkové body a pořadí, pod nimi poslední kolo a uzávěrka.
+    private var scoreboard: some View {
         let season = store.club?.season
-        let cash = store.preview?.preview.cashAfter ?? store.team?.finance.cash ?? season?.finance.cash
+        let last = history.max { $0.sequence < $1.sequence }
         return Button { tab = .gameweek } label: {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .bottom, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(last.map { $0.name.uppercased() } ?? "POSLEDNÍ KOLO")
-                            .font(.caption2.weight(.heavy))
-                            .kerning(1.3)
-                            .foregroundStyle(.secondary)
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(last.map { FantasyText.points($0.points) } ?? "—")
-                                .font(FantasyStyle.display(58))
-                                .kerning(-2.5)
-                                .contentTransition(.numericText())
-                            Text("b.").font(.title3.weight(.heavy)).foregroundStyle(.secondary)
-                        }
-                        if let r = last?.rank {
-                            Label("\(r). v kole", systemImage: "chart.line.uptrend.xyaxis")
-                                .font(.footnote.weight(.bold))
-                                .foregroundStyle(store.clubColor)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    if !recent.isEmpty {
-                        HStack(alignment: .bottom, spacing: 6) {
-                            ForEach(recent) { row in
-                                let isLast = row.id == last?.id
-                                VStack(spacing: 4) {
-                                    Capsule()
-                                        .fill(isLast ? AnyShapeStyle(store.clubColor) : AnyShapeStyle(Color.white.opacity(0.22)))
-                                        .frame(width: 12, height: max(6, 58 * row.points / top))
-                                    Text("\(row.sequence)")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(isLast ? .white : .secondary)
-                                }
-                            }
-                        }
-                        .accessibilityHidden(true)
-                    }
-                }
-                Divider().overlay(Color.white.opacity(0.1))
+            VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    metric(FantasyText.points(season?.totalPoints), "Celkem")
-                    metric(season?.globalRank.map { "\($0)." } ?? "—", "Pořadí")
-                    metric(cash?.display ?? "—", "Hotovost", tint: (cash?.amount ?? 0) < 0 ? .red : .white)
+                    figure(FantasyText.points(season?.totalPoints), "Body")
+                    Rectangle().fill(.black.opacity(0.18)).frame(width: 2, height: 48)
+                    figure(season?.globalRank.map { "\($0)." } ?? "—", "Pořadí")
                 }
+                .padding(.vertical, 14)
+                HStack {
+                    Text(last.map { "Minulé kolo \(FantasyText.points($0.points)) bodů" } ?? "První kolo sezóny")
+                    Spacer(minLength: 8)
+                    if store.team?.editable == true {
+                        HStack(spacing: 4) {
+                            Text("Uzávěrka za")
+                            FantasyCountdown(deadline: store.team?.gameweek?.deadlineAt)
+                        }
+                    } else if store.team != nil {
+                        Label("Uzamčeno", systemImage: "lock.fill")
+                    }
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 16)
+                .frame(height: 36)
+                .background(.black.opacity(0.82))
             }
-            .foregroundStyle(.white)
-            .padding(20)
-            .background {
-                LinearGradient(colors: [store.clubColor.opacity(0.22), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            }
-            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(store.clubColor)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(store.clubColor, lineWidth: 2) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FantasyPressStyle())
         .accessibilityHint("Otevře body kola")
-        .padding(.horizontal, 16)
     }
 
-    private func metric(_ value: String, _ label: String, tint: Color = .white) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func figure(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 0) {
             Text(value)
-                .font(.system(size: 17, weight: .heavy).width(.expanded))
-                .monospacedDigit()
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .font(FantasyStyle.display(42))
+                .kerning(-1.5)
                 .contentTransition(.numericText())
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(label).font(.subheadline.weight(.semibold)).opacity(0.7)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.black)
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
     // MARK: Sestava
 
-    private func stage(_ t: FantasyTeam) -> some View {
+    private func squad(_ t: FantasyTeam) -> some View {
         let slots = store.lineup.map { s in
             FantasyStageSlot(slot: s.slot, playerId: s.playerId, name: s.name, value: s.price?.display,
                              captain: s.playerId != nil && s.playerId == store.effectiveCaptain,
@@ -235,33 +133,14 @@ struct FantasyTeamTab: View {
                              role: s.playerId.flatMap(store.effectiveRole) != nil,
                              warning: Self.needsAttention(s), incoming: s.incoming)
         }
-        return FantasyStage(slots: slots, editable: t.editable, accent: store.clubColor) { s in
+        return FantasySquad(slots: slots) { s in
             appStore.tapHaptic(.light)
-            guard let slot = store.lineup.first(where: { $0.slot == s.slot }) else { return }
-            if slot.playerId == nil {
-                if t.editable { picking = FantasyCategory(rawValue: slot.slot) }
-            } else {
-                selected = slot
+            if s.playerId != nil {
+                selected = store.lineup.first { $0.slot == s.slot }
+            } else if t.editable {
+                picking = FantasyCategory(rawValue: s.slot)
             }
         }
-    }
-
-    private var emptyStage: some View {
-        FantasyStage(slots: [], editable: false) { _ in }
-            .overlay {
-                VStack(spacing: 8) {
-                    Image(systemName: "calendar.badge.clock").font(.title).foregroundStyle(Theme.brand)
-                    Text("Žádné otevřené kolo").font(.headline)
-                    Text("Sestavu půjde upravit, jakmile se otevře další herní kolo (po ověření termínu a startovní listiny).")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("Body posledního kola") { tab = .gameweek }
-                        .buttonStyle(.glass)
-                        .padding(.top, 4)
-                }
-                .padding(22)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .padding(.horizontal, 40)
-            }
     }
 
     static func needsAttention(_ s: FantasyStore.SlotView) -> Bool {
@@ -269,97 +148,103 @@ struct FantasyTeamTab: View {
         return o.mandatoryTransfer != nil || o.rotation?.blocked == true || (o.entryStatus != nil && o.entryStatus != "CONFIRMED")
     }
 
-    /// Stav týmu: chyby náhledu rozpracované změny, jinak připravenost sestavy na kolo.
-    @ViewBuilder private var status: some View {
-        let problems: [String] = {
-            if store.hasDraft, let p = store.preview, !p.errors.isEmpty { return p.errors.map(\.message) }
-            return store.hasDraft ? [] : store.readiness
-        }()
-        let ok = problems.isEmpty
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: store.hasDraft && ok ? "square.and.pencil" : ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                .font(.title3)
-                .foregroundStyle(store.hasDraft && ok ? Theme.brand : ok ? Theme.positive : .orange)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(store.hasDraft ? (ok ? "Změny jsou platné" : "Změny nejde uložit") : ok ? "Tým je připravený" : "Tým potřebuje pozornost")
-                    .font(.subheadline.weight(.bold))
-                ForEach(problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
-                if ok {
-                    Text(store.hasDraft ? "Ulož je v liště dole, nebo je zahoď." : "Klepni na hráče: kapitán, role nebo výměna.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if store.hasDraft, let p = store.preview, p.counts.mandatory > 0 {
-                    Label("Povinná výměna je zdarma.", systemImage: "checkmark.circle.fill").font(.footnote).foregroundStyle(Theme.positive)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(.horizontal, 16)
-    }
+    // MARK: Další krok
 
-    // MARK: Tahy kola
-
-    private func moves(_ t: FantasyTeam) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Tahy kola")
-                .font(.title3.weight(.bold))
-                .padding(.horizontal, 22)
-                .padding(.top, 6)
-            VStack(spacing: 0) {
-                row("arrow.left.arrow.right", "Přestupy zdarma", value: t.transfers.initialPhase ? "neomezeně" : "\(t.transfers.freeLeft) z \(t.transfers.freeTotal)")
-                Divider().padding(.leading, 56)
-                row("minus.circle", "Penalizace", value: t.transfers.penaltyTotal > 0 ? "−\(FantasyText.points(t.transfers.penaltyTotal)) b." : "0 b.",
-                    tint: t.transfers.penaltyTotal > 0 ? .orange : nil)
-                Divider().padding(.leading, 56)
-                Button { showChips = true } label: {
-                    row(t.chip.map { FantasyText.chipSymbol($0.code) } ?? "rectangle.stack", "Taktická karta",
-                        value: t.chip.map { active in store.chips.first(where: { $0.code == active.code })?.name ?? active.code } ?? "Žádná",
-                        tint: t.chip == nil ? nil : Theme.brand, chevron: t.editable)
-                }
-                .buttonStyle(.plain)
-                .disabled(!t.editable)
-                if t.editable {
-                    Divider().padding(.leading, 56)
-                    Button { suggest() } label: {
-                        row("wand.and.stars", "Navrhnout sestavu", chevron: !loadingSuggestion, loading: loadingSuggestion)
-                    }
-                    .buttonStyle(.plain)
-                }
-                if !t.players.isEmpty && !store.hasDraft {
-                    Divider().padding(.leading, 56)
-                    Button { share = FantasyShareRef(kind: .lineup) } label: {
-                        row("square.and.arrow.up", "Sdílet sestavu do Social", chevron: true)
-                    }
-                    .buttonStyle(.plain)
-                }
+    /// Jedno tlačítko podle stavu: vybrat hráče → kapitán → uložit → hotovo. Nad ním případný problém ze serveru.
+    private func nextStep(_ t: FantasyTeam) -> some View {
+        let empty = store.lineup.filter { $0.playerId == nil }
+        let valid = store.preview?.preview.valid == true
+        return VStack(spacing: 10) {
+            if t.editable, empty.isEmpty, let problem = store.hasDraft ? store.preview?.errors.first?.message : store.readiness.first {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, 16)
+            if !t.editable {
+                action("Zobrazit body kola") { tab = .gameweek }
+            } else if let first = empty.first {
+                action(Self.missing(empty.count)) { picking = FantasyCategory(rawValue: first.slot) }
+            } else if store.effectiveCaptain == nil {
+                Menu {
+                    ForEach(store.lineup) { s in
+                        if let id = s.playerId, let name = s.name { Button(name) { store.setCaptain(id) } }
+                    }
+                } label: {
+                    actionLabel("Zvolit kapitána")
+                }
+                .buttonStyle(FantasyPressStyle())
+            } else if store.hasDraft {
+                HStack(spacing: 10) {
+                    Button { store.discardDraft() } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(width: 56, height: 56)
+                            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    }
+                    .buttonStyle(FantasyPressStyle())
+                    .accessibilityLabel("Zahodit změny")
+                    action(saveTitle, busy: store.saving || store.previewing, enabled: valid) {
+                        Task { if await store.confirm() { appStore.tapHaptic(.heavy) } }
+                    }
+                }
+            } else {
+                HStack {
+                    Label("Sestava je uložená", systemImage: "checkmark.circle.fill").foregroundStyle(.white)
+                    Spacer()
+                    Text(Self.transfers(t.transfers)).foregroundStyle(.secondary)
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 4)
+                .frame(minHeight: 44)
+            }
         }
     }
 
-    private func row(_ symbol: String, _ title: String, value: String? = nil, tint: Color? = nil, chevron: Bool = false, loading: Bool = false) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.brand)
-                .frame(width: 28)
-            Text(title).foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            if let value {
-                Text(value).fontWeight(.semibold).foregroundStyle(tint ?? .secondary)
-            }
-            if loading { ProgressView().controlSize(.small) }
-            if chevron {
-                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
-            }
+    private var saveTitle: String {
+        let penalty = store.preview?.penalty ?? 0
+        return penalty > 0 ? "Uložit za −\(FantasyText.points(penalty)) b." : "Uložit sestavu"
+    }
+
+    private func action(_ title: String, busy: Bool = false, enabled: Bool = true, run: @escaping () -> Void) -> some View {
+        Button(action: run) { actionLabel(title, busy: busy, enabled: enabled) }
+            .buttonStyle(FantasyPressStyle())
+            .disabled(!enabled || busy)
+    }
+
+    private func actionLabel(_ title: String, busy: Bool = false, enabled: Bool = true) -> some View {
+        ZStack {
+            Text(title)
+                .font(.system(size: 18, weight: .heavy).width(.expanded))
+                .opacity(busy ? 0 : 1)
+            if busy { ProgressView().tint(.black) }
         }
-        .font(.body)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .foregroundStyle(enabled || busy ? .black : .white.opacity(0.5))
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
+        .frame(maxWidth: .infinity)
+        .frame(height: 56)
+        .background(enabled || busy ? AnyShapeStyle(.white) : AnyShapeStyle(Color.white.opacity(0.1)),
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    static func missing(_ n: Int) -> String {
+        switch n {
+        case 1: "Vybrat posledního hráče"
+        case 2...4: "Vybrat další \(n) hráče"
+        default: "Vybrat \(n) hráčů"
+        }
+    }
+
+    static func transfers(_ t: FantasyTeam.Transfers) -> String {
+        if t.initialPhase { return "Změny bez omezení" }
+        switch t.freeLeft {
+        case 1: return "1 přestup zdarma"
+        case 2...4: return "\(t.freeLeft) přestupy zdarma"
+        default: return "\(t.freeLeft) přestupů zdarma"
+        }
     }
 
     private var menu: some View {
@@ -383,8 +268,6 @@ struct FantasyTeamTab: View {
 
     private func suggest() {
         Task {
-            loadingSuggestion = true
-            defer { loadingSuggestion = false }
             do { suggestion = try await store.backend?.autopick() } catch { store.error = error.localizedDescription }
         }
     }
@@ -406,74 +289,89 @@ struct FantasyPlayerSheet: View {
     @EnvironmentObject private var store: FantasyStore
     @Environment(\.dismiss) private var dismiss
 
+    private var color: Color { FantasyStyle.categoryColor(slot.slot) }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 14) {
-                    FantasyPlayerAvatar(name: slot.name ?? "", category: slot.slot, size: 64)
-                    VStack(alignment: .leading, spacing: 6) {
-                        FantasyCategoryTag(code: slot.slot, showMultiplier: true)
+                HStack(spacing: 16) {
+                    FantasyJersey(name: slot.name, shirt: color, ink: .black, width: 76)
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(slot.name ?? "").font(FantasyStyle.display(24)).kerning(-0.6).foregroundStyle(.white)
+                            .lineLimit(2).minimumScaleFactor(0.7)
+                        Text(FantasyCategory(rawValue: slot.slot).map { "\($0.name), body \($0.multiplier.replacingOccurrences(of: ".", with: ","))" } ?? "")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(color)
                     }
                 }
-                if let o = slot.owned {
-                    HStack {
-                        FantasyStat(label: "Nákup", value: o.purchasePrice.display)
-                        FantasyStat(label: "Trh", value: o.marketPrice.display)
-                        FantasyStat(label: "Prodej", value: o.sellingPrice.display, tint: Theme.brand)
-                    }
-                    if let r = o.rotation {
-                        HStack(spacing: 6) {
-                            ForEach(0..<r.max, id: \.self) { i in
-                                Capsule().fill(i < r.used ? (r.blocked ? Color.orange : Theme.brand) : Color.white.opacity(0.15)).frame(height: 6)
-                            }
-                        }
-                        Text(r.blocked ? "Rotace vyčerpaná – znovu od kola \(r.availableFromSequence ?? 0)." : "Nasazení v posledních 10 kolech: \(r.used) z \(r.max).")
-                            .font(.system(size: 13)).foregroundStyle(FantasyStyle.dim)
-                    }
-                    Text("Prodej vrací nákupní cenu a polovinu zhodnocení; ztrátu neseš celou.")
-                        .font(.system(size: 12)).foregroundStyle(FantasyStyle.dim)
-                }
-
                 if store.team?.editable == true, let id = slot.playerId {
                     VStack(spacing: 10) {
                         HStack(spacing: 10) {
                             choice("Kapitán", symbol: "c.circle.fill", on: store.effectiveCaptain == id) { store.setCaptain(id) }
                             choice("Vicekapitán", symbol: "v.circle.fill", on: store.effectiveVice == id) { store.setVice(id) }
                         }
-                        Text("TAKTICKÁ ROLE").font(.system(size: 12, weight: .heavy)).kerning(1.4).foregroundStyle(FantasyStyle.dim).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-                        ForEach(FantasyText.roles(profile: store.team?.gameweek?.scoringProfile ?? "BASIC"), id: \.self) { role in
-                            let on = store.effectiveRole(id) == role
-                            Button { store.setRole(on ? nil : role, for: id) } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(FantasyText.role(role) ?? role).font(.system(size: 15, weight: .heavy))
-                                        Text(FantasyText.roleHelp(role)).font(.system(size: 12)).opacity(0.65)
-                                    }
-                                    Spacer()
-                                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                                }
-                                .foregroundStyle(on ? .black : .white)
-                                .padding(14)
-                                .background(on ? Theme.brand : FantasyStyle.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            }
-                            .buttonStyle(FantasyPressStyle())
-                        }
                         HStack(spacing: 10) {
                             if slot.incoming {
-                                Button("Vrátit změnu") { store.revert(slot: slot.slot); dismiss() }
-                                    .buttonStyle(FantasyPrimaryButtonStyle(enabled: false))
+                                choice("Vrátit", symbol: "arrow.uturn.backward", on: false) { store.revert(slot: slot.slot); dismiss() }
+                                    .accessibilityLabel("Vrátit změnu")
                             }
-                            Button("Vyměnit hráče") { dismiss(); openMarket() }
+                            Button("Vyměnit hráče") { openMarket(); dismiss() }
                                 .buttonStyle(FantasyPrimaryButtonStyle())
                         }
-                        .padding(.top, 8)
                     }
+                    Text("Taktická role").font(.headline).foregroundStyle(.white).padding(.top, 4)
+                    ForEach(FantasyText.roles(profile: store.team?.gameweek?.scoringProfile ?? "BASIC"), id: \.self) { role in
+                        let on = store.effectiveRole(id) == role
+                        Button { store.setRole(on ? nil : role, for: id) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(FantasyText.role(role) ?? role).font(.system(size: 15, weight: .heavy))
+                                    Text(FantasyText.roleHelp(role)).font(.system(size: 13)).opacity(0.65)
+                                }
+                                Spacer()
+                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                            }
+                            .foregroundStyle(on ? .black : .white)
+                            .padding(14)
+                            .background(on ? Theme.brand : FantasyStyle.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+                        .buttonStyle(FantasyPressStyle())
+                    }
+                }
+                if let o = slot.owned {
+                    VStack(spacing: 10) {
+                        detail("Nákupní cena", o.purchasePrice.display)
+                        detail("Cena na trhu", o.marketPrice.display)
+                        detail("Při prodeji dostaneš", o.sellingPrice.display)
+                        if let r = o.rotation {
+                            detail("Nasazení v posledních 10 kolech", "\(r.used) z \(r.max)", tint: r.blocked ? .orange : .white)
+                        }
+                    }
+                    .padding(.top, 4)
+                    if let r = o.rotation, r.blocked {
+                        Text("Hráč musí odpočívat, znovu nastoupí v kole \(r.availableFromSequence ?? 0).")
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
+                    Text("Prodej vrací nákupní cenu a polovinu zhodnocení; ztrátu neseš celou.")
+                        .font(.footnote).foregroundStyle(FantasyStyle.dim)
                 }
             }
             .padding(22)
+            .padding(.top, 8)
         }
+        .scrollIndicators(.hidden)
+        .presentationBackground(Color.black)
+        .presentationDragIndicator(.visible)
         .environment(\.colorScheme, .dark)
+    }
+
+    private func detail(_ label: String, _ value: String, tint: Color = .white) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).fontWeight(.bold).monospacedDigit().foregroundStyle(tint)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 
     private func choice(_ title: String, symbol: String, on: Bool, action: @escaping () -> Void) -> some View {
