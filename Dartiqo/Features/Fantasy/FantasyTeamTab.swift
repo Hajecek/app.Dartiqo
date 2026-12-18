@@ -39,7 +39,6 @@ struct FantasyTeamTab: View {
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > bannerHeight - 8 } action: { _, now in
             withAnimation(.easeInOut(duration: 0.2)) { scrolled = now }
         }
-        .navigationTitle(scrolled ? (store.club?.name ?? "Můj tým") : "")
         // Nad světlým bannerem tmavý stavový řádek a tlačítka, po odscrollování zpět do tmavého režimu
         .toolbarColorScheme(!scrolled && FantasyStyle.ink(on: store.clubColor) == .black ? .light : .dark, for: .navigationBar)
         .islandRefresh(fill: false) { await store.load(); await loadHistory() }
@@ -48,6 +47,12 @@ struct FantasyTeamTab: View {
         .onChange(of: lightChrome, initial: true) { _, now in store.lightChrome = now }
         .onDisappear { store.lightChrome = false }
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                // Nad bannerem tmavé tlačítko, po odscrollování na černou v barvě klubu
+                FantasyRoundCountdown(gameweeks: store.gameweeks, fill: scrolled ? store.clubColor : FantasyStyle.ink(on: store.clubColor),
+                                      ink: scrolled ? FantasyStyle.ink(on: store.clubColor) : store.clubColor) { tab = .gameweek }
+            }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) { menu.badge(issues.count) }
         }
         .animation(.snappy, value: store.hasDraft)
@@ -84,7 +89,7 @@ struct FantasyTeamTab: View {
     // MARK: Banner
 
     /// Plocha v barvě klubu od horního okraje displeje: klub, body sezóny a pořadí velkým písmem,
-    /// dole poslední kolo (klepnutím na body kola) a odpočet do začátku dalšího.
+    /// dole poslední kolo (klepnutím na body kola).
     private var banner: some View {
         let club = store.club
         let season = club?.season
@@ -130,11 +135,7 @@ struct FantasyTeamTab: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            HStack(spacing: 8) {
-                lastRound(ink: ink)
-                FantasyRoundCountdown(gameweeks: store.gameweeks, ink: ink, paper: color)
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            lastRound(ink: ink)
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 20)
@@ -167,23 +168,41 @@ struct FantasyTeamTab: View {
         Text(text).font(.caption2.weight(.heavy)).kerning(1.4).opacity(0.62)
     }
 
-    /// Poslední vyhodnocené kolo a jeho body.
+    /// Poslední vyhodnocené kolo: body, pořadí v kole a sloupce posledních kol.
     private func lastRound(ink: Color) -> some View {
-        let last = history.max { $0.sequence < $1.sequence }
+        let rows = history.sorted { $0.sequence < $1.sequence }
+        let last = rows.last
+        let recent = Array(rows.suffix(6))
+        let top = max(recent.map(\.points).max() ?? 1, 1)
         return Button { tab = .gameweek } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(last.map { $0.name.uppercased() } ?? "POSLEDNÍ KOLO")
-                        .font(.caption2.weight(.heavy)).kerning(0.8).opacity(0.7)
-                    Text(last.map { "\(FantasyText.points($0.points)) b." } ?? "Bez bodů")
-                        .font(.system(size: 19, weight: .heavy).width(last == nil ? .standard : .expanded))
-                        .contentTransition(.numericText())
+                        .font(.caption2.weight(.heavy)).kerning(1.2).opacity(0.62)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(last.map { "\(FantasyText.points($0.points)) b." } ?? "Zatím bez bodů")
+                            .font(.system(size: 19, weight: .heavy).width(.expanded))
+                            .contentTransition(.numericText())
+                        if let r = last?.rank {
+                            Text("\(r). v kole").font(.footnote.weight(.bold)).opacity(0.62)
+                        }
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 }
-                .lineLimit(1)
+                Spacer(minLength: 4)
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(recent) { row in
+                        Capsule()
+                            .fill(ink.opacity(row.id == last?.id ? 1 : 0.28))
+                            .frame(width: 7, height: max(5, 30 * row.points / top))
+                    }
+                }
+                .frame(height: 30, alignment: .bottom)
+                .accessibilityHidden(true)
                 Image(systemName: "chevron.right").font(.footnote.weight(.heavy)).opacity(0.5)
             }
-            .fixedSize()
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background(ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))

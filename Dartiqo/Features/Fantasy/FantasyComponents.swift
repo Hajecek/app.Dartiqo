@@ -357,80 +357,177 @@ struct FantasyPressStyle: ButtonStyle {
     }
 }
 
-/// Živý odpočet do začátku nejbližšího kola, po sekundách. Jakmile kolo začne, sám přejde na další vyhlášené;
-/// když žádné není, řekne, co se děje. Poslední hodinu se zvýrazní obrácenými barvami.
-struct FantasyRoundCountdown: View {
-    var ink: Color
-    var paper: Color
-    private let rounds: [Round]
+/// Co se v daný okamžik děje s koly: nejbližší začátek, jinak právě běžící kolo.
+struct FantasyRoundClock {
+    struct Moment {
+        var gameweek: FantasyGameweek?
+        /// Sekundy do začátku; `nil`, když žádný další začátek není vyhlášený.
+        var left: Int?
 
-    private struct Round {
-        var name: String
-        var start: Date
-        var end: Date?
-    }
+        var name: String { gameweek?.name.components(separatedBy: " · ").first ?? "Další kolo" }
+        var title: String { left == nil ? name : "\(name) začíná za" }
 
-    init(gameweeks: [FantasyGameweek], ink: Color, paper: Color) {
-        self.ink = ink
-        self.paper = paper
-        rounds = gameweeks
-            .filter { ["UPCOMING", "OPEN", "LOCKED", "IN_PROGRESS"].contains($0.status) }
-            .compactMap { g in
-                FantasyText.date(g.startsAt).map {
-                    Round(name: g.name.components(separatedBy: " · ").first ?? g.name, start: $0, end: FantasyText.date(g.endsAt))
-                }
-            }
-            .sorted { $0.start < $1.start }
-    }
+        var value: String {
+            guard let left else { return gameweek == nil ? "Bez termínu" : "Právě běží" }
+            let time = String(format: "%02d:%02d:%02d", left % 86_400 / 3600, left % 3600 / 60, left % 60)
+            return left >= 86_400 ? "\(left / 86_400) d \(time)" : time
+        }
 
-    var body: some View {
-        TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: Date.now.timeIntervalSinceReferenceDate.rounded(.down)), by: 1)) { context in
-            let now = context.date
-            let next = rounds.first { $0.start > now }
-            let left = next.map { Int($0.start.timeIntervalSince(now).rounded(.up)) }
-            let soon = (left ?? .max) <= 3600
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title(next: next, now: now).uppercased())
-                    .font(.caption2.weight(.heavy)).kerning(0.8).opacity(0.7)
-                Text(value(left: left, now: now))
-                    .font(.system(size: 19, weight: .heavy).width(left == nil ? .standard : .expanded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
-                    .animation(.snappy(duration: 0.3), value: left)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .foregroundStyle(soon ? paper : ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(ink.opacity(soon ? 1 : 0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title(next: next, now: now))
-            .accessibilityValue(spoken(left: left, now: now))
-            .accessibilityAddTraits(.updatesFrequently)
+        /// Pro VoiceOver bez sekund, ať se hodnota nečte pořád dokola.
+        var spoken: String {
+            guard let left else { return value }
+            return Duration.seconds(left).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide))
         }
     }
 
-    private func running(_ now: Date) -> Round? {
-        rounds.last { $0.start <= now && now < ($0.end ?? .distantPast) }
+    private let rounds: [(gameweek: FantasyGameweek, start: Date, end: Date?)]
+
+    init(_ gameweeks: [FantasyGameweek]) {
+        rounds = gameweeks
+            .filter { ["UPCOMING", "OPEN", "LOCKED", "IN_PROGRESS"].contains($0.status) }
+            .compactMap { g in FantasyText.date(g.startsAt).map { (g, $0, FantasyText.date(g.endsAt)) } }
+            .sorted { $0.start < $1.start }
     }
 
-    private func title(next: Round?, now: Date) -> String {
-        if let next { return "\(next.name) začíná za" }
-        return running(now)?.name ?? "Další kolo"
+    func at(_ now: Date) -> Moment {
+        if let next = rounds.first(where: { $0.start > now }) {
+            return Moment(gameweek: next.gameweek, left: Int(next.start.timeIntervalSince(now).rounded(.up)))
+        }
+        return Moment(gameweek: rounds.last { now < ($0.end ?? .distantPast) }?.gameweek, left: nil)
     }
 
-    private func value(left: Int?, now: Date) -> String {
-        guard let left else { return running(now) == nil ? "Termín zatím není" : "Právě běží" }
-        let time = String(format: "%02d:%02d:%02d", left % 86_400 / 3600, left % 3600 / 60, left % 60)
-        return left >= 86_400 ? "\(left / 86_400) d \(time)" : time
+    /// Tiká přesně na celé sekundy.
+    static var ticks: PeriodicTimelineSchedule {
+        .periodic(from: Date(timeIntervalSinceReferenceDate: Date.now.timeIntervalSinceReferenceDate.rounded(.down)), by: 1)
+    }
+}
+
+/// Živý odpočet do začátku kola v horní liště. Po startu sám přejde na další vyhlášené kolo, klepnutí rozbalí podrobnosti.
+struct FantasyRoundCountdown: View {
+    var gameweeks: [FantasyGameweek]
+    var fill: Color
+    var ink: Color
+    var openRound: () -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        let clock = FantasyRoundClock(gameweeks)
+        Button { expanded = true } label: {
+            TimelineView(FantasyRoundClock.ticks) { context in
+                let now = clock.at(context.date)
+                VStack(spacing: 0) {
+                    Text(now.title).font(.system(size: 10, weight: .bold)).opacity(0.75)
+                    Text(now.value)
+                        .font(.system(size: 15, weight: .heavy))
+                        .monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                        .animation(.snappy(duration: 0.3), value: now.left)
+                }
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(ink)
+                .padding(.horizontal, 16)
+                .frame(minWidth: 120, minHeight: 40)
+                .background(fill, in: Capsule())
+                .contentShape(Capsule())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(now.title)
+                .accessibilityValue(now.spoken)
+                .accessibilityAddTraits(.updatesFrequently)
+            }
+        }
+        .buttonStyle(FantasyPressStyle())
+        .accessibilityHint("Zobrazí podrobnosti kola")
+        .popover(isPresented: $expanded, arrowEdge: .top) {
+            FantasyRoundPopover(clock: clock) {
+                expanded = false
+                openRound()
+            }
+            .presentationCompactAdaptation(.popover)
+            // Sklo by nad barvou klubu nebylo čitelné
+            .presentationBackground(Color(white: 0.1))
+        }
+    }
+}
+
+/// Rozbalený odpočet: dny, hodiny, minuty a sekundy, začátek, uzávěrka sestavy a turnaje kola.
+private struct FantasyRoundPopover: View {
+    var clock: FantasyRoundClock
+    var openRound: () -> Void
+
+    var body: some View {
+        TimelineView(FantasyRoundClock.ticks) { context in
+            let now = clock.at(context.date)
+            VStack(alignment: .leading, spacing: 14) {
+                Text(now.left == nil ? "\(now.name): \(now.value.lowercased())" : now.title).font(.headline)
+                if let left = now.left {
+                    HStack(spacing: 8) {
+                        unit(left / 86_400, "dny")
+                        unit(left % 86_400 / 3600, "hod")
+                        unit(left % 3600 / 60, "min")
+                        unit(left % 60, "s")
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(now.spoken)
+                }
+                if let g = now.gameweek {
+                    VStack(spacing: 8) {
+                        row("Začátek", FantasyText.deadline(g.startsAt))
+                        if now.left != nil { row("Uzávěrka sestavy", FantasyText.deadline(g.deadlineAt)) }
+                        if now.left == nil, g.endsAt != nil { row("Konec", FantasyText.deadline(g.endsAt)) }
+                    }
+                    if let tournaments = g.tournaments, !tournaments.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(tournaments.prefix(3)) { t in
+                                Label(t.name, systemImage: "trophy").lineLimit(1)
+                            }
+                            if tournaments.count > 3 {
+                                Text("a další: \(tournaments.count - 3)").foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.subheadline)
+                    }
+                } else {
+                    Text("Další kolo se objeví, jakmile bude potvrzený termín.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Zobrazit kola", action: openRound)
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.glass)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(18)
+        .frame(width: 300)
+        .environment(\.colorScheme, .dark)
     }
 
-    /// Pro VoiceOver bez sekund, ať se hodnota nečte pořád dokola.
-    private func spoken(left: Int?, now: Date) -> String {
-        guard let left else { return value(left: nil, now: now) }
-        return Duration.seconds(left).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide))
+    private func unit(_ value: Int, _ label: String) -> some View {
+        VStack(spacing: 1) {
+            Text(String(format: "%02d", value))
+                .font(FantasyStyle.display(24))
+                .monospacedDigit()
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.snappy(duration: 0.3), value: value)
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).fontWeight(.semibold).monospacedDigit()
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 }
 
