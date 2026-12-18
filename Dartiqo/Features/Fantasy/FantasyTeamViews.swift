@@ -6,91 +6,118 @@ extension FantasyAutopick: Identifiable {
 
 // MARK: - Detail hráče v sestavě
 
+/// Detail hráče ze sestavy: plakát, čísla pro jeho pozici, výměna pozice, peníze a celý taktický profil.
+/// „Vyměnit hráče“ drží dole pod palcem.
 struct FantasyPlayerSheet: View {
     var slot: FantasyStore.SlotView
     var openMarket: () -> Void
     @EnvironmentObject private var store: FantasyStore
     @Environment(\.dismiss) private var dismiss
 
-    private var color: Color { FantasyStyle.categoryColor(slot.slot) }
+    private var editable: Bool { store.team?.editable == true }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 16) {
-                    FantasyFace(name: slot.name, photo: slot.photo, color: color, size: 84)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(slot.name ?? "").font(FantasyStyle.display(24)).kerning(-0.6).foregroundStyle(.white)
-                            .lineLimit(2).minimumScaleFactor(0.7)
-                        Text(FantasyPosition(rawValue: slot.slot).map { "\($0.name): \($0.effect.prefix(1).lowercased() + $0.effect.dropFirst())" } ?? FantasyCategory(rawValue: slot.slot).map { "\($0.name), body \($0.multiplier.replacingOccurrences(of: ".", with: ","))" } ?? "")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(color)
-                    }
-                }
-                if store.team?.editable == true, let id = slot.playerId {
-                    VStack(spacing: 10) {
-                        if !store.isTactical { HStack(spacing: 10) {
-                            choice("Kapitán", symbol: "c.circle.fill", on: store.effectiveCaptain == id) { store.setCaptain(id) }
-                            choice("Vicekapitán", symbol: "v.circle.fill", on: store.effectiveVice == id) { store.setVice(id) }
-                        } }
-                        HStack(spacing: 10) {
-                            if slot.incoming {
-                                choice("Vrátit", symbol: "arrow.uturn.backward", on: false) { store.revert(slot: slot.slot); dismiss() }
-                                    .accessibilityLabel("Vrátit změnu")
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    FantasyPlayerHero(name: slot.name ?? "", photo: slot.photo, slot: slot.slot, country: slot.country,
+                                      badges: slot.tactical?.badges ?? [], warning: FantasyTeamTab.note(slot))
+                    if store.isTactical { FantasyPlayerNumbers(tactical: slot.tactical, slot: slot.slot, price: slot.price) }
+                    VStack(spacing: 14) {
+                        if editable, let id = slot.playerId {
+                            if store.isTactical {
+                                FantasyPositionSwapRow(slot: slot.slot, afterDismiss: true) { _ in dismiss() }
+                                    .padding(.vertical, 4)
+                            } else {
+                                classic(id)
                             }
-                            Button("Vyměnit hráče") { openMarket(); dismiss() }
-                                .buttonStyle(FantasyPrimaryButtonStyle())
                         }
+                        if let o = slot.owned { money(o) }
+                        if store.isTactical, let id = slot.playerId { FantasyTacticalProfile(playerID: id, slot: slot.slot) }
+                        FantasyPhotoCredit(photo: slot.photo)
                     }
-                    if store.isTactical {
-                        FantasyPositionSwapRow(slot: slot.slot) { _ in dismiss() }
-                    } else {
-                        Text("Taktická role").font(.headline).foregroundStyle(.white).padding(.top, 4)
-                    }
-                    ForEach(store.isTactical ? [] : FantasyText.roles(profile: store.team?.gameweek?.scoringProfile ?? "BASIC"), id: \.self) { role in
-                        let on = store.effectiveRole(id) == role
-                        Button { store.setRole(on ? nil : role, for: id) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(FantasyText.role(role) ?? role).font(.system(size: 15, weight: .heavy))
-                                    Text(FantasyText.roleHelp(role)).font(.system(size: 13)).opacity(0.65)
-                                }
-                                Spacer()
-                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                            }
-                            .foregroundStyle(on ? .black : .white)
-                            .padding(14)
-                            .background(on ? Theme.brand : FantasyStyle.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        }
-                        .buttonStyle(FantasyPressStyle())
-                    }
+                    .padding(.horizontal, 16)
                 }
-                if let o = slot.owned {
-                    VStack(spacing: 10) {
-                        detail("Nákupní cena", o.purchasePrice.display)
-                        detail("Cena na trhu", o.marketPrice.display)
-                        detail("Při prodeji dostaneš", o.sellingPrice.display)
-                        if let r = o.rotation, !store.isTactical || r.blocked {
-                            detail("Nasazení v posledních 10 kolech", "\(r.used) z \(r.max)", tint: r.blocked ? .orange : .white)
-                        }
-                    }
-                    .padding(.top, 4)
-                    if let r = o.rotation, r.blocked {
-                        Text("Hráč musí odpočívat, znovu nastoupí v kole \(r.availableFromSequence ?? 0).")
-                            .font(.footnote).foregroundStyle(.orange)
-                    }
-                    Text("Prodej vrací nákupní cenu a polovinu zhodnocení; ztrátu neseš celou.")
-                        .font(.footnote).foregroundStyle(FantasyStyle.dim)
-                }
-                if store.isTactical, let id = slot.playerId { FantasyTacticalProfile(playerID: id, slot: slot.slot) }
-                FantasyPhotoCredit(photo: slot.photo)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 700)
+                .frame(maxWidth: .infinity)
             }
-            .padding(22)
-            .padding(.top, 8)
+            .scrollIndicators(.hidden)
+            .ignoresSafeArea(edges: .top)
+            .background(Color.black)
+            .safeAreaInset(edge: .bottom) {
+                if editable {
+                    HStack(spacing: 10) {
+                        if slot.incoming {
+                            choice("Vrátit", symbol: "arrow.uturn.backward", on: false) { store.revert(slot: slot.slot); dismiss() }
+                                .accessibilityLabel("Vrátit změnu")
+                        }
+                        Button("Vyměnit hráče") { openMarket(); dismiss() }
+                            .buttonStyle(FantasyPrimaryButtonStyle())
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
+                    .background(Color.black)
+                }
+            }
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Zavřít", systemImage: "xmark") { dismiss() }.tint(FantasyStyle.bar) }
+            }
         }
-        .scrollIndicators(.hidden)
         .presentationBackground(Color.black)
-        .presentationDragIndicator(.visible)
         .environment(\.colorScheme, .dark)
+    }
+
+    /// Původní režim: kapitán, vicekapitán a taktická role.
+    @ViewBuilder private func classic(_ id: Int) -> some View {
+        HStack(spacing: 10) {
+            choice("Kapitán", symbol: "c.circle.fill", on: store.effectiveCaptain == id) { store.setCaptain(id) }
+            choice("Vicekapitán", symbol: "v.circle.fill", on: store.effectiveVice == id) { store.setVice(id) }
+        }
+        Text("Taktická role").font(.headline).foregroundStyle(.white).padding(.top, 4).frame(maxWidth: .infinity, alignment: .leading)
+        ForEach(FantasyText.roles(profile: store.team?.gameweek?.scoringProfile ?? "BASIC"), id: \.self) { role in
+            let on = store.effectiveRole(id) == role
+            Button { store.setRole(on ? nil : role, for: id) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(FantasyText.role(role) ?? role).font(.system(size: 15, weight: .heavy))
+                        Text(FantasyText.roleHelp(role)).font(.system(size: 13)).opacity(0.65)
+                    }
+                    Spacer()
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                }
+                .foregroundStyle(on ? .black : .white)
+                .padding(14)
+                .background(on ? Theme.brand : FantasyStyle.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(FantasyPressStyle())
+        }
+    }
+
+    /// Za kolik jsi ho koupil a co dostaneš při prodeji.
+    private func money(_ o: FantasyTeam.Player) -> some View {
+        let gain = o.sellingPrice.amount - o.purchasePrice.amount
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Při prodeji dostaneš").font(.headline)
+                Spacer(minLength: 8)
+                Text(o.sellingPrice.display).font(FantasyStyle.display(22)).kerning(-0.8).monospacedDigit()
+            }
+            .accessibilityElement(children: .combine)
+            detail("Koupen za", o.purchasePrice.display)
+            detail("Cena na trhu", o.marketPrice.display)
+            if gain != 0 { detail(gain > 0 ? "Zisk" : "Ztráta", FantasyMoney.estimate(abs(gain)).display, tint: gain > 0 ? Theme.positive : .red) }
+            if let r = o.rotation, !store.isTactical || r.blocked {
+                detail("Nasazení v posledních 10 kolech", "\(r.used) z \(r.max)", tint: r.blocked ? .orange : .white)
+            }
+            Text("Prodej vrací nákupní cenu a polovinu zhodnocení; ztrátu neseš celou.").font(.footnote).foregroundStyle(.secondary)
+        }
+        .foregroundStyle(.white)
+        .padding(18)
+        .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     private func detail(_ label: String, _ value: String, tint: Color = .white) -> some View {
@@ -177,7 +204,7 @@ struct FantasyAutopickSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Návrh sestavy").font(FantasyStyle.display(28)).kerning(-0.8).foregroundStyle(.white)
-                Text(store.isTactical ? "Nejlepší pětice, která se vejde do rozpočtu, rozmístěná podle vhodnosti na pozice. Nic se nekoupí, dokud změnu neuložíš." : "Podle formy, dostupnosti, rotace a rozpočtu. Nic se nekoupí, dokud změnu neuložíš.")
+                Text(store.isTactical ? "Nejlepší pětice, která se vejde do rozpočtu, rozmístěná podle vhodnosti na pozice. Převzetím se sestava uloží." : "Podle formy, dostupnosti, rotace a rozpočtu. Převzetím se sestava uloží.")
                     .font(.system(size: 14)).foregroundStyle(FantasyStyle.dim)
                 ForEach(suggestion.players) { p in
                     HStack(spacing: 12) {

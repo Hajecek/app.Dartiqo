@@ -7,10 +7,10 @@ final class FantasyTacticalUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    @MainActor private func launch(_ mode: String = "tactical") {
+    @MainActor private func launch(_ mode: String = "tactical", free: Int = 2) {
         app = XCUIApplication()
         app.launchArguments = ["-fantasyDemo", "-AppleLanguages", "(cs)", "-AppleLocale", "cs_CZ"]
-        app.launchEnvironment = ["DARTIQO_FANTASY_DEMO": "club", "DARTIQO_FANTASY_MODE": mode]
+        app.launchEnvironment = ["DARTIQO_FANTASY_DEMO": "club", "DARTIQO_FANTASY_MODE": mode, "DARTIQO_FANTASY_FREE": "\(free)"]
         app.launch()
     }
 
@@ -55,8 +55,17 @@ final class FantasyTacticalUITests: XCTestCase {
         XCTAssertTrue(take.waitForExistence(timeout: 5))
         app.swipeUp()
         take.tap()
-        app.buttons["Uložit"].tap()
-        XCTAssertTrue(app.staticTexts["Sestava uložena"].waitForExistence(timeout: 5))
+        saved()
+    }
+
+    /// Změny se ukládají samy: z ostrůvku vyjede „Uloženo“ a zase zmizí, tlačítko Uložit se neukáže.
+    @MainActor private func saved(line: UInt = #line) {
+        let done = app.staticTexts["Uloženo"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5), line: line)
+        XCTAssertFalse(app.buttons["Uložit"].exists, line: line)
+        usleep(500_000)
+        shot("Uloženo")
+        XCTAssertTrue(done.waitForNonExistence(timeout: 6), "Potvrzení se má schovat", line: line)
     }
 
     @MainActor func testTeamPositionsAndAnalysis() {
@@ -77,8 +86,7 @@ final class FantasyTacticalUITests: XCTestCase {
             wait(for: [expectation(for: NSPredicate(format: "label != %@", was), evaluatedWith: button(to))], timeout: 4)
         }
         shot("02 Po výměně tažením")
-        app.buttons["Uložit"].tap()
-        XCTAssertTrue(app.staticTexts["Sestava uložena"].waitForExistence(timeout: 5))
+        saved()
         XCTAssertFalse(app.staticTexts["−4"].exists, "Výměna pozic není přestup")
 
         let analysis = app.buttons["Rozbor sestavy"]
@@ -92,8 +100,57 @@ final class FantasyTacticalUITests: XCTestCase {
         let adopt = app.buttons["Převzít rozmístění"]
         XCTAssertTrue(adopt.exists, "Po zhoršující výměně musí optimizer navrhnout lepší")
         adopt.tap()
-        XCTAssertTrue(app.buttons["Uložit"].waitForExistence(timeout: 5))
+        saved()
         shot("05 Převzaté rozmístění")
+    }
+
+    /// Klepnutí na hráče otevře detail; výměna pozice v něm list zavře, hráči přeletí a změna se uloží.
+    @MainActor func testPlayerDetailAndSwapFromIt() {
+        launch()
+        buildTeam()
+        reveal(button("Power"))
+        let before = button("Power").label
+        button("Power").tap()
+        XCTAssertTrue(app.buttons["Vyměnit hráče"].waitForExistence(timeout: 5))
+        sleep(1)
+        shot("30 Detail hráče")
+        let move = button("Přesunout na Sniper")
+        XCTAssertTrue(move.exists)
+        app.swipeUp()
+        sleep(1)
+        shot("31 Detail hráče níž")
+        app.swipeUp()
+        shot("32 Detail hráče dole")
+        app.swipeDown(); app.swipeDown()
+        sleep(1)
+        move.tap()
+        saved()
+        XCTAssertNotEqual(button("Power").label, before)
+        button("Power").tap()
+        app.buttons["Vyměnit hráče"].tap()
+        XCTAssertTrue(app.staticTexts["Vyměnit za"].waitForExistence(timeout: 5))
+    }
+
+    /// Přestup, který by stál body, se sám neuloží: čeká na potvrzení a jde zahodit.
+    @MainActor func testPaidTransferWaitsForConfirmation() {
+        launch(free: 0)
+        buildTeam()
+        tab("Přestupy")
+        let row = button("Ronan Ashby")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        for action in ["Zahodit", "Uložit za −4 b."] {
+            row.tap()
+            let take = button("Captain za")
+            if take.waitForExistence(timeout: 3) { take.tap() }
+            let save = app.buttons["Uložit za −4 b."]
+            XCTAssertTrue(save.waitForExistence(timeout: 6))
+            sleep(2)
+            XCTAssertTrue(save.exists, "Bez potvrzení se nic neuloží")
+            shot("40 Placený přestup")
+            app.buttons[action].tap()
+            XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        }
+        XCTAssertTrue(app.staticTexts["Uloženo · −4 b."].waitForExistence(timeout: 5))
     }
 
     @MainActor func testScoringMarketAndPlayer() {

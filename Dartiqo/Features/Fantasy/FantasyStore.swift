@@ -230,6 +230,22 @@ final class FantasyStore: ObservableObject {
 
     var hasDraft: Bool { !draft.isEmpty }
 
+    /// Změny se ukládají samy. Rozhodnutí čeká jen tam, kde by uložení stálo body, server změnu odmítl, nebo se nepovedlo.
+    var needsDecision: Bool {
+        guard hasDraft, !saving else { return false }
+        if saveFailed { return true }
+        guard !previewStale, let p = preview else { return false }
+        return !p.preview.valid || p.penalty > 0
+    }
+    @Published private(set) var saveFailed = false
+
+    /// Přesun hráčů mezi místy (nové místo → odkud přišel); rozestavení podle něj přehraje přelet.
+    struct Move: Equatable {
+        var id = UUID()
+        var from: [String: String]
+    }
+    @Published private(set) var move: Move?
+
     /// Hraje se Tactical Five (pozice), nebo původní režim s kategoriemi?
     var isTactical: Bool { team.map(\.isTactical) ?? (dashboard?.season?.gameMode == FantasyPosition.mode) }
     var slots: [String] { team?.slots ?? (isTactical ? FantasyPosition.allCases.map(\.rawValue) : FantasyCategory.allCases.map(\.rawValue)) }
@@ -283,6 +299,7 @@ final class FantasyStore: ObservableObject {
         var next = seats
         (next[a], next[b]) = (next[b], next[a])
         draftSeats = next
+        move = Move(from: [a: b, b: a])
         rebuild()
     }
 
@@ -293,6 +310,9 @@ final class FantasyStore: ObservableObject {
         for (slot, id) in map { next[slot] = now.values.first { $0.playerId == id } }
         guard next.count == now.count else { return }
         draftSeats = next
+        var from: [String: String] = [:]
+        for (slot, seat) in next { if let was = now.first(where: { $0.value.playerId == seat.playerId })?.key, was != slot { from[slot] = was } }
+        if !from.isEmpty { move = Move(from: from) }
         rebuild()
     }
 
@@ -351,11 +371,6 @@ final class FantasyStore: ObservableObject {
         guard let x = all.first(where: { $0.slot == a })?.tactical, let y = all.first(where: { $0.slot == b })?.tactical,
               let xa = x.expected(a), let xb = x.expected(b), let ya = y.expected(a), let yb = y.expected(b) else { return nil }
         return xb + ya - xa - yb
-    }
-
-    private static func expected(_ seats: [(String, FantasyTactical?)]) -> Double? {
-        let values = seats.compactMap { $0.1?.expected($0.0) }
-        return values.count == seats.count && !seats.isEmpty ? values.reduce(0, +) : nil
     }
 
     // MARK: Nabídka hráčů
@@ -446,6 +461,7 @@ final class FantasyStore: ObservableObject {
         roleChoices = [:]
         draft = FantasyTeamChange()
         preview = nil
+        saveFailed = false
         previewTask?.cancel()
         confirmKey = UUID().uuidString
     }
@@ -467,7 +483,8 @@ final class FantasyStore: ObservableObject {
         }
         if isTactical {
             // Kapitán je pozice, vicekapitán a role v Tactical Five nejsou
-            if change.isEmpty { draftSeats = nil }
+            // (během ukládání ne: návrat k původnímu rozmístění je pak taky změna)
+            if change.isEmpty, !saving { draftSeats = nil }
             draft = change
             schedulePreview()
             return
@@ -487,13 +504,23 @@ final class FantasyStore: ObservableObject {
         confirmKey = UUID().uuidString
         previewTask?.cancel()
         previewStale = true
+        saveFailed = false
         guard hasDraft else { preview = nil; return }
-        previewTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
+        // Během ukládání se čeká na výsledek; další změna se pošle hned po něm
+        guard !saving else { return }
+        // Store drží úloha sama: zavření Fantasy hned po změně ji nesmí zahodit
+        previewTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
-            await self?.runPreview()
+            await self.runPreview()
+            guard !Task.isCancelled, !self.previewStale, let p = self.preview, p.preview.valid, p.penalty == 0 else { return }
+            // Ve vlastní úloze: další změna ruší náhled, ne rozběhnuté uložení
+            Task { await self.confirm() }
         }
     }
+
+    /// Zopakuje uložení, které se nepovedlo.
+    func retrySave() { schedulePreview() }
 
     private func runPreview() async {
         guard let backend else { return }
@@ -505,23 +532,34 @@ final class FantasyStore: ObservableObject {
             preview = result
             previewStale = false
         } catch {
+            guard !Task.isCancelled else { return }
+            saveFailed = true
             self.error = error.localizedDescription
         }
     }
 
     /// Uloží sestavu. Server znovu ověří uzávěrku, ceny, rozpočet, rotaci i verzi sestavy.
+    @discardableResult
     func confirm() async -> Bool {
-        guard let backend, hasDraft else { return false }
+        guard let backend, hasDraft, !saving else { return false }
         saving = true
-        defer { saving = false }
-        var change = draft
+        let sent = draft
+        let ok = await send(sent, to: backend)
+        saving = false
+        // Co se změnilo během ukládání, jde hned za ním
+        if hasDraft, draft != sent || ok { schedulePreview() }
+        return ok
+    }
+
+    private func send(_ sent: FantasyTeamChange, to backend: FantasyBackend) async -> Bool {
+        var change = sent
         change.expectedVersion = team?.version
         do {
             let saved = try await backend.confirm(change, key: confirmKey)
             team = saved
             let penalty = saved.penalty ?? 0
-            discardDraft()
-            toast = penalty > 0 ? "Sestava uložena · penalizace −\(FantasyText.points(penalty)) b." : "Sestava uložena"
+            if draft == sent { discardDraft() } else { rebase() }
+            toast = penalty > 0 ? "Uloženo · −\(FantasyText.points(penalty)) b." : "Uloženo"
             revision += 1
             if let d = try? await backend.dashboard() { dashboard = d }
             return true
@@ -531,12 +569,21 @@ final class FantasyStore: ObservableObject {
             await refreshTeam()
             return false
         } catch {
+            saveFailed = true
             self.error = error.localizedDescription
             return false
         }
     }
 
-    /// Převezme návrh serveru jako rozpracovanou změnu (nic se neuloží bez potvrzení).
+    /// Sestava se uložila, ale mezitím přibyla další změna: zůstane nad nově uloženou sestavou.
+    private func rebase() {
+        // Hráč, kterého právě uložená změna prodala, se vrátit nedá jen přesunem
+        if draftSeats?.values.contains(where: { if case .owned(let id) = $0 { owned(id) == nil } else { false } }) == true { discardDraft(); return }
+        draftSeats = draftSeats?.mapValues { seat in owned(seat.playerId) == nil ? seat : .owned(seat.playerId) }
+        rebuild()
+    }
+
+    /// Převezme návrh serveru; uloží se sám jako každá jiná změna.
     func applyAutopick(_ s: FantasyAutopick) {
         discardDraft()
         var next = seats

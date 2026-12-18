@@ -8,7 +8,7 @@ struct IslandPull: Equatable {
 }
 
 /// Geometrie kapky: ostrůvek, velikost kuličky a kam až kapka spadne.
-private enum IslandDrop {
+enum IslandDrop {
     static let ball: CGFloat = 38
     static let fall: CGFloat = 52
     /// Pás nahoře, ve kterém se kreslí; rozmazání přes celou obrazovku by každý snímek zbytečně stálo výkon.

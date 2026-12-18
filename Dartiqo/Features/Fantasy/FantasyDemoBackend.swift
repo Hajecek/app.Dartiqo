@@ -42,6 +42,8 @@ final class FantasyDemoBackend: FantasyBackend {
     private var roles: [Int: String] = [:]
     private var cash = 100_000_000
     private var version = 1
+    /// Přestupy zdarma, které zbývají (testy je můžou vypnout, aby další přestup stál body).
+    private var freeLeft = ProcessInfo.processInfo.environment["DARTIQO_FANTASY_FREE"].flatMap(Int.init) ?? 2
     private var activeChip: String?
     /// Komunita (ukázka): ligy, pozvánky, notifikace, soukromí.
     var privacy = "FRIENDS"
@@ -219,7 +221,7 @@ final class FantasyDemoBackend: FantasyBackend {
         }
         return FantasyTeam(gameweek: .init(id: 7, sequence: 7, name: "Kolo 7 · Ukázka", deadlineAt: gameweek.deadlineAt, scoringProfile: "BASIC"), editable: true, players: players,
                            squadSize: 5, slots: slots, complete: players.count == 5, version: version, finance: finance,
-                           transfers: .init(initialPhase: players.count < 5, freeLeft: 2, freeTotal: 2, paid: 0, penaltyPerTransfer: 4, penaltyTotal: 0),
+                           transfers: .init(initialPhase: players.count < 5, freeLeft: freeLeft, freeTotal: 2, paid: 0, penaltyPerTransfer: 4, penaltyTotal: 0),
                            chip: activeChip.map { .init(code: $0, status: "PENDING", targetPlayerId: nil) }, duplicate: nil, penalty: nil,
                            mode: tactical ? FantasyPosition.mode : "CLASSIC", positionsStatus: "CONFIRMED")
     }
@@ -230,7 +232,7 @@ final class FantasyDemoBackend: FantasyBackend {
         var errors: [FantasyPreview.Problem] = []
         var transfers: [FantasyPreview.Transfer] = []
         let initial = owned.count < 5
-        var free = 2
+        var free = freeLeft
         for t in change.transfers {
             if let o = t.out { cashAfter += price(o) }
             if let i = t.in { cashAfter -= price(i) }
@@ -259,6 +261,7 @@ final class FantasyDemoBackend: FantasyBackend {
         let moved = change.positions.compactMap { id, slot in owned.first { $0.value.id == id }.map { (slot, $0.key, $0.value) } }
         for m in moved where !change.transfers.contains(where: { $0.position == m.1 }) { owned[m.1] = nil }
         for m in moved { owned[m.0] = m.2 }
+        freeLeft = p.preview.freeLeftAfter
         if let c = change.captain { captain = c }
         if let v = change.viceCaptain { vice = v }
         for (id, r) in change.roles { roles[id] = r ?? nil }

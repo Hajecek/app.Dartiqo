@@ -31,7 +31,11 @@ struct FantasyHomeView: View {
         .environmentObject(store)
         .environment(\.fantasyClose, FantasyCloseAction { dismiss() })
         .task { await store.load() }
-        .overlay(alignment: .top) { toast }
+        .onChange(of: store.toast) { _, text in
+            guard let text else { return }
+            store.toast = nil
+            IslandToast.shared.show(text)
+        }
         .alert("Fantasy", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -90,25 +94,8 @@ struct FantasyHomeView: View {
         // Tým se většinou vejde bez posouvání: sbalená lišta by se po návratu ze žebříčku sama nerozbalila
         .tabBarMinimizeBehavior(tab == .team ? .never : .onScrollDown)
         .toolbarColorScheme(.dark, for: .tabBar)
-        .tabViewBottomAccessory(isEnabled: store.hasDraft) { FantasyDraftAccessory() }
+        .tabViewBottomAccessory(isEnabled: store.needsDecision) { FantasyDraftAccessory() }
         .onChange(of: tab) { appStore.tapHaptic(.light) }
-    }
-
-    @ViewBuilder private var toast: some View {
-        if let text = store.toast {
-            Label(text, systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .glassEffect(.regular.tint(.black.opacity(0.7)), in: Capsule())
-                .padding(.top, 6)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .task(id: text) {
-                    try? await Task.sleep(for: .seconds(2.4))
-                    withAnimation { store.toast = nil }
-                }
-        }
     }
 }
 
@@ -265,19 +252,19 @@ struct FantasyBackdrop: View {
     }
 }
 
-/// Nativní lišta nad tab barem s rozpracovanou změnou: co spočítal server, Vrátit a Uložit.
+/// Nativní lišta nad tab barem. Změny se ukládají samy; tady se ukáže jen ta, která by stála body, neprošla, nebo se nepovedla uložit.
 struct FantasyDraftAccessory: View {
     @EnvironmentObject private var store: FantasyStore
-    @EnvironmentObject private var appStore: AppStore
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
     var body: some View {
         let valid = store.preview?.preview.valid ?? false
+        let ready = valid || store.saveFailed
         HStack(spacing: 12) {
             Image(systemName: valid ? "tshirt.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(valid ? Theme.brand : .orange)
             VStack(alignment: .leading, spacing: 0) {
-                Text("Neuložené změny").font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(store.saveFailed ? "Nepodařilo se uložit" : valid ? "Přestup navíc stojí body" : "Změna nejde uložit").font(.subheadline.weight(.semibold)).lineLimit(1)
                 if placement != .inline, let p = store.preview {
                     Text(p.errors.first?.message ?? stats(p)).font(.caption)
                         .foregroundStyle(p.errors.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
@@ -290,17 +277,17 @@ struct FantasyDraftAccessory: View {
             Button("Zahodit", systemImage: "arrow.uturn.backward") { store.discardDraft() }
                 .labelStyle(.iconOnly)
             Button {
-                Task { if await store.confirm() { appStore.tapHaptic(.heavy) } }
+                if store.saveFailed { store.retrySave() } else { Task { await store.confirm() } }
             } label: {
-                Text((store.preview?.penalty ?? 0) > 0 ? "Uložit s pen." : "Uložit")
+                Text(store.saveFailed ? "Zkusit znovu" : (store.preview?.penalty ?? 0) > 0 ? "Uložit za −\(FantasyText.points(store.preview?.penalty)) b." : "Uložit")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(valid ? .black : .secondary)
+                    .foregroundStyle(ready ? .black : .secondary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
-                    .background(valid ? Theme.brand : Color.white.opacity(0.12), in: Capsule())
+                    .background(ready ? Theme.brand : Color.white.opacity(0.12), in: Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(!valid || store.saving || store.previewing)
+            .disabled(!ready || store.saving || store.previewing)
         }
         .padding(.horizontal, 16)
     }

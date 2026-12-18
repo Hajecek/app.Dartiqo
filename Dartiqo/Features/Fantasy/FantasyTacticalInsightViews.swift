@@ -120,9 +120,13 @@ struct FantasyAnalysisSheet: View {
                 if store.team?.editable == true {
                     Button("Převzít rozmístění") {
                         appStore.tapHaptic(.medium)
-                        store.discardDraft()
-                        store.applyPositions(o.recommended)
                         dismiss()
+                        // Až po zavření, ať je na rozestavení vidět, jak se hráči přesunou
+                        Task { [store] in
+                            try? await Task.sleep(for: .milliseconds(420))
+                            store.discardDraft()
+                            store.applyPositions(o.recommended)
+                        }
                     }
                     .buttonStyle(FantasyPrimaryButtonStyle())
                 }

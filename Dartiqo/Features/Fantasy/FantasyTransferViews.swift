@@ -61,7 +61,7 @@ struct FantasyMarketTab: View {
                         strip
                     }
                 }
-                .padding(.bottom, store.hasDraft ? 120 : 40)
+                .padding(.bottom, store.needsDecision ? 120 : 40)
                 .frame(maxWidth: 700)
                 .frame(maxWidth: .infinity)
             }
@@ -531,10 +531,12 @@ struct FantasyMarketPlayerSheet: View {
         let seated = store.slot(of: p.playerId)
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
-                    hero(p, color)
+                VStack(spacing: 18) {
+                    FantasyPlayerHero(name: p.name, photo: p.photo, slot: store.isTactical ? slot : p.category, country: p.country, worldRank: p.worldRank,
+                                      badges: p.tactical?.badges ?? [], warning: reason)
+                    if store.isTactical { FantasyPlayerNumbers(tactical: p.tactical, slot: slot, price: p.price) }
+                    VStack(spacing: 14) {
                     if store.isTactical {
-                        if let badges = p.tactical?.badges, !badges.isEmpty { badgeRow(badges) }
                         if reason == nil, seated == nil { swap(p, color) }
                         FantasyTacticalProfile(playerID: p.playerId, slot: slot)
                     } else { HStack(alignment: .top, spacing: 10) {
@@ -547,13 +549,15 @@ struct FantasyMarketPlayerSheet: View {
                     if reason == nil { swap(p, color) }
                     tournaments(p) }
                     FantasyPhotoCredit(photo: p.photo).padding(.top, 4)
+                    }
+                    .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 16)
                 .padding(.bottom, 24)
                 .frame(maxWidth: 700)
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
+            .ignoresSafeArea(edges: .top)
             .background(Color.black)
             .safeAreaInset(edge: .bottom) {
                 Button(action: pick) {
@@ -576,47 +580,6 @@ struct FantasyMarketPlayerSheet: View {
     }
 
     private func canPick(_ reason: String?) -> Bool { reason == nil && store.team?.editable == true }
-
-    private func hero(_ p: FantasyMarketPlayer, _ color: Color) -> some View {
-        VStack(spacing: 10) {
-            FantasyFace(name: p.name, photo: p.photo, color: color, size: 124)
-            Text(p.name)
-                .font(FantasyStyle.display(28)).kerning(-1)
-                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
-            HStack(spacing: 8) {
-                if store.isTactical {
-                    if let r = p.worldRank { Text("\(r). na světě").font(.footnote.weight(.bold)).foregroundStyle(.secondary) }
-                } else {
-                    FantasyCategoryTag(code: p.category, showMultiplier: true)
-                }
-                if let c = p.country { Text(c).font(.footnote.weight(.bold)).foregroundStyle(.secondary) }
-            }
-        }
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 22)
-        .padding(.horizontal, 16)
-        .background(LinearGradient(colors: [color.opacity(0.34), color.opacity(0.08)], startPoint: .top, endPoint: .bottom),
-                    in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
-
-    private func badgeRow(_ codes: [String]) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(codes, id: \.self) { code in
-                    let b = FantasyTacticalText.badge(code)
-                    Label(b.name, systemImage: b.symbol)
-                        .labelStyle(FantasyCompactLabel())
-                        .font(.footnote.weight(.bold))
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(FantasyStyle.raised, in: Capsule())
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-        .foregroundStyle(.white)
-    }
 
     /// Koho nahradí a kolik po koupi zbude.
     private func swap(_ p: FantasyMarketPlayer, _ color: Color) -> some View {

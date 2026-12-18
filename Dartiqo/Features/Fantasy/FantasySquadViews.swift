@@ -234,7 +234,7 @@ struct FantasyPickSheet: View {
         .sheet(item: $detail) { s in
             // „Vyměnit hráče“ v detailu jen zavře detail, výběr je pod ním
             FantasyPlayerSheet(slot: s, openMarket: {})
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
         }
         .sheet(item: $offer) { p in
             FantasyMarketPlayerSheet(player: p, slot: slot) {
@@ -271,7 +271,7 @@ struct FantasyPickSheet: View {
                 FantasyFace(name: s.name, photo: s.photo, color: color, size: 64)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(s.name ?? "").font(FantasyStyle.display(20)).kerning(-0.5).minimumScaleFactor(0.6)
-                    Text([s.price.map { "cena \($0.display)" }, s.owned.map { "prodej \($0.sellingPrice.display)" } ?? "zatím neuložený"]
+                    Text([s.price.map { "cena \($0.display)" }, s.owned.map { "prodej \($0.sellingPrice.display)" } ?? "ukládá se"]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.subheadline).foregroundStyle(.secondary).minimumScaleFactor(0.7)
                 }

@@ -52,7 +52,8 @@ struct FantasyPositionIcon: View {
 // MARK: - Rozestavení
 
 /// Tactical Five jako pětiúhelník na terči: Captain nahoře, pod ním Power a Finisher, dole Sniper a Warrior.
-/// Klepnutí otevře výběr pro pozici; podržením se karta zvedne a puštěním na jiné se pozice vymění (není to přestup).
+/// Klepnutí otevře hráče; podržením se zvedne a puštěním na jiné pozici se vymění (není to přestup).
+/// Pozice stojí na místě, hráči mezi nimi po výměně přeletí obloukem a dopadnou s kruhem v barvě pozice.
 struct FantasyTacticalBoard: View {
     var editable: Bool
     var open: (FantasyStore.SlotView) -> Void
@@ -63,6 +64,18 @@ struct FantasyTacticalBoard: View {
     @State private var dragged: String?
     @State private var offset: CGSize = .zero
     @State private var target: String?
+    /// Přelet po výměně: odkud hráč na místo letí. `progress` 0 = ještě na starém místě, 1 = doletěl.
+    @State private var flights: [String: Flight] = [:]
+    @State private var progress: CGFloat = 1
+    @State private var landings = 0
+    @State private var landed: Set<String> = []
+    @State private var played: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Flight {
+        var from: CGSize
+        var arc: CGFloat
+    }
 
     var body: some View {
         let seats = Dictionary(store.lineup.map { ($0.slot, $0) }, uniquingKeysWith: { a, _ in a })
@@ -79,6 +92,10 @@ struct FantasyTacticalBoard: View {
             .zIndex(["FINISHER", "SNIPER", "WARRIOR"].contains(dragged) ? 1 : 0)
         }
         .coordinateSpace(.named(Self.space))
+        .onChange(of: store.move) { _, move in
+            // Výměna odjinud než tažením (detail hráče, rozbor)
+            if let move, move.id != played { fly(move) }
+        }
         .overlay {
             if editable {
                 FantasyBoardTouch(tapped: { p in
@@ -99,7 +116,9 @@ struct FantasyTacticalBoard: View {
 
     @ViewBuilder private func card(_ p: FantasyPosition, _ seats: [String: FantasyStore.SlotView]) -> some View {
         if let s = seats[p.rawValue] {
-            let face = FantasyPositionCard(slot: s, position: p, editable: editable, live: live(s.playerId), targeted: target == p.rawValue)
+            let face = FantasyPositionCard(slot: s, position: p, editable: editable, live: live(s.playerId), targeted: target == p.rawValue,
+                                           carried: dragged == p.rawValue ? offset : nil, flight: flights[p.rawValue].map { ($0.from, $0.arc) }, progress: progress,
+                                           landings: landed.contains(p.rawValue) ? landings : 0)
             let button = Button {
                 appStore.tapHaptic(.light)
                 open(s)
@@ -108,10 +127,7 @@ struct FantasyTacticalBoard: View {
                 .disabled(!editable && s.playerId == nil)
                 .accessibilityHint(editable ? "Otevře výběr hráče a výměnu pozic" : "Otevře detail hráče")
             button
-                .scaleEffect(dragged == p.rawValue ? 0.94 : 1)
-                .overlay(alignment: .top) { if dragged == p.rawValue { gain } }
-                .offset(dragged == p.rawValue ? offset : .zero)
-                // Až za posunem: rámeček místa se při tažení nesmí hýbat s kartou, jinak překryje cíl
+                .overlay(alignment: .top) { if dragged == p.rawValue { gain.offset(offset) } }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { frames[p.rawValue] = $0 }
                 .zIndex(dragged == p.rawValue ? 1 : 0)
         }
@@ -153,11 +169,47 @@ struct FantasyTacticalBoard: View {
         var pair: (String, String)?
         if completed, let dragged, let target { pair = (dragged, target) }
         if pair != nil { appStore.tapHaptic(.medium) }
-        withAnimation(.snappy) {
-            if let pair { store.swapPositions(pair.0, pair.1) }
+        guard let pair else {
+            withAnimation(.snappy) { dragged = nil; target = nil; offset = .zero }
+            return
+        }
+        let finger = offset
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) {
             dragged = nil
-            target = nil
             offset = .zero
+            store.swapPositions(pair.0, pair.1)
+            if let move = store.move { fly(move, dropped: pair.1, finger: finger) }
+        }
+        withAnimation(.snappy) { target = nil }
+    }
+
+    /// Přehraje přesun hráčů. `dropped` je místo, kam dopadl tažený hráč: letí rovně od prstu, ostatní obloukem ze svého místa.
+    private func fly(_ move: FantasyStore.Move, dropped: String? = nil, finger: CGSize = .zero) {
+        played = move.id
+        let occupied = Set(store.lineup.filter { $0.playerId != nil }.map(\.slot))
+        var next: [String: Flight] = [:]
+        for (to, from) in move.from {
+            guard occupied.contains(to), let a = frames[from], let b = frames[to] else { continue }
+            var start = CGSize(width: a.midX - b.midX, height: a.midY - b.midY)
+            if to == dropped { start.width += finger.width; start.height += finger.height }
+            next[to] = Flight(from: start, arc: to == dropped ? 0 : 34)
+        }
+        landed = Set(next.keys)
+        guard !reduceMotion, !next.isEmpty else { landings += 1; return }
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { flights = next; progress = 0 }
+        Task { @MainActor in
+            // Nejdřív snímek, kde jsou všichni ještě na starém místě
+            try? await Task.sleep(for: .milliseconds(20))
+            guard played == move.id else { return }
+            withAnimation(.spring(duration: 0.55, bounce: 0.32)) { progress = 1 }
+            try? await Task.sleep(for: .milliseconds(330))
+            guard played == move.id else { return }
+            appStore.tapHaptic(.heavy)
+            landings += 1
         }
     }
 
@@ -220,6 +272,12 @@ struct FantasyPositionCard: View {
     var editable: Bool
     var live: Double?
     var targeted = false
+    /// Posun hráče pod prstem; `nil`, když ho nikdo nedrží.
+    var carried: CGSize?
+    var flight: (from: CGSize, arc: CGFloat)?
+    var progress: CGFloat = 1
+    /// Zvýší se, když hráč po výměně dopadne.
+    var landings = 0
 
     private var color: Color { FantasyStyle.categoryColor(position.rawValue) }
     private var tactical: FantasyTactical? { slot.tactical }
@@ -231,7 +289,7 @@ struct FantasyPositionCard: View {
             FantasyFace(name: slot.name, photo: slot.photo, color: color, size: 72)
                 .background { if slot.photo != nil { Circle().fill(.black) } }
                 .compositingGroup()
-                .shadow(color: .black.opacity(0.6), radius: 8, y: 5)
+                .shadow(color: .black.opacity(0.6), radius: carried == nil ? 8 : 16, y: carried == nil ? 5 : 14)
                 .overlay(alignment: .topTrailing) {
                     if FantasyTeamTab.needsAttention(slot) {
                         Image(systemName: "exclamationmark")
@@ -241,7 +299,12 @@ struct FantasyPositionCard: View {
                             .offset(x: 6, y: -2)
                     }
                 }
+                .scaleEffect(carried == nil ? 1 : 1.12)
+                .modifier(FantasyFlight(progress: progress, from: flight?.from ?? .zero, arc: flight?.arc ?? 0))
+                .offset(carried ?? .zero)
+                .background { FantasyLandingRing(color: color, trigger: landings) }
                 .padding(.bottom, 9)
+                // Štítek patří místu, ne hráči: při tažení i přeletu zůstává stát
                 .overlay(alignment: .bottom) {
                     FantasyCategoryTag(code: position.rawValue)
                         .padding(2)
@@ -261,6 +324,8 @@ struct FantasyPositionCard: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .shadow(color: .black.opacity(0.9), radius: 3)
+            .modifier(FantasyFlight(progress: progress, from: flight?.from ?? .zero, arc: flight?.arc ?? 0, label: true))
+            .offset(carried ?? .zero)
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)
@@ -286,11 +351,59 @@ struct FantasyPositionCard: View {
     }
 }
 
+/// Let hráče na nové místo: po oblouku kolmém na dráhu, uprostřed o kousek větší (jako by se zvedl).
+private struct FantasyFlight: ViewModifier, Animatable {
+    var progress: CGFloat
+    var from: CGSize
+    var arc: CGFloat
+    /// Jméno letí taky, jen se cestou ztlumí, ať se dvě jména nepřekrývají.
+    var label = false
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let length = max(1, hypot(from.width, from.height))
+        let lift = sin(.pi * min(1, max(0, progress)))
+        content
+            .scaleEffect(from == .zero || label ? 1 : 1 + 0.2 * lift)
+            .opacity(from == .zero || !label ? 1 : 1 - 0.75 * lift)
+            .offset(x: from.width * (1 - progress) - from.height / length * arc * lift,
+                    y: from.height * (1 - progress) + from.width / length * arc * lift)
+    }
+}
+
+/// Kruh, který se při dopadu rozběhne od hráče v barvě pozice.
+private struct FantasyLandingRing: View {
+    var color: Color
+    var trigger: Int
+
+    private struct Frame { var scale: CGFloat = 0.8; var opacity: Double = 0 }
+
+    var body: some View {
+        Circle()
+            .fill(color.opacity(0.35))
+            .overlay { Circle().strokeBorder(color, lineWidth: 3) }
+            .keyframeAnimator(initialValue: Frame(), trigger: trigger) { view, f in
+                view.scaleEffect(f.scale).opacity(trigger == 0 ? 0 : f.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) { MoveKeyframe(0.8); CubicKeyframe(1.75, duration: 0.6) }
+                KeyframeTrack(\.opacity) { MoveKeyframe(0.95); CubicKeyframe(0, duration: 0.6) }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Výměna pozic
 
 /// Přesun hráče na jinou pozici. U každé je vidět, s kým si místo vymění a co to udělá s očekávanými body.
 struct FantasyPositionSwapRow: View {
     var slot: String
+    /// Vyměnit až po zavření listu, ať je přelet na rozestavení vidět.
+    var afterDismiss = false
     /// Po výměně: nová pozice hráče.
     var onSwap: (String) -> Void = { _ in }
     @EnvironmentObject private var store: FantasyStore
@@ -306,8 +419,16 @@ struct FantasyPositionSwapRow: View {
                     let tint = FantasyStyle.categoryColor(other.slot)
                     Button {
                         appStore.tapHaptic(.medium)
-                        withAnimation(.snappy) { store.swapPositions(slot, other.slot) }
-                        onSwap(other.slot)
+                        if afterDismiss {
+                            onSwap(other.slot)
+                            Task { [store, slot] in
+                                try? await Task.sleep(for: .milliseconds(420))
+                                store.swapPositions(slot, other.slot)
+                            }
+                        } else {
+                            withAnimation(.snappy) { store.swapPositions(slot, other.slot) }
+                            onSwap(other.slot)
+                        }
                     } label: {
                         VStack(spacing: 3) {
                             FantasyPositionIcon(code: other.slot, size: 15).foregroundStyle(tint)

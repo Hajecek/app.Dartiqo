@@ -5,7 +5,8 @@ import SwiftUI
 /// Domovská obrazovka Fantasy. Nahoře banner v barvě klubu přes celý horní okraj: body sezóny, pořadí
 /// a poslední kolo. Pod ním sestava: pět karet hráčů s dresy (2 + 3); klepnutí na kartu otevře okno výběru
 /// hráče dané kategorie (tam je i kapitán, vicekapitán a role). V uzamčeném kole otevře detail hráče.
-/// Ceny, hotovost po změně i chyby počítá server (náhled); uložení je v liště nad tab barem.
+/// Ceny, hotovost po změně i chyby počítá server (náhled). Změny se ukládají samy, lišta nad tab barem se objeví,
+/// jen když by uložení stálo body nebo neprošlo.
 struct FantasyTeamTab: View {
     @Binding var tab: FantasyTab
     @EnvironmentObject private var store: FantasyStore
@@ -23,6 +24,7 @@ struct FantasyTeamTab: View {
     @State private var showBoard = false
     /// Táhne se dolů nebo se obnovuje: odpočet v liště uvolní místo kapce z ostrůvku.
     @State private var refreshing = false
+    @ObservedObject private var island = IslandToast.shared
     @State private var bannerHeight: CGFloat = 240
 
     var body: some View {
@@ -33,7 +35,8 @@ struct FantasyTeamTab: View {
                     if t.isTactical {
                         tacticalHeader(t)
                         FantasyTacticalBoard(editable: t.editable) { s in
-                            if t.editable { picking = FantasySlotRef(id: s.slot) } else { selected = s }
+                            // Hráč otevře svůj detail (výměna je v něm), volné místo rovnou výběr
+                            if s.playerId != nil { selected = s } else if t.editable { picking = FantasySlotRef(id: s.slot) }
                         }
                         insights(t)
                     } else {
@@ -63,23 +66,24 @@ struct FantasyTeamTab: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 FantasyRoundCountdown(gameweeks: store.gameweeks, ink: scrolled ? .white : FantasyStyle.ink(on: store.clubColor)) { tab = .gameweek }
-                    .opacity(refreshing ? 0 : 1)
-                    .scaleEffect(refreshing ? 0.8 : 1)
+                    .opacity(refreshing || island.visible ? 0 : 1)
+                    .scaleEffect(refreshing || island.visible ? 0.8 : 1)
                     // Zmizí hned, vrátí se až po vtažení kapky zpět do ostrůvku
                     .animation(refreshing ? .easeOut(duration: 0.12) : .snappy(duration: 0.3).delay(0.4), value: refreshing)
+                    .animation(island.visible ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: island.visible)
                     .allowsHitTesting(!refreshing)
                     .accessibilityHidden(refreshing)
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) { menu.tint(store.barTint(.team)).badge(issues.count) }
         }
-        .animation(.snappy, value: store.hasDraft)
+        .animation(.snappy, value: store.needsDecision)
         .navigationDestination(isPresented: $showBoard) { FantasyLeaderboardScreen().tint(Theme.brand) }
         .sheet(item: $selected, onDismiss: {
             if let p = pendingPick { pendingPick = nil; picking = p }
         }) { slot in
             FantasyPlayerSheet(slot: slot, openMarket: { pendingPick = FantasySlotRef(id: slot.slot) })
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
         }
         .sheet(item: $picking) { ref in
             FantasyPickSheet(slot: ref.id)
@@ -334,7 +338,7 @@ struct FantasyTeamTab: View {
         HStack(spacing: 10) {
             Text("Pozice jsme navrhli za tebe. Uprav je, nebo potvrď.").font(.footnote.weight(.semibold)).lineLimit(2)
             Spacer(minLength: 0)
-            Button("Potvrdit") { store.confirmProposedPositions(); Task { _ = await store.confirm() } }
+            Button("Potvrdit") { store.confirmProposedPositions() }
                 .font(.footnote.weight(.bold)).foregroundStyle(.black)
                 .padding(.horizontal, 14).frame(minHeight: 34).background(store.clubColor, in: Capsule())
                 .buttonStyle(FantasyPressStyle())
@@ -467,7 +471,7 @@ struct FantasyTeamTab: View {
                 Button("Body kola", systemImage: "chart.bar.xaxis") { tab = .gameweek }
                 if store.isTactical { Button("Jak pozice bodují", systemImage: "info.circle") { showRules = true } }
             }
-            if store.hasDraft {
+            if store.needsDecision {
                 Button("Zahodit změny", systemImage: "arrow.uturn.backward", role: .destructive) { store.discardDraft() }
             }
         } label: {

@@ -168,8 +168,32 @@ struct FantasyTacticalProfile: View {
         }
     }
 
-    /// Co by hráč v posledních kolech přinesl na jednotlivých pozicích.
-    private func performance(_ rows: [FantasyPlayerTactical.Performance.Round]) -> some View {
+    /// Co by hráč v posledních kolech přinesl: vybíráš-li pro pozici, sloupce jen pro ni, jinak všechny pozice.
+    @ViewBuilder private func performance(_ rows: [FantasyPlayerTactical.Performance.Round]) -> some View {
+        if let slot, rows.contains(where: { $0.points[slot] != nil }) { columns(rows, slot) } else { grid(rows) }
+    }
+
+    private func columns(_ rows: [FantasyPlayerTactical.Performance.Round], _ slot: String) -> some View {
+        let shown = rows.prefix(8).sorted { $0.sequence < $1.sequence }
+        let color = FantasyStyle.categoryColor(slot)
+        return panel("Body na pozici \(FantasySlot.name(slot))", "poslední kola") {
+            Chart(shown) { r in
+                if let points = r.points[slot] {
+                    BarMark(x: .value("Kolo", "\(r.sequence)."), y: .value("Body", points), width: .ratio(0.6))
+                        .foregroundStyle(color.opacity(r.id == shown.last?.id ? 1 : 0.55))
+                        .cornerRadius(6)
+                        .annotation(position: .top, spacing: 4) {
+                            Text(FantasyText.points(points.rounded())).font(.caption.weight(.heavy)).monospacedDigit().foregroundStyle(.white)
+                        }
+                }
+            }
+            .chartYAxis(.hidden)
+            .chartXAxis { AxisMarks { _ in AxisValueLabel().foregroundStyle(Color.white.opacity(0.6)) } }
+            .frame(height: 150)
+        }
+    }
+
+    private func grid(_ rows: [FantasyPlayerTactical.Performance.Round]) -> some View {
         panel("Body na pozicích", "poslední kola") {
             Grid(horizontalSpacing: 4, verticalSpacing: 8) {
                 GridRow {
