@@ -334,6 +334,31 @@ struct FantasySkeleton: View {
     }
 }
 
+/// Místo, kde se teprve načítá text: drží přesně jeho rozměr, po načtení se do něj obsah prolne.
+private struct FantasyPending: ViewModifier {
+    var on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(on ? 0 : 1)
+            .overlay {
+                if on {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(0.14))
+                        .padding(.vertical, 2)
+                        .phaseAnimator(reduceMotion ? [1.0] : [1.0, 0.4]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 0.8) }
+                        .transition(.opacity)
+                }
+            }
+            .accessibilityHidden(on)
+    }
+}
+
+extension View {
+    func fantasyPending(_ on: Bool) -> some View { modifier(FantasyPending(on: on)) }
+}
+
 /// Hlavní žluté tlačítko.
 struct FantasyPrimaryButtonStyle: ButtonStyle {
     var enabled = true

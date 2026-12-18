@@ -434,7 +434,10 @@ struct FantasyMissionsSection: View {
                 }
             }
         }
-        .task(id: store.revision) { data = try? await store.backend?.missions() }
+        .task(id: store.revision) {
+            let d = try? await store.backend?.missions()
+            withAnimation(.smooth) { data = d }
+        }
     }
 
     private func row(_ m: FantasyMissions.Mission) -> some View {

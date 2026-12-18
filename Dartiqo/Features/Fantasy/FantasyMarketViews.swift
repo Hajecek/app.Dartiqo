@@ -6,36 +6,42 @@ import SwiftUI
 struct FantasyGameweekTab: View {
     @EnvironmentObject private var store: FantasyStore
     @State private var selectedID: Int?
-    /// Načtená kola, ať je přepínání mezi nimi okamžité.
-    @State private var loaded: [Int: FantasyResults] = [:]
-    @State private var history: [Int: FantasyHistoryRow] = [:]
     @State private var failed = false
+    /// Po prvním otevření se body natočí, kruh dokreslí a sloupce dorostou.
+    @State private var revealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var detail: FantasyResults.LineupPlayer?
     @State private var share: FantasyShareRef?
     @State private var scrolled = false
 
-    private var results: FantasyResults? { selectedID.flatMap { loaded[$0] } }
+    private var current: FantasyGameweek? { store.gameweeks.first { $0.id == selectedID } ?? store.latestRound }
+    private var results: FantasyResults? { current.flatMap { store.rounds[$0.id] } }
+
+    /// Zástupce, dokud nedorazí seznam kol: obrazovka má od začátku konečné rozložení.
+    private static let pending = FantasyGameweek(id: -1, sequence: 1, name: "Kolo 1", status: "COMPLETED", competition: "MAIN", startsAt: nil, endsAt: nil, deadlineAt: nil, month: nil,
+                                                 scoringProfile: "BASIC", tournamentMultiplier: 1, dataVerification: "VERIFIED", tournaments: [])
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                picker
-                if let r = results {
-                    score(r)
-                    lineup(r)
-                    FantasyMissionsSection(gameweekID: r.gameweek.id)
-                    top(r)
-                } else if store.gameweeks.isEmpty {
-                    FantasyPlaceholder(symbol: "calendar", title: "Zatím žádná kola", text: "Kola vznikají z ověřeného kalendáře PDC.").padding(.top, 30)
-                } else if failed {
-                    VStack(spacing: 12) {
-                        Text("Kolo se nepodařilo načíst.").foregroundStyle(.secondary)
-                        Button("Zkusit znovu") { Task { await load() } }.buttonStyle(.glass)
+                if let gw = current ?? (store.gameweeksLoaded ? nil : Self.pending) {
+                    let r = results
+                    picker
+                    score(r?.gameweek ?? gw, r)
+                    if r == nil && failed {
+                        retry
+                    } else {
+                        lineup(r?.gameweek ?? gw, r)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 60)
+                    if let r {
+                        Group {
+                            FantasyMissionsSection(gameweekID: r.gameweek.id)
+                            top(r)
+                        }
+                        .transition(.opacity)
+                    }
                 } else {
-                    VStack(spacing: 12) { FantasySkeleton(height: 150); FantasySkeleton(height: 300) }.padding(.horizontal, 16)
+                    FantasyPlaceholder(symbol: "calendar", title: "Zatím žádná kola", text: "Kola vznikají z ověřeného kalendáře PDC.").padding(.top, 30)
                 }
             }
             .padding(.bottom, 40)
@@ -48,26 +54,28 @@ struct FantasyGameweekTab: View {
         }
         .navigationTitle(scrolled ? scrolledTitle : "")
         .toolbar {
-            if let r = results, let l = r.myLineup, l.valid, l.totalPoints != nil {
+            // Místo v liště drží už podle historie, ať při načtení neposkočí zvonek
+            if let gw = current, canShare(gw) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { share = FantasyShareRef(kind: .result, gameweekID: r.gameweek.id) } label: {
+                    Button { share = FantasyShareRef(kind: .result, gameweekID: gw.id) } label: {
                         Label("Sdílet výsledek", systemImage: "square.and.arrow.up")
                     }
+                    .disabled(results == nil)
                     .tint(FantasyStyle.bar)
                 }
             }
         }
-        .task(id: selectedID) { await load() }
+        .task(id: current?.id) { await load() }
         .task {
-            guard let rows = try? await store.backend?.history() else { return }
-            withAnimation(.snappy) { history = Dictionary(rows.map { ($0.gameweekId, $0) }, uniquingKeysWith: { a, _ in a }) }
+            guard !revealed else { return }
+            try? await Task.sleep(for: .milliseconds(60))
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) { revealed = true }
         }
-        .onChange(of: store.gameweeks.map(\.id), initial: true) {
-            if selectedID == nil {
-                selectedID = store.gameweeks.first(where: { ["IN_PROGRESS", "VERIFYING", "COMPLETED", "LOCKED"].contains($0.status) })?.id ?? store.gameweeks.first?.id
-            }
+        .islandRefresh(fill: false) {
+            async let history: Void = store.loadRoundHistory()
+            await load(force: true)
+            await history
         }
-        .islandRefresh(fill: false) { await load() }
         .sheet(item: $share) { ref in
             FantasyShareSheet(ref: ref)
                 .presentationDetents([.large])
@@ -89,11 +97,25 @@ struct FantasyGameweekTab: View {
         gw.name.components(separatedBy: " · ").first ?? gw.name
     }
 
+    private func canShare(_ gw: FantasyGameweek) -> Bool {
+        guard let r = store.rounds[gw.id] else { return store.roundHistory[gw.id] != nil }
+        return r.myLineup.map { $0.valid && $0.totalPoints != nil } ?? false
+    }
+
+    private var retry: some View {
+        VStack(spacing: 12) {
+            Text("Kolo se nepodařilo načíst.").foregroundStyle(.secondary)
+            Button("Zkusit znovu") { Task { await load(force: true) } }.buttonStyle(.glass)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 40)
+    }
+
     // MARK: Výběr kola
 
     /// Moje body v kole: z načtených výsledků, jinak z historie.
     private func points(_ gw: FantasyGameweek) -> Double? {
-        loaded[gw.id]?.myLineup?.totalPoints ?? history[gw.id]?.points
+        store.rounds[gw.id]?.myLineup?.totalPoints ?? store.roundHistory[gw.id]?.points
     }
 
     /// Kola jako sloupce s mými body (nejnovější vlevo); výška sloupce ukazuje, jak se kolo povedlo proti ostatním.
@@ -102,12 +124,17 @@ struct FantasyGameweekTab: View {
         return ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
+                    if store.gameweeks.isEmpty {
+                        ForEach(0..<6, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.07)).frame(width: 68, height: 89)
+                        }
+                    }
                     ForEach(store.gameweeks) { gw in round(gw, best: best).id(gw.id) }
                 }
                 .padding(.horizontal, 16)
             }
             .scrollIndicators(.hidden)
-            .onChange(of: selectedID, initial: true) { old, id in
+            .onChange(of: current?.id, initial: true) { old, id in
                 guard let id else { return }
                 withAnimation(old == id ? nil : .snappy) { proxy.scrollTo(id, anchor: .center) }
             }
@@ -116,7 +143,7 @@ struct FantasyGameweekTab: View {
     }
 
     private func round(_ gw: FantasyGameweek, best: Double) -> some View {
-        let on = selectedID == gw.id
+        let on = current?.id == gw.id
         let pts = points(gw)
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return Button { withAnimation(.snappy) { selectedID = gw.id } } label: {
@@ -169,31 +196,37 @@ struct FantasyGameweekTab: View {
     // MARK: Výsledek kola
 
     /// Název a stav kola, moje body velkým písmem, pořadí a kruh „top X %“; penalizace, karta a odměna jen když jsou.
-    private func score(_ r: FantasyResults) -> some View {
-        let l = r.myLineup
-        let gw = r.gameweek
+    /// Dokud výsledek nedorazí, vezme body, pořadí, kartu a odměnu z historie.
+    private func score(_ gw: FantasyGameweek, _ r: FantasyResults?) -> some View {
+        let l = r?.myLineup
+        let h = r == nil ? store.roundHistory[gw.id] : nil
+        let pending = r == nil && h == nil && ["IN_PROGRESS", "VERIFYING", "COMPLETED"].contains(gw.status)
+        let known = l?.totalPoints ?? h?.points
+        let shown: Double? = known ?? (pending ? 88 : nil)
+        let rank = l?.rank ?? h?.rank
         // Server posílá percentil jako „top X %“ (pořadí / počet × 100)
-        let topPercent: Double? = l.flatMap { l in
+        let topPercent: Double? = h?.percentile ?? l.flatMap { l in
             if let p = l.percentile { return p }
             guard let rank = l.rank, l.participants > 0 else { return nil }
             return Double(rank) / Double(l.participants) * 100
         }
-        let status = [FantasyText.gameweekStatus(gw.status), l?.totalPoints == nil ? nil : l?.pointsStatus == "FINAL" ? "finální body" : "průběžné body"]
-        let more = extras(r)
+        let status = [FantasyText.gameweekStatus(gw.status), known == nil ? nil : (l?.pointsStatus ?? h?.status) == "FINAL" ? "finální body" : "průběžné body"]
+        let more = extras(gw, l, h)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.shortName(gw)).font(FantasyStyle.display(22)).kerning(-0.6)
+                    Text(Self.shortName(gw)).font(FantasyStyle.display(22)).kerning(-0.6).contentTransition(.numericText()).fantasyPending(gw.id < 0)
                     Text(status.compactMap { $0 }.joined(separator: " · "))
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
+                        .fantasyPending(gw.id < 0)
                     if let first = gw.tournaments?.first {
                         let others = (gw.tournaments?.count ?? 1) - 1
                         Text(others > 0 ? "\(first.name) +\(others)" : first.name).font(.footnote).foregroundStyle(.secondary)
                     }
-                    if let total = l?.totalPoints {
+                    if let shown {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(FantasyText.points(total))
+                            Text(FantasyText.points(revealed || pending ? shown : 0))
                                 .font(FantasyStyle.display(60))
                                 .kerning(-2.5)
                                 .foregroundStyle(store.clubColor)
@@ -201,13 +234,20 @@ struct FantasyGameweekTab: View {
                             Text("b.").font(.title3.weight(.heavy)).foregroundStyle(.secondary)
                         }
                         .minimumScaleFactor(0.5)
-                        Text(l?.rank.map { "\($0). místo z \((l?.participants ?? 0).formatted())" } ?? "Pořadí zatím není")
+                        .fantasyPending(pending)
+                        Text(rank.map { "\($0). místo" + (l.map { " z \($0.participants.formatted())" } ?? "") } ?? "Pořadí zatím není")
                             .font(.subheadline.weight(.bold))
+                            .contentTransition(.numericText())
+                            .fantasyPending(pending)
                     }
                 }
                 .lineLimit(1)
                 Spacer(minLength: 8)
-                if l?.totalPoints != nil, let topPercent { percentileRing(topPercent) }
+                if pending {
+                    Circle().stroke(Color.white.opacity(0.1), lineWidth: 8).frame(width: 84, height: 84)
+                } else if known != nil, let topPercent {
+                    percentileRing(topPercent)
+                }
             }
             if let l, !l.valid {
                 Label(l.invalidReason ?? "Sestava nebyla platná.", systemImage: "exclamationmark.triangle.fill")
@@ -225,14 +265,12 @@ struct FantasyGameweekTab: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func extras(_ r: FantasyResults) -> [(value: String, label: String, tint: Color)] {
+    private func extras(_ gw: FantasyGameweek, _ l: FantasyResults.Lineup?, _ h: FantasyHistoryRow?) -> [(value: String, label: String, tint: Color)] {
         var out: [(value: String, label: String, tint: Color)] = []
-        if let l = r.myLineup {
-            if l.transferPenalty > 0 { out.append(("−\(FantasyText.points(l.transferPenalty)) b.", "Za přestupy", .red)) }
-            if let c = l.chip { out.append((store.chips.first { $0.code == c }?.name ?? c, "Taktická karta", .white)) }
-            if let reward = l.reward { out.append((reward.amount.display, "Odměna", Theme.positive)) }
-        }
-        if r.gameweek.tournamentMultiplier != 1 { out.append(("×\(FantasyText.points(r.gameweek.tournamentMultiplier))", "Major", .white)) }
+        if let l, l.transferPenalty > 0 { out.append(("−\(FantasyText.points(l.transferPenalty)) b.", "Za přestupy", .red)) }
+        if let c = l?.chip ?? h?.chip { out.append((store.chips.first { $0.code == c }?.name ?? c, "Taktická karta", .white)) }
+        if let reward = l?.reward?.amount ?? h?.reward { out.append((reward.display, "Odměna", Theme.positive)) }
+        if gw.tournamentMultiplier != 1 { out.append(("×\(FantasyText.points(gw.tournamentMultiplier))", "Major", .white)) }
         return out
     }
 
@@ -243,7 +281,7 @@ struct FantasyGameweekTab: View {
         return ZStack {
             Circle().stroke(Color.white.opacity(0.1), lineWidth: 8)
             Circle()
-                .trim(from: 0, to: max(0.02, min(1, share)))
+                .trim(from: 0, to: revealed ? max(0.02, min(1, share)) : 0)
                 .stroke(store.clubColor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .shadow(color: store.clubColor.opacity(0.6), radius: 6)
@@ -294,15 +332,20 @@ struct FantasyGameweekTab: View {
         var vice = false
         var role = false
         var muted = false
+        var pending = false
         var player: FantasyResults.LineupPlayer?
         var id: String { slot }
     }
 
     /// Celá pětice pod sebou s body. Dokud kolo nezačne, ukazuje se sestava, která je na něj připravená.
-    @ViewBuilder private func lineup(_ r: FantasyResults) -> some View {
-        let upcoming = r.gameweek.id == store.team?.gameweek?.id
-        if let l = r.myLineup {
-            lineupCard(l.players.map { line($0, l) }, title: "Moje sestava", hint: "Klepni na hráče pro rozpad", lineup: l)
+    /// Při načítání drží místo stejných pět řádků, takže se jen doplní jména a dorostou sloupce.
+    @ViewBuilder private func lineup(_ gw: FantasyGameweek, _ r: FantasyResults?) -> some View {
+        let upcoming = gw.id == store.team?.gameweek?.id
+        let l = r?.myLineup
+        if l != nil || (r == nil && !upcoming) {
+            let lines = l.map { l in l.players.map { line($0, l) } }
+                ?? FantasyCategory.allCases.map { Line(slot: $0.rawValue, name: "Jméno hráče", note: "", pending: true) }
+            lineupCard(lines, title: "Moje sestava", hint: "Klepni na hráče pro rozpad", lineup: l)
         } else if upcoming, store.lineup.contains(where: { $0.playerId != nil }) {
             lineupCard(store.lineup.map { s in
                 Line(slot: s.slot, name: s.name, photo: s.photo, note: s.incoming ? "neuložený" : "",
@@ -341,8 +384,8 @@ struct FantasyGameweekTab: View {
             }
             .padding(.horizontal, 20)
             VStack(spacing: 0) {
-                ForEach(lines) { line in
-                    Button { detail = line.player } label: { lineupRow(line, best: best) }
+                ForEach(Array(lines.enumerated()), id: \.element.id) { i, line in
+                    Button { detail = line.player } label: { lineupRow(line, best: best, index: i) }
                         .buttonStyle(FantasyPressStyle())
                         .disabled(line.player == nil)
                 }
@@ -374,11 +417,12 @@ struct FantasyGameweekTab: View {
         return text + " = \(FantasyText.points(total)) b."
     }
 
-    private func lineupRow(_ line: Line, best: Double) -> some View {
+    private func lineupRow(_ line: Line, best: Double, index: Int) -> some View {
         let color = FantasyStyle.categoryColor(line.slot)
         let cat = FantasyCategory(rawValue: line.slot)
         return HStack(spacing: 12) {
-            FantasyFace(name: line.name, photo: line.photo, color: color, size: 48)
+            FantasyFace(name: line.pending ? "" : line.name, photo: line.photo, color: color, size: 48)
+                .opacity(line.pending ? 0.3 : 1)
                 .overlay(alignment: .topTrailing) {
                     Group {
                         if line.captain { FantasyArmband(letter: "C") } else if line.vice { FantasyArmband(letter: "V", filled: false).background(.black, in: Circle()) }
@@ -387,7 +431,7 @@ struct FantasyGameweekTab: View {
                 }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    Text(line.name ?? "Volné místo").font(.body.weight(.bold)).foregroundStyle(line.name == nil ? .secondary : .primary)
+                    Text(line.name ?? "Volné místo").font(.body.weight(.bold)).foregroundStyle(line.name == nil ? .secondary : .primary).fantasyPending(line.pending)
                     if line.role { Image(systemName: "bolt.fill").font(.caption2).foregroundStyle(Theme.brand) }
                 }
                 HStack(spacing: 5) {
@@ -395,10 +439,12 @@ struct FantasyGameweekTab: View {
                     if !line.note.isEmpty { Text(line.note).foregroundStyle(line.muted ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)) }
                 }
                 .font(.footnote.weight(.semibold))
-                if let pts = line.points {
+                if line.points != nil || line.pending {
+                    let share = revealed ? min(1, max(0, (line.points ?? 0) / best)) : 0
                     GeometryReader { g in
                         Capsule().fill(Color.white.opacity(0.08))
-                            .overlay(alignment: .leading) { Capsule().fill(color).frame(width: g.size.width * min(1, max(0, pts / best))) }
+                            .overlay(alignment: .leading) { Capsule().fill(color).frame(width: g.size.width * share) }
+                            .animation(reduceMotion ? nil : .smooth(duration: 0.6).delay(Double(index) * 0.06), value: share)
                     }
                     .frame(height: 4)
                     .padding(.top, 2)
@@ -407,13 +453,14 @@ struct FantasyGameweekTab: View {
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             Spacer(minLength: 0)
-            Text(line.points.map { FantasyText.points($0) } ?? "—")
+            Text(line.points.map { FantasyText.points($0) } ?? (line.pending ? "00,0" : "—"))
                 .font(.system(size: 22, weight: .heavy).width(.expanded))
                 .monospacedDigit()
                 .foregroundStyle(line.points == nil ? .secondary : .primary)
                 .contentTransition(.numericText())
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .fantasyPending(line.pending)
                 .frame(width: 84, alignment: .trailing)
         }
         .opacity(line.muted ? 0.6 : 1)
@@ -544,16 +591,11 @@ struct FantasyGameweekTab: View {
         }
     }
 
-    private func load() async {
-        guard let id = selectedID, let backend = store.backend else { return }
+    private func load(force: Bool = false) async {
+        guard let id = current?.id else { return }
         failed = false
-        do {
-            let r = try await backend.results(id)
-            guard !Task.isCancelled else { return }
-            withAnimation(.snappy) { loaded[id] = r }
-        } catch {
-            if !Task.isCancelled && selectedID == id { failed = loaded[id] == nil }
-        }
+        let ok = await store.loadRound(id, force: force)
+        if !Task.isCancelled && current?.id == id { failed = !ok }
     }
 }
 

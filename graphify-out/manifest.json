@@ -3024,33 +3024,33 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyComponents.swift": {
-    "mtime": 1797595194.6504872,
-    "seen": 1797595338.961565,
-    "ast_hash": "bc9c2edf0ed02eb4fe24c35776580d9b",
+    "mtime": 1797595572.016765,
+    "seen": 1797595839.436791,
+    "ast_hash": "5817d36c9edef02ef452423ba3679ac7",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyDemoBackend.swift": {
-    "mtime": 1797594520.3797178,
-    "seen": 1797594781.4614882,
+    "mtime": 1797595804.904229,
+    "seen": 1797595839.4367921,
     "ast_hash": "d82cbdefdb9dedd5c247bbdf60e338e9",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyHomeView.swift": {
-    "mtime": 1797595194.6515682,
-    "seen": 1797595338.961567,
-    "ast_hash": "ebdc442f48adbf38c2888fde9b77eaf9",
+    "mtime": 1797595572.016349,
+    "seen": 1797595839.436793,
+    "ast_hash": "5eecec644ce550cfdadbabd806850dd5",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyMarketViews.swift": {
-    "mtime": 1797595111.4544458,
-    "seen": 1797595338.961568,
-    "ast_hash": "179c9b8196c0c632121dca7e3e4c9a00",
+    "mtime": 1797595689.4198115,
+    "seen": 1797595839.436794,
+    "ast_hash": "cde668accb1229869439999f8a86f2fb",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyStore.swift": {
-    "mtime": 1797595194.6511192,
-    "seen": 1797595338.96157,
-    "ast_hash": "d4a2a3a9ffc6c717bee00f96479f5c65",
+    "mtime": 1797595572.0157547,
+    "seen": 1797595839.436796,
+    "ast_hash": "4e419465d0446af5f29869d154a66f96",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyTeamViews.swift": {
@@ -3090,9 +3090,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyAdvancedViews.swift": {
-    "mtime": 1797595111.455655,
-    "seen": 1797595338.9615629,
-    "ast_hash": "b891e58313f524d1e825b392b2493b27",
+    "mtime": 1797595572.0347493,
+    "seen": 1797595839.436789,
+    "ast_hash": "f9592bd47e9a3311045b9f5e5f51aef6",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyDemoAdvanced.swift": {

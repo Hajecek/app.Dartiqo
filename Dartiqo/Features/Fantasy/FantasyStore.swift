@@ -73,6 +73,12 @@ final class FantasyStore: ObservableObject {
     @Published private(set) var team: FantasyTeam?
     @Published private(set) var chips: [FantasyChips.Chip] = []
     @Published private(set) var gameweeks: [FantasyGameweek] = []
+    /// Seznam kol už dorazil (prázdný pak opravdu znamená, že žádná nejsou).
+    @Published private(set) var gameweeksLoaded = false
+    /// Výsledky kol a moje historie; poslední kolo se načítá předem, ať je záložka Kolo hned hotová.
+    @Published private(set) var rounds: [Int: FantasyResults] = [:]
+    @Published private(set) var roundHistory: [Int: FantasyHistoryRow] = [:]
+    private var roundLoadedAt: [Int: Date] = [:]
 
     /// Rozpracovaná změna sestavy (ještě neuložená) a její serverový náhled.
     @Published private(set) var draft = FantasyTeamChange()
@@ -146,6 +152,10 @@ final class FantasyStore: ObservableObject {
             gameweeks = (await g ?? []).sorted { $0.sequence > $1.sequence }
             chips = await c?.chips ?? []
             unread = await n?.unread ?? 0
+            gameweeksLoaded = true
+            async let history: Void = loadRoundHistory()
+            if let id = latestRound?.id { _ = await loadRound(id, force: true) }
+            await history
         } catch let e as FantasyAPIError where e.code == "FANTASY_NOT_OPEN" {
             phase = .notOpen(e.message)
         } catch APIError.unauthorized {
@@ -154,6 +164,25 @@ final class FantasyStore: ObservableObject {
             phase = dashboard == nil ? .failed(error.localizedDescription) : phase
             if dashboard != nil { self.error = error.localizedDescription }
         }
+    }
+
+    /// Kolo, které se na záložce Kolo otevře první: poslední rozehrané nebo dohrané.
+    var latestRound: FantasyGameweek? {
+        gameweeks.first { ["IN_PROGRESS", "VERIFYING", "COMPLETED", "LOCKED"].contains($0.status) } ?? gameweeks.first
+    }
+
+    /// Načte výsledek kola; čerstvě načtené (do půl minuty) se znovu nestahuje. Vrací, jestli je co ukázat.
+    func loadRound(_ id: Int, force: Bool = false) async -> Bool {
+        if !force, rounds[id] != nil, let at = roundLoadedAt[id], Date.now.timeIntervalSince(at) < 30 { return true }
+        guard let r = try? await backend?.results(id) else { return rounds[id] != nil }
+        withAnimation(.smooth(duration: 0.45)) { rounds[id] = r }
+        roundLoadedAt[id] = .now
+        return true
+    }
+
+    func loadRoundHistory() async {
+        guard let rows = try? await backend?.history() else { return }
+        withAnimation(.smooth(duration: 0.45)) { roundHistory = Dictionary(rows.map { ($0.gameweekId, $0) }, uniquingKeysWith: { a, _ in a }) }
     }
 
     func refreshTeam() async {

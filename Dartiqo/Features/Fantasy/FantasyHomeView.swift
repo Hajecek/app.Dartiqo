@@ -189,9 +189,9 @@ struct FantasyTabRoot<Content: View>: View {
         NavigationStack {
             content
                 .tint(Theme.brand)
-                // Tým, Přestupy a Klub mají vlastní plochu v barvě klubu, pod ní čistou černou
+                // Tým, Přestupy a Klub mají vlastní plochu v barvě klubu, Kolo žádnou: pod nimi čistá černá
                 .background {
-                    if tab == .team || tab == .market || tab == .club { Color.black.ignoresSafeArea() } else { FantasyBackdrop(color: store.clubColor) }
+                    if tab == .leagues { FantasyBackdrop(color: store.clubColor) } else { Color.black.ignoresSafeArea() }
                 }
                 // Tým, Kolo a Klub mají vlastní hlavičku; titulek do lišty si nastavuje sám až po odscrollování
                 .modifier(FantasyRootTitle(title: tab == .team || tab == .gameweek || tab == .club ? nil : tab.title, large: tab != .market))
