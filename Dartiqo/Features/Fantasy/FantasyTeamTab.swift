@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Tým
 
 /// Domovská obrazovka Fantasy. Nahoře banner v barvě klubu přes celý horní okraj: body sezóny, pořadí
-/// a poslední kolo. Pod ním sestava: pět míst vedle sebe, vybrané místo má pod sebou panel s hráčem
+/// a poslední kolo. Pod ním sestava: pět karet hráčů s dresy (2 + 3), vybraná karta má pod sebou panel s hráčem
 /// (kapitán, role) a rovnou nabídku hráčů téže kategorie, takže se sestava skládá přímo tady.
 /// Ceny, hotovost po změně i chyby počítá server (náhled); uložení je v liště nad tab barem.
 struct FantasyTeamTab: View {
@@ -48,8 +48,6 @@ struct FantasyTeamTab: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
-        // Nad bannerem bez rozmazání pod lištou, ať kruhy plynule pokračují až k okraji
-        .scrollEdgeEffectHidden(!scrolled, for: .top)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > bannerHeight - 8 } action: { _, now in
             withAnimation(.easeInOut(duration: 0.2)) { scrolled = now }
         }
@@ -262,24 +260,29 @@ struct FantasyTeamTab: View {
         .padding(.horizontal, 20)
     }
 
-    /// Pět míst sestavy vedle sebe; vybrané je vyplněné barvou své kategorie.
+    /// Sestava jako karty hráčů s dresy: nahoře Superstar a Elite, pod nimi Challenger, Contender a Underdog.
+    /// Vybraná karta svítí barvou své kategorie.
     private func slots(_ t: FantasyTeam) -> some View {
-        HStack(spacing: 7) {
-            ForEach(store.lineup) { s in
-                Button {
-                    appStore.tapHaptic(.light)
-                    withAnimation(.snappy(duration: 0.25)) { focus = s.slot }
-                } label: {
-                    FantasySlotTile(slot: s, on: s.slot == focus,
-                                    captain: s.playerId != nil && s.playerId == store.effectiveCaptain,
-                                    vice: s.playerId != nil && s.playerId == store.effectiveVice,
-                                    warning: Self.needsAttention(s), editable: t.editable)
-                }
-                .buttonStyle(FantasyPressStyle())
-                .accessibilityAddTraits(s.slot == focus ? .isSelected : [])
-            }
+        let all = store.lineup
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) { ForEach(all.prefix(2)) { slotCard($0, t, large: true) } }
+            HStack(spacing: 8) { ForEach(all.dropFirst(2)) { slotCard($0, t, large: false) } }
         }
         .padding(.horizontal, 16)
+    }
+
+    private func slotCard(_ s: FantasyStore.SlotView, _ t: FantasyTeam, large: Bool) -> some View {
+        Button {
+            appStore.tapHaptic(.light)
+            withAnimation(.snappy(duration: 0.25)) { focus = s.slot }
+        } label: {
+            FantasySlotCard(slot: s, on: s.slot == focus, large: large,
+                            captain: s.playerId != nil && s.playerId == store.effectiveCaptain,
+                            vice: s.playerId != nil && s.playerId == store.effectiveVice,
+                            warning: Self.needsAttention(s), editable: t.editable)
+        }
+        .buttonStyle(FantasyPressStyle())
+        .accessibilityAddTraits(s.slot == focus ? .isSelected : [])
     }
 
     /// Panel vybraného místa: kdo v něm je a co s ním, pod tím hráči, které jde vybrat.
@@ -629,13 +632,14 @@ struct FantasyTeamTab: View {
     }
 }
 
-// MARK: - Místo v sestavě
+// MARK: - Karta hráče v sestavě
 
-/// Jedno místo sestavy: zkratka kategorie, iniciály hráče, příjmení a cena. Vybrané místo je vyplněné
-/// barvou kategorie, volné má přerušovaný kruh s plusem.
-struct FantasySlotTile: View {
+/// Jedno místo sestavy jako karta: kategorie, dres v barvě kategorie s iniciálami, jméno a cena.
+/// Vybraná karta má barevný okraj a záři, volné místo obrys dresu s plusem.
+struct FantasySlotCard: View {
     var slot: FantasyStore.SlotView
     var on: Bool
+    var large: Bool
     var captain: Bool
     var vice: Bool
     var warning: Bool
@@ -644,73 +648,113 @@ struct FantasySlotTile: View {
     var body: some View {
         let color = FantasyStyle.categoryColor(slot.slot)
         let cat = FantasyCategory(rawValue: slot.slot)
-        VStack(spacing: 6) {
-            Text(cat?.short ?? "")
-                .font(.system(size: 10, weight: .heavy)).kerning(1)
-                .foregroundStyle(on ? .black.opacity(0.6) : color)
-            portrait(color)
-                .overlay(alignment: .topTrailing) { badge.offset(x: 7, y: -5) }
-                .overlay(alignment: .topLeading) { flag.offset(x: -7, y: -5) }
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        VStack(spacing: large ? 10 : 8) {
+            HStack(spacing: 4) {
+                Text((cat?.name ?? slot.slot).uppercased())
+                    .font(.system(size: 9, weight: .heavy)).kerning(0.9)
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if large, let cat {
+                    Text(cat.multiplier).font(.system(size: 9, weight: .heavy)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                badges
+            }
+            .frame(height: 20)
+            shirt(color)
             VStack(spacing: 1) {
-                Text(slot.name.map(Self.surname) ?? "Volné")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(on ? .black : (slot.name == nil ? Color.secondary : .white))
-                Text(slot.price?.display ?? (editable ? "Vybrat" : "—"))
-                    .font(.system(size: 10, weight: .heavy).width(.expanded))
-                    .monospacedDigit()
-                    .foregroundStyle(on ? .black.opacity(0.6) : .secondary)
-                    .contentTransition(.numericText())
+                if large {
+                    Text(slot.name.map(Self.firstName) ?? " ")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Text(slot.name.map(Self.surname) ?? "Volné místo")
+                    .font(.system(size: large ? 17 : 13, weight: .heavy).width(.expanded))
+                    .kerning(-0.3)
+                    .foregroundStyle(slot.name == nil ? Color.secondary : .white)
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.65)
+            .minimumScaleFactor(0.6)
+            Text(slot.price?.display ?? (editable ? "Vybrat" : "—"))
+                .font(.system(size: large ? 13 : 11, weight: .heavy).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(slot.name == nil ? color : .white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .contentTransition(.numericText())
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .frame(maxWidth: large ? nil : .infinity)
+                .background(color.opacity(slot.name == nil ? 0.12 : 0.2), in: Capsule())
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 10)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
-        .background(on ? AnyShapeStyle(color.gradient) : AnyShapeStyle(FantasyStyle.surface), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(on ? Color.white.opacity(0.35) : FantasyStyle.line, lineWidth: 1)
+        .background {
+            ZStack {
+                shape.fill(Color(white: 0.085))
+                // Světlo v barvě kategorie shora, za dresem
+                shape.fill(RadialGradient(colors: [color.opacity(on ? 0.5 : 0.2), .clear], center: UnitPoint(x: 0.5, y: 0.3),
+                                          startRadius: 0, endRadius: large ? 130 : 95))
+            }
         }
-        .shadow(color: color.opacity(on ? 0.45 : 0), radius: 14, y: 6)
-        .offset(y: on ? -4 : 0)
+        .overlay {
+            shape.strokeBorder(on ? AnyShapeStyle(color) : AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom)),
+                               lineWidth: on ? 2 : 1)
+        }
+        .shadow(color: color.opacity(on ? 0.4 : 0), radius: 16, y: 6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
     }
 
-    @ViewBuilder private func portrait(_ color: Color) -> some View {
+    /// Šipkařský dres: plný v barvě kategorie s iniciálami, u volného místa jen obrys s plusem.
+    @ViewBuilder private func shirt(_ color: Color) -> some View {
+        let w: CGFloat = large ? 84 : 62
         if slot.name == nil {
-            Circle()
-                .strokeBorder(on ? Color.black.opacity(0.7) : color.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                .overlay(Image(systemName: "plus").font(.subheadline.weight(.heavy)).foregroundStyle(on ? .black : color))
-                .frame(width: 44, height: 44)
+            FantasyShirt()
+                .stroke(color.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round, dash: [5, 4]))
+                .background(FantasyShirt().fill(color.opacity(0.08)))
+                .overlay(Image(systemName: "plus").font((large ? Font.title2 : .headline).weight(.heavy)).foregroundStyle(color).offset(y: 3))
+                .frame(width: w, height: w * 0.9)
         } else {
-            Text((slot.name ?? "").split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined())
-                .font(.system(size: 15, weight: .black).width(.expanded))
-                .foregroundStyle(on ? color : .black.opacity(0.82))
-                .frame(width: 44, height: 44)
-                .background(on ? AnyShapeStyle(Color.black) : AnyShapeStyle(LinearGradient(colors: [color, color.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing)), in: Circle())
+            FantasyShirt()
+                .fill(LinearGradient(colors: [color, color.opacity(0.72)], startPoint: .top, endPoint: .bottom))
+                .overlay(FantasyShirtFlame().fill(.black.opacity(0.16)).clipShape(FantasyShirt()))
+                .overlay(FantasyShirt().stroke(.white.opacity(0.35), lineWidth: 1))
+                .overlay {
+                    Text((slot.name ?? "").split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined())
+                        .font(.system(size: w * 0.27, weight: .black).width(.expanded))
+                        .foregroundStyle(.black.opacity(0.85))
+                        .offset(y: w * 0.06)
+                }
+                .frame(width: w, height: w * 0.9)
+                .shadow(color: color.opacity(0.45), radius: 10, y: 4)
         }
     }
 
-    @ViewBuilder private var badge: some View {
-        if captain {
-            FantasyArmband(letter: "C").overlay(Circle().strokeBorder(.black, lineWidth: 1.5))
-        } else if vice {
-            FantasyArmband(letter: "V", filled: false).background(Color.black, in: Circle())
-        }
-    }
-
-    @ViewBuilder private var flag: some View {
+    @ViewBuilder private var badges: some View {
         if warning {
             Image(systemName: "exclamationmark")
                 .font(.system(size: 10, weight: .black))
                 .foregroundStyle(.black)
-                .frame(width: 18, height: 18)
+                .frame(width: 20, height: 20)
                 .background(Color.orange, in: Circle())
-                .overlay(Circle().strokeBorder(.black, lineWidth: 1.5))
+        } else if slot.incoming, !large {
+            // Na malé kartě jen tečka, ať se vejde celý název kategorie
+            Circle().fill(.white).frame(width: 9, height: 9).accessibilityHidden(true)
         } else if slot.incoming {
-            Circle().fill(.white).frame(width: 12, height: 12).overlay(Circle().strokeBorder(.black, lineWidth: 2))
+            Text("NOVÝ").font(.system(size: 9, weight: .black)).foregroundStyle(.black)
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .background(.white, in: Capsule())
+                .fixedSize()
+        }
+        if captain {
+            FantasyArmband(letter: "C")
+        } else if vice {
+            FantasyArmband(letter: "V", filled: false)
         }
     }
 
@@ -718,6 +762,11 @@ struct FantasySlotTile: View {
     nonisolated static func surname(_ name: String) -> String {
         let parts = name.split(separator: " ")
         return parts.count > 1 ? parts.dropFirst().joined(separator: " ") : name
+    }
+
+    nonisolated static func firstName(_ name: String) -> String {
+        let parts = name.split(separator: " ")
+        return parts.count > 1 ? String(parts[0]) : " "
     }
 
     private var accessibility: String {
