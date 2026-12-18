@@ -397,7 +397,7 @@ struct FantasyTeamTab: View {
 
 // MARK: - Hráč v rozestavení
 
-/// Půlka terče jako plocha, na které sestava stojí: střed nahoře, výseče a oba kroužky v barvě klubu.
+/// Rozostřená půlka terče jako plocha, na které sestava stojí: střed nahoře, výseče a oba kroužky v barvě klubu.
 struct FantasyBoardFloor: View {
     var color: Color
 
@@ -423,6 +423,8 @@ struct FantasyBoardFloor: View {
             let bull = CGRect(x: center.x - radius * 0.1, y: center.y - radius * 0.1, width: radius * 0.2, height: radius * 0.2)
             context.fill(Path(ellipseIn: bull), with: .color(color.opacity(0.24)))
         }
+        // Rozostřené jako pozadí na fotce, ostří zůstává na hráčích
+        .blur(radius: 5)
         .background(Color(white: 0.06))
         .accessibilityHidden(true)
     }
@@ -443,6 +445,7 @@ struct FantasyLineupSpot: View {
         VStack(spacing: 4) {
             FantasyFace(name: slot.name, photo: slot.photo, color: color, size: 72)
                 .background { if slot.photo != nil { Circle().fill(.black) } }
+                .compositingGroup()
                 .shadow(color: .black.opacity(0.6), radius: 8, y: 5)
                 .overlay(alignment: .topTrailing) { badges.offset(x: 6, y: -2) }
                 .padding(.bottom, 9)
