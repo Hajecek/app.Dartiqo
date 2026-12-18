@@ -47,6 +47,7 @@ struct FantasyTeamTab: View {
         .islandRefresh(active: $refreshing, fill: false) { await store.load(); await loadHistory() }
         .task(id: store.revision) { await loadHistory() }
         .task(id: changes) { await reload(at: changes) }
+        .onChange(of: scrolled ? nil : FantasyStyle.ink(on: store.clubColor), initial: true) { _, ink in store.setBannerInk(ink, for: .team) }
         .onChange(of: lightChrome, initial: true) { _, now in store.setLightChrome(now, for: .team) }
         .onDisappear { store.setLightChrome(false, for: .team) }
         .toolbar {
@@ -60,7 +61,7 @@ struct FantasyTeamTab: View {
                     .accessibilityHidden(refreshing)
             }
             .sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .topBarTrailing) { menu.badge(issues.count) }
+            ToolbarItem(placement: .topBarTrailing) { menu.tint(store.bannerInk[.team] ?? Theme.brand).badge(issues.count) }
         }
         .animation(.snappy, value: store.hasDraft)
         .navigationDestination(isPresented: $showBoard) { FantasyLeaderboardScreen() }

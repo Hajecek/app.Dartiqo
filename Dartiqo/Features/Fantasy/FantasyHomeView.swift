@@ -167,11 +167,12 @@ extension EnvironmentValues {
 
 /// Tlačítko Zavřít v levé části toolbaru.
 struct FantasyCloseItem: ToolbarContent {
+    var tint: Color = Theme.brand
     @Environment(\.fantasyClose) private var close
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button("Zavřít", systemImage: "xmark") { close() }
+            Button("Zavřít", systemImage: "xmark") { close() }.tint(tint)
         }
     }
 }
@@ -194,11 +195,12 @@ struct FantasyTabRoot<Content: View>: View {
                 // Tým, Kolo a Klub mají vlastní hlavičku; titulek do lišty si nastavuje sám až po odscrollování
                 .modifier(FantasyRootTitle(title: tab == .team || tab == .gameweek || tab == .club ? nil : tab.title, large: tab != .market))
                 .toolbar {
-                    FantasyCloseItem()
+                    FantasyCloseItem(tint: store.bannerInk[tab] ?? Theme.brand)
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showNotifications = true } label: {
                             Label("Notifikace", systemImage: store.unread > 0 ? "bell.badge" : "bell")
                         }
+                        .tint(store.bannerInk[tab] ?? Theme.brand)
                         .badge(store.unread)
                         .accessibilityLabel(store.unread > 0 ? "Notifikace, \(store.unread) nepřečtené" : "Notifikace")
                     }

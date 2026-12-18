@@ -94,6 +94,13 @@ final class FantasyStore: ObservableObject {
     private var confirmKey = UUID().uuidString
     private var previewTask: Task<Void, Never>?
 
+    /// Barva tlačítek v liště záložky, která má pod lištou plochu v barvě klubu; bez záznamu platí barva aplikace.
+    @Published private(set) var bannerInk: [FantasyTab: Color] = [:]
+
+    func setBannerInk(_ ink: Color?, for tab: FantasyTab) {
+        if bannerInk[tab] != ink { bannerInk[tab] = ink }
+    }
+
     func setLightChrome(_ on: Bool, for tab: FantasyTab) {
         guard lightChrome.contains(tab) != on else { return }
         if on { lightChrome.insert(tab) } else { lightChrome.remove(tab) }

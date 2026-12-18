@@ -86,6 +86,7 @@ struct FantasyClubTab: View {
         }
         // Nad světlou plochou tmavý stavový řádek a tlačítka, po odscrollování zpět do tmavého režimu
         .toolbarColorScheme(!scrolled && ink == .black ? .light : .dark, for: .navigationBar)
+        .onChange(of: scrolled ? nil : ink, initial: true) { _, ink in store.setBannerInk(ink, for: .club) }
         .onChange(of: lightChrome, initial: true) { _, now in store.setLightChrome(now, for: .club) }
         .onDisappear { store.setLightChrome(false, for: .club) }
         .toolbar {
@@ -100,6 +101,7 @@ struct FantasyClubTab: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu { logoActions } label: { Label("Upravit logo", systemImage: "pencil") }
+                    .tint(store.bannerInk[.club] ?? Theme.brand)
                     .disabled(uploadingLogo || store.backend == nil)
             }
         }
