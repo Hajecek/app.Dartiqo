@@ -128,7 +128,8 @@ final class FantasyStore: ObservableObject {
             async let g = try? backend.gameweeks()
             async let c = try? backend.chips()
             async let n = try? backend.notifications()
-            gameweeks = await g ?? []
+            // Server je posílá od nejstaršího; obrazovky berou první odpovídající jako poslední kolo
+            gameweeks = (await g ?? []).sorted { $0.sequence > $1.sequence }
             chips = await c?.chips ?? []
             unread = await n?.unread ?? 0
         } catch let e as FantasyAPIError where e.code == "FANTASY_NOT_OPEN" {

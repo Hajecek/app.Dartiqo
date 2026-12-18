@@ -18,6 +18,7 @@ struct FantasyTeamTab: View {
     @State private var share: FantasyShareRef?
     @State private var history: [FantasyHistoryRow] = []
     @State private var scrolled = false
+    @State private var showBoard = false
     /// Táhne se dolů nebo se obnovuje: odpočet v liště uvolní místo kapce z ostrůvku.
     @State private var refreshing = false
     @State private var bannerHeight: CGFloat = 240
@@ -62,6 +63,7 @@ struct FantasyTeamTab: View {
             ToolbarItem(placement: .topBarTrailing) { menu.badge(issues.count) }
         }
         .animation(.snappy, value: store.hasDraft)
+        .navigationDestination(isPresented: $showBoard) { FantasyLeaderboardScreen() }
         .sheet(item: $selected, onDismiss: {
             if let p = pendingPick { pendingPick = nil; picking = p }
         }) { slot in
@@ -89,7 +91,7 @@ struct FantasyTeamTab: View {
     /// Nahoře je vidět světlý banner a nic ho nepřekrývá: stavový řádek má být tmavý.
     private var lightChrome: Bool {
         !scrolled && FantasyStyle.ink(on: store.clubColor) == .black
-            && selected == nil && picking == nil && !showChips && share == nil && suggestion == nil
+            && selected == nil && picking == nil && !showChips && share == nil && suggestion == nil && !showBoard
     }
 
     // MARK: Banner
@@ -130,16 +132,24 @@ struct FantasyTeamTab: View {
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: -2) {
-                    bannerLabel("POŘADÍ")
-                    Text(season?.globalRank.map { "\($0)." } ?? "—")
-                        .font(FantasyStyle.display(40))
-                        .kerning(-1.5)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .contentTransition(.numericText())
+                Button { showBoard = true } label: {
+                    VStack(alignment: .trailing, spacing: -2) {
+                        HStack(spacing: 4) {
+                            bannerLabel("POŘADÍ")
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .heavy)).opacity(0.62)
+                        }
+                        Text(season?.globalRank.map { "\($0)." } ?? "—")
+                            .font(FantasyStyle.display(40))
+                            .kerning(-1.5)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .contentTransition(.numericText())
+                    }
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
+                .buttonStyle(FantasyPressStyle())
+                .accessibilityHint("Otevře globální žebříček")
             }
             lastRound(ink: ink)
         }

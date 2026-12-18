@@ -2,43 +2,17 @@ import SwiftUI
 
 // MARK: - Záložka Ligy
 
-/// Ligy, porovnání s přáteli a žebříčky. Pořadí lig počítá server ze stejných bodů jako globální žebříček.
+/// Jedna obrazovka bez přepínání: nahoře globální žebříček s mým místem, pod ním pozvánky, moje ligy
+/// a vstupy k přátelům a soutěžím. Pořadí lig počítá server ze stejných bodů jako globální žebříček.
 struct FantasyLeaguesTab: View {
-    enum Section: String, CaseIterable, Identifiable {
-        case leagues = "Ligy", competitions = "Soutěže", friends = "Přátelé", rankings = "Žebříčky"
-        var id: String { rawValue }
-        var symbol: String {
-            switch self {
-            case .leagues: "person.3.fill"
-            case .competitions: "flag.checkered"
-            case .friends: "person.2.fill"
-            case .rankings: "list.number"
-            }
-        }
-    }
+    private enum Route: Hashable { case leaderboard, friends, competitions }
 
-    @EnvironmentObject private var store: FantasyStore
-    @State private var section: Section = .leagues
-
-    var body: some View {
-        VStack(spacing: 0) {
-            FantasyChipPicker(options: Section.allCases, selection: $section, tint: store.clubColor,
-                              label: \.rawValue, symbol: \.symbol)
-                .padding(.bottom, 4)
-            switch section {
-            case .leagues: FantasyMyLeaguesView()
-            case .competitions: FantasyCompetitionsView()
-            case .friends: FantasyFriendsView()
-            case .rankings: FantasyLeaderboardTab()
-            }
-        }
-    }
-}
-
-struct FantasyMyLeaguesView: View {
     @EnvironmentObject private var store: FantasyStore
     @EnvironmentObject private var appStore: AppStore
     @State private var data: FantasyLeagues?
+    @State private var board: FantasyLeaderboard?
+    @State private var around: [FantasyLeaderboard.Entry] = []
+    @State private var boardFailed = false
     @State private var loading = false
     @State private var opened: FantasyLeagueOpen?
     @State private var creating = false
@@ -47,26 +21,27 @@ struct FantasyMyLeaguesView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                actions
+                NavigationLink(value: Route.leaderboard) {
+                    FantasyGlobalCard(board: board, around: around, failed: boardFailed)
+                }
+                .buttonStyle(FantasyPressStyle())
+                .accessibilityHint("Otevře celý žebříček")
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
                 if let invites = data?.invites, !invites.isEmpty {
                     FantasySectionTitle(title: "Pozvánky", trailing: "\(invites.count)")
                     VStack(spacing: 10) { ForEach(invites) { invite($0) } }.padding(.horizontal, 16)
                 }
-                FantasySectionTitle(title: "Moje ligy", trailing: data.map { "\($0.leagues.count)" })
-                if let leagues = data?.leagues, !leagues.isEmpty {
-                    VStack(spacing: 10) {
-                        ForEach(leagues) { l in
-                            Button { opened = .init(id: l.id) } label: { FantasyLeagueRow(league: l) }
-                                .buttonStyle(FantasyPressStyle())
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                } else if loading && data == nil {
-                    FantasySkeleton(height: 160)
-                } else {
-                    FantasyPlaceholder(symbol: "person.3.fill", title: "Zatím žádná liga",
-                                       text: "Založ ligu pro kamarády nebo se připoj kódem. Liga počítá body od kola, kdy vznikla.")
+                FantasySectionTitle(title: "Moje ligy")
+                leagues
+                FantasySectionTitle(title: "Další srovnání")
+                VStack(spacing: 0) {
+                    link(.friends, "Přátelé", "Kdo z kamarádů má víc bodů", symbol: "person.2.fill")
+                    Divider().overlay(Color.white.opacity(0.06)).padding(.leading, 66)
+                    link(.competitions, "Divize a Premier League", "Postupy, sestupy a večery Premier League", symbol: "flag.checkered")
                 }
+                .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 16)
                 Text("Ligy jsou jen o bodech a pořadí. Nic se nesází a o nic skutečného se nehraje.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(24)
             }
@@ -77,6 +52,19 @@ struct FantasyMyLeaguesView: View {
         .scrollIndicators(.hidden)
         .task(id: store.revision) { await load() }
         .islandRefresh(fill: false) { await load() }
+        .navigationDestination(for: Route.self) { route in
+            switch route {
+            case .leaderboard: FantasyLeaderboardScreen()
+            case .friends:
+                FantasyFriendsView()
+                    .background(FantasyBackdrop(color: store.clubColor))
+                    .navigationTitle("Přátelé").navigationBarTitleDisplayMode(.inline)
+            case .competitions:
+                FantasyCompetitionsView()
+                    .background(FantasyBackdrop(color: store.clubColor))
+                    .navigationTitle("Soutěže").navigationBarTitleDisplayMode(.inline)
+            }
+        }
         .sheet(item: $opened, onDismiss: { Task { await load() } }) { o in
             FantasyLeagueDetailSheet(leagueID: o.id)
                 .presentationDetents([.large])
@@ -91,38 +79,63 @@ struct FantasyMyLeaguesView: View {
         }
     }
 
-    /// Dvě velké skleněné dlaždice: založit a připojit se kódem.
-    private var actions: some View {
-        GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                actionTile("Založit ligu", "pro kamarády", symbol: "plus", prominent: true) { creating = true }
-                actionTile("Připojit se", "kódem pozvánky", symbol: "ticket.fill", prominent: false) { joining = true }
+    /// Ligy v jednom seznamu, pod nimi založení a připojení.
+    @ViewBuilder private var leagues: some View {
+        if data == nil && loading {
+            FantasySkeleton(height: 160)
+        } else {
+            VStack(spacing: 0) {
+                if let leagues = data?.leagues, !leagues.isEmpty {
+                    ForEach(leagues) { l in
+                        Button { opened = .init(id: l.id) } label: { FantasyLeagueRow(league: l) }
+                            .buttonStyle(FantasyPressStyle())
+                        Divider().overlay(Color.white.opacity(0.06)).padding(.leading, 74)
+                    }
+                } else {
+                    FantasyPlaceholder(symbol: "person.3.fill", title: "Zatím žádná liga",
+                                       text: "Založ ligu pro kamarády nebo se připoj kódem. Liga počítá body od kola, kdy vznikla.")
+                }
+                HStack(spacing: 10) {
+                    action("Založit", symbol: "plus") { creating = true }
+                    action("Připojit se", symbol: "ticket.fill") { joining = true }
+                }
+                .padding(12)
             }
+            .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
     }
 
-    private func actionTile(_ title: String, _ sub: String, symbol: String, prominent: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.headline.weight(.heavy))
-                    .foregroundStyle(prominent ? .black : store.clubColor)
-                    .frame(width: 38, height: 38)
-                    .background(prominent ? Color.black.opacity(0.12) : store.clubColor.opacity(0.16), in: Circle())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.headline.weight(.bold))
-                    Text(sub).font(.caption).opacity(0.65)
-                }
-                .foregroundStyle(prominent ? .black : .white)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .glassEffect(prominent ? .regular.tint(store.clubColor).interactive() : .regular.interactive(),
-                         in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    private func action(_ title: String, symbol: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Label(title, systemImage: symbol)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(store.clubColor)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .background(store.clubColor.opacity(0.13), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FantasyPressStyle())
+    }
+
+    private func link(_ route: Route, _ title: String, _ text: String, symbol: String) -> some View {
+        NavigationLink(value: route) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).font(.system(size: 16, weight: .bold)).foregroundStyle(store.clubColor)
+                    .frame(width: 38, height: 38)
+                    .background(store.clubColor.opacity(0.13), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline.weight(.bold)).foregroundStyle(.white)
+                    Text(text).font(.caption).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(FantasyPressStyle())
     }
 
     private func invite(_ i: FantasyLeagueInvite) -> some View {
@@ -174,7 +187,30 @@ struct FantasyMyLeaguesView: View {
         guard let backend = store.backend else { return }
         loading = true
         defer { loading = false }
+        async let global: Void = loadBoard(backend)
         do { data = try await backend.leagues() } catch { store.error = error.localizedDescription }
+        await global
+    }
+
+    /// Vedoucí klub a moje místo z první stránky; soupeři kolem mě ze stránky, na které jsem.
+    private func loadBoard(_ backend: FantasyBackend) async {
+        do {
+            let first = try await backend.leaderboard(scope: "SEASON", key: "", page: 1)
+            var near = first.entries
+            if let me = first.me, !near.contains(where: { $0.id == me.id }) {
+                near = (try? await backend.leaderboard(scope: "SEASON", key: "", page: FantasyLeaderboard.page(of: me.rank)))?.entries ?? []
+                if !near.contains(where: { $0.id == me.id }) { near = [me] }
+            }
+            board = first
+            if let i = near.firstIndex(where: { $0.id == first.me?.id }) {
+                around = Array(near[max(0, i - 1)...min(near.count - 1, i + 1)])
+            } else {
+                around = []
+            }
+            boardFailed = false
+        } catch {
+            boardFailed = board == nil && !Task.isCancelled
+        }
     }
 }
 
@@ -186,58 +222,37 @@ struct FantasyLeagueRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            FantasyEmblemBadge(code: league.logo, primary: store.clubColor, secondary: .black, size: 48)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(league.name).font(.headline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                ViewThatFits(in: .horizontal) {
-                    tags(full: true)
-                    tags(full: false)
-                }
+            FantasyEmblemBadge(code: league.logo, primary: store.clubColor, secondary: FantasyStyle.ink(on: store.clubColor), size: 46)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(league.name).font(.headline.weight(.bold)).foregroundStyle(.white)
+                Text(info).font(.caption).foregroundStyle(.secondary)
             }
-            .layoutPriority(1)
+            .lineLimit(1)
             Spacer(minLength: 4)
             if let rank = league.myRank {
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text("\(rank).")
-                        .font(.system(size: 24, weight: .black).width(.expanded))
-                        .foregroundStyle(rank <= 3 ? store.clubColor : .white)
-                    if let p = league.myPoints {
-                        Text("\(FantasyText.points(p)) b.").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                VStack(alignment: .trailing, spacing: 1) {
+                    HStack(spacing: 6) {
+                        FantasyMoveArrow(value: league.myMovement)
+                        Text("\(rank).").font(FantasyStyle.display(22)).foregroundStyle(rank == 1 ? store.clubColor : .white)
                     }
-                    FantasyMovement(value: league.myMovement)
+                    if let p = league.myPoints {
+                        Text("\(FantasyText.points(p)) b.").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    }
                 }
                 .fixedSize()
-            } else if league.myRole != nil {
-                Text("—").font(.title3.weight(.black)).foregroundStyle(.secondary)
             }
             Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
         }
         .padding(14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    private func tags(full: Bool) -> some View {
-        HStack(spacing: 6) {
-            if league.type == "HEAD_TO_HEAD" { tag("H2H", symbol: "person.2.circle.fill") }
-            tag(full ? (league.isPublic ? "Veřejná" : "Soukromá") : "", symbol: league.isPublic ? "globe" : "lock.fill")
-            tag("\(league.members)", symbol: "person.2.fill")
-            if full { tag("od K\(league.startGameweekSequence)", symbol: "flag.fill") }
-        }
-    }
-
-    private func tag(_ text: String, symbol: String) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
-            Text(text)
-        }
-        .font(.system(size: 11, weight: .bold))
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Color.white.opacity(0.08), in: Capsule())
+    private var info: String {
+        var parts = [league.members == 1 ? "1 člen" : ((2...4).contains(league.members) ? "\(league.members) členové" : "\(league.members) členů")]
+        parts.append(league.isPublic ? "veřejná" : "soukromá")
+        if league.type == "HEAD_TO_HEAD" { parts.append("souboje") }
+        return parts.joined(separator: " · ")
     }
 }
 

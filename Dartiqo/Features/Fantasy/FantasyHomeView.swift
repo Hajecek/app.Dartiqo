@@ -87,7 +87,8 @@ struct FantasyHomeView: View {
                 FantasyTabRoot(tab: .club) { FantasyClubTab() }
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        // Tým se většinou vejde bez posouvání: sbalená lišta by se po návratu ze žebříčku sama nerozbalila
+        .tabBarMinimizeBehavior(tab == .team ? .never : .onScrollDown)
         .toolbarColorScheme(.dark, for: .tabBar)
         .tabViewBottomAccessory(isEnabled: store.hasDraft) { FantasyDraftAccessory() }
         .onChange(of: tab) { appStore.tapHaptic(.light) }

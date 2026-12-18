@@ -3030,27 +3030,27 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyDemoBackend.swift": {
-    "mtime": 1797592335.960572,
-    "seen": 1797592372.733779,
-    "ast_hash": "63836d6b4f09fafd8f3bd2798eaa8c19",
+    "mtime": 1797593169.7311885,
+    "seen": 1797593702.2019908,
+    "ast_hash": "4c60101e30f16adce11422f0723d030e",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyHomeView.swift": {
-    "mtime": 1797591215.873388,
-    "seen": 1797591407.158418,
-    "ast_hash": "37b9740b135c38577147bf60e4849697",
+    "mtime": 1797593545.895422,
+    "seen": 1797593702.201992,
+    "ast_hash": "448f16d5b5bb7ea5b702781184ab51cc",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyMarketViews.swift": {
-    "mtime": 1797590991.250438,
-    "seen": 1797591407.158418,
-    "ast_hash": "6f3b0771edf2d98b12adb27472154c90",
+    "mtime": 1797593169.7299712,
+    "seen": 1797593702.201993,
+    "ast_hash": "6ac5228c55f3f2d96379fca264a97712",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyStore.swift": {
-    "mtime": 1797590991.2489526,
-    "seen": 1797591407.15842,
-    "ast_hash": "7e4d450f3860b2b88bf93c3123a47c08",
+    "mtime": 1797593169.7302232,
+    "seen": 1797593702.201995,
+    "ast_hash": "4b70bba5ee13c9de9f16de7823ecddc0",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyTeamViews.swift": {
@@ -3066,9 +3066,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyCommunityViews.swift": {
-    "mtime": 1797542906.722777,
-    "seen": 1797587889.075451,
-    "ast_hash": "548af5f7264f1dd2f7a1db94421a090f",
+    "mtime": 1797593169.7307014,
+    "seen": 1797593702.2019892,
+    "ast_hash": "e70881a583f07b070b065828ca1aa89c",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyDemoCommunity.swift": {
@@ -3102,9 +3102,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyTeamTab.swift": {
-    "mtime": 1797592811.981274,
-    "seen": 1797592916.222701,
-    "ast_hash": "093dc1bfeab5be4e29dfff48f6ce07ef",
+    "mtime": 1797593169.7309048,
+    "seen": 1797593702.201996,
+    "ast_hash": "c25a889a508a2af21db5a0e15d67d879",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasySquadViews.swift": {
@@ -3117,6 +3117,12 @@
     "mtime": 1797590991.193552,
     "seen": 1797591407.158419,
     "ast_hash": "3535941aba519d9c09ad8e4e165575b3",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Fantasy/FantasyLeaderboardViews.swift": {
+    "mtime": 1797593545.895948,
+    "seen": 1797593702.201992,
+    "ast_hash": "8e2a964cfe98988ce3cc5941c2949d5e",
     "semantic_hash": ""
   }
 }

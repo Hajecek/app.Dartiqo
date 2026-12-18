@@ -287,14 +287,26 @@ final class FantasyDemoBackend: FantasyBackend {
     func deactivateChip() async throws { activeChip = nil }
 
     func leaderboard(scope: String, key: String, page: Int) async throws -> FantasyLeaderboard {
-        let names = ["Bullseye Bandits", "Treble Trouble", "Oche Lords", "Double Top FC", "Checkout Kings", "Madhouse 1", "Arrows of Brno", "Shanghai Crew", "Leg Hunters", "Ton Eighty"]
-        let entries = names.enumerated().map { i, n in
-            FantasyLeaderboard.Entry(rank: i + 1, previousRank: i + 1 + [2, -1, 0, 3, -2, 1, 0, -3, 2, 0][i], movement: [2, -1, 0, 3, -2, 1, 0, -3, 2, 0][i], bestRank: i + 1,
-                                     points: Double(520 - i * 13), lastGameweekPoints: Double(90 - i * 4), gameweeksPlayed: 6,
-                                     club: .init(id: i == 3 ? 1 : 100 + i, name: i == 3 ? clubName : n, emblem: i == 3 ? clubEmblem : ["bullseye", "crown", "flame", "wolf", "star"][i % 5],
-                                                 primaryColor: i == 3 ? clubColor : ["#FAFF00", "#FF5A5F", "#4DA3FF", "#33D17A", "#C17CFF"][i % 5], secondaryColor: "#0B0B0F", country: "CZE", managerLevel: 5 - i % 4, logo: i == 3 ? clubLogo : nil))
+        try await Task.sleep(for: .milliseconds(200))
+        // Moje místo a body sedí s bannerem (sezóna) a s posledním kolem
+        let (mine, total, points): (Int, Int, Double) = switch scope {
+        case "GAMEWEEK": (54, 1_204, 88)
+        case "MONTH": (3, 1_204, 162)
+        case "COUNTRY": (17, 143, 412)
+        default: (128, 1_204, 412)
         }
-        return FantasyLeaderboard(entries: entries, total: 1_204, page: 1, perPage: 50, me: entries[3])
+        let first = ["Bullseye", "Treble", "Oche", "Checkout", "Madhouse", "Shanghai", "Leg", "Ton", "Double", "Arrow"]
+        let second = ["Bandits", "Trouble", "Lords", "Kings", "Crew", "Hunters", "Eighty", "United", "Wolves"]
+        func entry(_ rank: Int) -> FantasyLeaderboard.Entry {
+            let me = rank == mine, i = rank - 1
+            let p = rank <= mine ? points * (1 + 0.28 * Double(mine - rank) / Double(max(mine, 20))) : points * (1 - 0.9 * Double(rank - mine) / Double(total))
+            let move = me ? 4 : [2, -1, 0, 3, -2, 1, 0, -3, 2, 0][i % 10]
+            return .init(rank: rank, previousRank: rank + move, movement: move, bestRank: rank, points: (p * 4).rounded() / 4, lastGameweekPoints: me ? 88 : Double(90 - i % 60), gameweeksPlayed: 6,
+                         club: .init(id: me ? 1 : 10_000 + rank, name: me ? clubName : "\(first[i % 10]) \(second[i / 10 % 9])", emblem: me ? clubEmblem : ["bullseye", "crown", "flame", "wolf", "star"][i % 5],
+                                     primaryColor: me ? clubColor : ["#FF9F1C", "#FF5A5F", "#4DA3FF", "#33D17A", "#C17CFF"][i % 5], secondaryColor: "#0B0B0F", country: "CZE", managerLevel: 5 - i % 4, logo: me ? clubLogo : nil))
+        }
+        let from = (page - 1) * 50 + 1
+        return FantasyLeaderboard(entries: from > total ? [] : (from...min(total, from + 49)).map(entry), total: total, page: page, perPage: 50, me: entry(mine))
     }
 }
 
