@@ -251,23 +251,34 @@ struct FantasyTeamTab: View {
         .padding(.horizontal, 20)
     }
 
-    /// Sestava jako karty hráčů s fotkou a cenou: nahoře Superstar a Elite, pod nimi Challenger, Contender a Underdog.
+    /// Sestava jako rozestavení na terči: v první řadě Superstar a Elite, v druhé Challenger, Contender a Underdog.
     /// Klepnutí otevře okno výběru hráče, v uzamčeném kole jen detail nasazeného hráče.
     private func slots(_ t: FantasyTeam) -> some View {
         let all = store.lineup
         return VStack(spacing: 8) {
-            HStack(spacing: 8) { ForEach(all.prefix(2)) { slotCard($0, t, large: true) } }
-            HStack(spacing: 8) { ForEach(all.dropFirst(2)) { slotCard($0, t, large: false) } }
+            HStack(alignment: .top, spacing: 0) { ForEach(all.prefix(2)) { slotCard($0, t) } }
+                .padding(.horizontal, 34)
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(Array(all.dropFirst(2).enumerated()), id: \.element.id) { i, s in
+                    // Prostřední stojí níž, řada tak kopíruje oblouk terče
+                    slotCard(s, t).padding(.top, i == 1 ? 10 : 0)
+                }
+            }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 6)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background { FantasyBoardFloor(color: store.clubColor) }
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .padding(.horizontal, 12)
     }
 
-    private func slotCard(_ s: FantasyStore.SlotView, _ t: FantasyTeam, large: Bool) -> some View {
+    private func slotCard(_ s: FantasyStore.SlotView, _ t: FantasyTeam) -> some View {
         Button {
             appStore.tapHaptic(.light)
             if t.editable { picking = FantasyCategory(rawValue: s.slot) } else { selected = s }
         } label: {
-            FantasySlotCard(slot: s, large: large,
+            FantasyLineupSpot(slot: s,
                             captain: s.playerId != nil && s.playerId == store.effectiveCaptain,
                             vice: s.playerId != nil && s.playerId == store.effectiveVice,
                             warning: Self.needsAttention(s), editable: t.editable)
@@ -384,14 +395,43 @@ struct FantasyTeamTab: View {
     }
 }
 
-// MARK: - Karta hráče v sestavě
+// MARK: - Hráč v rozestavení
 
-/// Jedno místo sestavy jako karta: profilovka přes celou plochu, kategorie, jméno, cena s vývojem a stav hráče.
+/// Půlka terče jako plocha, na které sestava stojí: střed nahoře, výseče a oba kroužky v barvě klubu.
+struct FantasyBoardFloor: View {
+    var color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: -size.height * 0.04)
+            let radius = size.height * 0.98
+            func sector(_ i: Int, _ inner: CGFloat, _ outer: CGFloat) -> Path {
+                let from = Angle.degrees(Double(i) * 18 - 9), to = Angle.degrees(Double(i) * 18 + 9)
+                var p = Path()
+                p.addArc(center: center, radius: radius * outer, startAngle: from, endAngle: to, clockwise: false)
+                p.addArc(center: center, radius: radius * inner, startAngle: to, endAngle: from, clockwise: true)
+                p.closeSubpath()
+                return p
+            }
+            for i in 0...10 {
+                let even = i.isMultiple(of: 2)
+                context.fill(sector(i, 0.1, 1), with: .color(.white.opacity(even ? 0.075 : 0.02)))
+                for ring in [(0.53, 0.58), (0.95, 1.0)] {
+                    context.fill(sector(i, ring.0, ring.1), with: .color(even ? color.opacity(0.24) : .white.opacity(0.1)))
+                }
+            }
+            let bull = CGRect(x: center.x - radius * 0.1, y: center.y - radius * 0.1, width: radius * 0.2, height: radius * 0.2)
+            context.fill(Path(ellipseIn: bull), with: .color(color.opacity(0.24)))
+        }
+        .background(Color(white: 0.06))
+        .accessibilityHidden(true)
+    }
+}
+
+/// Jeden hráč v rozestavení: profilovka, přes její spodek štítek kategorie, pod ní jméno, cena s vývojem a případný problém.
 /// Kdo nemá fotku, má dres s iniciálami; volné místo má obrys dresu s plusem.
-struct FantasySlotCard: View {
+struct FantasyLineupSpot: View {
     var slot: FantasyStore.SlotView
-    /// Široká karta má fotku vlevo, úzká nahoře.
-    var large: Bool
     var captain: Bool
     var vice: Bool
     var warning: Bool
@@ -400,83 +440,53 @@ struct FantasySlotCard: View {
     private var color: Color { FantasyStyle.categoryColor(slot.slot) }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        Group {
-            if large {
-                HStack(spacing: 0) {
-                    photo.frame(width: 78)
-                    texts
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 4) {
+            FantasyFace(name: slot.name, photo: slot.photo, color: color, size: 72)
+                .background { if slot.photo != nil { Circle().fill(.black) } }
+                .shadow(color: .black.opacity(0.6), radius: 8, y: 5)
+                .overlay(alignment: .topTrailing) { badges.offset(x: 6, y: -2) }
+                .padding(.bottom, 9)
+                .overlay(alignment: .bottom) {
+                    FantasyCategoryTag(code: slot.slot)
+                        .padding(2)
+                        .background(Color(white: 0.06), in: Capsule())
                 }
-                .frame(height: 100)
-            } else {
-                VStack(spacing: 0) {
-                    photo.frame(height: 88)
-                    texts
-                        .padding(.horizontal, 10)
-                        .padding(.top, 7)
-                        .padding(.bottom, 9)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 0) {
+                Text(slot.name.map({ FantasyJersey.surname($0) }) ?? (editable ? "Vybrat hráče" : "Neobsazeno"))
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(slot.name == nil ? color : .white)
+                HStack(spacing: 3) {
+                    Text(slot.price?.display ?? " ").monospacedDigit().contentTransition(.numericText())
+                    if let change, change != 0 {
+                        Image(systemName: change > 0 ? "arrow.up.right" : "arrow.down.right")
+                            .font(.caption2.weight(.heavy))
+                            .foregroundStyle(change > 0 ? Theme.positive : .red)
+                    }
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                if let problem {
+                    Text(problem).font(.caption2.weight(.bold)).foregroundStyle(.orange)
                 }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .shadow(color: .black.opacity(0.9), radius: 3)
         }
-        .background(Color(white: 0.085))
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(Color.white.opacity(0.1), lineWidth: 1) }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
-    }
-
-    private var photo: some View {
-        FantasyPhotoFill(photo: slot.photo) {
-            FantasyJersey(name: slot.name, shirt: color, ink: slot.name == nil ? color : .black, width: 56)
-        }
-        .background(LinearGradient(colors: [color.opacity(0.42), color.opacity(0.14)], startPoint: .top, endPoint: .bottom))
-        .overlay(alignment: .topLeading) { badges.padding(7) }
-    }
-
-    private var texts: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(FantasyCategory(rawValue: slot.slot)?.name ?? slot.slot)
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(color)
-            Text(slot.name.map({ FantasyJersey.surname($0) }) ?? "Volné místo")
-                .font(.system(size: large ? 16 : 14, weight: .heavy).width(.expanded))
-                .kerning(-0.3)
-                .foregroundStyle(slot.name == nil ? Color.secondary : .white)
-            HStack(spacing: 4) {
-                Text(slot.price?.display ?? (editable ? "Vybrat" : "—"))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                if let change, change != 0 {
-                    Image(systemName: change > 0 ? "arrow.up.right" : "arrow.down.right")
-                        .font(.caption2.weight(.heavy))
-                        .foregroundStyle(change > 0 ? Theme.positive : .red)
-                }
-            }
-            .font(.subheadline.weight(.bold))
-            .foregroundStyle(slot.name == nil ? color : .white)
-            Text(status.text)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(status.warning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.65)
     }
 
     /// Změna tržní ceny od nákupu.
     private var change: Int? { slot.owned.map { $0.marketPrice.amount - $0.purchasePrice.amount } }
 
-    /// Poslední řádek karty: problém hráče, jinak že ještě není uložený, jinak kolikrát z povolených kol už nastoupil.
-    private var status: (text: String, warning: Bool) {
-        guard slot.name != nil else { return (" ", false) }
-        if let o = slot.owned, warning {
-            if o.rotation?.blocked == true { return ("Odpočívá", true) }
-            return (FantasyText.entryShort(o.mandatoryTransfer ?? o.entryStatus ?? ""), true)
-        }
-        if slot.incoming { return ("Neuložený", false) }
-        return (slot.owned?.rotation.map { "Nasazen \($0.used)/\($0.max)" } ?? " ", false)
+    /// Proč hráč v kole nebude bodovat.
+    private var problem: String? {
+        guard warning, let o = slot.owned else { return nil }
+        return o.rotation?.blocked == true ? "Odpočívá" : FantasyText.entryShort(o.mandatoryTransfer ?? o.entryStatus)
     }
 
     @ViewBuilder private var badges: some View {
@@ -504,7 +514,8 @@ struct FantasySlotCard: View {
         if let change, change != 0 { parts.append(change > 0 ? "cena roste" : "cena klesá") }
         if captain { parts.append("kapitán") }
         if vice { parts.append("vicekapitán") }
-        if status.text != " " { parts.append(status.text) }
+        if slot.incoming { parts.append("neuložený") }
+        if let problem { parts.append(problem) }
         return parts.joined(separator: ", ")
     }
 }

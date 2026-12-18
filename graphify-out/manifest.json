@@ -3024,14 +3024,14 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyComponents.swift": {
-    "mtime": 1797590991.2493043,
-    "seen": 1797591407.1584158,
-    "ast_hash": "e9c6ce7d0f91337ff1fab6bc6f3ad736",
+    "mtime": 1797591486.148759,
+    "seen": 1797591661.1271338,
+    "ast_hash": "0dd47e65afe723572618965578fadf0c",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyDemoBackend.swift": {
-    "mtime": 1797591289.246186,
-    "seen": 1797591407.158417,
+    "mtime": 1797591634.9594865,
+    "seen": 1797591661.127135,
     "ast_hash": "63836d6b4f09fafd8f3bd2798eaa8c19",
     "semantic_hash": ""
   },
@@ -3102,9 +3102,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyTeamTab.swift": {
-    "mtime": 1797591215.8730364,
-    "seen": 1797591407.158421,
-    "ast_hash": "8fcb5959afa326dfa34d10e833a5b3f3",
+    "mtime": 1797591571.38884,
+    "seen": 1797591661.12714,
+    "ast_hash": "88b7b6725ba40bd6d3a1d792047c361a",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasySquadViews.swift": {

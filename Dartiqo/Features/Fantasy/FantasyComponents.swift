@@ -93,15 +93,14 @@ struct FantasyCategoryTag: View {
     var body: some View {
         let cat = FantasyCategory(rawValue: code)
         HStack(spacing: 4) {
-            Text((cat?.name ?? code).uppercased())
-            if showMultiplier, let cat { Text(cat.multiplier).opacity(0.6) }
+            Text(cat?.name ?? code)
+            if showMultiplier, let cat { Text(cat.multiplier.replacingOccurrences(of: ".", with: ",")).opacity(0.65) }
         }
-        .font(.system(size: 10, weight: .heavy))
-        .kerning(0.8)
+        .font(.system(size: 11, weight: .bold))
         .lineLimit(1)
         .fixedSize()
         .foregroundStyle(.black)
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(FantasyStyle.categoryColor(code), in: Capsule())
     }
