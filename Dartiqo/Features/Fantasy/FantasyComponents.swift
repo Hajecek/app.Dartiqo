@@ -357,25 +357,80 @@ struct FantasyPressStyle: ButtonStyle {
     }
 }
 
-/// Odpočet do uzávěrky (aktualizuje se každou minutu).
-struct FantasyCountdown: View {
-    var deadline: String?
+/// Živý odpočet do začátku nejbližšího kola, po sekundách. Jakmile kolo začne, sám přejde na další vyhlášené;
+/// když žádné není, řekne, co se děje. Poslední hodinu se zvýrazní obrácenými barvami.
+struct FantasyRoundCountdown: View {
+    var ink: Color
+    var paper: Color
+    private let rounds: [Round]
+
+    private struct Round {
+        var name: String
+        var start: Date
+        var end: Date?
+    }
+
+    init(gameweeks: [FantasyGameweek], ink: Color, paper: Color) {
+        self.ink = ink
+        self.paper = paper
+        rounds = gameweeks
+            .filter { ["UPCOMING", "OPEN", "LOCKED", "IN_PROGRESS"].contains($0.status) }
+            .compactMap { g in
+                FantasyText.date(g.startsAt).map {
+                    Round(name: g.name.components(separatedBy: " · ").first ?? g.name, start: $0, end: FantasyText.date(g.endsAt))
+                }
+            }
+            .sorted { $0.start < $1.start }
+    }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-            Text(text(now: ctx.date))
-                .contentTransition(.numericText())
+        TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: Date.now.timeIntervalSinceReferenceDate.rounded(.down)), by: 1)) { context in
+            let now = context.date
+            let next = rounds.first { $0.start > now }
+            let left = next.map { Int($0.start.timeIntervalSince(now).rounded(.up)) }
+            let soon = (left ?? .max) <= 3600
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title(next: next, now: now).uppercased())
+                    .font(.caption2.weight(.heavy)).kerning(0.8).opacity(0.7)
+                Text(value(left: left, now: now))
+                    .font(.system(size: 19, weight: .heavy).width(left == nil ? .standard : .expanded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(.snappy(duration: 0.3), value: left)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .foregroundStyle(soon ? paper : ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(ink.opacity(soon ? 1 : 0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title(next: next, now: now))
+            .accessibilityValue(spoken(left: left, now: now))
+            .accessibilityAddTraits(.updatesFrequently)
         }
     }
 
-    private func text(now: Date) -> String {
-        guard let d = FantasyText.date(deadline) else { return "—" }
-        let s = Int(d.timeIntervalSince(now))
-        if s <= 0 { return "Uzavřeno" }
-        let days = s / 86_400, hours = (s % 86_400) / 3600, minutes = (s % 3600) / 60
-        if days > 0 { return "\(days) d \(hours) h" }
-        if hours > 0 { return "\(hours) h \(minutes) min" }
-        return "\(minutes) min"
+    private func running(_ now: Date) -> Round? {
+        rounds.last { $0.start <= now && now < ($0.end ?? .distantPast) }
+    }
+
+    private func title(next: Round?, now: Date) -> String {
+        if let next { return "\(next.name) začíná za" }
+        return running(now)?.name ?? "Další kolo"
+    }
+
+    private func value(left: Int?, now: Date) -> String {
+        guard let left else { return running(now) == nil ? "Termín zatím není" : "Právě běží" }
+        let time = String(format: "%02d:%02d:%02d", left % 86_400 / 3600, left % 3600 / 60, left % 60)
+        return left >= 86_400 ? "\(left / 86_400) d \(time)" : time
+    }
+
+    /// Pro VoiceOver bez sekund, ať se hodnota nečte pořád dokola.
+    private func spoken(left: Int?, now: Date) -> String {
+        guard let left else { return value(left: nil, now: now) }
+        return Duration.seconds(left).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide))
     }
 }
 

@@ -44,6 +44,7 @@ struct FantasyTeamTab: View {
         .toolbarColorScheme(!scrolled && FantasyStyle.ink(on: store.clubColor) == .black ? .light : .dark, for: .navigationBar)
         .islandRefresh(fill: false) { await store.load(); await loadHistory() }
         .task(id: store.revision) { await loadHistory() }
+        .task(id: changes) { await reload(at: changes) }
         .onChange(of: lightChrome, initial: true) { _, now in store.lightChrome = now }
         .onDisappear { store.lightChrome = false }
         .toolbar {
@@ -83,7 +84,7 @@ struct FantasyTeamTab: View {
     // MARK: Banner
 
     /// Plocha v barvě klubu od horního okraje displeje: klub, body sezóny a pořadí velkým písmem,
-    /// dole poslední kolo (klepnutím na body kola).
+    /// dole poslední kolo (klepnutím na body kola) a odpočet do začátku dalšího.
     private var banner: some View {
         let club = store.club
         let season = club?.season
@@ -129,7 +130,11 @@ struct FantasyTeamTab: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            lastRound(ink: ink)
+            HStack(spacing: 8) {
+                lastRound(ink: ink)
+                FantasyRoundCountdown(gameweeks: store.gameweeks, ink: ink, paper: color)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 20)
@@ -162,41 +167,23 @@ struct FantasyTeamTab: View {
         Text(text).font(.caption2.weight(.heavy)).kerning(1.4).opacity(0.62)
     }
 
-    /// Poslední vyhodnocené kolo: body, pořadí v kole a sloupce posledních kol.
+    /// Poslední vyhodnocené kolo a jeho body.
     private func lastRound(ink: Color) -> some View {
-        let rows = history.sorted { $0.sequence < $1.sequence }
-        let last = rows.last
-        let recent = Array(rows.suffix(6))
-        let top = max(recent.map(\.points).max() ?? 1, 1)
+        let last = history.max { $0.sequence < $1.sequence }
         return Button { tab = .gameweek } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(last.map { $0.name.uppercased() } ?? "POSLEDNÍ KOLO")
-                        .font(.caption2.weight(.heavy)).kerning(1.2).opacity(0.62)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(last.map { "\(FantasyText.points($0.points)) b." } ?? "Zatím bez bodů")
-                            .font(.system(size: 19, weight: .heavy).width(.expanded))
-                            .contentTransition(.numericText())
-                        if let r = last?.rank {
-                            Text("\(r). v kole").font(.footnote.weight(.bold)).opacity(0.62)
-                        }
-                    }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                        .font(.caption2.weight(.heavy)).kerning(0.8).opacity(0.7)
+                    Text(last.map { "\(FantasyText.points($0.points)) b." } ?? "Bez bodů")
+                        .font(.system(size: 19, weight: .heavy).width(last == nil ? .standard : .expanded))
+                        .contentTransition(.numericText())
                 }
-                Spacer(minLength: 4)
-                HStack(alignment: .bottom, spacing: 4) {
-                    ForEach(recent) { row in
-                        Capsule()
-                            .fill(ink.opacity(row.id == last?.id ? 1 : 0.28))
-                            .frame(width: 7, height: max(5, 30 * row.points / top))
-                    }
-                }
-                .frame(height: 30, alignment: .bottom)
-                .accessibilityHidden(true)
+                .lineLimit(1)
                 Image(systemName: "chevron.right").font(.footnote.weight(.heavy)).opacity(0.5)
             }
-            .padding(.horizontal, 16)
+            .fixedSize()
+            .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .background(ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -205,12 +192,26 @@ struct FantasyTeamTab: View {
         .accessibilityHint("Otevře body kola")
     }
 
+    /// Uzávěrky a začátky všech vyhlášených kol. Nezávisí na aktuálním čase, aby se čekání nerušilo samo.
+    private var changes: [Date] {
+        Set(store.gameweeks.flatMap { [FantasyText.date($0.deadlineAt), FantasyText.date($0.startsAt)] }.compactMap { $0 }).sorted()
+    }
+
+    /// Po každé uzávěrce a začátku kola načte data znovu, ať se sestava sama zamkne nebo otevře.
+    private func reload(at dates: [Date]) async {
+        for date in dates where date > .now {
+            // Malá rezerva, ať už server kolo opravdu přepnul
+            try? await Task.sleep(for: .seconds(max(date.timeIntervalSinceNow, 0) + 2))
+            guard !Task.isCancelled else { return }
+            // Samostatná úloha: nová data mohou tohle čekání ukončit, načtení musí doběhnout
+            Task { await store.load() }
+        }
+    }
+
     // MARK: Sestava
 
     /// Nadpis s uzávěrkou, vedle něj kolik zbývá z rozpočtu, a pruh, kdo kolik zabírá.
     private func lineupHeader(_ t: FantasyTeam) -> some View {
-        // Jen „Kolo N“ – doplňky názvu za tečkou patří do detailu kola
-        let gameweek = t.gameweek?.name.components(separatedBy: " · ").first ?? "Kolo"
         let open = store.lineup.filter { $0.playerId == nil }.count
         return VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
@@ -218,12 +219,7 @@ struct FantasyTeamTab: View {
                     Text("Sestava").font(FantasyStyle.display(26)).kerning(-0.8)
                     HStack(spacing: 5) {
                         Image(systemName: t.editable ? "timer" : "lock.fill")
-                        if t.editable {
-                            Text("\(gameweek) za")
-                            FantasyCountdown(deadline: t.gameweek?.deadlineAt).foregroundStyle(.white)
-                        } else {
-                            Text("\(gameweek) · uzamčeno")
-                        }
+                        Text(t.editable ? "Změny do \(FantasyText.deadline(t.gameweek?.deadlineAt))" : "Uzamčeno")
                     }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
