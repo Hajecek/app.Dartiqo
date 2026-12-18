@@ -240,7 +240,7 @@ struct FantasyPickSheet: View {
 
     private var head: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 6) { ForEach(store.lineup) { chip($0) } }
+            FantasySlotStrip(selection: $category) { query = "" }
             FantasyBudget(slot: category.rawValue)
         }
         .padding(.horizontal, 16)
@@ -249,41 +249,6 @@ struct FantasyPickSheet: View {
         .frame(maxWidth: 700)
         .frame(maxWidth: .infinity)
         .background(Color.black)
-    }
-
-    /// Jedno místo sestavy v záhlaví: dres, příjmení a cena; klepnutí na něj přepne nabídku.
-    private func chip(_ s: FantasyStore.SlotView) -> some View {
-        let on = s.slot == category.rawValue
-        let tint = FantasyStyle.categoryColor(s.slot)
-        let cat = FantasyCategory(rawValue: s.slot)
-        return Button {
-            if let cat { query = ""; withAnimation(.snappy) { category = cat } }
-        } label: {
-            VStack(spacing: 3) {
-                FantasyFace(name: s.name, photo: s.photo, color: tint, size: 38)
-                    .padding(.bottom, 2)
-                Text(s.name.map(FantasyJersey.surname) ?? cat?.name ?? s.slot)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(s.name == nil ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
-                Text(s.price?.display ?? "volné")
-                    .font(.caption2.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.65)
-            // Bez pevné výšky by se text v záhlaví zbytečně zmenšoval
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .background(tint.opacity(on ? 0.26 : 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay { if on { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tint, lineWidth: 2) } }
-        }
-        .foregroundStyle(.white)
-        .buttonStyle(FantasyPressStyle())
-        .accessibilityLabel("\(cat?.name ?? s.slot): \([s.name, s.price?.display].compactMap { $0 }.joined(separator: ", "))\(s.name == nil ? "volné" : "")")
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// Současný hráč místa: cena a prodej, případné varování a volby kapitán / vice / role.

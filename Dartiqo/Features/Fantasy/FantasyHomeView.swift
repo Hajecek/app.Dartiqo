@@ -75,7 +75,7 @@ struct FantasyHomeView: View {
                 FantasyTabRoot(tab: .team) { FantasyTeamTab(tab: $tab) }
             }
             Tab(FantasyTab.market.title, systemImage: FantasyTab.market.symbol, value: FantasyTab.market) {
-                FantasyTabRoot(tab: .market) { FantasyMarketTab { tab = .team } }
+                FantasyTabRoot(tab: .market) { FantasyMarketTab() }
             }
             Tab(FantasyTab.gameweek.title, systemImage: FantasyTab.gameweek.symbol, value: FantasyTab.gameweek) {
                 FantasyTabRoot(tab: .gameweek) { FantasyGameweekTab() }
@@ -187,12 +187,12 @@ struct FantasyTabRoot<Content: View>: View {
     var body: some View {
         NavigationStack {
             content
-                // Tým a Klub mají vlastní barevný banner přes horní okraj, pod ním čistou černou
+                // Tým, Přestupy a Klub mají vlastní plochu v barvě klubu, pod ní čistou černou
                 .background {
-                    if tab == .team || tab == .club { Color.black.ignoresSafeArea() } else { FantasyBackdrop(color: store.clubColor) }
+                    if tab == .team || tab == .market || tab == .club { Color.black.ignoresSafeArea() } else { FantasyBackdrop(color: store.clubColor) }
                 }
                 // Tým, Kolo a Klub mají vlastní hlavičku; titulek do lišty si nastavuje sám až po odscrollování
-                .modifier(FantasyRootTitle(title: tab == .team || tab == .gameweek || tab == .club ? nil : tab.title))
+                .modifier(FantasyRootTitle(title: tab == .team || tab == .gameweek || tab == .club ? nil : tab.title, large: tab != .market))
                 .toolbar {
                     FantasyCloseItem()
                     ToolbarItem(placement: .topBarTrailing) {
@@ -213,13 +213,14 @@ struct FantasyTabRoot<Content: View>: View {
     }
 }
 
-/// Velký titulek záložky; bez titulku (Tým) jen malá lišta, titulek si obrazovka řídí sama.
+/// Velký titulek záložky (Přestupy malý, nahoře mají hledání a rozpočet); bez titulku (Tým) jen malá lišta, titulek si obrazovka řídí sama.
 private struct FantasyRootTitle: ViewModifier {
     var title: String?
+    var large = true
 
     func body(content: Content) -> some View {
         if let title {
-            content.navigationTitle(title).navigationBarTitleDisplayMode(.large)
+            content.navigationTitle(title).navigationBarTitleDisplayMode(large ? .large : .inline)
         } else {
             content.navigationBarTitleDisplayMode(.inline)
         }
