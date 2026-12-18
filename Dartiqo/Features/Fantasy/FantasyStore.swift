@@ -83,6 +83,9 @@ final class FantasyStore: ObservableObject {
     @Published var toast: String?
     /// Nepřečtené fantasy notifikace (zvonek v hlavičce).
     @Published var unread = 0
+    /// Záložka Tým má nahoře světlý banner (tmavý stavový řádek); `chromeCovered`, když ho překrývá list.
+    @Published var lightChrome = false
+    @Published var chromeCovered = false
     /// Zvýší se po každém uložení (obrazovky si načtou svá data znovu).
     @Published private(set) var revision = 0
 

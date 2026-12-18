@@ -25,6 +25,13 @@ enum FantasyStyle {
     }
 
     static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .black).width(.expanded) }
+
+    /// Barva písma na plné barevné ploše: černá na světlé barvě, bílá na tmavé.
+    static func ink(on color: Color) -> Color {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.55 ? .black : .white
+    }
 }
 
 /// Klubový emblém: symbol na barevném štítu. Má-li klub vlastní logo (`logo` = adresa ze serveru),
