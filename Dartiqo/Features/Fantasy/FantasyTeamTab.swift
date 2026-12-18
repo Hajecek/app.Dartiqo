@@ -3,19 +3,13 @@ import SwiftUI
 // MARK: - Tým
 
 /// Domovská obrazovka Fantasy. Nahoře banner v barvě klubu přes celý horní okraj: body sezóny, pořadí
-/// a poslední kolo. Pod ním sestava: pět karet hráčů s dresy (2 + 3), vybraná karta má pod sebou panel s hráčem
-/// (kapitán, role) a rovnou nabídku hráčů téže kategorie, takže se sestava skládá přímo tady.
+/// a poslední kolo. Pod ním sestava: pět karet hráčů s dresy (2 + 3); klepnutí na kartu otevře okno výběru
+/// hráče dané kategorie (tam je i kapitán, vicekapitán a role). V uzamčeném kole otevře detail hráče.
 /// Ceny, hotovost po změně i chyby počítá server (náhled); uložení je v liště nad tab barem.
 struct FantasyTeamTab: View {
     @Binding var tab: FantasyTab
     @EnvironmentObject private var store: FantasyStore
     @EnvironmentObject private var appStore: AppStore
-    /// Místo, které je právě vybrané (kód kategorie).
-    @State private var focus = FantasyCategory.superstar.rawValue
-    @State private var focused = false
-    /// Nabídka hráčů podle kategorie (z trhu kola, seřazená podle bodů).
-    @State private var offers: [String: [FantasyMarketPlayer]] = [:]
-    @State private var loadingOffers = false
     @State private var selected: FantasyStore.SlotView?
     @State private var picking: FantasyCategory?
     @State private var pendingPick: FantasyCategory?
@@ -33,10 +27,7 @@ struct FantasyTeamTab: View {
                 banner
                 if let t = store.team {
                     lineupHeader(t)
-                    VStack(spacing: 10) {
-                        slots(t)
-                        panel(t)
-                    }
+                    slots(t)
                     problems
                     facts(t)
                 } else {
@@ -56,8 +47,6 @@ struct FantasyTeamTab: View {
         .toolbarColorScheme(!scrolled && FantasyStyle.ink(on: store.clubColor) == .black ? .light : .dark, for: .navigationBar)
         .islandRefresh(fill: false) { await store.load(); await loadHistory() }
         .task(id: store.revision) { await loadHistory() }
-        .task(id: "\(focus)|\(store.team?.gameweek?.id ?? 0)|\(store.revision)") { await loadOffers() }
-        .onChange(of: store.team?.version, initial: true) { focusFirstOpen() }
         .onChange(of: lightChrome, initial: true) { _, now in store.lightChrome = now }
         .onDisappear { store.lightChrome = false }
         .toolbar {
@@ -261,7 +250,7 @@ struct FantasyTeamTab: View {
     }
 
     /// Sestava jako karty hráčů s dresy: nahoře Superstar a Elite, pod nimi Challenger, Contender a Underdog.
-    /// Vybraná karta svítí barvou své kategorie.
+    /// Klepnutí otevře okno výběru hráče, v uzamčeném kole jen detail nasazeného hráče.
     private func slots(_ t: FantasyTeam) -> some View {
         let all = store.lineup
         return VStack(spacing: 8) {
@@ -274,210 +263,16 @@ struct FantasyTeamTab: View {
     private func slotCard(_ s: FantasyStore.SlotView, _ t: FantasyTeam, large: Bool) -> some View {
         Button {
             appStore.tapHaptic(.light)
-            withAnimation(.snappy(duration: 0.25)) { focus = s.slot }
+            if t.editable { picking = FantasyCategory(rawValue: s.slot) } else { selected = s }
         } label: {
-            FantasySlotCard(slot: s, on: s.slot == focus, large: large,
+            FantasySlotCard(slot: s, large: large,
                             captain: s.playerId != nil && s.playerId == store.effectiveCaptain,
                             vice: s.playerId != nil && s.playerId == store.effectiveVice,
                             warning: Self.needsAttention(s), editable: t.editable)
         }
         .buttonStyle(FantasyPressStyle())
-        .accessibilityAddTraits(s.slot == focus ? .isSelected : [])
-    }
-
-    /// Panel vybraného místa: kdo v něm je a co s ním, pod tím hráči, které jde vybrat.
-    @ViewBuilder private func panel(_ t: FantasyTeam) -> some View {
-        if let s = store.lineup.first(where: { $0.slot == focus }) {
-            let color = FantasyStyle.categoryColor(s.slot)
-            VStack(alignment: .leading, spacing: 16) {
-                if s.playerId != nil { player(s, t) }
-                if t.editable {
-                    if s.playerId != nil { Divider().overlay(Color.white.opacity(0.1)) }
-                    offer(s)
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                LinearGradient(colors: [color.opacity(0.2), .clear], startPoint: .top, endPoint: .center)
-                    .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-            }
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-            .padding(.horizontal, 16)
-        }
-    }
-
-    private func player(_ s: FantasyStore.SlotView, _ t: FantasyTeam) -> some View {
-        let id = s.playerId ?? 0
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                FantasyPlayerAvatar(name: s.name ?? "", category: s.slot, size: 54)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        FantasyCategoryTag(code: s.slot, showMultiplier: true)
-                        if s.incoming {
-                            Text("NOVÝ").font(.system(size: 10, weight: .heavy)).kerning(0.8)
-                                .foregroundStyle(.black).padding(.horizontal, 7).padding(.vertical, 3)
-                                .background(.white, in: Capsule())
-                        }
-                    }
-                    Text(s.name ?? "")
-                        .font(FantasyStyle.display(21)).kerning(-0.6)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                }
-                Spacer(minLength: 0)
-                Button { selected = s } label: {
-                    Image(systemName: "info")
-                        .font(.subheadline.weight(.heavy))
-                        .frame(width: 36, height: 36)
-                        .glassEffect(.regular.interactive(), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Detail hráče a taktická role")
-            }
-            HStack(spacing: 0) {
-                fact(s.price?.display ?? "—", "Cena")
-                if let o = s.owned {
-                    fact(o.sellingPrice.display, "Prodej")
-                    if let r = o.rotation {
-                        fact("\(r.used)/\(r.max)", "Rotace", tint: r.blocked ? .orange : .white)
-                    }
-                } else {
-                    fact(store.preview?.preview.cashAfter.display ?? "—", "Hotovost po")
-                }
-            }
-            if let note = Self.note(s) {
-                Label(note, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.orange)
-            }
-            if t.editable {
-                HStack(spacing: 8) {
-                    toggle("Kapitán", "c.circle.fill", on: store.effectiveCaptain == id) { store.setCaptain(id) }
-                    toggle("Vice", "v.circle.fill", on: store.effectiveVice == id) { store.setVice(id) }
-                    if s.incoming {
-                        toggle("Vrátit", "arrow.uturn.backward", on: false) { store.revert(slot: s.slot) }
-                    } else {
-                        toggle(FantasyText.role(store.effectiveRole(id)) ?? "Role", "bolt.fill", on: store.effectiveRole(id) != nil) { selected = s }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Hráči téže kategorie z trhu kola; klepnutí hráče rovnou dá do rozpracované sestavy.
-    @ViewBuilder private func offer(_ s: FantasyStore.SlotView) -> some View {
-        let cat = FantasyCategory(rawValue: s.slot)
-        let list = (offers[s.slot] ?? []).filter { $0.playerId != s.playerId }.prefix(4)
-        let cash = store.preview?.preview.cashAfter ?? store.team?.finance.cash
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(s.playerId == nil ? "VYBER HRÁČE · \((cat?.name ?? s.slot).uppercased())" : "VYMĚNIT ZA")
-                    .font(.caption2.weight(.heavy)).kerning(1.2).lineLimit(1)
-                    .foregroundStyle(s.playerId == nil ? FantasyStyle.categoryColor(s.slot) : .secondary)
-                Spacer(minLength: 8)
-                if let cash {
-                    Text("hotovost \(cash.display)")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(cash.amount < 0 ? .red : .secondary)
-                        .contentTransition(.numericText())
-                }
-            }
-            .padding(.bottom, 4)
-            if list.isEmpty {
-                if loadingOffers {
-                    ForEach(0..<3, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(FantasyStyle.surface).frame(height: 46).padding(.vertical, 3)
-                    }
-                } else {
-                    Text("V této kategorii teď není koho nabídnout.").font(.footnote).foregroundStyle(.secondary).padding(.vertical, 8)
-                }
-            }
-            ForEach(Array(list)) { p in
-                let unavailable = (p.entryStatus != "CONFIRMED" && p.entryStatus != "UNCONFIRMED") || p.rotation?.blocked == true
-                Button { pick(p) } label: { offerRow(p, unavailable: unavailable) }
-                    .buttonStyle(FantasyPressStyle())
-                    .disabled(unavailable)
-            }
-            if let cat {
-                Button { picking = cat } label: {
-                    HStack {
-                        Text("Celý trh: \(cat.name)")
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.heavy)).foregroundStyle(.tertiary)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.top, 10)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func offerRow(_ p: FantasyMarketPlayer, unavailable: Bool) -> some View {
-        let color = FantasyStyle.categoryColor(p.category)
-        let state: String? = p.rotation?.blocked == true ? "rotace vyčerpaná" : unavailable ? FantasyText.entryShort(p.entryStatus).lowercased() : nil
-        return HStack(spacing: 12) {
-            FantasyPlayerAvatar(name: p.name, category: p.category, size: 40)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(p.name).font(.subheadline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.8)
-                Text(state ?? [p.points.map { "\(FantasyText.points($0)) b." }, "vybrán \(p.selectedBy)×"].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(state == nil ? Color.secondary : .orange)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 6)
-            Text(p.price.display)
-                .font(.system(size: 14, weight: .heavy).width(.expanded))
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-            Image(systemName: unavailable ? "nosign" : "plus")
-                .font(.footnote.weight(.heavy))
-                .foregroundStyle(unavailable ? Color.secondary : .black)
-                .frame(width: 30, height: 30)
-                .background(unavailable ? Color.white.opacity(0.08) : color, in: Circle())
-        }
-        .padding(.vertical, 7)
-        .contentShape(Rectangle())
-        .opacity(unavailable ? 0.5 : 1)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(unavailable ? "" : "Dá hráče do sestavy")
-    }
-
-    private func fact(_ value: String, _ label: String, tint: Color = .white) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value)
-                .font(.system(size: 16, weight: .heavy).width(.expanded))
-                .monospacedDigit()
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .contentTransition(.numericText())
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func toggle(_ title: String, _ symbol: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            appStore.tapHaptic(.light)
-            action()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                Text(title).lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .font(.subheadline.weight(.bold))
-            .foregroundStyle(on ? .black : .white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 11)
-            .background(on ? Theme.brand : FantasyStyle.raised, in: Capsule())
-        }
-        .buttonStyle(FantasyPressStyle())
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .disabled(!t.editable && s.playerId == nil)
+        .accessibilityHint(t.editable ? "Otevře výběr hráče" : "Otevře detail hráče")
     }
 
     static func needsAttention(_ s: FantasyStore.SlotView) -> Bool {
@@ -486,7 +281,7 @@ struct FantasyTeamTab: View {
     }
 
     /// Proč hráč potřebuje pozornost (stav vrací server).
-    private static func note(_ s: FantasyStore.SlotView) -> String? {
+    static func note(_ s: FantasyStore.SlotView) -> String? {
         guard let o = s.owned else { return nil }
         if let m = o.mandatoryTransfer { return "\(FantasyText.entry(m)) – výměna je zdarma." }
         if let r = o.rotation, r.blocked { return "Rotace vyčerpaná, v kole nebude bodovat." }
@@ -593,22 +388,6 @@ struct FantasyTeamTab: View {
 
     // MARK: Akce
 
-    /// Dá hráče do rozpracované sestavy a přejde na další volné místo, aby šla sestava naklikat za sebou.
-    private func pick(_ p: FantasyMarketPlayer) {
-        appStore.tapHaptic(.medium)
-        withAnimation(.snappy(duration: 0.25)) {
-            store.pick(p)
-            if let next = store.lineup.first(where: { $0.playerId == nil }) { focus = next.slot }
-        }
-    }
-
-    /// Při prvním načtení vybere místo, které je potřeba obsadit nebo vyměnit.
-    private func focusFirstOpen() {
-        guard !focused, store.team != nil else { return }
-        focused = true
-        if let s = store.lineup.first(where: { $0.playerId == nil || Self.needsAttention($0) }) { focus = s.slot }
-    }
-
     private func suggest() {
         Task {
             loadingSuggestion = true
@@ -620,25 +399,14 @@ struct FantasyTeamTab: View {
     private func loadHistory() async {
         if let rows = try? await store.backend?.history() { history = rows }
     }
-
-    private func loadOffers() async {
-        guard let t = store.team, t.editable, let id = t.gameweek?.id, let backend = store.backend else { return }
-        let slot = focus
-        loadingOffers = offers[slot] == nil
-        defer { loadingOffers = false }
-        if let page = try? await backend.gameweekPlayers(id, category: slot, query: nil, sort: "points", page: 1) {
-            offers[slot] = page.players
-        }
-    }
 }
 
 // MARK: - Karta hráče v sestavě
 
 /// Jedno místo sestavy jako karta: kategorie, dres v barvě kategorie s iniciálami, jméno a cena.
-/// Vybraná karta má barevný okraj a záři, volné místo obrys dresu s plusem.
+/// Volné místo má obrys dresu s plusem.
 struct FantasySlotCard: View {
     var slot: FantasyStore.SlotView
-    var on: Bool
     var large: Bool
     var captain: Bool
     var vice: Bool
@@ -697,15 +465,13 @@ struct FantasySlotCard: View {
             ZStack {
                 shape.fill(Color(white: 0.085))
                 // Světlo v barvě kategorie shora, za dresem
-                shape.fill(RadialGradient(colors: [color.opacity(on ? 0.5 : 0.2), .clear], center: UnitPoint(x: 0.5, y: 0.3),
+                shape.fill(RadialGradient(colors: [color.opacity(0.24), .clear], center: UnitPoint(x: 0.5, y: 0.3),
                                           startRadius: 0, endRadius: large ? 130 : 95))
             }
         }
         .overlay {
-            shape.strokeBorder(on ? AnyShapeStyle(color) : AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom)),
-                               lineWidth: on ? 2 : 1)
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
         }
-        .shadow(color: color.opacity(on ? 0.4 : 0), radius: 16, y: 6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
     }
