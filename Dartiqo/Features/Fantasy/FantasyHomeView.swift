@@ -87,7 +87,7 @@ struct FantasyHomeView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory(isEnabled: store.hasDraft) { FantasyDraftAccessory() }
+        .tabViewBottomAccessory(isEnabled: store.hasDraft && tab != .team) { FantasyDraftAccessory() }
         .onChange(of: tab) { appStore.tapHaptic(.light) }
     }
 
