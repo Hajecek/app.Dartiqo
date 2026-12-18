@@ -405,7 +405,6 @@ struct FantasyRoundClock {
 /// Živý odpočet do začátku kola v horní liště. Po startu sám přejde na další vyhlášené kolo, klepnutí rozbalí podrobnosti.
 struct FantasyRoundCountdown: View {
     var gameweeks: [FantasyGameweek]
-    var fill: Color
     var ink: Color
     var openRound: () -> Void
     @State private var expanded = false
@@ -416,9 +415,9 @@ struct FantasyRoundCountdown: View {
             TimelineView(FantasyRoundClock.ticks) { context in
                 let now = clock.at(context.date)
                 VStack(spacing: 0) {
-                    Text(now.title).font(.system(size: 10, weight: .bold)).opacity(0.75)
+                    Text(now.title).font(.system(size: 10, weight: .bold)).opacity(0.65)
                     Text(now.value)
-                        .font(.system(size: 15, weight: .heavy))
+                        .font(.system(size: 12.5, weight: .heavy).width(.expanded))
                         .monospacedDigit()
                         .contentTransition(.numericText(countsDown: true))
                         .animation(.snappy(duration: 0.3), value: now.left)
@@ -427,16 +426,17 @@ struct FantasyRoundCountdown: View {
                 .fixedSize()
                 .foregroundStyle(ink)
                 .padding(.horizontal, 16)
-                .frame(minWidth: 120, minHeight: 40)
-                .background(fill, in: Capsule())
+                .frame(minWidth: 120, minHeight: 44)
                 .contentShape(Capsule())
+                // Stejné sklo jako ostatní tlačítka v liště
+                .glassEffect(.regular.interactive(), in: .capsule)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(now.title)
                 .accessibilityValue(now.spoken)
                 .accessibilityAddTraits(.updatesFrequently)
             }
         }
-        .buttonStyle(FantasyPressStyle())
+        .buttonStyle(.plain)
         .accessibilityHint("Zobrazí podrobnosti kola")
         .popover(isPresented: $expanded, arrowEdge: .top) {
             FantasyRoundPopover(clock: clock) {
@@ -493,9 +493,7 @@ private struct FantasyRoundPopover: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button("Zobrazit kola", action: openRound)
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .buttonStyle(.glass)
+                    .buttonStyle(FantasyPrimaryButtonStyle())
             }
         }
         .foregroundStyle(.white)

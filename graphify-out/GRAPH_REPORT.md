@@ -1,7 +1,7 @@
 # Graph Report - fantasy-homescreen-ios-ui-0d3ef2  (2026-12-18)
 
 ## Corpus Check
-- 457 files · ~690,315 words
+- 457 files · ~690,354 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 18 file(s) not represented in the graph (top: .plist 6, (none) 2, .mlmodel 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `47e978fc`
+- Built from commit: `93a9e7ff`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -403,16 +403,16 @@
 10. `SocialChatModel` - 123 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Úkol 4: Detail (TournamentDetailView.swift) + `TournamentSourcesView`` --references--> `TournamentSourcesView`  [INFERRED]
-  docs/superpowers/plans/2026-12-16-tournament-hub-redesign.md → Dartiqo/Features/Tournaments/TournamentDetailView.swift
+- `Task 9: Závěrečné ověření a merge` --references--> `PlayerRecordsTests`  [INFERRED]
+  docs/superpowers/plans/2026-12-11-social-post-types-phase4.md → DartiqoTests/PlayerRecordsTests.swift
 - `Čemu se vyhnout` --references--> `SocialPostKind`  [INFERRED]
   docs/superpowers/specs/2026-12-11-social-post-types-design.md → Dartiqo/Data/Online/SocialAPI.swift
+- `Úkol 4: Detail (TournamentDetailView.swift) + `TournamentSourcesView`` --references--> `TournamentSourcesView`  [INFERRED]
+  docs/superpowers/plans/2026-12-16-tournament-hub-redesign.md → Dartiqo/Features/Tournaments/TournamentDetailView.swift
 - `Task 7: App: karta Hledám soupeře a online lobby` --references--> `OnlineHomeView`  [INFERRED]
   docs/superpowers/plans/2026-12-11-social-post-types-phase4.md → Dartiqo/Features/Online/OnlineHomeView.swift
 - `Task 9: Kostra composeru` --references--> `SocialPollBuilder`  [INFERRED]
   docs/superpowers/plans/2026-12-11-social-post-types-phase1.md → Dartiqo/Features/Social/SocialPollBuilder.swift
-- `Opravy z aplikace` --references--> `TipSamples`  [INFERRED]
-  Tools/DartVision/README.md → Dartiqo/Core/Board/DartShot.swift
 
 ## Import Cycles
 - None detected.
@@ -485,7 +485,7 @@ Nodes (18): VisionMode, calibrate, score, .cameraLayer, CameraPreview, PreviewVi
 
 ### Community 17 - "FantasyEmblemBadge"
 Cohesion: 0.07
-Nodes (28): FantasyHeadToHeadSection, .body, FantasyCreateLeagueSheet, .body, FantasyInviteFriendsSheet, .body, .people, FantasyJoinLeagueSheet (+20 more)
+Nodes (26): FantasyHeadToHeadSection, .body, FantasyCreateLeagueSheet, .body, FantasyInviteFriendsSheet, .body, .people, FantasyJoinLeagueSheet (+18 more)
 
 ### Community 18 - "CareerHomeView"
 Cohesion: 0.11
@@ -625,7 +625,7 @@ Nodes (18): CommentResponse, CommentsResponse, SocialComment, comments, Rejected
 
 ### Community 53 - ".display"
 Cohesion: 0.05
-Nodes (49): FantasyFriendsView, .body, FantasyLeaguesTab, .body, FantasyArmband, .body, FantasyCategoryTag, .body (+41 more)
+Nodes (51): FantasyFriendsView, .body, FantasyLeaguesTab, .body, FantasyArmband, .body, FantasyCategoryTag, .body (+43 more)
 
 ### Community 54 - "SocialAvatar"
 Cohesion: 0.07
@@ -1804,16 +1804,16 @@ Nodes (7): CodingKeys, appealId, contentType, createdAt, id, status, targetType
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Double` connect `Double` to `NormPoint`, `AppStore`, `MatchCompletionLedger`, `SetupView`, `LiveMatchState`, `Match`, `Identifiable`, `ManualScorePad`, `DartWatch`, `CameraSession`, `FantasyEmblemBadge`, `CareerHomeView`, `SocialChatAttachments.swift`, `SocialReactionsView`, `SocialPollBuilder`, `TrainingKind`, `StoryLayerView`, `CareerMoneyView`, `SocialBattle`, `LaunchDust`, `String`, `SetupView.swift`, `DartTipTests`, `FantasyAPI`, `OnlineMatch`, `CareerMatchResult`, `TrainingConfig`, `GhostOffer`, `CoinTossView`, `SocialPost`, `GameConfig`, `SafetyStandingSummary`, `Decodable`, `StoryBuilderView`, `.display`, `OnlineMatch`, `RankedLeague`, `View`, `CGFloat`, `String`, `PlayerStatsView`, `TrainingRun`, `SocialChallenge`, `SocialStory`, `StoryBuilderModel`, `StoryCanvas`, `DoubleInsight`, `SocialMatchCardView`, `.dismiss`, `CheckoutStats`, `View`, `Equatable`, `HeadToHeadStandingView`, `SocialStoryPlayerView`, `HeadToHeadPregameView`, `String`, `FantasyDemoBackend`, `SocialPhotoEditor`, `VisionNetwork`, `SocialConversation`, `CareerSkill`, `SocialPostCard`, `BotPlayingStyle`, `CareerOverviewView.swift`, `CareerProfileView`, `SocialVoiceRecorder`, `HeadToHead`, `.points`, `PlayerStats`, `RankedBadge`, `StoryPlayback`, `LiveBoard`, `BoardFrameAnalyzer`, `SocialStoriesModelTests`, `H2HLineChart`, `BoardCalibration`, `TrainingSession`, `BoardPointModel`, `TournamentSubmitView`, `CareerTravelStage`, `SocialComposerView`, `TrainingModels.swift`, `LegCeremonyView`, `SocialThisOrThatCard`, `String`, `StoryBackgroundDesign`, `SocialStoryTrayAuthor`, `ClassicTrainingSetupView`, `.format`, `StoryCanvasGeometry`, `RankedSearchView`, `SocialChatTypingDots`, `GameConfig`, `SocialQuizCard`, `.body`, `CareerBracketCanvas`, `StoryPhotoFraming`, `AppIconPicker`, `SocialChallengeDraft`, `MomentKind`, `H2HPregameStats`, `.deal`, `.data`, `SocialChatModel`, `DartFixTests`, `SocialChatHubView`, `SocialStoriesModel`, `SocialAchievementCard`, `BotLevel`, `MomentClipBuffer`, `BoardCalibrationView`, `MomentStore`, `StoryLayerTransformTests`, `Dart`, `.`throw``, `CareerLiveSimView`, `Font`, `SegmentRoseChart`, `.award`, `CareerRoute`, `HomeView.swift`, `String`, `String`, `TipSamples`, `CommentaryRecordView`, `SocialMediaPrep`, `.simulateDart`, `StoryTextEditor`, `.custom`, `CGFloat`, `Path`, `.progress`, `Discipline`, `SocialChatRevealBubble`, `Theme.swift`, `.reading`, `.body`, `MetallicLogoView`, `ProfileDotPulse`, `.values`, `.testDartsAreScoredInBoardSpaceWhileTheCameraShakesAndMoves`, `HomeAverageTrend`, `ProfileView.swift`, `SafetyShieldTests`, `FantasyLeagueDetail`, `TournamentHubTests`, `SkillRadar`, `DartiqoWelcomeView`, `Sendable`, `Content`, `SocialChatEffectView`, `SocialPollRow`, `MatchView`, `SkillChart`, `CalibrationDemo`, `SocialWatch`, `Phase`, `AmbientLightingView`, `SeatDraft`, `SocialChallengeCardTests`?**
-  _High betweenness centrality (0.177) - this node is a cross-community bridge._
+  _High betweenness centrality (0.200) - this node is a cross-community bridge._
 - **What connects `.body`, `.body`, `.body` to the rest of the system?**
   _2738 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `NormPoint` be split into smaller, more focused modules?**
   _Cohesion score 0.03517460317460318 - nodes in this community are weakly interconnected._
 - **Why does `String` connect `OnlineMatch` to `Dart`, `MatchCompletionLedger`, `CommentaryCue`, `Identifiable`, `SafetyText`, `OnlineSession`, `TrainingKind`, `String`, `SetupView.swift`, `CareerMatchResult`, `TrainingConfig`, `GhostOffer`, `GameConfig`, `.make`, `Dart`, `Decodable`, `OnlineMatch`, `RankedLeague`, `PlayerStatsView`, `TrainingRun`, `SocialStory`, `StoryBuilderModel`, `DoubleInsight`, `CheckoutStats`, `RankedOverallBoardView`, `SafetyReason`, `RankedLeagueBoardView`, `View`, `Equatable`, `String`, `DartiqoAccount`, `AverageScope`, `SocialChatTypingDots`, `HeadToHead`, `PlayerStats`, `TrainingSession`, `TrainingModels.swift`, `SocialStoryTrayAuthor`, `TrainingDefinition`, `.format`, `RankedSearchView`, `SocialTileStyle`, `VoiceScoreListener`, `GhostKind`, `.body`, `RankedRulesSheet`, `MomentKind`, `H2HPregameStats`, `.deal`, `.data`, `TrainingGoal`, `SocialStoryDraftTests`, `String`, `BotLevel`, `Dart`, `SafetyCenter`, `H2HPregameStatsTests`, `CareerStore`, `Font`, `.award`, `Theme`, `CodingKeys`, `.custom`, `DirectoryPerson`, `Path`, `CodingKeys`, `StoryLayerActionTests`, `.progress`, `.make`, `StatsPeriod`, `TrainingCategory`, `OnlineHistoryRecord`, `SafetyShieldTests`, `AccountUser`, `CodingKeys`, `SocialHTTPError`, `.rankedRequest`, `SafetyStandingView`, `CodingKeys`, `CodingKey`, `PlayTime`, `SafetyReportReason`, `Content`, `MatchView`, `String`, `Ranking`, `SeatDraft`?**
-  _High betweenness centrality (0.073) - this node is a cross-community bridge._
+  _High betweenness centrality (0.070) - this node is a cross-community bridge._
 - **Should `SocialOpponentDraft` be split into smaller, more focused modules?**
   _Cohesion score 0.07727272727272727 - nodes in this community are weakly interconnected._
 - **Why does `AppStore` connect `AppStore` to `NormPoint`, `MatchCompletionLedger`, `SetupView`, `Match`, `CommentaryCue`, `CameraSession`, `FantasyEmblemBadge`, `CareerHomeView`, `SocialChatAttachments.swift`, `VisitLog`, `OnlineSession`, `String`, `SetupView.swift`, `TrainingHomeView`, `CareerMatchResult`, `GhostOffer`, `SocialPost`, `GameConfig`, `.make`, `OnlineMatch`, `FantasyTeamTab`, `View`, `PlayerStatsView`, `TrainingPlayView`, `DoubleInsight`, `HeadToHeadStandingView`, `HeadToHeadPregameView`, `FantasyDemoBackend`, `DartiqoAccount`, `AverageScope`, `.points`, `AvatarPicker`, `OnlineConnectionOverlay`, `MatchLeaveSheet`, `BoardCalibration`, `FantasyTab`, `TrainingSession`, `SocialComposerView`, `TrainingCenterView`, `SocialMatchForm`, `TrainingDefinition`, `ClassicTrainingSetupView`, `RankedSearchView`, `GhostKind`, `.body`, `InactivityLockTests`, `FantasyScoutIndicator`, `RankedRulesSheet`, `AppIconPicker`, `TrainingGoal`, `PreviewSupport`, `StreakSheet`, `BoardCalibrationView`, `MomentStore`, `FantasyClubTab`, `MatchTabAccessory`, `CareerStore`, `CareerRoute`, `String`, `RankedAvatar`, `CommentaryRecordView`, `OnlineCompletionRow`, `DirectoryPerson`, `StoryMentionPicker`, `.progress`, `Theme.swift`, `.body`, `.body`, `.tasks`, `TournamentHubView`, `AppStore.swift`, `Double`, `SocialAchievementPicker`, `ProfileFriendsCard`, `ProfileView.swift`, `QuickPlaySheet`, `ProfileView`, `FantasyTeamTab`, `ProfileBadge`, `PlayTime`, `LogoutConfirmation`, `MatchView`, `MakersNoteView.swift`, `SeatDraft`?**
-  _High betweenness centrality (0.056) - this node is a cross-community bridge._
+  _High betweenness centrality (0.059) - this node is a cross-community bridge._
 - **Should `AppStore` be split into smaller, more focused modules?**
   _Cohesion score 0.043878352597912694 - nodes in this community are weakly interconnected._

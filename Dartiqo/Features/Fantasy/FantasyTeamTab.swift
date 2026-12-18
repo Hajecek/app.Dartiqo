@@ -18,6 +18,8 @@ struct FantasyTeamTab: View {
     @State private var share: FantasyShareRef?
     @State private var history: [FantasyHistoryRow] = []
     @State private var scrolled = false
+    /// Táhne se dolů nebo se obnovuje: odpočet v liště uvolní místo kapce z ostrůvku.
+    @State private var refreshing = false
     @State private var bannerHeight: CGFloat = 240
 
     var body: some View {
@@ -41,16 +43,20 @@ struct FantasyTeamTab: View {
         }
         // Nad světlým bannerem tmavý stavový řádek a tlačítka, po odscrollování zpět do tmavého režimu
         .toolbarColorScheme(!scrolled && FantasyStyle.ink(on: store.clubColor) == .black ? .light : .dark, for: .navigationBar)
-        .islandRefresh(fill: false) { await store.load(); await loadHistory() }
+        .islandRefresh(active: $refreshing, fill: false) { await store.load(); await loadHistory() }
         .task(id: store.revision) { await loadHistory() }
         .task(id: changes) { await reload(at: changes) }
         .onChange(of: lightChrome, initial: true) { _, now in store.lightChrome = now }
         .onDisappear { store.lightChrome = false }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                // Nad bannerem tmavé tlačítko, po odscrollování na černou v barvě klubu
-                FantasyRoundCountdown(gameweeks: store.gameweeks, fill: scrolled ? store.clubColor : FantasyStyle.ink(on: store.clubColor),
-                                      ink: scrolled ? FantasyStyle.ink(on: store.clubColor) : store.clubColor) { tab = .gameweek }
+                FantasyRoundCountdown(gameweeks: store.gameweeks, ink: scrolled ? .white : FantasyStyle.ink(on: store.clubColor)) { tab = .gameweek }
+                    .opacity(refreshing ? 0 : 1)
+                    .scaleEffect(refreshing ? 0.8 : 1)
+                    // Zmizí hned, vrátí se až po vtažení kapky zpět do ostrůvku
+                    .animation(refreshing ? .easeOut(duration: 0.12) : .snappy(duration: 0.3).delay(0.4), value: refreshing)
+                    .allowsHitTesting(!refreshing)
+                    .accessibilityHidden(refreshing)
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) { menu.badge(issues.count) }
