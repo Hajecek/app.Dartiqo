@@ -47,8 +47,8 @@ struct FantasyTeamTab: View {
         .islandRefresh(active: $refreshing, fill: false) { await store.load(); await loadHistory() }
         .task(id: store.revision) { await loadHistory() }
         .task(id: changes) { await reload(at: changes) }
-        .onChange(of: lightChrome, initial: true) { _, now in store.lightChrome = now }
-        .onDisappear { store.lightChrome = false }
+        .onChange(of: lightChrome, initial: true) { _, now in store.setLightChrome(now, for: .team) }
+        .onDisappear { store.setLightChrome(false, for: .team) }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 FantasyRoundCountdown(gameweeks: store.gameweeks, ink: scrolled ? .white : FantasyStyle.ink(on: store.clubColor)) { tab = .gameweek }

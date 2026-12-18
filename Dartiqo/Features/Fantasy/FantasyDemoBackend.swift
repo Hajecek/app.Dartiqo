@@ -114,6 +114,8 @@ final class FantasyDemoBackend: FantasyBackend {
 
     func wallet() async throws -> FantasyWallet {
         FantasyWallet(finance: finance, transactions: [
+            .init(id: 5, kind: "SALE", amount: money(12_500_000), balanceAfter: money(cash), note: nil, at: "2027-02-22 09:30:00"),
+            .init(id: 4, kind: "PURCHASE", amount: money(-12_500_000), balanceAfter: money(cash - 12_500_000), note: nil, at: "2027-02-21 18:00:00"),
             .init(id: 3, kind: "REWARD", amount: money(1_500_000), balanceAfter: money(cash), note: "Odměna za kolo: TOP1", at: "2027-02-20 22:10:00"),
             .init(id: 2, kind: "PURCHASE", amount: money(-28_000_000), balanceAfter: money(cash - 1_500_000), note: nil, at: "2027-01-10 10:05:00"),
             .init(id: 1, kind: "STARTING_CAPITAL", amount: money(100_000_000), balanceAfter: money(100_000_000), note: nil, at: "2027-01-10 10:00:00"),

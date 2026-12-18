@@ -488,68 +488,6 @@ enum FantasyMissionText {
 
 // MARK: - Vitrína, XP a kosmetika (záložka Klub)
 
-struct FantasyCareerSection: View {
-    @EnvironmentObject private var store: FantasyStore
-    @State private var progress: FantasyProgress?
-    @State private var showCabinet = false
-    @State private var showHall = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            FantasySectionTitle(title: "Vitrína", trailing: progress.map { "\($0.cabinet.total) trofejí" })
-            Button { showCabinet = true } label: {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        ForEach((progress?.cabinet.types ?? []).filter(\.earned).prefix(5)) { t in
-                            FantasyTrophyIcon(code: t.code, earned: true, size: 44)
-                        }
-                        if (progress?.cabinet.types ?? []).allSatisfy({ !$0.earned }) {
-                            Text("Zatím prázdná. Trofeje přibudou za kola, měsíce a sezónu.").font(.footnote).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
-                    }
-                    if let s = progress?.cosmetics.selected, s.title != nil || s.frame != nil {
-                        HStack(spacing: 8) {
-                            if let t = s.title { Label(t.name, systemImage: "rosette").labelStyle(FantasyCompactLabel()) }
-                            if let f = s.frame { Label(f.name, systemImage: "square.dashed").labelStyle(FantasyCompactLabel()) }
-                        }
-                        .font(.caption.weight(.bold)).foregroundStyle(store.clubColor)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 16)
-            Button { showHall = true } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "building.columns.fill").font(.title3.weight(.bold)).foregroundStyle(Color(red: 1, green: 0.8, blue: 0.25))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Hall of Fame").font(.headline.weight(.bold))
-                        Text("Vítězové sezón a rekordy").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
-                }
-                .padding(16)
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-        }
-        .task(id: store.revision) { progress = try? await store.backend?.progress() }
-        .sheet(isPresented: $showCabinet, onDismiss: { Task { progress = try? await store.backend?.progress() } }) {
-            FantasyCabinetSheet().presentationDetents([.large])
-        }
-        .sheet(isPresented: $showHall) {
-            FantasyHallOfFameSheet().presentationDetents([.large])
-        }
-    }
-}
-
 /// Ikona trofeje (podle kódu), zlatá když je získaná.
 struct FantasyTrophyIcon: View {
     var code: String

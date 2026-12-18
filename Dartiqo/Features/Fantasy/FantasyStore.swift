@@ -83,8 +83,8 @@ final class FantasyStore: ObservableObject {
     @Published var toast: String?
     /// Nepřečtené fantasy notifikace (zvonek v hlavičce).
     @Published var unread = 0
-    /// Záložka Tým má nahoře světlý banner (tmavý stavový řádek); `chromeCovered`, když ho překrývá list.
-    @Published var lightChrome = false
+    /// Záložky, které mají právě nahoře světlý banner (tmavý stavový řádek); `chromeCovered`, když ho překrývá list.
+    @Published private(set) var lightChrome: Set<FantasyTab> = []
     @Published var chromeCovered = false
     /// Zvýší se po každém uložení (obrazovky si načtou svá data znovu).
     @Published private(set) var revision = 0
@@ -93,6 +93,11 @@ final class FantasyStore: ObservableObject {
     let isDemo: Bool
     private var confirmKey = UUID().uuidString
     private var previewTask: Task<Void, Never>?
+
+    func setLightChrome(_ on: Bool, for tab: FantasyTab) {
+        guard lightChrome.contains(tab) != on else { return }
+        if on { lightChrome.insert(tab) } else { lightChrome.remove(tab) }
+    }
 
     init() {
         #if DEBUG

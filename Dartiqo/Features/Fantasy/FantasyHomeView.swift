@@ -25,8 +25,8 @@ struct FantasyHomeView: View {
             }
         }
         .tint(Theme.brand)
-        // Obsah je vždy tmavý; světlý režim okna jen ztmaví stavový řádek nad světlým bannerem týmu
-        .preferredColorScheme(store.phase == .ready && tab == .team && store.lightChrome && !store.chromeCovered ? .light : .dark)
+        // Obsah je vždy tmavý; světlý režim okna jen ztmaví stavový řádek nad světlým bannerem Týmu a Klubu
+        .preferredColorScheme(store.phase == .ready && store.lightChrome.contains(tab) && !store.chromeCovered ? .light : .dark)
         .environment(\.colorScheme, .dark)
         .environmentObject(store)
         .environment(\.fantasyClose, FantasyCloseAction { dismiss() })
@@ -187,9 +187,9 @@ struct FantasyTabRoot<Content: View>: View {
     var body: some View {
         NavigationStack {
             content
-                // Tým má vlastní barevný banner přes horní okraj, pod ním čistou černou
+                // Tým a Klub mají vlastní barevný banner přes horní okraj, pod ním čistou černou
                 .background {
-                    if tab == .team { Color.black.ignoresSafeArea() } else { FantasyBackdrop(color: store.clubColor) }
+                    if tab == .team || tab == .club { Color.black.ignoresSafeArea() } else { FantasyBackdrop(color: store.clubColor) }
                 }
                 // Tým, Kolo a Klub mají vlastní hlavičku; titulek do lišty si nastavuje sám až po odscrollování
                 .modifier(FantasyRootTitle(title: tab == .team || tab == .gameweek || tab == .club ? nil : tab.title))
