@@ -723,7 +723,7 @@ struct FantasyGameweekTab: View {
                         .buttonStyle(FantasyPressStyle())
                         .disabled(line.player == nil)
                 }
-                if let sum = l.flatMap(Self.sumText) {
+                if let sum = l.flatMap({ Self.sumText($0) }) {
                     Divider().overlay(Color.white.opacity(0.12)).padding(.horizontal, 14)
                     Text(sum)
                         .font(.footnote.weight(.semibold))
