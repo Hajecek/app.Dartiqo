@@ -345,15 +345,6 @@ final class FantasyStore: ObservableObject {
 
     // MARK: Očekávané body
 
-    /// Součet očekávaných bodů sestavy na jejích pozicích; `nil`, když u někoho není spolehlivý odhad.
-    var expectedPoints: Double? { Self.expected(lineup.map { ($0.slot, $0.tactical) }) }
-
-    /// Rozdíl očekávaných bodů rozpracované a uložené sestavy.
-    var expectedChange: Double? {
-        guard hasDraft, let now = expectedPoints, let before = Self.expected((team?.players ?? []).map { ($0.slot, $0.tactical) }) else { return nil }
-        return now - before
-    }
-
     /// O kolik se očekávané body změní výměnou dvou pozic.
     func expectedGain(swapping a: String, _ b: String) -> Double? {
         let all = lineup

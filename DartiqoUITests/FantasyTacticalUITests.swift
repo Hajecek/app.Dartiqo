@@ -25,7 +25,15 @@ final class FantasyTacticalUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
     }
 
-    @MainActor private func tab(_ name: String) { app.tabBars.buttons[name].firstMatch.tap() }
+    /// Klepnutí během načítání po startu může propadnout, proto opakovaně.
+    @MainActor private func tab(_ name: String) {
+        let item = app.tabBars.buttons[name].firstMatch
+        for _ in 0..<4 {
+            item.tap()
+            if item.wait(for: \.isSelected, toEqual: true, timeout: 2) { return }
+        }
+        XCTFail("Záložka \(name) se nevybrala")
+    }
 
     /// Posouvá, dokud prvek není vidět nad lištou.
     @MainActor private func reveal(_ e: XCUIElement, line: UInt = #line) {
@@ -39,6 +47,8 @@ final class FantasyTacticalUITests: XCTestCase {
     @MainActor private func buildTeam() {
         XCTAssertTrue(app.buttons["Akce"].waitForExistence(timeout: 20))
         XCTAssertTrue(button("Captain").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Tactical Five"].exists)
+        shot("00 Prázdná sestava")
         app.buttons["Akce"].tap()
         app.buttons["Navrhnout sestavu"].tap()
         let take = app.buttons["Převzít návrh"]
@@ -46,7 +56,7 @@ final class FantasyTacticalUITests: XCTestCase {
         app.swipeUp()
         take.tap()
         app.buttons["Uložit"].tap()
-        XCTAssertTrue(app.staticTexts["Sestava je připravená"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Sestava uložena"].waitForExistence(timeout: 5))
     }
 
     @MainActor func testTeamPositionsAndAnalysis() {
@@ -89,9 +99,9 @@ final class FantasyTacticalUITests: XCTestCase {
     @MainActor func testScoringMarketAndPlayer() {
         launch()
         buildTeam()
-        let info = app.buttons["Jak pozice bodují"].firstMatch
-        reveal(info)
-        info.tap()
+        app.buttons["Akce"].tap()
+        sleep(1) // nabídka se rozbaluje, dřívější klepnutí propadne
+        app.buttons["Jak pozice bodují"].tap()
         XCTAssertTrue(app.staticTexts["Nine-darter"].waitForExistence(timeout: 5))
         app.swipeUp()
         shot("06 Bodování")
@@ -155,7 +165,7 @@ final class FantasyTacticalUITests: XCTestCase {
         launch("classic")
         XCTAssertTrue(app.buttons["Akce"].waitForExistence(timeout: 20))
         sleep(1)
-        XCTAssertFalse(app.staticTexts["Tactical Five"].exists)
+        XCTAssertTrue(button("Superstar").exists)
         shot("20 Klasický režim")
         tab("Přestupy")
         sleep(2)

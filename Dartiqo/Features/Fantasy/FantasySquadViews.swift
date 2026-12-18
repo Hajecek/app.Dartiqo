@@ -117,25 +117,29 @@ struct FantasyBudget: View {
 /// Pruh rozpočtu: díly v barvách kategorií jsou ceny hráčů, zbytek je volná hotovost. `slot` zvýrazní jedno místo.
 struct FantasyBudgetBar: View {
     var slot: String?
+    var height: CGFloat = 8
     @EnvironmentObject private var store: FantasyStore
 
     var body: some View {
         let cash = Double(max(store.budgetCash?.amount ?? 0, 0))
-        let spent = store.lineup.compactMap { s in s.price.map { (slot: s.slot, amount: Double($0.amount)) } }
-        let total = max(spent.reduce(0) { $0 + $1.amount } + cash, 1)
+        // Volná místa mají díl nulové šířky, takže nový hráč do pruhu plynule naroste
+        let parts = store.lineup.map { (slot: $0.slot, amount: Double($0.price?.amount ?? 0)) }
+        let total = max(parts.reduce(0) { $0 + $1.amount } + cash, 1)
         GeometryReader { geo in
-            HStack(spacing: 2) {
-                ForEach(spent, id: \.slot) { s in
+            HStack(spacing: 0) {
+                ForEach(parts, id: \.slot) { s in
+                    let width = geo.size.width * s.amount / total
                     Rectangle().fill(FantasyStyle.categoryColor(s.slot))
                         .opacity(slot == nil || slot == s.slot ? 1 : 0.45)
-                        .frame(width: max(geo.size.width * s.amount / total - 2, 0))
+                        .frame(width: max(width - 2, 0))
+                        .padding(.trailing, min(width, 2))
                 }
                 Rectangle().fill(Color.white.opacity(0.16))
             }
         }
-        .frame(height: 8)
+        .frame(height: height)
         .clipShape(Capsule())
-        .animation(.snappy, value: cash)
+        .animation(.snappy, value: parts.map(\.amount))
         .accessibilityHidden(true)
     }
 }

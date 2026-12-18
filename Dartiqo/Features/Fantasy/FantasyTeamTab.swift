@@ -301,65 +301,46 @@ struct FantasyTeamTab: View {
         .padding(.horizontal, 20)
     }
 
-    /// Tactical Five: uzávěrka, připravenost, hodnota týmu, hotovost, přestupy a očekávané body.
+    /// Tactical Five: jen živý rozpočet. Uzávěrku drží odpočet v liště, bodování pozic a upozornění menu.
     private func tacticalHeader(_ t: FantasyTeam) -> some View {
-        let problems = issues
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("Tactical Five").font(FantasyStyle.display(26)).kerning(-0.8).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                Button { showRules = true } label: {
-                    Image(systemName: "info.circle").font(.title3.weight(.semibold)).frame(width: 44, height: 32).contentShape(Rectangle())
+        let open = store.lineup.filter { $0.playerId == nil }.count
+        return VStack(spacing: 10) {
+            if let cash = store.budgetCash {
+                let over = cash.amount < 0
+                HStack(alignment: .firstTextBaseline) {
+                    Text(over ? cash.unsigned : cash.display)
+                        .font(FantasyStyle.display(26)).kerning(-0.8).monospacedDigit()
+                        .foregroundStyle(over ? .red : .white)
+                        .contentTransition(.numericText(value: Double(cash.amount)))
+                    Spacer(minLength: 8)
+                    Text(over ? "chybí v rozpočtu" : open == 0 ? "zbývá" : "zbývá na \(open) \(open == 1 ? "hráče" : "hráčů")")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
                 }
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Jak pozice bodují")
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .animation(.snappy, value: cash.amount)
+                .accessibilityElement(children: .combine)
             }
-            HStack(spacing: 5) {
-                Image(systemName: t.editable ? "timer" : "lock.fill")
-                Text([t.gameweek.map { $0.name.components(separatedBy: " · ").first ?? $0.name }, t.editable ? "změny do \(FantasyText.deadline(t.gameweek?.deadlineAt))" : "uzamčeno"].compactMap { $0 }.joined(separator: ", "))
-            }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.top, -10)
-            FantasyTacticalSummary()
-            if t.editable { readiness(t, problems) }
+            FantasyBudgetBar(height: 12)
+            if t.editable, t.positionsStatus == "PROPOSED", !store.hasDraft { proposal }
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
         .padding(.horizontal, 20)
     }
 
-    /// Připraveno, nebo první věc, kterou je potřeba vyřešit.
-    @ViewBuilder private func readiness(_ t: FantasyTeam, _ problems: [String]) -> some View {
-        if let first = problems.first {
-            Button { fix(first) } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                    Text(first).lineLimit(2).multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                    if problems.count > 1 { Text("+\(problems.count - 1)").monospacedDigit() }
-                }
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(.orange)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(FantasyPressStyle())
-        } else if t.positionsStatus == "PROPOSED" && !store.hasDraft {
-            HStack(spacing: 10) {
-                Text("Pozice jsme navrhli za tebe. Uprav je, nebo potvrď.").font(.footnote.weight(.semibold)).lineLimit(2)
-                Spacer(minLength: 0)
-                Button("Potvrdit") { store.confirmProposedPositions(); Task { _ = await store.confirm() } }
-                    .font(.footnote.weight(.bold)).foregroundStyle(.black)
-                    .padding(.horizontal, 14).frame(minHeight: 34).background(store.clubColor, in: Capsule())
-                    .buttonStyle(FantasyPressStyle())
-            }
-            .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
-            .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        } else if t.complete && !store.hasDraft {
-            Label("Sestava je připravená", systemImage: "checkmark.circle.fill").font(.footnote.weight(.bold)).foregroundStyle(Theme.positive)
+    /// Sestava převedená z kategorií: pozice navrhl server a čekají na potvrzení.
+    private var proposal: some View {
+        HStack(spacing: 10) {
+            Text("Pozice jsme navrhli za tebe. Uprav je, nebo potvrď.").font(.footnote.weight(.semibold)).lineLimit(2)
+            Spacer(minLength: 0)
+            Button("Potvrdit") { store.confirmProposedPositions(); Task { _ = await store.confirm() } }
+                .font(.footnote.weight(.bold)).foregroundStyle(.black)
+                .padding(.horizontal, 14).frame(minHeight: 34).background(store.clubColor, in: Capsule())
+                .buttonStyle(FantasyPressStyle())
         }
+        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
+        .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     /// Pod sestavou: rozbor a návrhy; výměna pozic přetažením se jinak nedá uhodnout.

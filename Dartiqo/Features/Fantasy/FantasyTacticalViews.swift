@@ -66,12 +66,17 @@ struct FantasyTacticalBoard: View {
 
     var body: some View {
         let seats = Dictionary(store.lineup.map { ($0.slot, $0) }, uniquingKeysWith: { a, _ in a })
-        VStack(spacing: 10) {
-            card(.captain, seats).frame(maxWidth: 230)
-            HStack(spacing: 10) { card(.power, seats); card(.finisher, seats) }
-                .zIndex(dragged == "POWER" || dragged == "FINISHER" ? 1 : 0)
-            HStack(spacing: 10) { card(.sniper, seats); card(.warrior, seats) }
-                .zIndex(dragged == "SNIPER" || dragged == "WARRIOR" ? 1 : 0)
+        VStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 0) { card(.captain, seats); card(.power, seats) }
+                .padding(.horizontal, 34)
+                .zIndex(dragged == "CAPTAIN" || dragged == "POWER" ? 1 : 0)
+            HStack(alignment: .top, spacing: 0) {
+                card(.finisher, seats)
+                // Prostřední stojí níž, řada tak kopíruje oblouk terče
+                card(.sniper, seats).padding(.top, 10)
+                card(.warrior, seats)
+            }
+            .zIndex(["FINISHER", "SNIPER", "WARRIOR"].contains(dragged) ? 1 : 0)
         }
         .coordinateSpace(.named(Self.space))
         .overlay {
@@ -84,11 +89,12 @@ struct FantasyTacticalBoard: View {
                 .accessibilityHidden(true)
             }
         }
-        .padding(10)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
         .background { FantasyBoardFloor(color: store.clubColor) }
-        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-        .padding(.horizontal, 10)
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .padding(.horizontal, 12)
     }
 
     @ViewBuilder private func card(_ p: FantasyPosition, _ seats: [String: FantasyStore.SlotView]) -> some View {
@@ -103,7 +109,6 @@ struct FantasyTacticalBoard: View {
                 .accessibilityHint(editable ? "Otevře výběr hráče a výměnu pozic" : "Otevře detail hráče")
             button
                 .scaleEffect(dragged == p.rawValue ? 0.94 : 1)
-                .shadow(color: .black.opacity(dragged == p.rawValue ? 0.6 : 0), radius: 18, y: 10)
                 .overlay(alignment: .top) { if dragged == p.rawValue { gain } }
                 .offset(dragged == p.rawValue ? offset : .zero)
                 // Až za posunem: rámeček místa se při tažení nesmí hýbat s kartou, jinak překryje cíl
@@ -207,7 +212,8 @@ private struct FantasyBoardTouch: UIViewRepresentable {
     }
 }
 
-/// Karta pozice: znak a název, hráč s OVR, cena, vhodnost, hlavní dovednost a očekávané body.
+/// Hráč na pozici: profilovka nebo dres, přes spodek štítek pozice, pod ním jméno a cena (v běžícím kole body).
+/// Vhodnost a očekávané body jsou v okně po klepnutí a v rozboru sestavy.
 struct FantasyPositionCard: View {
     var slot: FantasyStore.SlotView
     var position: FantasyPosition
@@ -221,90 +227,49 @@ struct FantasyPositionCard: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
-                FantasyPositionIcon(code: position.rawValue, size: 13)
-                Text(position.name.uppercased()).font(.system(size: 13, weight: .black).width(.expanded)).kerning(-0.2)
-                Spacer(minLength: 4)
-                if FantasyTeamTab.needsAttention(slot) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
-                } else if slot.moved || slot.incoming {
-                    Image(systemName: slot.incoming ? "plus.circle.fill" : "arrow.left.arrow.right.circle.fill").font(.footnote)
+        VStack(spacing: 4) {
+            FantasyFace(name: slot.name, photo: slot.photo, color: color, size: 72)
+                .background { if slot.photo != nil { Circle().fill(.black) } }
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.6), radius: 8, y: 5)
+                .overlay(alignment: .topTrailing) {
+                    if FantasyTeamTab.needsAttention(slot) {
+                        Image(systemName: "exclamationmark")
+                            .font(.system(size: 10, weight: .black)).foregroundStyle(.black)
+                            .frame(width: 20, height: 20)
+                            .background(Color.orange, in: Circle())
+                            .offset(x: 6, y: -2)
+                    }
                 }
+                .padding(.bottom, 9)
+                .overlay(alignment: .bottom) {
+                    FantasyCategoryTag(code: position.rawValue)
+                        .padding(2)
+                        .background(Color(white: 0.06), in: Capsule())
+                }
+            VStack(spacing: 0) {
+                Text(slot.name.map { FantasyJersey.surname($0) } ?? (editable ? "Vybrat hráče" : "Neobsazeno"))
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(slot.name == nil ? color : .white)
+                Text(live.map { "\(FantasyText.points($0)) b." } ?? slot.price?.display ?? " ")
+                    .font(.system(size: 14, weight: .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .foregroundStyle(.white)
+                if let problem { Text(problem).font(.caption2.weight(.bold)).foregroundStyle(.orange) }
             }
-            .foregroundStyle(color)
             .lineLimit(1)
-            if slot.playerId == nil { empty } else { filled }
+            .minimumScaleFactor(0.7)
+            .shadow(color: .black.opacity(0.9), radius: 3)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 158, alignment: .topLeading)
-        .background {
-            ZStack {
-                shape.fill(Color(white: 0.075))
-                shape.fill(LinearGradient(colors: [color.opacity(0.36), color.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
-        }
-        .overlay { shape.strokeBorder(color.opacity(targeted ? 1 : 0.4), style: StrokeStyle(lineWidth: targeted ? 3 : 1, dash: slot.playerId == nil && !targeted ? [6, 5] : [])) }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+        .background { if targeted { shape.fill(color.opacity(0.22)) } }
+        .overlay { if targeted { shape.strokeBorder(color, lineWidth: 2) } }
         .contentShape(shape)
-        .contentShape(.dragPreview, shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
-    }
-
-    private var empty: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: editable ? "plus" : "person.slash")
-                .font(.system(size: 18, weight: .heavy))
-                .foregroundStyle(editable ? .black : color)
-                .frame(width: 44, height: 44)
-                .background(editable ? AnyShapeStyle(color) : AnyShapeStyle(color.opacity(0.15)), in: Circle())
-            Spacer(minLength: 0)
-            Text(editable ? "Vybrat hráče" : "Neobsazeno").font(.system(size: 16, weight: .heavy)).foregroundStyle(.white)
-            Text(position.effect).font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
-        }
-    }
-
-    private var filled: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                FantasyFace(name: slot.name, photo: slot.photo, color: color, size: 52)
-                Spacer(minLength: 0)
-                if let live {
-                    number(FantasyText.points(live), "bodů")
-                } else {
-                    number(tactical?.ovr.map(String.init) ?? "—", tactical?.limitedData == true ? "málo dat" : "OVR")
-                }
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(slot.name.map { FantasyJersey.surname($0) } ?? "").font(.system(size: 16, weight: .heavy))
-                Text(problem ?? [slot.country, slot.price?.display].compactMap { $0 }.joined(separator: " · "))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(problem == nil ? .white.opacity(0.7) : .orange)
-            }
-            HStack(spacing: 6) {
-                metric(here?.fit.map(String.init), "Vhodnost")
-                metric(tactical?.skills[position.skill].map(String.init), position.skill.name)
-                metric(here?.expectedPoints.map { FantasyText.points($0.rounded()) }, "Čekáme")
-            }
-        }
-        .foregroundStyle(.white)
-        .lineLimit(1)
-        .minimumScaleFactor(0.65)
-    }
-
-    private func number(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .trailing, spacing: -3) {
-            Text(value).font(FantasyStyle.display(28)).kerning(-1.2).contentTransition(.numericText())
-            Text(label).font(.caption2.weight(.bold)).foregroundStyle(.white.opacity(0.7))
-        }
-    }
-
-    private func metric(_ value: String?, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(value ?? "—").font(.system(size: 15, weight: .heavy).width(.expanded)).monospacedDigit().contentTransition(.numericText())
-            Text(label).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Proč hráč v kole nebude bodovat nebo to není jisté.
@@ -318,55 +283,6 @@ struct FantasyPositionCard: View {
         return ["\(position.name): \(name)", slot.country, slot.price?.display, tactical?.ovr.map { "celkově \($0)" }, here?.fit.map { "vhodnost \($0)" },
                 tactical?.skills[position.skill].map { "\(position.skill.name) \($0)" }, here?.expectedPoints.map { "očekávané body \(FantasyText.points($0))" },
                 live.map { "zatím \(FantasyText.points($0)) bodů" }, problem, slot.incoming ? "neuložený" : slot.moved ? "nová pozice" : nil].compactMap { $0 }.joined(separator: ", ")
-    }
-}
-
-/// Nad sestavou: hodnota týmu, hotovost, přestupy a očekávané body.
-struct FantasyTacticalSummary: View {
-    @EnvironmentObject private var store: FantasyStore
-
-    var body: some View {
-        let t = store.team
-        let cash = store.budgetCash
-        let over = (cash?.amount ?? 0) < 0
-        let value = store.lineup.reduce(0) { $0 + ($1.price?.amount ?? 0) }
-        VStack(spacing: 14) {
-            HStack(alignment: .top, spacing: 8) {
-                item(over ? "Chybí" : "Hotovost", over ? cash?.unsigned ?? "—" : cash?.display ?? "—", tint: over ? .red : .white)
-                item("Hodnota týmu", FantasyMoney.estimate(value).display)
-                item("Přestupy", transfers(t?.transfers))
-                item("Čekáme bodů", store.expectedPoints.map { FantasyText.points($0.rounded()) } ?? "—", note: change)
-            }
-            FantasyBudgetBar()
-        }
-    }
-
-    /// Posun očekávaných bodů proti uložené sestavě.
-    private var change: (String, Color)? {
-        guard let d = store.expectedChange, abs(d) >= 0.5 else { return nil }
-        return ("\(d > 0 ? "+" : "−")\(FantasyText.points(abs(d).rounded()))", d > 0 ? Theme.positive : .red)
-    }
-
-    private func transfers(_ t: FantasyTeam.Transfers?) -> String {
-        guard let t else { return "—" }
-        if t.initialPhase { return "Volné" }
-        let left = store.hasDraft ? store.preview?.preview.freeLeftAfter ?? t.freeLeft : t.freeLeft
-        return "\(left) z \(t.freeTotal)"
-    }
-
-    private func item(_ label: String, _ value: String, tint: Color = .white, note: (String, Color)? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(.system(size: 17, weight: .heavy).width(.expanded)).foregroundStyle(tint).contentTransition(.numericText())
-                if let note { Text(note.0).font(.caption2.weight(.heavy)).foregroundStyle(note.1) }
-            }
-            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-        }
-        .monospacedDigit()
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 
