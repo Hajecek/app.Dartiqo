@@ -214,7 +214,7 @@ struct FantasyScoutDetailView: View {
             if let d = detail {
                 VStack(spacing: 0) {
                     header(d)
-                    FantasySectionTitle(title: "Statistiky", trailing: d.stats.matches > 0 ? "\(d.stats.matches) ověřených zápasů" : nil)
+                    FantasySectionTitle(title: "Statistiky", trailing: d.stats.matches > 0 ? "\(d.stats.matches) zápasů" : nil)
                     FantasyCard {
                         VStack(spacing: 14) {
                             HStack {
@@ -257,7 +257,7 @@ struct FantasyScoutDetailView: View {
                                         .frame(width: 24, height: 24).background(r.won ? Theme.positive : Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text("vs \(r.opponent ?? "—")").font(.subheadline.weight(.bold))
-                                        Text([r.tournament, r.round].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        Text([r.tournament, r.round.map(FantasyRound.name)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                     Spacer()
                                     Text(r.score).font(.system(size: 15, weight: .heavy).width(.expanded))

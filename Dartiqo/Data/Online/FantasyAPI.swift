@@ -197,6 +197,28 @@ struct FantasyMoney: Decodable, Hashable {
     var display: String
 }
 
+/// Český název kola podle kódu serveru; neznámý kód zůstane, jak je.
+enum FantasyRound {
+    static func name(_ code: String) -> String {
+        switch code {
+        case "PRELIM": "předkolo"
+        case "GROUP": "skupina"
+        case "ROUND_1": "1. kolo"
+        case "ROUND_2": "2. kolo"
+        case "ROUND_3": "3. kolo"
+        case "ROUND_4": "4. kolo"
+        case "LAST_128": "kolo 128 hráčů"
+        case "LAST_64": "kolo 64 hráčů"
+        case "LAST_32": "kolo 32 hráčů"
+        case "LAST_16": "osmifinále"
+        case "QUARTER_FINAL": "čtvrtfinále"
+        case "SEMI_FINAL": "semifinále"
+        case "FINAL": "finále"
+        default: code
+        }
+    }
+}
+
 /// Fotka hráče s volnou licencí; `credit` je autor a licence.
 struct FantasyPhoto: Decodable, Hashable {
     var url: String
@@ -217,7 +239,7 @@ struct FantasyEvents: Decodable, Hashable {
 }
 
 /// Kategorie hráče: pořadí, název a násobič bodů (podle pravidel sezóny).
-enum FantasyCategory: String, CaseIterable, Identifiable {
+enum FantasyCategory: String, CaseIterable, Identifiable, Decodable {
     case superstar = "SUPERSTAR", elite = "ELITE", challenger = "CHALLENGER", contender = "CONTENDER", underdog = "UNDERDOG"
 
     var id: String { rawValue }

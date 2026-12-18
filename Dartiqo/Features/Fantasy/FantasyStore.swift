@@ -2,7 +2,7 @@ import SwiftUI
 import Combine
 
 /// Zdroj dat Fantasy. Živý je `FantasyAPI`; v DEBUG buildu jde přes `DARTIQO_FANTASY_DEMO=1`
-/// zapnout ukázková data (smyšlení hráči, viditelně označené), aby šly projít obrazovky bez otevřené sezóny.
+/// zapnout ukázková data (skuteční hráči a výsledky, smyšlené kluby a body), aby šly projít obrazovky bez otevřené sezóny.
 protocol FantasyBackend {
     func dashboard() async throws -> FantasyDashboard
     func emblems() async throws -> [FantasyEmblem]

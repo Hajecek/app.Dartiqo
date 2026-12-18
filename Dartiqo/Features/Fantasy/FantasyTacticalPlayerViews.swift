@@ -127,7 +127,24 @@ struct FantasyTacticalProfile: View {
                 .accessibilityElement(children: .combine)
                 FantasySkillRadar(skills: s.skills, color: slot.map(FantasyStyle.categoryColor) ?? store.clubColor)
             }
-            if s.limitedData {
+            // Bez celkového hodnocení aspoň dovednosti, které se spočítat daly
+            let known = s.ovr == nil ? FantasySkill.allCases.filter { s.skills[$0] != nil } : []
+            ForEach(known, id: \.self) { k in
+                HStack(spacing: 12) {
+                    Text(k.name).font(.subheadline.weight(.bold)).frame(width: 96, alignment: .leading)
+                    GeometryReader { g in
+                        Capsule().fill(Color.white.opacity(0.1))
+                            .overlay(alignment: .leading) { Capsule().fill(slot.map(FantasyStyle.categoryColor) ?? store.clubColor).frame(width: g.size.width * CGFloat(s.skills[k] ?? 0) / 100) }
+                    }
+                    .frame(height: 5)
+                    Text("\(s.skills[k] ?? 0)").font(.system(size: 18, weight: .heavy).width(.expanded)).monospacedDigit().frame(width: 38, alignment: .trailing)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if !known.isEmpty {
+                Text("Ostatní dovednosti a celkové hodnocení se ukážou, až budou k zápasům počty 180 a vysokých zavření.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if s.limitedData || s.ovr == nil {
                 Label(s.ovr == nil ? "Hráč zatím nemá dost ověřených zápasů. Dovednosti se ukážou, až přibudou." : "Málo zápasů s podrobnými statistikami, hodnoty se ještě můžou hodně změnit.",
                       systemImage: "chart.bar.xaxis")
                     .font(.footnote).foregroundStyle(.secondary)

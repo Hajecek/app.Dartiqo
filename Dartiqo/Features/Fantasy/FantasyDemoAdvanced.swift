@@ -2,7 +2,7 @@
 import Foundation
 
 /// Ukázka fáze 9 (`DARTIQO_FANTASY_DEMO`): Scout, mise, XP, trofeje, divize, Premier League Fantasy.
-/// Všechno SMYŠLENÉ, jen aby šly projít obrazovky – indikátory, XP i body počítá ve skutečnosti server.
+/// Hráči a jejich výsledky jsou skuteční, indikátory, XP, body a kluby smyšlené – ve skutečnosti je počítá server.
 extension FantasyDemoBackend {
     private func demoMoney(_ v: Int) -> FantasyMoney {
         let m = Double(v) / 1_000_000
@@ -10,28 +10,25 @@ extension FantasyDemoBackend {
     }
 
     private var demoScout: [FantasyScoutPlayer] {
-        let rows: [(Int, String, String, String, Int, Int?, Double?, Double, Double?, [String])] = [
-            (101, "Viktor Kestrel", "NED", "SUPERSTAR", 29_500_000, 250_000, 38, 214, 62, ["MOST_SELECTED", "IN_FORM"]),
-            (102, "Ronan Ashby", "ENG", "SUPERSTAR", 28_750_000, -250_000, -6, 171, 35, ["PRICE_DROP"]),
-            (104, "Tomás Vey", "IRL", "ELITE", 20_500_000, 500_000, 31, 166, 18, ["RISING_STAR", "IN_FORM"]),
-            (105, "Gideon Pratt", "WAL", "ELITE", 19_750_000, nil, 4, 120, 9, ["ROTATION_LOCKED"]),
-            (108, "Pavel Zrník", "CZE", "CHALLENGER", 13_750_000, 250_000, 22, 141, 4, ["HIDDEN_GEM", "DIFFERENTIAL"]),
-            (110, "Kai Morrow", "AUS", "CONTENDER", 8_500_000, nil, 12, 118, 7, ["BEST_VALUE"]),
-            (113, "Jiří Šafr", "CZE", "UNDERDOG", 5_500_000, 250_000, 27, 96, 3, ["BEST_VALUE", "HIDDEN_GEM", "DIFFERENTIAL"]),
-            (114, "Nils Arvo", "FIN", "UNDERDOG", 4_750_000, nil, nil, 40, 1, ["DOUBTFUL"]),
-        ]
-        return rows.enumerated().map { i, r in
-            FantasyScoutPlayer(id: r.0, name: r.1, country: r.2, worldRank: 3 + i * 7, category: r.3, price: demoMoney(r.4), priceChange: r.5.map(demoMoney), form: r.6,
-                               seasonPoints: r.7, lastGameweekPoints: r.7 / 6, pointsPerMillion: (r.7 / (Double(r.4) / 1_000_000) * 10).rounded() / 10, ownershipPct: r.8,
-                               nextGameweekEntry: r.9.contains("DOUBTFUL") ? "UNCONFIRMED" : "CONFIRMED",
-                               rotation: .init(used: r.9.contains("ROTATION_LOCKED") ? 3 : 1, max: 3, remaining: r.9.contains("ROTATION_LOCKED") ? 0 : 2,
-                                               blocked: r.9.contains("ROTATION_LOCKED"), availableFromSequence: r.9.contains("ROTATION_LOCKED") ? 9 : nil),
-                               indicators: r.9,
-                               lastResults: [
-                                   .init(matchId: r.0 * 10 + 1, tournament: "Ukázkový turnaj 6", round: "QF", date: "2027-03-08 20:00:00", opponent: "Owen Hale", won: i % 3 != 1, score: i % 3 != 1 ? "6–3" : "4–6"),
-                                   .init(matchId: r.0 * 10 + 2, tournament: "Ukázkový turnaj 6", round: "R16", date: "2027-03-08 15:00:00", opponent: "Sam Quill", won: true, score: "6–2"),
-                                   .init(matchId: r.0 * 10 + 3, tournament: "Ukázkový turnaj 5", round: "R32", date: "2027-03-01 13:00:00", opponent: "Hugo Brandt", won: i % 2 == 0, score: i % 2 == 0 ? "6–5" : "2–6"),
-                               ])
+        let shown = pros.filter { $0.id <= 115 || ($0.rank ?? 999) <= 32 }.sorted { ($0.rank ?? 999) < ($1.rank ?? 999) }
+        let form = shown.compactMap(\.form).reduce(0, +) / Double(max(1, shown.count))
+        return shown.map { p in
+            let total = (p.points * 6).rounded()
+            let perMillion = (total / (Double(p.price) / 1_000_000) * 10).rounded() / 10
+            var marks: [String] = []
+            if (p.form ?? 0) >= 90 { marks.append("IN_FORM") }
+            if p.selected >= 55 { marks.append("MOST_SELECTED") }
+            if p.price <= 12_000_000, (p.form ?? 0) >= 60 { marks.append("HIDDEN_GEM") }
+            if p.selected <= 5 { marks.append("DIFFERENTIAL") }
+            if perMillion >= 15 { marks.append("BEST_VALUE") }
+            if rotationLocked(p.id) { marks.append("ROTATION_LOCKED") }
+            let locked = rotationLocked(p.id)
+            return FantasyScoutPlayer(id: p.id, name: p.name, country: p.country, worldRank: p.rank, category: p.category.rawValue, price: demoMoney(p.price), priceChange: nil,
+                                      form: p.form.map { (($0 - form) / 2).rounded() }, seasonPoints: total, lastGameweekPoints: p.points, pointsPerMillion: perMillion, ownershipPct: Double(p.selected),
+                                      nextGameweekEntry: "CONFIRMED", rotation: .init(used: locked ? 3 : 1, max: 3, remaining: locked ? 0 : 2, blocked: locked, availableFromSequence: locked ? 9 : nil), indicators: marks,
+                                      lastResults: p.matches.enumerated().map { i, m in
+                                          .init(matchId: p.id * 10 + i, tournament: m.tournament, round: m.round, date: m.date.map { $0 + " 12:00:00" }, opponent: m.opponent, won: m.won, score: (m.score ?? "").replacingOccurrences(of: ":", with: "–"))
+                                      })
         }
     }
 
@@ -56,7 +53,9 @@ extension FantasyDemoBackend {
         return FantasyScoutDetail(id: p.id, name: p.name, country: p.country, worldRank: p.worldRank, category: p.category, price: p.price, priceChange: p.priceChange, form: p.form,
                                   seasonPoints: p.seasonPoints, pointsPerMillion: p.pointsPerMillion, ownershipPct: p.ownershipPct, nextGameweekEntry: p.nextGameweekEntry, rotation: p.rotation,
                                   indicators: p.indicators, lastResults: p.lastResults ?? [], pointsHistory: history, priceHistory: prices,
-                                  stats: .init(matches: 18, winRate: 61.1, average: 97.4, maximums180: 41, checkouts100Plus: 12, highestCheckout: 164, checkoutPct: 39.8, matchesWithStats: 14),
+                                  // Ze skutečných posledních zápasů; 180 a zavření zdroj po zápasech neuvádí
+                                  stats: .init(matches: pro(id)?.matches.count ?? 0, winRate: pro(id)?.winRate.map { $0 * 100 }, average: pro(id)?.average, maximums180: nil, checkouts100Plus: nil, highestCheckout: nil, checkoutPct: nil,
+                                               matchesWithStats: pro(id)?.matches.filter { $0.average != nil }.count ?? 0),
                                   upcoming: [.init(tournamentId: 1, name: "Ukázkový turnaj 7", startDate: "2027-03-15", entry: p.nextGameweekEntry ?? "UNCONFIRMED")],
                                   recommendedRole: tactical ? nil : .init(code: "MAXIMUM_HUNTER", reason: "2,9× 180 na zápas."))
     }
@@ -150,9 +149,7 @@ extension FantasyDemoBackend {
     }
 
     private var demoNightPlayers: [FantasyPremierLeague.Player] {
-        [(101, "Viktor Kestrel", "NED"), (102, "Ronan Ashby", "ENG"), (103, "Mats Dahlgren", "SWE"), (104, "Tomás Vey", "IRL"),
-         (105, "Gideon Pratt", "WAL"), (106, "Lukas Ferr", "GER"), (107, "Owen Hale", "SCO"), (108, "Pavel Zrník", "CZE")]
-            .enumerated().map { i, p in .init(id: p.0, name: p.1, country: p.2, category: i < 3 ? "SUPERSTAR" : (i < 6 ? "ELITE" : "CHALLENGER"), points: nil) }
+        pros.filter { $0.category == .superstar }.prefix(8).map { .init(id: $0.id, name: $0.name, country: $0.country, category: $0.category.rawValue, points: nil) }
     }
 
     func premierLeague() async throws -> FantasyPremierLeague {
@@ -161,12 +158,12 @@ extension FantasyDemoBackend {
         let rivals = [("Oche Lords", "wolf", "#33D17A"), ("Treble Trouble", "flame", "#4DA3FF"), ("Checkout Kings", "star", "#C17CFF")]
             .enumerated().map { i, r in FantasyHeadToHead.Club(id: 200 + i, name: r.0, emblem: r.1, primaryColor: r.2, secondaryColor: "#0B0B0F", logo: nil) }
         var past = demoNightPlayers
-        for i in past.indices { past[i].points = Double([31, 12, 24, 8, 17, 0, 22, 5][i]) }
+        for i in past.indices { past[i].points = Double([31, 12, 24, 8, 17, 0, 22, 5][i % 8]) }
         let open = FantasyPremierLeague.Night(id: 1004, name: "Premier League · Večer 4 · Ukázka", status: "OPEN", deadlineAt: "2099-03-19 18:30:00", startsAt: "2099-03-19 19:00:00",
                                               editable: true, players: demoNightPlayers,
                                               entry: demoNightEntry.map { .init(picks: $0.picks, captain: $0.captain, points: nil, rank: nil, status: "ACTIVE") }, entries: 312)
         let done = FantasyPremierLeague.Night(id: 1003, name: "Premier League · Večer 3 · Ukázka", status: "COMPLETED", deadlineAt: "2027-03-12 18:30:00", startsAt: "2027-03-12 19:00:00",
-                                              editable: false, players: past, entry: .init(picks: [101, 103, 107], captain: 101, points: 108, rank: 14, status: "SCORED"), entries: 298)
+                                              editable: false, players: past, entry: .init(picks: [101, 103, 116], captain: 101, points: 108, rank: 14, status: "SCORED"), entries: 298)
         return FantasyPremierLeague(name: "Premier League Fantasy", rules: .init(picks: 3, captainFactor: 2), gameweeks: [open, done],
                                     standings: [.init(rank: 1, points: 342, nights: 3, wins: 1, isMe: false, club: rivals[0]), .init(rank: 2, points: 318, nights: 3, wins: 1, isMe: false, club: rivals[1]),
                                                 .init(rank: 3, points: 301, nights: 3, wins: 0, isMe: true, club: me), .init(rank: 4, points: 277, nights: 2, wins: 1, isMe: false, club: rivals[2])])

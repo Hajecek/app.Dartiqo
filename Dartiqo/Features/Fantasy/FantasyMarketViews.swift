@@ -542,7 +542,7 @@ struct FantasyGameweekTab: View {
                         .background(m.won == true ? Theme.positive : Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
                         Text([m.opponent ?? "Soupeř neznámý", m.score?.replacingOccurrences(of: ":", with: " : ")].compactMap { $0 }.joined(separator: "  ")).font(.subheadline.weight(.bold))
-                        Text("\(m.round), \(matchStatus(m))").font(.caption).foregroundStyle(.secondary)
+                        Text("\(FantasyRound.name(m.round)), \(matchStatus(m))").font(.caption).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)

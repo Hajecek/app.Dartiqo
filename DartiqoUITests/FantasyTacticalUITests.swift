@@ -50,8 +50,11 @@ final class FantasyTacticalUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Tactical Five"].exists)
         shot("00 Prázdná sestava")
         app.buttons["Akce"].tap()
-        app.buttons["Navrhnout sestavu"].tap()
+        let suggest = app.buttons["Navrhnout sestavu"]
+        suggest.tap()
         let take = app.buttons["Převzít návrh"]
+        // Klepnutí během otevírání nabídky občas propadne
+        if !take.waitForExistence(timeout: 3), suggest.exists { suggest.tap() }
         XCTAssertTrue(take.waitForExistence(timeout: 5))
         app.swipeUp()
         take.tap()
@@ -136,7 +139,7 @@ final class FantasyTacticalUITests: XCTestCase {
         launch(free: 0)
         buildTeam()
         tab("Přestupy")
-        let row = button("Ronan Ashby")
+        let row = button("Ross Smith")
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         for action in ["Zahodit", "Uložit za −4 b."] {
             row.tap()

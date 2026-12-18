@@ -2,8 +2,8 @@
 import Foundation
 import UIKit
 
-/// Ukázková data pro vývoj (`DARTIQO_FANTASY_DEMO=1`). Hráči, turnaje i body jsou SMYŠLENÉ a aplikace
-/// to v ukázkovém režimu viditelně hlásí. Napodobuje odpovědi serveru jen tak, aby šly projít obrazovky;
+/// Ukázková data pro vývoj (`DARTIQO_FANTASY_DEMO=1`). Hráči, fotky, pořadí, ceny a výsledky zápasů jsou SKUTEČNÉ (snímek serveru),
+/// smyšlené jsou jen herní věci: kola, fantasy body, kluby a manažeři. Napodobuje odpovědi serveru jen tak, aby šly projít obrazovky;
 /// skutečná pravidla (ceny, rotace, penalizace) počítá vždy jen server.
 @MainActor
 final class FantasyDemoBackend: FantasyBackend {
@@ -12,27 +12,42 @@ final class FantasyDemoBackend: FantasyBackend {
     /// Ukázka hraje Tactical Five; `DARTIQO_FANTASY_MODE=classic` zapne původní režim s kategoriemi.
     let tactical = ProcessInfo.processInfo.environment["DARTIQO_FANTASY_MODE"] != "classic"
 
-    struct Pro { var id: Int; var name: String; var country: String; var category: FantasyCategory; var price: Int; var points: Double; var selected: Int }
+    /// Skutečný hráč ze snímku serveru (`FantasyDemoPros`). Chybějící údaj zůstává prázdný, nic se nedomýšlí.
+    struct Pro: Decodable {
+        struct Match: Decodable { var tournament: String; var round: String; var opponent: String?; var won: Bool; var score: String?; var date: String?; var average: Double? }
+        var id: Int
+        var name: String
+        var country: String?
+        var category: FantasyCategory
+        var price: Int
+        var rank: Int?
+        var photo: FantasyPhoto?
+        var skills: FantasyTactical.Skills
+        var fit: [String: Int]
+        var best: String?
+        var form: Double?
+        var sample: Int?
+        var badges: [String]
+        var matches: [Match]
 
-    let pros: [Pro] = {
-        let names: [FantasyCategory: [(String, String)]] = [
-            .superstar: [("Viktor Kestrel", "NED"), ("Ronan Ashby", "ENG"), ("Mats Dahlgren", "SWE")],
-            .elite: [("Tomás Vey", "IRL"), ("Gideon Pratt", "WAL"), ("Lukas Ferr", "GER")],
-            .challenger: [("Owen Hale", "SCO"), ("Pavel Zrník", "CZE"), ("Dario Lenz", "AUT")],
-            .contender: [("Kai Morrow", "AUS"), ("Hugo Brandt", "BEL"), ("Sam Quill", "ENG")],
-            .underdog: [("Jiří Šafr", "CZE"), ("Nils Arvo", "FIN"), ("Teo Marin", "ESP")],
-        ]
-        let base: [FantasyCategory: Int] = [.superstar: 28_000_000, .elite: 19_000_000, .challenger: 13_000_000, .contender: 7_000_000, .underdog: 4_000_000]
-        var out: [Pro] = []
-        var id = 100
-        for c in FantasyCategory.allCases {
-            for (i, n) in (names[c] ?? []).enumerated() {
-                id += 1
-                out.append(Pro(id: id, name: n.0, country: n.1, category: c, price: (base[c] ?? 0) + (2 - i) * 750_000, points: Double([46, 31, 18][i]) - Double(c.hashValue % 3), selected: [62, 35, 18][i]))
-            }
+        var average: Double? {
+            let a = matches.compactMap(\.average)
+            return a.isEmpty ? nil : a.reduce(0, +) / Double(a.count)
         }
-        return out
-    }()
+        var winRate: Double? { matches.isEmpty ? nil : Double(matches.filter(\.won).count) / Double(matches.count) }
+        /// Herní body ukázky: odhad z posledních výsledků, v živé hře je počítá server.
+        var points: Double { ((14 + (winRate ?? 0.3) * 18 + max(0, (average ?? 82) - 82) * 0.8) * 2).rounded() / 2 }
+        /// Podíl ukázkových týmů s hráčem (smyšlený, podle žebříčku).
+        var selected: Int { max(1, 62 - (rank ?? 200) * 2) }
+    }
+
+    /// Prvních 15 jsou tři nejlepší z každé kategorie (101–115), potom ostatní podle žebříčku.
+    let pros: [Pro] = (try? JSONDecoder().decode([Pro].self, from: Data(FantasyDemoPros.json.utf8))) ?? []
+
+    /// Stavy „odstoupil“ a „vyčerpaná rotace“ o skutečných hráčích netvrdíme; pro kontrolu vzhledu je zapne `DARTIQO_FANTASY_STATES=1`.
+    private let showsStates = ProcessInfo.processInfo.environment["DARTIQO_FANTASY_STATES"] == "1"
+    func withdrawn(_ id: Int?) -> Bool { showsStates && id == 112 }
+    func rotationLocked(_ id: Int?) -> Bool { showsStates && id == 103 }
 
     /// Místo v sestavě (pozice nebo kategorie) → hráč a nákupní cena.
     var owned: [String: (id: Int, purchase: Int)] = [:]
@@ -156,9 +171,9 @@ final class FantasyDemoBackend: FantasyBackend {
         }
         let players = list.map { p in
             FantasyMarketPlayer(playerId: p.id, name: p.name, country: p.country, category: p.category.rawValue, price: money(p.price),
-                                entryStatus: p.name == "Sam Quill" ? "WITHDRAWN" : (p.name == "Mats Dahlgren" ? "ROTATION_LOCKED" : "CONFIRMED"), events: .init(entered: 1, total: 1),
+                                entryStatus: withdrawn(p.id) ? "WITHDRAWN" : (rotationLocked(p.id) ? "ROTATION_LOCKED" : "CONFIRMED"), events: .init(entered: 1, total: 1),
                                 tournaments: [.init(tournamentId: 1, tournament: "Ukázkový Players Championship", status: "CONFIRMED")], points: p.points, selectedBy: p.selected,
-                                rotation: .init(used: p.name == "Mats Dahlgren" ? 3 : 1, max: 3, remaining: p.name == "Mats Dahlgren" ? 0 : 2, blocked: p.name == "Mats Dahlgren", availableFromSequence: p.name == "Mats Dahlgren" ? 9 : nil))
+                                rotation: .init(used: rotationLocked(p.id) ? 3 : 1, max: 3, remaining: rotationLocked(p.id) ? 0 : 2, blocked: rotationLocked(p.id), availableFromSequence: rotationLocked(p.id) ? 9 : nil), photo: p.photo, worldRank: p.rank)
         }
         return FantasyMarketPage(gameweek: gameweek, total: players.count, page: 1, perPage: 60, players: players)
     }
@@ -177,7 +192,7 @@ final class FantasyDemoBackend: FantasyBackend {
         let raw = picked.reduce(0.0) { acc, p in
             acc + p.points * [1.0, 1.15, 1.3, 1.5, 1.75][FantasyCategory.allCases.firstIndex(of: p.category) ?? 0] * (p.id == 101 ? 2 : 1)
         }
-        let factor = round.map { $0.1 / raw } ?? 1
+        let factor = round.map { $0.1 / max(raw, 1) } ?? 1
         var lineup = picked.map { p -> FantasyResults.LineupPlayer in
             let cap = p.id == 101
             let base = (p.points * factor * 2).rounded() / 2
@@ -186,7 +201,7 @@ final class FantasyDemoBackend: FantasyBackend {
             return .init(playerId: p.id, name: p.name, slot: p.category.rawValue, category: p.category.rawValue, role: p.id == 104 ? "MATCH_WINNER" : nil, isCaptain: cap, isViceCaptain: p.id == 104,
                          isTemporary: false, played: true, points: total,
                          breakdown: .init(events: ["MATCH_WIN": 20, "LEG_WON": base - 20 > 0 ? base - 20 : 4], base: base, roleBonus: p.id == 104 ? 10 : 0, categoryMultiplier: mult, captainFactor: cap ? 2 : 1,
-                                          chipExtra: 0, tournamentMultiplier: 1, total: total, benched: nil))
+                                          chipExtra: 0, tournamentMultiplier: 1, total: total, benched: nil), photo: p.photo)
         }
         // Ukázkové kolo 5: placený přestup (−4) a splněná mise (+6), ostatní kola tvoří jen body hráčů
         if let target = round.map({ $0.1 - (id == 5 ? 2 : 0) }), let i = lineup.firstIndex(where: { $0.isCaptain }) {
@@ -211,12 +226,12 @@ final class FantasyDemoBackend: FantasyBackend {
         let slots = demoSlots
         let players = slots.compactMap { slot -> FantasyTeam.Player? in
             guard let o = owned[slot], let p = pro(o.id) else { return nil }
-            let blocked = !tactical && p.name == "Mats Dahlgren"
+            let blocked = !tactical && rotationLocked(p.id)
             return FantasyTeam.Player(playerId: p.id, name: p.name, slot: slot, category: p.category.rawValue, role: roles[p.id], isCaptain: tactical ? slot == "CAPTAIN" : captain == p.id, isViceCaptain: vice == p.id,
                                       purchasePrice: money(o.purchase), marketPrice: money(p.price), sellingPrice: money(o.purchase + max(0, p.price - o.purchase) / 2 + min(0, p.price - o.purchase)),
-                                      entryStatus: p.name == "Sam Quill" ? "WITHDRAWN" : "CONFIRMED", events: .init(entered: 1, total: 1),
+                                      entryStatus: withdrawn(p.id) ? "WITHDRAWN" : "CONFIRMED", events: .init(entered: 1, total: 1),
                                       rotation: .init(used: blocked ? 3 : 1, max: 3, remaining: blocked ? 0 : 2, blocked: blocked, availableFromSequence: blocked ? 9 : nil),
-                                      mandatoryTransfer: p.name == "Sam Quill" ? "WITHDRAWN" : nil,
+                                      mandatoryTransfer: withdrawn(p.id) ? "WITHDRAWN" : nil, photo: p.photo,
                                       position: tactical ? slot : nil, country: p.country, tactical: tactical ? tacticalCard(p) : nil)
         }
         return FantasyTeam(gameweek: .init(id: 7, sequence: 7, name: "Kolo 7 · Ukázka", deadlineAt: gameweek.deadlineAt, scoringProfile: "BASIC"), editable: true, players: players,
@@ -236,8 +251,8 @@ final class FantasyDemoBackend: FantasyBackend {
         for t in change.transfers {
             if let o = t.out { cashAfter += price(o) }
             if let i = t.in { cashAfter -= price(i) }
-            if !tactical, pro(t.in ?? 0)?.name == "Mats Dahlgren" { errors.append(.init(code: "ROTATION_LOCKED", message: "Mats Dahlgren má vyčerpanou rotaci (3/3), znovu od kola 9.")) }
-            let mandatory = pro(t.out ?? 0)?.name == "Sam Quill"
+            if !tactical, rotationLocked(t.in) { errors.append(.init(code: "ROTATION_LOCKED", message: "\(pro(t.in ?? 0)?.name ?? "Hráč") má vyčerpanou rotaci (3/3), znovu od kola 9.")) }
+            let mandatory = withdrawn(t.out)
             let kind = initial ? "INITIAL" : mandatory ? "MANDATORY" : (free > 0 ? "FREE" : "PAID")
             if kind == "FREE" { free -= 1 }
             transfers.append(.init(out: t.out, incoming: t.in, kind: kind, mandatoryReason: mandatory ? "WITHDRAWN" : nil, soldPrice: t.out.map(price), boughtPrice: t.in.map(price), slot: nil, penalty: kind == "PAID" ? 4 : 0))
@@ -273,8 +288,8 @@ final class FantasyDemoBackend: FantasyBackend {
 
     func autopick() async throws -> FantasyAutopick {
         if tactical { return tacticalAutopick() }
-        let picks = FantasyCategory.allCases.compactMap { c in pros.filter { $0.category == c && $0.name != "Mats Dahlgren" && $0.name != "Sam Quill" }.max { $0.points < $1.points } }
-        return FantasyAutopick(players: picks.map { .init(playerId: $0.id, name: $0.name, category: $0.category.rawValue, price: money($0.price), recentPoints: $0.points) },
+        let picks = FantasyCategory.allCases.compactMap { c in pros.filter { $0.category == c && !rotationLocked($0.id) && !withdrawn($0.id) }.max { $0.points < $1.points } }
+        return FantasyAutopick(players: picks.map { .init(playerId: $0.id, name: $0.name, category: $0.category.rawValue, price: money($0.price), recentPoints: $0.points, photo: $0.photo) },
                                cost: money(picks.reduce(0) { $0 + $1.price }), budget: money(cash + squadValue))
     }
 
