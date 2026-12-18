@@ -23,7 +23,7 @@ struct FantasyClubTab: View {
     @State private var bannerHeight: CGFloat = 400
 
     private enum Sheet: String, Identifiable {
-        case cabinet, hall, wallet
+        case cabinet, hall, wallet, tactics
         var id: Self { self }
     }
 
@@ -46,6 +46,12 @@ struct FantasyClubTab: View {
                     banner(club)
                     trophies
                     if !history.isEmpty { FantasySeasonChart(history: history).id(history.count) }
+                    if store.isTactical {
+                        row("Taktika sezóny", "Síla pozic, nejlepší tahy a speciální žebříčky", symbol: "person.3.sequence.fill") { sheet = .tactics }
+                            .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
+                    }
                     if let f = wallet?.finance ?? club.season?.finance { finance(f) }
                 }
                 FantasyPrivacyCard()
@@ -118,6 +124,7 @@ struct FantasyClubTab: View {
                 case .cabinet: FantasyCabinetSheet()
                 case .hall: FantasyHallOfFameSheet()
                 case .wallet: FantasyWalletSheet(rows: wallet?.transactions ?? [])
+                case .tactics: FantasyTacticalStatsSheet()
                 }
             }
             .presentationDetents([.large])

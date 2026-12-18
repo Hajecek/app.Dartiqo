@@ -11,8 +11,10 @@ struct FantasyTeamTab: View {
     @EnvironmentObject private var store: FantasyStore
     @EnvironmentObject private var appStore: AppStore
     @State private var selected: FantasyStore.SlotView?
-    @State private var picking: FantasyCategory?
-    @State private var pendingPick: FantasyCategory?
+    @State private var picking: FantasySlotRef?
+    @State private var pendingPick: FantasySlotRef?
+    @State private var showAnalysis = false
+    @State private var showRules = false
     @State private var showChips = false
     @State private var suggestion: FantasyAutopick?
     @State private var share: FantasyShareRef?
@@ -28,8 +30,16 @@ struct FantasyTeamTab: View {
             VStack(alignment: .leading, spacing: 16) {
                 banner
                 if let t = store.team {
-                    lineupHeader(t)
-                    slots(t)
+                    if t.isTactical {
+                        tacticalHeader(t)
+                        FantasyTacticalBoard(editable: t.editable) { s in
+                            if t.editable { picking = FantasySlotRef(id: s.slot) } else { selected = s }
+                        }
+                        insights(t)
+                    } else {
+                        lineupHeader(t)
+                        slots(t)
+                    }
                 } else {
                     closed
                 }
@@ -68,11 +78,19 @@ struct FantasyTeamTab: View {
         .sheet(item: $selected, onDismiss: {
             if let p = pendingPick { pendingPick = nil; picking = p }
         }) { slot in
-            FantasyPlayerSheet(slot: slot, openMarket: { pendingPick = FantasyCategory(rawValue: slot.slot) })
+            FantasyPlayerSheet(slot: slot, openMarket: { pendingPick = FantasySlotRef(id: slot.slot) })
                 .presentationDetents([.medium, .large])
         }
-        .sheet(item: $picking) { c in
-            FantasyPickSheet(category: c)
+        .sheet(item: $picking) { ref in
+            FantasyPickSheet(slot: ref.id)
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showAnalysis) {
+            FantasyAnalysisSheet()
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showRules) {
+            FantasyScoringSheet(gameweekID: store.team?.gameweek?.id)
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $showChips) {
@@ -92,7 +110,7 @@ struct FantasyTeamTab: View {
     /// Nahoře je vidět světlý banner a nic ho nepřekrývá: stavový řádek má být tmavý.
     private var lightChrome: Bool {
         !scrolled && FantasyStyle.ink(on: store.clubColor) == .black
-            && selected == nil && picking == nil && !showChips && share == nil && suggestion == nil && !showBoard
+            && selected == nil && picking == nil && !showAnalysis && !showRules && !showChips && share == nil && suggestion == nil && !showBoard
     }
 
     // MARK: Banner
@@ -283,6 +301,84 @@ struct FantasyTeamTab: View {
         .padding(.horizontal, 20)
     }
 
+    /// Tactical Five: uzávěrka, připravenost, hodnota týmu, hotovost, přestupy a očekávané body.
+    private func tacticalHeader(_ t: FantasyTeam) -> some View {
+        let problems = issues
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("Tactical Five").font(FantasyStyle.display(26)).kerning(-0.8).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button { showRules = true } label: {
+                    Image(systemName: "info.circle").font(.title3.weight(.semibold)).frame(width: 44, height: 32).contentShape(Rectangle())
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Jak pozice bodují")
+            }
+            HStack(spacing: 5) {
+                Image(systemName: t.editable ? "timer" : "lock.fill")
+                Text([t.gameweek.map { $0.name.components(separatedBy: " · ").first ?? $0.name }, t.editable ? "změny do \(FantasyText.deadline(t.gameweek?.deadlineAt))" : "uzamčeno"].compactMap { $0 }.joined(separator: ", "))
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.top, -10)
+            FantasyTacticalSummary()
+            if t.editable { readiness(t, problems) }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .padding(.horizontal, 20)
+    }
+
+    /// Připraveno, nebo první věc, kterou je potřeba vyřešit.
+    @ViewBuilder private func readiness(_ t: FantasyTeam, _ problems: [String]) -> some View {
+        if let first = problems.first {
+            Button { fix(first) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text(first).lineLimit(2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if problems.count > 1 { Text("+\(problems.count - 1)").monospacedDigit() }
+                }
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(FantasyPressStyle())
+        } else if t.positionsStatus == "PROPOSED" && !store.hasDraft {
+            HStack(spacing: 10) {
+                Text("Pozice jsme navrhli za tebe. Uprav je, nebo potvrď.").font(.footnote.weight(.semibold)).lineLimit(2)
+                Spacer(minLength: 0)
+                Button("Potvrdit") { store.confirmProposedPositions(); Task { _ = await store.confirm() } }
+                    .font(.footnote.weight(.bold)).foregroundStyle(.black)
+                    .padding(.horizontal, 14).frame(minHeight: 34).background(store.clubColor, in: Capsule())
+                    .buttonStyle(FantasyPressStyle())
+            }
+            .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
+            .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        } else if t.complete && !store.hasDraft {
+            Label("Sestava je připravená", systemImage: "checkmark.circle.fill").font(.footnote.weight(.bold)).foregroundStyle(Theme.positive)
+        }
+    }
+
+    /// Pod sestavou: rozbor a návrhy; výměna pozic přetažením se jinak nedá uhodnout.
+    @ViewBuilder private func insights(_ t: FantasyTeam) -> some View {
+        if t.editable, t.players.count >= 2 {
+            VStack(spacing: 10) {
+                Button { showAnalysis = true } label: {
+                    Label("Rozbor sestavy", systemImage: "chart.bar.xaxis")
+                        .font(.headline).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(FantasyStyle.raised, in: Capsule())
+                }
+                .buttonStyle(FantasyPressStyle())
+                Text("Podrž kartu a přetáhni ji na jinou, pozice se vymění. Nestojí to přestup.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
     /// Sestava jako rozestavení na terči: v první řadě Superstar a Elite, v druhé Challenger, Contender a Underdog.
     /// Klepnutí otevře okno výběru hráče, v uzamčeném kole jen detail nasazeného hráče.
     private func slots(_ t: FantasyTeam) -> some View {
@@ -308,7 +404,7 @@ struct FantasyTeamTab: View {
     private func slotCard(_ s: FantasyStore.SlotView, _ t: FantasyTeam) -> some View {
         Button {
             appStore.tapHaptic(.light)
-            if t.editable { picking = FantasyCategory(rawValue: s.slot) } else { selected = s }
+            if t.editable { picking = FantasySlotRef(id: s.slot) } else { selected = s }
         } label: {
             FantasyLineupSpot(slot: s,
                             captain: s.playerId != nil && s.playerId == store.effectiveCaptain,
@@ -371,7 +467,7 @@ struct FantasyTeamTab: View {
                 Section {
                     Button { tab = .market } label: {
                         Label("Přestupy", systemImage: "arrow.left.arrow.right")
-                        Text(transfersText(t.transfers))
+                        if let transfers = t.transfers { Text(transfersText(transfers)) }
                     }
                     Button { showChips = true } label: {
                         Label("Taktická karta", systemImage: t.chip.map { FantasyText.chipSymbol($0.code) } ?? "rectangle.stack")
@@ -388,6 +484,7 @@ struct FantasyTeamTab: View {
                     Button("Sdílet sestavu", systemImage: "square.and.arrow.up") { share = FantasyShareRef(kind: .lineup) }
                 }
                 Button("Body kola", systemImage: "chart.bar.xaxis") { tab = .gameweek }
+                if store.isTactical { Button("Jak pozice bodují", systemImage: "info.circle") { showRules = true } }
             }
             if store.hasDraft {
                 Button("Zahodit změny", systemImage: "arrow.uturn.backward", role: .destructive) { store.discardDraft() }
@@ -402,7 +499,7 @@ struct FantasyTeamTab: View {
     private func fix(_ issue: String) {
         let lineup = store.lineup
         if let s = lineup.first(where: { s in s.name.map { issue.contains($0) } ?? false }) ?? lineup.first(where: { $0.playerId == nil }) {
-            picking = FantasyCategory(rawValue: s.slot)
+            picking = FantasySlotRef(id: s.slot)
         } else {
             selected = lineup.first
         }
@@ -425,6 +522,11 @@ struct FantasyTeamTab: View {
     private func loadHistory() async {
         if let rows = try? await store.backend?.history() { history = rows }
     }
+}
+
+/// Místo sestavy, pro které se otevírá výběr.
+struct FantasySlotRef: Identifiable, Hashable {
+    var id: String
 }
 
 // MARK: - Hráč v rozestavení

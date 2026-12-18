@@ -181,13 +181,14 @@ struct FantasyGlobalCard: View {
 /// dokud můj řádek není vidět, drží se dole a klepnutím na něj skočí.
 struct FantasyLeaderboardScreen: View {
     enum Scope: String, CaseIterable {
-        case season = "SEASON", gameweek = "GAMEWEEK", month = "MONTH", country = "COUNTRY"
+        case season = "SEASON", gameweek = "GAMEWEEK", month = "MONTH", country = "COUNTRY", position = "POSITION"
         var name: String {
             switch self {
             case .season: "Sezóna"
             case .gameweek: "Kolo"
             case .month: "Měsíc"
             case .country: "Země"
+            case .position: "Pozice"
             }
         }
     }
@@ -195,6 +196,8 @@ struct FantasyLeaderboardScreen: View {
     @EnvironmentObject private var store: FantasyStore
     @EnvironmentObject private var appStore: AppStore
     @State private var scope: Scope = .season
+    /// Speciální žebříček: pozice, nebo MASTERMIND (body navíc díky dobře zvoleným pozicím).
+    @State private var board = FantasyPosition.captain.rawValue
     @State private var entries: [FantasyLeaderboard.Entry] = []
     @State private var me: FantasyLeaderboard.Entry?
     @State private var total = 0
@@ -217,7 +220,7 @@ struct FantasyLeaderboardScreen: View {
         store.gameweeks.filter { ["IN_PROGRESS", "VERIFYING", "COMPLETED"].contains($0.status) }.max { $0.sequence < $1.sequence }
     }
 
-    private var scopes: [Scope] { Scope.allCases.filter { $0 != .country || store.club?.country != nil } }
+    private var scopes: [Scope] { Scope.allCases.filter { ($0 != .country || store.club?.country != nil) && ($0 != .position || store.isTactical) } }
 
     private var key: String {
         switch scope {
@@ -225,6 +228,7 @@ struct FantasyLeaderboardScreen: View {
         case .gameweek: String(lastRound?.id ?? 0)
         case .month: lastRound?.month ?? String(Date().formatted(.iso8601.year().month()))
         case .country: store.club?.country ?? ""
+        case .position: board
         }
     }
 
@@ -238,6 +242,10 @@ struct FantasyLeaderboardScreen: View {
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
+                    if scope == .position {
+                        FantasyChipPicker(options: FantasyPosition.allCases.map(\.rawValue) + ["MASTERMIND"], selection: $board, tint: FantasyStyle.categoryColor(board)) { Self.boardName($0) }
+                            .padding(.bottom, 6)
+                    }
                     Text(caption).font(.footnote).foregroundStyle(.secondary).padding(.bottom, 6)
                     content
                 }
@@ -267,7 +275,18 @@ struct FantasyLeaderboardScreen: View {
         .navigationTitle("Globální žebříček")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .task(id: scope) { await load(page: 1, reset: true) }
+        .task(id: scope == .position ? board : scope.rawValue) { await load(page: 1, reset: true) }
+    }
+
+    private static func boardName(_ code: String) -> String {
+        switch code {
+        case "CAPTAIN": "Best Captain"
+        case "POWER": "Power King"
+        case "FINISHER": "Finishing Master"
+        case "SNIPER": "Sniper Elite"
+        case "WARRIOR": "Warrior Champion"
+        default: "Tactical Mastermind"
+        }
     }
 
     private var caption: String {
@@ -281,6 +300,8 @@ struct FantasyLeaderboardScreen: View {
         case .country:
             let code = store.club?.country ?? ""
             return (Locale.current.localizedString(forRegionCode: code) ?? code) + count
+        case .position:
+            return (board == "MASTERMIND" ? "Body navíc díky pozicím" : "Body hráčů na pozici \(FantasySlot.name(board))") + count
         }
     }
 
@@ -345,13 +366,13 @@ struct FantasyLeaderboardScreen: View {
     /// Načte stránku a připojí ji k načteným; `reset` začne seznam znovu od ní.
     private func load(page: Int, reset: Bool = false) async {
         guard let backend = store.backend, reset || !loading, page >= 1 else { return }
-        let asked = scope
+        let asked = scope, askedKey = key
         loading = true
         failed = false
-        defer { if asked == scope { loading = false } }
+        defer { if asked == scope, askedKey == key { loading = false } }
         do {
-            let b = try await backend.leaderboard(scope: asked.rawValue, key: key, page: page)
-            guard asked == scope, !Task.isCancelled else { return }
+            let b = try await backend.leaderboard(scope: asked.rawValue, key: askedKey, page: page)
+            guard asked == scope, askedKey == key, !Task.isCancelled else { return }
             me = b.me
             total = b.total
             if reset || pages == nil {
@@ -365,7 +386,7 @@ struct FantasyLeaderboardScreen: View {
                 pages = min(page, p.lowerBound)...max(page, p.upperBound)
             }
         } catch {
-            guard asked == scope, !Task.isCancelled else { return }
+            guard asked == scope, askedKey == key, !Task.isCancelled else { return }
             if reset { entries = []; pages = nil; me = nil; total = 0 }
             failed = true
         }

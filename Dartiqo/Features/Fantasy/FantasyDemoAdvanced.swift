@@ -58,7 +58,7 @@ extension FantasyDemoBackend {
                                   indicators: p.indicators, lastResults: p.lastResults ?? [], pointsHistory: history, priceHistory: prices,
                                   stats: .init(matches: 18, winRate: 61.1, average: 97.4, maximums180: 41, checkouts100Plus: 12, highestCheckout: 164, checkoutPct: 39.8, matchesWithStats: 14),
                                   upcoming: [.init(tournamentId: 1, name: "Ukázkový turnaj 7", startDate: "2027-03-15", entry: p.nextGameweekEntry ?? "UNCONFIRMED")],
-                                  recommendedRole: .init(code: "MAXIMUM_HUNTER", reason: "2,9× 180 na zápas."))
+                                  recommendedRole: tactical ? nil : .init(code: "MAXIMUM_HUNTER", reason: "2,9× 180 na zápas."))
     }
 
     func missions() async throws -> FantasyMissions {

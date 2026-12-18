@@ -70,6 +70,7 @@ struct RootView: View {
     @ViewBuilder private var content: some View {
         Group {
             if CalibrationDemo.isOn { NavigationStack { BoardCalibrationView() } }
+            else if FantasyDemo.opensAtLaunch { FantasyHomeView() }
             else if store.needsRecovery { StorageRecoveryView() }
             else if needsBiometricGate { LockView(promptsAutomatically: !launching) }
             else if let user = account.user {

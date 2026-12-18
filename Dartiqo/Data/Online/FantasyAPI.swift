@@ -282,6 +282,8 @@ struct FantasySeason: Decodable, Hashable {
     var startsOn: String?
     var endsOn: String?
     var startingBudget: FantasyMoney?
+    /// TACTICAL_FIVE, nebo CLASSIC (kategorie).
+    var gameMode: String? = nil
 }
 
 struct FantasyEmblem: Decodable, Hashable, Identifiable {
@@ -411,11 +413,13 @@ struct FantasyMarketPlayer: Decodable, Hashable, Identifiable {
     var price: FantasyMoney
     var entryStatus: String
     var events: FantasyEvents
-    var tournaments: [Entry]
-    var points: Double?
-    var selectedBy: Int
-    var rotation: FantasyRotation?
+    var tournaments: [Entry]? = nil
+    var points: Double? = nil
+    var selectedBy: Int? = nil
+    var rotation: FantasyRotation? = nil
     var photo: FantasyPhoto? = nil
+    var worldRank: Int? = nil
+    var tactical: FantasyTactical? = nil
     var id: Int { playerId }
 }
 
@@ -437,6 +441,35 @@ struct FantasyBreakdown: Decodable, Hashable {
     var tournamentMultiplier: Double?
     var total: Double?
     var benched: String?
+    // Tactical Five: body pozice, z toho navíc díky specializaci, a jestli chyběly podrobné statistiky
+    var position: String? = nil
+    var positionPoints: Double? = nil
+    var specialization: Double? = nil
+    var fallback: Bool? = nil
+}
+
+extension FantasyBreakdown {
+    private enum Keys: String, CodingKey {
+        case events, base, roleBonus, categoryMultiplier, captainFactor, chipExtra, tournamentMultiplier, total, benched, position, positionPoints, specialization, fallback
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        // Prázdný rozpad posílá PHP jako [], ne {}
+        events = try? c.decodeIfPresent([String: Double].self, forKey: .events)
+        base = try c.decodeIfPresent(Double.self, forKey: .base)
+        roleBonus = try c.decodeIfPresent(Double.self, forKey: .roleBonus)
+        categoryMultiplier = try c.decodeIfPresent(Double.self, forKey: .categoryMultiplier)
+        captainFactor = try c.decodeIfPresent(Double.self, forKey: .captainFactor)
+        chipExtra = try c.decodeIfPresent(Double.self, forKey: .chipExtra)
+        tournamentMultiplier = try c.decodeIfPresent(Double.self, forKey: .tournamentMultiplier)
+        total = try c.decodeIfPresent(Double.self, forKey: .total)
+        benched = try c.decodeIfPresent(String.self, forKey: .benched)
+        position = try c.decodeIfPresent(String.self, forKey: .position)
+        positionPoints = try c.decodeIfPresent(Double.self, forKey: .positionPoints)
+        specialization = try c.decodeIfPresent(Double.self, forKey: .specialization)
+        fallback = try c.decodeIfPresent(Bool.self, forKey: .fallback)
+    }
 }
 
 struct FantasyResults: Decodable {
@@ -465,7 +498,23 @@ struct FantasyResults: Decodable {
         var points: Double?
         var breakdown: FantasyBreakdown?
         var photo: FantasyPhoto? = nil
+        var position: String? = nil
+        var matches: [Match]? = nil
         var id: Int { playerId }
+    }
+    /// Zápas hráče sestavy v turnaji kola; body platí pro jeho pozici.
+    struct Match: Decodable, Hashable, Identifiable {
+        var id: Int
+        var tournament: String
+        var round: String
+        var opponent: String?
+        var status: String
+        var resultType: String?
+        var won: Bool?
+        var score: String?
+        var verification: String
+        var scheduledAt: String?
+        var points: Double?
     }
     struct Lineup: Decodable, Hashable {
         var status: String
@@ -482,6 +531,8 @@ struct FantasyResults: Decodable {
         var effectiveCaptainPlayerId: Int?
         var reward: Reward?
         var players: [LineupPlayer]
+        /// Kdy server naposledy přepočítal body pozic.
+        var updatedAt: String? = nil
     }
     var gameweek: FantasyGameweek
     var topPlayers: [TopPlayer]
@@ -514,6 +565,9 @@ struct FantasyTeam: Decodable, Hashable {
         var rotation: FantasyRotation?
         var mandatoryTransfer: String?
         var photo: FantasyPhoto? = nil
+        var position: String? = nil
+        var country: String? = nil
+        var tactical: FantasyTactical? = nil
         var id: Int { playerId }
     }
     struct Transfers: Decodable, Hashable {
@@ -532,15 +586,21 @@ struct FantasyTeam: Decodable, Hashable {
     var gameweek: Gameweek?
     var editable: Bool
     var players: [Player]
-    var squadSize: Int
-    var slots: [String]
+    // Bez otevřeného kola server pravidla neposílá
+    var squadSize: Int?
+    var slots: [String]?
     var complete: Bool
     var version: Int
     var finance: FantasyFinance
-    var transfers: Transfers
+    var transfers: Transfers?
     var chip: Chip?
     var duplicate: Bool?
     var penalty: Double?
+    var mode: String? = nil
+    /// NONE, PROPOSED (pozice navrhl server po přechodu na Tactical Five), CONFIRMED.
+    var positionsStatus: String? = nil
+
+    var isTactical: Bool { mode == FantasyPosition.mode }
 
     func player(in slot: String) -> Player? { players.first { $0.slot == slot } }
 }
@@ -550,14 +610,17 @@ struct FantasyTeamChange: Equatable {
     struct Swap: Equatable {
         var out: Int?
         var `in`: Int?
+        var position: String?
     }
     var transfers: [Swap] = []
+    /// Pozice hráčů ze sestavy, které se mění (Tactical Five). Změna pozice není přestup.
+    var positions: [Int: String] = [:]
     var captain: Int?
     var viceCaptain: Int?
     var roles: [Int: String?] = [:]
     var expectedVersion: Int?
 
-    var isEmpty: Bool { transfers.isEmpty && captain == nil && viceCaptain == nil && roles.isEmpty }
+    var isEmpty: Bool { transfers.isEmpty && captain == nil && viceCaptain == nil && roles.isEmpty && positions.isEmpty }
 
     var payload: [String: Any] {
         var p: [String: Any] = [:]
@@ -566,9 +629,11 @@ struct FantasyTeamChange: Equatable {
                 var d: [String: Any] = [:]
                 if let o = s.out { d["out"] = o }
                 if let i = s.in { d["in"] = i }
+                if let p = s.position { d["position"] = p }
                 return d
             }
         }
+        if !positions.isEmpty { p["positions"] = Dictionary(uniqueKeysWithValues: positions.map { (String($0.key), $0.value) }) }
         if let captain { p["captain"] = captain }
         if let viceCaptain { p["vice_captain"] = viceCaptain }
         if !roles.isEmpty {
@@ -625,8 +690,13 @@ struct FantasyAutopick: Decodable, Hashable {
         var name: String
         var category: String
         var price: FantasyMoney
-        var recentPoints: Double
+        var recentPoints: Double?
         var photo: FantasyPhoto? = nil
+        var position: String? = nil
+        var expectedPoints: Double? = nil
+        var country: String? = nil
+        var tactical: FantasyTactical? = nil
+        var slot: String { position ?? category }
         var id: Int { playerId }
     }
     var players: [Pick]
@@ -804,6 +874,7 @@ enum FantasyText {
         case "TOURNAMENT_WIN": "Vítěz turnaje"
         case "MAXIMUM_180": "180"
         case "CHECKOUT_100": "Checkout 100+"
+        case "CHECKOUT_100_169": "Checkout 100–169"
         case "CHECKOUT_170": "Checkout 170"
         case "NINE_DARTER": "Nine-darter"
         default: s.hasPrefix("AVERAGE_") ? "Průměr \(s.dropFirst(8))+" : s
@@ -840,6 +911,11 @@ enum FantasyText {
         case "MAXIMUM_STORM": "bolt.circle.fill"
         case "GIANT_KILLER": "figure.martial.arts"
         case "ALL_IN": "flame.circle.fill"
+        case "POWER_SURGE": "bolt.circle.fill"
+        case "BIG_FISH": "fish.circle.fill"
+        case "PERFECT_AIM": "scope"
+        case "WARRIOR_MODE": "shield.lefthalf.filled"
+        case "WILDCARD": "arrow.triangle.2.circlepath.circle.fill"
         default: "seal.fill"
         }
     }

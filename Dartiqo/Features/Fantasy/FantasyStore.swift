@@ -44,6 +44,12 @@ protocol FantasyBackend {
     // Fáze 9: Scout, mise, XP a trofeje, Hall of Fame, divize, Premier League Fantasy
     func scout(indicator: String?, category: String?, query: String, sort: String, page: Int) async throws -> FantasyScoutPage
     func scoutPlayer(_ id: Int) async throws -> FantasyScoutDetail
+    // Tactical Five
+    func market(position: String, query: String, sort: String, filter: FantasyMarketFilter, page: Int) async throws -> FantasyTacticalMarketPage
+    func playerTactical(_ id: Int) async throws -> FantasyPlayerTactical
+    func analysis() async throws -> FantasyAnalysis
+    func positionScoring(gameweek: Int?) async throws -> FantasyPositionScoring
+    func tacticalStats() async throws -> FantasyTacticalStats
     func missions() async throws -> FantasyMissions
     func progress() async throws -> FantasyProgress
     func setCosmetics(title: String??, frame: String??) async throws -> FantasyCosmetics.Selected
@@ -203,39 +209,106 @@ final class FantasyStore: ObservableObject {
 
     // MARK: Rozpracovaná sestava
 
-    /// Změny podle slotu: kdo do slotu přijde (z trhu nebo z návrhu). Přestupy se z toho odvodí.
-    @Published private(set) var swaps: [String: FantasyMarketPlayer] = [:]
+    /// Kdo na místě bude po uložení: hráč ze sestavy, nebo nový z trhu.
+    private enum Seat: Equatable {
+        case owned(Int)
+        case incoming(FantasyMarketPlayer)
+
+        var playerId: Int {
+            switch self {
+            case .owned(let id): id
+            case .incoming(let p): p.playerId
+            }
+        }
+    }
+
+    /// Rozpracované obsazení míst; `nil` = platí uložená sestava. Přestupy i změny pozic se z něj odvodí.
+    @Published private var draftSeats: [String: Seat]?
     private var captainChoice: Int?
     private var viceChoice: Int?
     private var roleChoices: [Int: String?] = [:]
 
     var hasDraft: Bool { !draft.isEmpty }
 
-    /// Výběr hráče z trhu do slotu jeho kategorie (současný hráč slotu se prodá).
-    func pick(_ player: FantasyMarketPlayer) {
-        let slot = player.category
-        let current = team?.player(in: slot)
-        if current?.playerId == player.playerId {
-            swaps[slot] = nil
-        } else {
-            if let c = current?.playerId {
-                if captainChoice == c || (captainChoice == nil && current?.isCaptain == true) { captainChoice = player.playerId }
-                if viceChoice == c { viceChoice = nil }
-                roleChoices[c] = nil
-            }
-            swaps[slot] = player
+    /// Hraje se Tactical Five (pozice), nebo původní režim s kategoriemi?
+    var isTactical: Bool { team.map(\.isTactical) ?? (dashboard?.season?.gameMode == FantasyPosition.mode) }
+    var slots: [String] { team?.slots ?? (isTactical ? FantasyPosition.allCases.map(\.rawValue) : FantasyCategory.allCases.map(\.rawValue)) }
+
+    private var savedSeats: [String: Seat] {
+        Dictionary((team?.players ?? []).map { ($0.slot, .owned($0.playerId)) }, uniquingKeysWith: { a, _ in a })
+    }
+    private var seats: [String: Seat] { draftSeats ?? savedSeats }
+
+    private func owned(_ id: Int) -> FantasyTeam.Player? { team?.players.first { $0.playerId == id } }
+
+    /// Místo, na kterém hráč po uložení bude.
+    func slot(of id: Int) -> String? { seats.first { $0.value.playerId == id }?.key }
+
+    /// Výběr hráče z trhu na místo (současný hráč místa se prodá). V Tactical Five jde kdokoli kamkoli;
+    /// hráč, který už v sestavě je, si jen vymění pozici. Bez `slot` platí kategorie hráče.
+    func pick(_ player: FantasyMarketPlayer, slot wanted: String? = nil) {
+        let slot = wanted ?? player.category
+        if let from = self.slot(of: player.playerId) {
+            if from != slot { swapPositions(from, slot) }
+            return
         }
+        var next = seats
+        if let current = next[slot]?.playerId {
+            if captainChoice == current || (captainChoice == nil && owned(current)?.isCaptain == true) { captainChoice = player.playerId }
+            if viceChoice == current { viceChoice = nil }
+            roleChoices[current] = nil
+        }
+        // Prodaný hráč, který se vrací, zůstane za původní nákupní cenu
+        next[slot] = owned(player.playerId) == nil ? .incoming(player) : .owned(player.playerId)
+        draftSeats = next
         rebuild()
     }
 
+    /// Vrátí na místo hráče, kterého nový nákup nahradil.
     func revert(slot: String) {
-        if let incoming = swaps[slot]?.playerId {
-            if captainChoice == incoming { captainChoice = nil }
-            if viceChoice == incoming { viceChoice = nil }
-            roleChoices[incoming] = nil
-        }
-        swaps[slot] = nil
+        guard case .incoming(let p)? = seats[slot] else { return }
+        if captainChoice == p.playerId { captainChoice = nil }
+        if viceChoice == p.playerId { viceChoice = nil }
+        roleChoices[p.playerId] = nil
+        var next = seats
+        let sold = soldPlayers
+        next[slot] = (sold.first { $0.slot == slot } ?? sold.first).map { .owned($0.playerId) }
+        draftSeats = next
         rebuild()
+    }
+
+    /// Výměna dvou pozic. Není to přestup a ceny zůstávají.
+    func swapPositions(_ a: String, _ b: String) {
+        guard isTactical, a != b else { return }
+        var next = seats
+        (next[a], next[b]) = (next[b], next[a])
+        draftSeats = next
+        rebuild()
+    }
+
+    /// Převezme rozmístění z optimizeru. Hráče, kteří v sestavě nejsou, vynechá.
+    func applyPositions(_ map: [String: Int]) {
+        let now = seats
+        var next: [String: Seat] = [:]
+        for (slot, id) in map { next[slot] = now.values.first { $0.playerId == id } }
+        guard next.count == now.count else { return }
+        draftSeats = next
+        rebuild()
+    }
+
+    /// Potvrdí pozice, které po přechodu na Tactical Five navrhl server.
+    func confirmProposedPositions() {
+        guard isTactical, !hasDraft, let t = team else { return }
+        draft = FantasyTeamChange(positions: Dictionary(uniqueKeysWithValues: t.players.map { ($0.playerId, $0.slot) }))
+        schedulePreview()
+    }
+
+    private var soldPlayers: [FantasyTeam.Player] {
+        let seated = Set(seats.values.map(\.playerId))
+        return (team?.players ?? []).filter { !seated.contains($0.playerId) }
+    }
+    private var bought: [FantasyMarketPlayer] {
+        seats.values.compactMap { if case .incoming(let p) = $0 { p } else { nil } }
     }
 
     /// Hráč, který bude po uložení ve slotu: id, jméno, kategorie, cena (cena ze snapshotu kola).
@@ -247,18 +320,69 @@ final class FantasyStore: ObservableObject {
         var price: FantasyMoney?
         var owned: FantasyTeam.Player?
         var incoming: Bool
+        var country: String? = nil
+        var tactical: FantasyTactical? = nil
+        /// Hráč ze sestavy na jiné pozici, než má uloženou.
+        var moved = false
         var id: String { slot }
     }
 
     var lineup: [SlotView] {
-        let slots = team?.slots ?? FantasyCategory.allCases.map(\.rawValue)
+        let seats = seats
         return slots.map { slot in
-            if let p = swaps[slot] {
-                return SlotView(slot: slot, playerId: p.playerId, name: p.name, photo: p.photo, price: p.price, owned: nil, incoming: true)
+            switch seats[slot] {
+            case .incoming(let p):
+                return SlotView(slot: slot, playerId: p.playerId, name: p.name, photo: p.photo, price: p.price, owned: nil, incoming: true, country: p.country, tactical: p.tactical)
+            case .owned(let id):
+                let o = owned(id)
+                return SlotView(slot: slot, playerId: id, name: o?.name, photo: o?.photo, price: o?.marketPrice, owned: o, incoming: false,
+                                country: o?.country, tactical: o?.tactical, moved: o?.slot != slot)
+            case nil:
+                return SlotView(slot: slot, playerId: nil, name: nil, photo: nil, price: nil, owned: nil, incoming: false)
             }
-            let o = team?.player(in: slot)
-            return SlotView(slot: slot, playerId: o?.playerId, name: o?.name, photo: o?.photo, price: o?.marketPrice, owned: o, incoming: false)
         }
+    }
+
+    // MARK: Očekávané body
+
+    /// Součet očekávaných bodů sestavy na jejích pozicích; `nil`, když u někoho není spolehlivý odhad.
+    var expectedPoints: Double? { Self.expected(lineup.map { ($0.slot, $0.tactical) }) }
+
+    /// Rozdíl očekávaných bodů rozpracované a uložené sestavy.
+    var expectedChange: Double? {
+        guard hasDraft, let now = expectedPoints, let before = Self.expected((team?.players ?? []).map { ($0.slot, $0.tactical) }) else { return nil }
+        return now - before
+    }
+
+    /// O kolik se očekávané body změní výměnou dvou pozic.
+    func expectedGain(swapping a: String, _ b: String) -> Double? {
+        let all = lineup
+        guard let x = all.first(where: { $0.slot == a })?.tactical, let y = all.first(where: { $0.slot == b })?.tactical,
+              let xa = x.expected(a), let xb = x.expected(b), let ya = y.expected(a), let yb = y.expected(b) else { return nil }
+        return xb + ya - xa - yb
+    }
+
+    private static func expected(_ seats: [(String, FantasyTactical?)]) -> Double? {
+        let values = seats.compactMap { $0.1?.expected($0.0) }
+        return values.count == seats.count && !seats.isEmpty ? values.reduce(0, +) : nil
+    }
+
+    // MARK: Nabídka hráčů
+
+    /// Nabídka řazení; první je výchozí.
+    var sorts: [(String, String)] {
+        isTactical ? FantasyTacticalText.sorts : [("price_desc", "Nejdražší"), ("price_asc", "Nejlevnější"), ("points", "Nejvíc bodů"), ("name", "Podle jména")]
+    }
+
+    /// Hráči pro místo v sestavě: v Tactical Five celý trh seřazený pro pozici, jinak hráči kategorie.
+    func candidates(slot: String, query: String, sort: String, filter: FantasyMarketFilter = .init(), page: Int) async throws -> (players: [FantasyMarketPlayer], total: Int) {
+        guard let backend, let id = team?.gameweek?.id else { return ([], 0) }
+        if isTactical {
+            let r = try await backend.market(position: slot, query: query, sort: sort, filter: filter, page: page)
+            return (r.players, r.total)
+        }
+        let r = try await backend.gameweekPlayers(id, category: slot, query: query, sort: sort, page: page)
+        return (r.players, r.total)
     }
 
     // MARK: Rozpočet
@@ -272,9 +396,7 @@ final class FantasyStore: ObservableObject {
         guard let cash = team?.finance.cash else { return nil }
         guard hasDraft else { return cash }
         if !previewStale, let p = preview { return p.preview.cashAfter }
-        return .estimate(swaps.reduce(cash.amount) { sum, swap in
-            sum + (team?.player(in: swap.key)?.sellingPrice.amount ?? 0) - swap.value.price.amount
-        })
+        return .estimate(cash.amount + soldPlayers.reduce(0) { $0 + $1.sellingPrice.amount } - bought.reduce(0) { $0 + $1.price.amount })
     }
 
     /// Kolik může stát hráč na tomhle místě: hotovost plus to, co uvolní hráč, který tam je.
@@ -286,13 +408,16 @@ final class FantasyStore: ObservableObject {
 
     private var lineupIDs: [Int] { lineup.compactMap(\.playerId) }
 
+    /// Kapitán v režimu s kategoriemi; v Tactical Five je to prostě hráč na pozici Captain.
     var effectiveCaptain: Int? {
+        if isTactical { return nil }
         if let c = captainChoice, lineupIDs.contains(c) { return c }
         let owned = team?.players.first { $0.isCaptain }?.playerId
         return owned.flatMap { lineupIDs.contains($0) ? $0 : nil }
     }
 
     var effectiveVice: Int? {
+        if isTactical { return nil }
         if let v = viceChoice, lineupIDs.contains(v), v != effectiveCaptain { return v }
         let owned = team?.players.first { $0.isViceCaptain }?.playerId
         return owned.flatMap { lineupIDs.contains($0) && $0 != effectiveCaptain ? $0 : nil }
@@ -324,7 +449,7 @@ final class FantasyStore: ObservableObject {
     }
 
     func discardDraft() {
-        swaps = [:]
+        draftSeats = nil
         captainChoice = nil
         viceChoice = nil
         roleChoices = [:]
@@ -337,8 +462,24 @@ final class FantasyStore: ObservableObject {
     /// Z výběru sestaví záměr pro server; posílá jen to, co se opravdu mění.
     private func rebuild() {
         var change = FantasyTeamChange()
-        for slot in team?.slots ?? [] {
-            if let p = swaps[slot] { change.transfers.append(.init(out: team?.player(in: slot)?.playerId, in: p.playerId)) }
+        let seats = seats
+        var sold = soldPlayers
+        for slot in slots {
+            switch seats[slot] {
+            case .incoming(let p):
+                let out = (sold.firstIndex { $0.slot == slot } ?? sold.indices.first).map { sold.remove(at: $0) }
+                change.transfers.append(.init(out: out?.playerId, in: p.playerId, position: isTactical ? slot : nil))
+            case .owned(let id):
+                if isTactical, owned(id)?.slot != slot { change.positions[id] = slot }
+            case nil: break
+            }
+        }
+        if isTactical {
+            // Kapitán je pozice, vicekapitán a role v Tactical Five nejsou
+            if change.isEmpty { draftSeats = nil }
+            draft = change
+            schedulePreview()
+            return
         }
         let ownedCaptain = team?.players.first { $0.isCaptain }?.playerId
         let ownedVice = team?.players.first { $0.isViceCaptain }?.playerId
@@ -407,11 +548,14 @@ final class FantasyStore: ObservableObject {
     /// Převezme návrh serveru jako rozpracovanou změnu (nic se neuloží bez potvrzení).
     func applyAutopick(_ s: FantasyAutopick) {
         discardDraft()
-        for pick in s.players where team?.player(in: pick.category)?.playerId != pick.playerId {
-            swaps[pick.category] = FantasyMarketPlayer(playerId: pick.playerId, name: pick.name, country: nil, category: pick.category, price: pick.price,
-                                                       entryStatus: "CONFIRMED", events: .init(entered: 0, total: 0), tournaments: [], points: nil, selectedBy: 0, rotation: nil, photo: pick.photo)
+        var next = seats
+        for pick in s.players {
+            next[pick.slot] = owned(pick.playerId) != nil ? .owned(pick.playerId)
+                : .incoming(FantasyMarketPlayer(playerId: pick.playerId, name: pick.name, country: pick.country, category: pick.category, price: pick.price,
+                                                entryStatus: "CONFIRMED", events: .init(entered: 0, total: 0), photo: pick.photo, tactical: pick.tactical))
         }
-        if effectiveCaptain == nil { captainChoice = s.players.first?.playerId }
+        draftSeats = next
+        if !isTactical, effectiveCaptain == nil { captainChoice = s.players.first?.playerId }
         rebuild()
     }
 
@@ -451,8 +595,8 @@ final class FantasyStore: ObservableObject {
     var readiness: [String] {
         guard let t = team else { return [] }
         var out: [String] = []
-        if !t.complete { out.append("Sestava není kompletní (\(t.players.count)/\(t.squadSize)).") }
-        if t.complete && t.players.first(where: { $0.isCaptain }) == nil { out.append("Chybí kapitán.") }
+        if !t.complete { out.append("Sestava není kompletní (\(t.players.count)/\(t.squadSize ?? 5)).") }
+        if t.complete && !t.isTactical && t.players.first(where: { $0.isCaptain }) == nil { out.append("Chybí kapitán.") }
         for p in t.players {
             if let m = p.mandatoryTransfer { out.append("\(p.name): \(FantasyText.entry(m)) – výměna je zdarma.") }
             else if p.rotation?.blocked == true { out.append("\(p.name) má vyčerpanou rotaci a v kole nebude bodovat.") }

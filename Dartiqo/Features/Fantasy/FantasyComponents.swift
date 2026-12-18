@@ -16,6 +16,12 @@ enum FantasyStyle {
         case "CHALLENGER": Color(red: 0.36, green: 0.66, blue: 1)
         case "CONTENDER": Color(red: 0.3, green: 0.85, blue: 0.55)
         case "UNDERDOG": Color(red: 0.78, green: 0.5, blue: 1)
+        // Pozice Tactical Five
+        case "CAPTAIN": Color(red: 0.96, green: 0.76, blue: 0.27)
+        case "POWER": Color(red: 1, green: 0.36, blue: 0.36)
+        case "FINISHER": Color(red: 0.31, green: 0.6, blue: 1)
+        case "SNIPER": Color(red: 0.72, green: 0.44, blue: 1)
+        case "WARRIOR": Color(red: 0.2, green: 0.81, blue: 0.44)
         default: .white
         }
     }
@@ -95,7 +101,7 @@ struct FantasyCategoryTag: View {
     var body: some View {
         let cat = FantasyCategory(rawValue: code)
         HStack(spacing: 4) {
-            Text(cat?.name ?? code)
+            Text(FantasySlot.name(code))
             if showMultiplier, let cat { Text(cat.multiplier.replacingOccurrences(of: ".", with: ",")).opacity(0.65) }
         }
         .font(.system(size: 11, weight: .bold))

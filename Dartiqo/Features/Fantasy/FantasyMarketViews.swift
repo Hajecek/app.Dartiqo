@@ -344,7 +344,7 @@ struct FantasyGameweekTab: View {
         let l = r?.myLineup
         if l != nil || (r == nil && !upcoming) {
             let lines = l.map { l in l.players.map { line($0, l) } }
-                ?? FantasyCategory.allCases.map { Line(slot: $0.rawValue, name: "Jméno hráče", note: "", pending: true) }
+                ?? store.slots.map { Line(slot: $0, name: "Jméno hráče", note: "", pending: true) }
             lineupCard(lines, title: "Moje sestava", hint: "Klepni na hráče pro rozpad", lineup: l)
         } else if upcoming, store.lineup.contains(where: { $0.playerId != nil }) {
             lineupCard(store.lineup.map { s in
@@ -360,7 +360,8 @@ struct FantasyGameweekTab: View {
     }
 
     private func line(_ p: FantasyResults.LineupPlayer, _ l: FantasyResults.Lineup) -> Line {
-        let captain = p.playerId == l.effectiveCaptainPlayerId
+        // Na pozici (Tactical Five) je kapitán jen jednou z pozic, páska by se opakovala
+        let captain = p.position == nil && p.playerId == l.effectiveCaptainPlayerId
         let idle = p.breakdown?.benched != nil ? "nenastoupil, vyčerpaná rotace" : p.played == false ? "v kole nehrál" : nil
         var notes: [String] = []
         if let idle {
@@ -368,10 +369,23 @@ struct FantasyGameweekTab: View {
         } else {
             if let f = p.breakdown?.captainFactor, f != 1 { notes.append("kapitán ×\(FantasyText.points(f))") }
             if let b = p.breakdown?.roleBonus, b != 0 { notes.append("role +\(FantasyText.points(b))") }
+            if p.position != nil, let b = p.breakdown {
+                if b.fallback == true { notes.append("bez podrobných statistik") }
+                else if let x = b.specialization, x != 0 { notes.append("pozice \(Self.signed(x))") }
+            }
         }
         if p.isTemporary { notes.append("dočasný") }
         return Line(slot: p.slot, name: p.name, photo: p.photo, points: p.points, note: notes.joined(separator: " · "), captain: captain,
                     vice: p.isViceCaptain && !captain, role: p.role != nil, muted: idle != nil, player: p)
+    }
+
+    private static func signed(_ v: Double) -> String { (v < 0 ? "−" : "+") + FantasyText.points(abs(v)) }
+
+    /// Kolik zápasů kola už má hráč za sebou.
+    private static func played(_ p: FantasyResults.LineupPlayer) -> String? {
+        guard let m = p.matches, !m.isEmpty else { return nil }
+        let done = m.filter { $0.status == "FINISHED" }.count
+        return done == m.count ? "\(done) záp." : "\(done) z \(m.count) záp."
     }
 
     private func lineupCard(_ lines: [Line], title: String, hint: String, lineup l: FantasyResults.Lineup? = nil) -> some View {
@@ -399,6 +413,12 @@ struct FantasyGameweekTab: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                 }
+                if let at = FantasyText.date(l?.updatedAt) {
+                    Text("Přepočítáno \(at.formatted(.dateTime.day().month().hour().minute()))")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 8)
+                }
             }
             .padding(.vertical, 6)
             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -419,7 +439,6 @@ struct FantasyGameweekTab: View {
 
     private func lineupRow(_ line: Line, best: Double, index: Int) -> some View {
         let color = FantasyStyle.categoryColor(line.slot)
-        let cat = FantasyCategory(rawValue: line.slot)
         return HStack(spacing: 12) {
             FantasyFace(name: line.pending ? "" : line.name, photo: line.photo, color: color, size: 48)
                 .opacity(line.pending ? 0.3 : 1)
@@ -435,7 +454,9 @@ struct FantasyGameweekTab: View {
                     if line.role { Image(systemName: "bolt.fill").font(.caption2).foregroundStyle(Theme.brand) }
                 }
                 HStack(spacing: 5) {
-                    Text(cat?.name ?? line.slot).foregroundStyle(color)
+                    if FantasyPosition(rawValue: line.slot) != nil { FantasyPositionIcon(code: line.slot, size: 11).foregroundStyle(color) }
+                    Text(FantasySlot.name(line.slot)).foregroundStyle(color)
+                    if let m = line.player.flatMap({ Self.played($0) }), !line.muted { Text(m).foregroundStyle(.secondary) }
                     if !line.note.isEmpty { Text(line.note).foregroundStyle(line.muted ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)) }
                 }
                 .font(.footnote.weight(.semibold))
@@ -468,7 +489,7 @@ struct FantasyGameweekTab: View {
         .padding(.vertical, 8)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([cat?.name ?? line.slot, line.name ?? "volné místo", line.captain && !line.note.contains("kapitán") ? "kapitán" : nil, line.vice ? "vicekapitán" : nil,
+        .accessibilityLabel([FantasySlot.name(line.slot), line.name ?? "volné místo", line.captain && !line.note.contains("kapitán") ? "kapitán" : nil, line.vice ? "vicekapitán" : nil,
                              line.note.isEmpty ? nil : line.note, line.points.map { "\(FantasyText.points($0)) bodů" }].compactMap { $0 }.joined(separator: ", "))
     }
 
@@ -478,7 +499,7 @@ struct FantasyGameweekTab: View {
                 HStack(spacing: 14) {
                     FantasyFace(name: p.name, photo: p.photo, color: FantasyStyle.categoryColor(p.slot), size: 62)
                     VStack(alignment: .leading, spacing: 6) {
-                        FantasyCategoryTag(code: p.category, showMultiplier: true)
+                        FantasyCategoryTag(code: p.position ?? p.category, showMultiplier: p.position == nil)
                         Text(p.name).font(FantasyStyle.display(20)).kerning(-0.6).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
                     }
                     Spacer()
@@ -500,11 +521,48 @@ struct FantasyGameweekTab: View {
                 } else {
                     Text("Rozpad bodů zatím není – čeká se na výsledky.").font(.system(size: 14)).foregroundStyle(FantasyStyle.dim)
                 }
+                if let m = p.matches, !m.isEmpty { matches(m) }
                 FantasyPhotoCredit(photo: p.photo)
             }
             .padding(22)
         }
         .environment(\.colorScheme, .dark)
+    }
+
+    /// Zápasy hráče v kole s body na jeho pozici a stavem ověření.
+    private func matches(_ rows: [FantasyResults.Match]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Zápasy v kole").font(.headline)
+            ForEach(rows) { m in
+                HStack(spacing: 12) {
+                    Image(systemName: m.won == nil ? (m.status == "IN_PROGRESS" ? "dot.radiowaves.left.and.right" : "clock") : m.won == true ? "checkmark" : "xmark")
+                        .font(.system(size: 11, weight: .black))
+                        .foregroundStyle(m.won == true ? .black : .white)
+                        .frame(width: 24, height: 24)
+                        .background(m.won == true ? Theme.positive : Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text([m.opponent ?? "Soupeř neznámý", m.score?.replacingOccurrences(of: ":", with: " : ")].compactMap { $0 }.joined(separator: "  ")).font(.subheadline.weight(.bold))
+                        Text("\(m.round), \(matchStatus(m))").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    Text(m.points.map { "\(FantasyText.points($0)) b." } ?? "—").font(.subheadline.weight(.heavy)).monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func matchStatus(_ m: FantasyResults.Match) -> String {
+        if m.status == "IN_PROGRESS" { return "hraje se" }
+        if m.status != "FINISHED" { return FantasyText.date(m.scheduledAt).map { "začíná \($0.formatted(.dateTime.weekday(.abbreviated).hour().minute()))" } ?? "čeká na začátek" }
+        if m.resultType == "WALKOVER" || m.resultType == "BYE" { return "postup bez hry" }
+        return m.verification == "VERIFIED" ? "ověřeno" : "výsledek se ověřuje"
     }
 
     private func breakdown(_ b: FantasyBreakdown) -> some View {
@@ -514,6 +572,13 @@ struct FantasyGameweekTab: View {
             }
             Divider().overlay(FantasyStyle.line)
             line("Základ", FantasyText.points(b.base))
+            if let code = b.position, let p = b.positionPoints {
+                line("Body na pozici \(FantasySlot.name(code))", FantasyText.points(p))
+                if let x = b.specialization, x != 0 { line("z toho díky pozici", Self.signed(x)) }
+                if b.fallback == true {
+                    Text("U některého zápasu chybí podrobné statistiky, pozice tam boduje podle výhry a legů.").font(.footnote).foregroundStyle(FantasyStyle.dim)
+                }
+            }
             if let r = b.roleBonus, r != 0 { line("Taktická role", "+" + FantasyText.points(r)) }
             if let m = b.categoryMultiplier { line("Kategorie", "×" + FantasyText.points(m)) }
             if let c = b.captainFactor, c != 1 { line("Kapitán", "×" + FantasyText.points(c)) }

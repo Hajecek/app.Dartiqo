@@ -233,16 +233,17 @@ struct FantasyScoutDetailView: View {
                             }
                         }
                     }
-                    FantasySectionTitle(title: "Doporučená role")
+                    if store.isTactical { FantasyTacticalProfile(playerID: playerID, compact: true).padding(.horizontal, 16).padding(.top, 20) }
+                    if let role = d.recommendedRole { FantasySectionTitle(title: "Doporučená role")
                     FantasyCard {
                         HStack(spacing: 12) {
                             Image(systemName: "wand.and.stars").font(.title3.weight(.bold)).foregroundStyle(store.clubColor)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(FantasyScoutText.role(d.recommendedRole.code)).font(.headline.weight(.bold))
-                                Text(d.recommendedRole.reason).font(.footnote).foregroundStyle(.secondary)
+                                Text(FantasyScoutText.role(role.code)).font(.headline.weight(.bold))
+                                Text(role.reason).font(.footnote).foregroundStyle(.secondary)
                             }
                         }
-                    }
+                    } }
                     if !d.pointsHistory.isEmpty {
                         FantasySectionTitle(title: "Body po kolech", trailing: FantasyText.points(d.seasonPoints) + " celkem")
                         bars(d.pointsHistory)
@@ -337,7 +338,7 @@ struct FantasyScoutDetailView: View {
                 HStack(spacing: 10) {
                     tile(d.price.display, "Cena", d.priceChange.map { ($0.amount > 0 ? "+" : "") + $0.display })
                     tile(FantasyText.points(d.seasonPoints), "Body", d.pointsPerMillion.map { String(format: "%.1f na £1M", $0) })
-                    tile(d.ownershipPct.map { String(format: "%.0f %%", $0) } ?? "—", "Vlastní", d.rotation.map { "rotace \($0.remaining)/\($0.max)" })
+                    tile(d.ownershipPct.map { String(format: "%.0f %%", $0) } ?? "—", "Vlastní", store.isTactical ? nil : d.rotation.map { "rotace \($0.remaining)/\($0.max)" })
                 }
             }
             .padding(.horizontal, 16)

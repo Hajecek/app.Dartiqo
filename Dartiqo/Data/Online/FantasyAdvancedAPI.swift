@@ -174,7 +174,8 @@ struct FantasyScoutDetail: Decodable, Hashable, Identifiable {
     var priceHistory: [PricePoint]
     var stats: Stats
     var upcoming: [Upcoming]
-    var recommendedRole: Role
+    /// V Tactical Five role nejsou, místo nich je vhodnost na pozice.
+    var recommendedRole: Role?
 
     var indicatorList: [FantasyScoutIndicator] { indicators.compactMap(FantasyScoutIndicator.init(rawValue:)) }
 }

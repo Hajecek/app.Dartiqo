@@ -8,12 +8,15 @@ import SwiftUI
 struct FantasyMarketTab: View {
     @EnvironmentObject private var store: FantasyStore
     @EnvironmentObject private var appStore: AppStore
-    @State private var category: FantasyCategory = .superstar
+    /// Místo v sestavě: pozice Tactical Five, nebo kategorie.
+    @State private var slot = ""
     @State private var positioned = false
     @State private var query = ""
     /// Při psaní do hledání zmizí rozpočet a současný hráč, ať výsledky nezakryje klávesnice.
     @State private var searching = false
-    @State private var sort = "price_desc"
+    @State private var sort = ""
+    @State private var filter = FantasyMarketFilter()
+    @State private var filtering = false
     @State private var affordable = false
     @State private var confirmed = false
     @State private var players: [FantasyMarketPlayer] = []
@@ -25,18 +28,16 @@ struct FantasyMarketTab: View {
     @State private var detail: FantasyMarketPlayer?
     @State private var scouting = false
 
-    private static let sorts = [("price_desc", "Nejdražší"), ("price_asc", "Nejlevnější"), ("points", "Nejvíc bodů"), ("name", "Podle jména")]
-
     private var gameweekID: Int? { store.team?.gameweek?.id }
-    private var color: Color { FantasyStyle.categoryColor(category.rawValue) }
-    private var current: FantasyStore.SlotView? { store.lineup.first { $0.slot == category.rawValue } }
+    private var color: Color { FantasyStyle.categoryColor(slot) }
+    private var current: FantasyStore.SlotView? { store.lineup.first { $0.slot == slot } }
     /// Co je právě v seznamu; jiná hodnota znamená nové načtení od první stránky.
-    private var request: String { "\(category.rawValue)|\(sort)|\(query)|\(gameweekID ?? 0)" }
+    private var request: String { "\(slot)|\(sort)|\(query)|\(gameweekID ?? 0)|\(filter.params.sorted { $0.key < $1.key })" }
     private var hasMore: Bool { players.count < total }
 
     /// Nabídka bez hráče, který už na místě je (ten má vlastní kartu), a po filtrech.
     private var offered: [FantasyMarketPlayer] {
-        let limit = store.spendable(in: category.rawValue)?.amount
+        let limit = store.spendable(in: slot)?.amount
         return players.filter { p in
             p.playerId != current?.playerId
                 && (!affordable || limit.map { p.price.amount <= $0 } ?? true)
@@ -70,7 +71,7 @@ struct FantasyMarketTab: View {
         // Plocha v barvě klubu by jinak prosvítala pod titulek a tlačítka lišty
         .toolbarBackground(Color.black, for: .navigationBar)
         .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Hledat v kategorii \(category.name)")
+        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: store.isTactical ? "Hledat hráče" : "Hledat v kategorii \(FantasySlot.name(slot))")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { scouting = true } label: { Label("Scout", systemImage: "binoculars") }
@@ -81,7 +82,7 @@ struct FantasyMarketTab: View {
             FantasyScoutSheet().presentationDetents([.large])
         }
         .sheet(item: $detail) { p in
-            FantasyMarketPlayerSheet(player: p) {
+            FantasyMarketPlayerSheet(player: p, slot: slot) {
                 detail = nil
                 pick(p)
             }
@@ -91,19 +92,23 @@ struct FantasyMarketTab: View {
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             await load(1)
         }
-        .onAppear {
+        .sheet(isPresented: $filtering) {
+            FantasyMarketFilterSheet(slot: slot, filter: $filter).presentationDetents([.medium, .large])
+        }
+        .onChange(of: gameweekID, initial: true) {
             guard !positioned, gameweekID != nil else { return }
             positioned = true
+            slot = store.slots.first ?? ""
+            sort = store.sorts[0].0
             // Otevře se na prvním místě, které je potřeba obsadit nebo vyměnit
-            if let slot = store.lineup.first(where: { $0.playerId == nil || $0.owned?.mandatoryTransfer != nil || $0.owned?.rotation?.blocked == true })?.slot,
-               let c = FantasyCategory(rawValue: slot) { category = c }
+            if let slot = store.lineup.first(where: { $0.playerId == nil || $0.owned?.mandatoryTransfer != nil || $0.owned?.rotation?.blocked == true })?.slot { self.slot = slot }
         }
     }
 
     // MARK: Sestava
 
     private var strip: some View {
-        FantasySlotStrip(selection: $category) { query = "" }
+        FantasySlotStrip(selection: $slot) { query = "" }
             .padding(6)
             .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 1) }
@@ -162,11 +167,11 @@ struct FantasyMarketTab: View {
                 Spacer()
                 Menu {
                     Picker("Řazení", selection: $sort) {
-                        ForEach(Self.sorts, id: \.0) { Text($0.1).tag($0.0) }
+                        ForEach(store.sorts, id: \.0) { Text($0.1).tag($0.0) }
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(Self.sorts.first { $0.0 == sort }?.1 ?? "Řazení")
+                        Text(store.sorts.first { $0.0 == sort }?.1 ?? "Řazení")
                         Image(systemName: "chevron.up.chevron.down").imageScale(.small)
                     }
                     .font(.subheadline.weight(.semibold))
@@ -176,9 +181,25 @@ struct FantasyMarketTab: View {
                 .accessibilityLabel("Řazení")
             }
             HStack(spacing: 8) {
-                filter("Na které mám", "sterlingsign", on: $affordable)
-                filter("Jistě hrají", "checkmark", on: $confirmed)
+                toggle("Na které mám", "sterlingsign", on: $affordable)
+                toggle("Jistě hrají", "checkmark", on: $confirmed)
                 Spacer(minLength: 0)
+                if store.isTactical {
+                    Button { filtering = true } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "slider.horizontal.3")
+                            if filter.count > 0 { Text("\(filter.count)").monospacedDigit() }
+                        }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(filter.count > 0 ? .black : .white.opacity(0.85))
+                        .padding(.horizontal, 12)
+                        .frame(minWidth: 44, minHeight: 36)
+                        .background(filter.count > 0 ? Color.white : FantasyStyle.raised, in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(FantasyPressStyle())
+                    .accessibilityLabel(filter.count > 0 ? "Filtry, zapnuto \(filter.count)" : "Filtry")
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -186,7 +207,7 @@ struct FantasyMarketTab: View {
         .padding(.bottom, 2)
     }
 
-    private func filter(_ title: String, _ symbol: String, on: Binding<Bool>) -> some View {
+    private func toggle(_ title: String, _ symbol: String, on: Binding<Bool>) -> some View {
         Button {
             appStore.tapHaptic(.light)
             withAnimation(.snappy) { on.wrappedValue.toggle() }
@@ -229,16 +250,19 @@ struct FantasyMarketTab: View {
     }
 
     private var emptyText: String {
-        if affordable || confirmed { return "Zkus vypnout filtr." }
+        if affordable || confirmed || filter.count > 0 { return "Zkus vypnout filtr." }
+        if store.isTactical { return query.isEmpty ? "V tomhle kole zatím nikdo není na trhu." : "Zkus jiné jméno." }
         return query.isEmpty ? "V téhle kategorii teď nikdo další nehraje." : "Zkus jiné jméno nebo jinou kategorii."
     }
 
     private func row(_ p: FantasyMarketPlayer) -> some View {
         let reason = FantasyPickSheet.blocked(p)
         // Kolik po koupi zbude (záporné = nestačí rozpočet); rozhoduje náhled serveru
-        let left = reason == nil ? store.spendable(in: category.rawValue).map { FantasyMoney.estimate($0.amount - p.price.amount) } : nil
+        let left = reason == nil ? store.spendable(in: slot).map { FantasyMoney.estimate($0.amount - p.price.amount) } : nil
         let over = (left?.amount ?? 0) < 0
         let locked = reason != nil || store.team?.editable != true
+        // Hráč ze sestavy si s tímhle místem jen vymění pozici
+        let seated = store.slot(of: p.playerId) != nil
         return HStack(spacing: 0) {
             Button { detail = p } label: {
                 HStack(spacing: 12) {
@@ -251,8 +275,10 @@ struct FantasyMarketTab: View {
                     VStack(alignment: .trailing, spacing: 4) {
                         Text(p.price.display)
                             .font(.system(size: 17, weight: .heavy).width(.expanded))
-                            .foregroundStyle(over ? .red : .white)
-                        if let left {
+                            .foregroundStyle(over && !seated ? .red : .white)
+                        if seated {
+                            Text("v sestavě").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        } else if let left {
                             Text(over ? "chybí \(left.unsigned)" : "zbude \(left.display)")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
@@ -272,18 +298,18 @@ struct FantasyMarketTab: View {
             .buttonStyle(FantasyPressStyle())
             .accessibilityHint("Otevře detail hráče")
             Button { pick(p) } label: {
-                Image(systemName: locked ? "lock.fill" : "plus")
+                Image(systemName: locked ? "lock.fill" : seated ? "arrow.left.arrow.right" : "plus")
                     .font(.system(size: locked ? 13 : 16, weight: .black))
-                    .foregroundStyle(locked || over ? .white.opacity(0.6) : .black)
+                    .foregroundStyle(locked || over && !seated ? .white.opacity(0.6) : .black)
                     .frame(width: 36, height: 36)
-                    .background(locked || over ? AnyShapeStyle(FantasyStyle.raised) : AnyShapeStyle(color), in: Circle())
+                    .background(locked || over && !seated ? AnyShapeStyle(FantasyStyle.raised) : AnyShapeStyle(color), in: Circle())
                     .padding(.horizontal, 12)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
             .buttonStyle(FantasyPressStyle())
             .disabled(locked)
-            .accessibilityLabel("Nasadit \(p.name)")
+            .accessibilityLabel(seated ? "Vyměnit pozici s hráčem \(p.name)" : "Nasadit \(p.name)")
         }
         .frame(height: 80)
         .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -295,6 +321,8 @@ struct FantasyMarketTab: View {
     @ViewBuilder private func status(_ p: FantasyMarketPlayer, reason: String?) -> some View {
         if let reason {
             Text(reason).font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+        } else if store.isTactical {
+            FantasyTacticalLine(player: p, slot: slot)
         } else {
             HStack(spacing: 8) {
                 if p.entryStatus == "UNCONFIRMED" {
@@ -302,9 +330,9 @@ struct FantasyMarketTab: View {
                 } else {
                     Text(p.points.map { "\(FantasyText.points($0)) b." } ?? "bez bodů")
                 }
-                Label("\(p.selectedBy)×", systemImage: "person.2.fill")
+                Label("\(p.selectedBy ?? 0)×", systemImage: "person.2.fill")
                     .labelStyle(FantasyCompactLabel())
-                    .accessibilityLabel("vybrán \(p.selectedBy)×")
+                    .accessibilityLabel("vybrán \(p.selectedBy ?? 0)×")
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.secondary)
@@ -315,27 +343,28 @@ struct FantasyMarketTab: View {
 
     private func pick(_ p: FantasyMarketPlayer) {
         let filling = current?.playerId == nil
+        let place = slot
         appStore.tapHaptic(.medium)
         withAnimation(.snappy) {
-            store.pick(p)
+            store.pick(p, slot: place)
             searching = false
         }
         // Při skládání sestavy rovnou nabídne další volné místo; u výměny zůstane, kde je
-        guard filling, let next = store.lineup.first(where: { $0.playerId == nil }).flatMap({ FantasyCategory(rawValue: $0.slot) }) else { return }
+        guard filling, let next = store.lineup.first(where: { $0.playerId == nil })?.slot else { return }
         Task {
             try? await Task.sleep(for: .milliseconds(450))
-            guard category.rawValue == p.category else { return }
+            guard slot == place else { return }
             query = ""
-            withAnimation(.snappy) { category = next }
+            withAnimation(.snappy) { slot = next }
         }
     }
 
     private func load(_ wanted: Int) async {
-        guard !Task.isCancelled, let id = gameweekID, let backend = store.backend else { return }
+        guard !Task.isCancelled, gameweekID != nil, !slot.isEmpty else { return }
         let key = request
         failed = false
         do {
-            let result = try await backend.gameweekPlayers(id, category: category.rawValue, query: query, sort: sort, page: wanted)
+            let result = try await store.candidates(slot: slot, query: query, sort: sort, filter: filter, page: wanted)
             guard !Task.isCancelled, key == request else { return }
             if wanted == 1 {
                 players = result.players
@@ -436,7 +465,7 @@ struct FantasyTransferBudget: View {
 
 /// Pět míst sestavy vedle sebe: profilovka, příjmení a cena; klepnutí vybere místo.
 struct FantasySlotStrip: View {
-    @Binding var selection: FantasyCategory
+    @Binding var selection: String
     /// Před přepnutím na jiné místo (vymaže hledání).
     var onChange: () -> Void = {}
     @EnvironmentObject private var store: FantasyStore
@@ -446,16 +475,20 @@ struct FantasySlotStrip: View {
     }
 
     private func chip(_ s: FantasyStore.SlotView) -> some View {
-        let on = s.slot == selection.rawValue
+        let on = s.slot == selection
         let tint = FantasyStyle.categoryColor(s.slot)
-        let cat = FantasyCategory(rawValue: s.slot)
         return Button {
-            if let cat, cat != selection { onChange(); withAnimation(.snappy) { selection = cat } }
+            if !on { onChange(); withAnimation(.snappy) { selection = s.slot } }
         } label: {
             VStack(spacing: 3) {
                 FantasyFace(name: s.name, photo: s.photo, color: tint, size: 38)
+                    .overlay(alignment: .bottomTrailing) {
+                        if store.isTactical, s.playerId != nil {
+                            FantasyPositionIcon(code: s.slot, size: 9).foregroundStyle(.black).frame(width: 18, height: 18).background(tint, in: Circle()).offset(x: 4, y: 3)
+                        }
+                    }
                     .padding(.bottom, 2)
-                Text(s.name.map { FantasyJersey.surname($0) } ?? cat?.name ?? s.slot)
+                Text(s.name.map { FantasyJersey.surname($0) } ?? FantasySlot.name(s.slot))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(s.name == nil ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
                 Text(s.price?.display ?? "volné")
@@ -475,7 +508,7 @@ struct FantasySlotStrip: View {
         }
         .foregroundStyle(.white)
         .buttonStyle(FantasyPressStyle())
-        .accessibilityLabel("\(cat?.name ?? s.slot): \([s.name, s.price?.display].compactMap { $0 }.joined(separator: ", "))\(s.name == nil ? "volné" : "")")
+        .accessibilityLabel("\(FantasySlot.name(s.slot)): \([s.name, s.price?.display].compactMap { $0 }.joined(separator: ", "))\(s.name == nil ? "volné" : "")")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -485,27 +518,34 @@ struct FantasySlotStrip: View {
 /// Detail hráče před koupí: fotka na ploše v barvě kategorie, čísla, co udělá s rozpočtem, turnaje kola a rotace.
 struct FantasyMarketPlayerSheet: View {
     var player: FantasyMarketPlayer
+    /// Místo, na které se hráč vybírá.
+    var slot: String
     var pick: () -> Void
     @EnvironmentObject private var store: FantasyStore
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let p = player
-        let color = FantasyStyle.categoryColor(p.category)
+        let color = FantasyStyle.categoryColor(slot)
         let reason = FantasyPickSheet.blocked(p)
+        let seated = store.slot(of: p.playerId)
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
                     hero(p, color)
-                    HStack(alignment: .top, spacing: 10) {
+                    if store.isTactical {
+                        if let badges = p.tactical?.badges, !badges.isEmpty { badgeRow(badges) }
+                        if reason == nil, seated == nil { swap(p, color) }
+                        FantasyTacticalProfile(playerID: p.playerId, slot: slot)
+                    } else { HStack(alignment: .top, spacing: 10) {
                         FantasyStat(label: "Body v kole", value: FantasyText.points(p.points))
-                        FantasyStat(label: "Vybrán", value: "\(p.selectedBy)×")
+                        FantasyStat(label: "Vybrán", value: "\(p.selectedBy ?? 0)×")
                         FantasyStat(label: "Rotace", value: p.rotation.map { "\($0.used)/\($0.max)" } ?? "—", tint: p.rotation?.blocked == true ? .orange : .white)
                     }
                     .padding(18)
                     .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     if reason == nil { swap(p, color) }
-                    tournaments(p)
+                    tournaments(p) }
                     FantasyPhotoCredit(photo: p.photo).padding(.top, 4)
                 }
                 .padding(.horizontal, 16)
@@ -517,10 +557,10 @@ struct FantasyMarketPlayerSheet: View {
             .background(Color.black)
             .safeAreaInset(edge: .bottom) {
                 Button(action: pick) {
-                    Text(reason.map { "Nejde nasadit: \($0.lowercased())" } ?? "Nasadit za \(p.price.display)").lineLimit(1).minimumScaleFactor(0.7)
+                    Text(reason.map { "Nejde nasadit: \($0.lowercased())" } ?? (seated == slot ? "Už je na pozici \(FantasySlot.name(slot))" : seated != nil ? "Vyměnit na pozici \(FantasySlot.name(slot))" : store.isTactical ? "\(FantasySlot.name(slot)) za \(p.price.display)" : "Nasadit za \(p.price.display)")).lineLimit(1).minimumScaleFactor(0.7)
                 }
-                .buttonStyle(FantasyPrimaryButtonStyle(enabled: canPick(reason)))
-                .disabled(!canPick(reason))
+                .buttonStyle(FantasyPrimaryButtonStyle(enabled: canPick(reason) && seated != slot))
+                .disabled(!canPick(reason) || seated == slot)
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
                 .padding(.bottom, 6)
@@ -544,7 +584,11 @@ struct FantasyMarketPlayerSheet: View {
                 .font(FantasyStyle.display(28)).kerning(-1)
                 .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
             HStack(spacing: 8) {
-                FantasyCategoryTag(code: p.category, showMultiplier: true)
+                if store.isTactical {
+                    if let r = p.worldRank { Text("\(r). na světě").font(.footnote.weight(.bold)).foregroundStyle(.secondary) }
+                } else {
+                    FantasyCategoryTag(code: p.category, showMultiplier: true)
+                }
                 if let c = p.country { Text(c).font(.footnote.weight(.bold)).foregroundStyle(.secondary) }
             }
         }
@@ -557,10 +601,27 @@ struct FantasyMarketPlayerSheet: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func badgeRow(_ codes: [String]) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(codes, id: \.self) { code in
+                    let b = FantasyTacticalText.badge(code)
+                    Label(b.name, systemImage: b.symbol)
+                        .labelStyle(FantasyCompactLabel())
+                        .font(.footnote.weight(.bold))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(FantasyStyle.raised, in: Capsule())
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .foregroundStyle(.white)
+    }
+
     /// Koho nahradí a kolik po koupi zbude.
     private func swap(_ p: FantasyMarketPlayer, _ color: Color) -> some View {
-        let c = store.lineup.first { $0.slot == p.category }
-        let money = store.spendable(in: p.category)
+        let c = store.lineup.first { $0.slot == slot }
+        let money = store.spendable(in: slot)
         let left = money.map { FantasyMoney.estimate($0.amount - p.price.amount) }
         let over = (left?.amount ?? 0) < 0
         return VStack(spacing: 12) {
@@ -595,10 +656,10 @@ struct FantasyMarketPlayerSheet: View {
     private func tournaments(_ p: FantasyMarketPlayer) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Kde v kole hraje").font(.headline)
-            if p.tournaments.isEmpty {
+            if p.tournaments?.isEmpty != false {
                 Text(FantasyText.entry(p.entryStatus)).font(.subheadline).foregroundStyle(.secondary)
             }
-            ForEach(p.tournaments, id: \.tournamentId) { t in
+            ForEach(p.tournaments ?? [], id: \.tournamentId) { t in
                 HStack(spacing: 12) {
                     Text(t.tournament).font(.subheadline.weight(.semibold)).lineLimit(2)
                     Spacer(minLength: 0)

@@ -148,20 +148,22 @@ struct FantasyBudgetBar: View {
 /// Klepnutí hráče nasadí a přejde na další volné místo; když žádné nezbývá, list se zavře.
 /// Ceny a dostupnost určuje server; cena nad rozpočet je jen upozornění, rozhodne náhled.
 struct FantasyPickSheet: View {
-    @State var category: FantasyCategory
+    /// Místo v sestavě: pozice Tactical Five, nebo kategorie.
+    @State var slot: String
     @EnvironmentObject private var store: FantasyStore
     @EnvironmentObject private var appStore: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var sort = "price_desc"
+    @State private var sort = ""
     @State private var players: [FantasyMarketPlayer] = []
-    @State private var loadedCategory: FantasyCategory?
+    @State private var loadedSlot: String?
     @State private var failed = false
     @State private var attempt = 0
     @State private var detail: FantasyStore.SlotView?
+    @State private var offer: FantasyMarketPlayer?
 
-    private var color: Color { FantasyStyle.categoryColor(category.rawValue) }
-    private var current: FantasyStore.SlotView? { store.lineup.first { $0.slot == category.rawValue } }
+    private var color: Color { FantasyStyle.categoryColor(slot) }
+    private var current: FantasyStore.SlotView? { store.lineup.first { $0.slot == slot } }
     /// Nabídka bez hráče, který už na místě je (ten má nahoře vlastní kartu).
     private var offered: [FantasyMarketPlayer] { players.filter { $0.playerId != current?.playerId } }
 
@@ -178,7 +180,7 @@ struct FantasyPickSheet: View {
                             .padding(.bottom, 2)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    if loadedCategory == category && !offered.isEmpty {
+                    if loadedSlot == slot && !offered.isEmpty {
                         ForEach(offered) { row($0) }
                     } else if failed {
                         VStack(spacing: 12) {
@@ -186,8 +188,8 @@ struct FantasyPickSheet: View {
                             Button("Zkusit znovu") { attempt += 1 }.buttonStyle(.glass)
                         }
                         .padding(.top, 60)
-                    } else if loadedCategory == category {
-                        Text(query.isEmpty ? (current?.playerId == nil ? "V téhle kategorii teď nikdo nehraje." : "Nikdo další v téhle kategorii není.") : "Nikdo takový tu není. Zkus jiné jméno.")
+                    } else if loadedSlot == slot {
+                        Text(query.isEmpty ? store.isTactical ? "V tomhle kole zatím nikdo není na trhu." : (current?.playerId == nil ? "V téhle kategorii teď nikdo nehraje." : "Nikdo další v téhle kategorii není.") : "Nikdo takový tu není. Zkus jiné jméno.")
                             .foregroundStyle(.secondary)
                             .padding(.top, 60)
                     } else {
@@ -205,7 +207,7 @@ struct FantasyPickSheet: View {
             .scrollDismissesKeyboard(.immediately)
             .safeAreaInset(edge: .top, spacing: 0) { head }
             .background(Color.black)
-            .navigationTitle(category.name)
+            .navigationTitle(FantasySlot.name(slot))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: "Hledat hráče")
             .toolbar {
@@ -215,10 +217,7 @@ struct FantasyPickSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Řazení", selection: $sort) {
-                            Text("Nejdražší").tag("price_desc")
-                            Text("Nejlevnější").tag("price_asc")
-                            Text("Nejvíc bodů").tag("points")
-                            Text("Podle jména").tag("name")
+                            ForEach(store.sorts, id: \.0) { Text($0.1).tag($0.0) }
                         }
                     } label: {
                         Label("Řazení", systemImage: "arrow.up.arrow.down")
@@ -233,7 +232,15 @@ struct FantasyPickSheet: View {
             FantasyPlayerSheet(slot: s, openMarket: {})
                 .presentationDetents([.medium, .large])
         }
-        .task(id: "\(category.rawValue)|\(sort)|\(query)|\(attempt)") {
+        .sheet(item: $offer) { p in
+            FantasyMarketPlayerSheet(player: p, slot: slot) {
+                offer = nil
+                pick(p)
+            }
+            .presentationDetents([.large])
+        }
+        .onAppear { if sort.isEmpty { sort = store.sorts[0].0 } }
+        .task(id: "\(slot)|\(sort)|\(query)|\(attempt)") {
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             await load()
         }
@@ -241,8 +248,8 @@ struct FantasyPickSheet: View {
 
     private var head: some View {
         VStack(spacing: 14) {
-            FantasySlotStrip(selection: $category) { query = "" }
-            FantasyBudget(slot: category.rawValue)
+            FantasySlotStrip(selection: $slot) { query = "" }
+            FantasyBudget(slot: slot)
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
@@ -281,11 +288,18 @@ struct FantasyPickSheet: View {
                 Label(note, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote.weight(.semibold)).foregroundStyle(.orange)
             }
-            HStack(spacing: 8) {
+            if store.isTactical {
+                FantasyPositionSwapRow(slot: s.slot) { to in withAnimation(.snappy) { slot = to } }
+                Button { detail = s } label: {
+                    Label("Detail hráče", systemImage: "chart.xyaxis.line").font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 44).background(FantasyStyle.raised, in: Capsule())
+                }
+                .buttonStyle(FantasyPressStyle())
+            } else { HStack(spacing: 8) {
                 option("Kapitán", "c.circle.fill", on: store.effectiveCaptain == id) { store.setCaptain(id) }
                 option("Vice", "v.circle.fill", on: store.effectiveVice == id) { store.setVice(id) }
                 option(FantasyText.role(role) ?? "Role", "bolt.fill", on: role != nil) { detail = s }
-            }
+            } }
         }
         .foregroundStyle(.white)
         .padding(16)
@@ -315,16 +329,18 @@ struct FantasyPickSheet: View {
     private func row(_ p: FantasyMarketPlayer) -> some View {
         let reason = Self.blocked(p)
         // Kolik po výběru zbude (záporné = nestačí rozpočet); rozhoduje náhled serveru
-        let left = reason == nil ? store.spendable(in: category.rawValue).map { FantasyMoney.estimate($0.amount - p.price.amount) } : nil
+        // Hráč ze sestavy si jen vymění pozici, nic nestojí
+        let seated = store.isTactical && store.slot(of: p.playerId) != nil
+        let left = reason == nil && !seated ? store.spendable(in: slot).map { FantasyMoney.estimate($0.amount - p.price.amount) } : nil
         let over = (left?.amount ?? 0) < 0
-        return Button { pick(p) } label: {
+        return Button { if store.isTactical { offer = p } else { pick(p) } } label: {
             HStack(spacing: 14) {
                 FantasyFace(name: p.name, photo: p.photo, color: color, size: 52)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(p.name).font(.body.weight(.bold)).minimumScaleFactor(0.8)
-                    Text(reason ?? (p.entryStatus == "UNCONFIRMED" ? "Účast nepotvrzená" : p.points.map { "\(FantasyText.points($0)) bodů" } ?? "Zatím bez bodů"))
+                    if store.isTactical, reason == nil { FantasyTacticalLine(player: p, slot: slot) } else { Text(reason ?? (p.entryStatus == "UNCONFIRMED" ? "Účast nepotvrzená" : p.points.map { "\(FantasyText.points($0)) bodů" } ?? "Zatím bez bodů"))
                         .font(.subheadline)
-                        .foregroundStyle(reason != nil ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(reason != nil ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)) }
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
@@ -332,7 +348,9 @@ struct FantasyPickSheet: View {
                         .font(.system(size: 17, weight: .heavy).width(.expanded))
                         .monospacedDigit()
                         .foregroundStyle(over ? .red : .white)
-                    if let left {
+                    if seated {
+                        Text("v sestavě").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    } else if let left {
                         Text(over ? "chybí \(left.unsigned)" : "zbude \(left.display)")
                             .font(.footnote.weight(.semibold))
                             .monospacedDigit()
@@ -362,23 +380,23 @@ struct FantasyPickSheet: View {
 
     private func pick(_ p: FantasyMarketPlayer) {
         appStore.tapHaptic(.medium)
-        withAnimation(.snappy) { store.pick(p) }
-        let next = store.lineup.first { $0.playerId == nil }.flatMap { FantasyCategory(rawValue: $0.slot) }
+        withAnimation(.snappy) { store.pick(p, slot: slot) }
+        let next = store.lineup.first { $0.playerId == nil }?.slot
         Task {
             try? await Task.sleep(for: .milliseconds(350))
-            if let next { query = ""; withAnimation(.snappy) { category = next } } else { dismiss() }
+            if let next { query = ""; withAnimation(.snappy) { slot = next } } else { dismiss() }
         }
     }
 
     private func load() async {
-        guard !Task.isCancelled, let id = store.team?.gameweek?.id, let backend = store.backend else { return }
-        let wanted = category
+        guard !Task.isCancelled, !sort.isEmpty else { return }
+        let wanted = slot
         failed = false
         do {
-            let page = try await backend.gameweekPlayers(id, category: wanted.rawValue, query: query, sort: sort, page: 1)
+            let page = try await store.candidates(slot: wanted, query: query, sort: sort, page: 1)
             guard !Task.isCancelled else { return }
             players = page.players
-            loadedCategory = wanted
+            loadedSlot = wanted
         } catch {
             if !Task.isCancelled { players = []; failed = true }
         }

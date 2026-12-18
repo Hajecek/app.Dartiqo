@@ -177,7 +177,7 @@ extension FantasyDemoBackend {
         seed()
         let club = FantasyShareCard.Club(id: 1, name: clubName, emblem: clubEmblem, primaryColor: clubColor, secondaryColor: "#0B0B0F", managerLevel: 3)
         let team = try await team()
-        let players = team.players.map { FantasyShareCard.Player(name: $0.name, country: nil, category: $0.slot, role: $0.role, captain: $0.isCaptain, viceCaptain: $0.isViceCaptain, points: nil) }
+        let players = team.players.map { FantasyShareCard.Player(name: $0.name, country: nil, category: $0.slot, role: $0.role, captain: $0.isCaptain && $0.position == nil, viceCaptain: $0.isViceCaptain, points: nil) }
         switch ref.kind {
         case .lineup:
             return FantasyShareCard(kind: "LINEUP", club: club, gameweek: nil, locked: false, players: players)

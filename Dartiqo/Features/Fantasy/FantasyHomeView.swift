@@ -112,6 +112,17 @@ struct FantasyHomeView: View {
     }
 }
 
+/// UI testy a ukázka: `-fantasyDemo` s `DARTIQO_FANTASY_DEMO` otevře Fantasy hned po startu, bez účtu (jen DEBUG).
+enum FantasyDemo {
+    static var opensAtLaunch: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-fantasyDemo") && ProcessInfo.processInfo.environment["DARTIQO_FANTASY_DEMO"] != nil
+        #else
+        false
+        #endif
+    }
+}
+
 /// Otevře Fantasy přes celý displej (vlastní tab bar a navigace modulu).
 struct FantasyLaunchLink<Label: View>: View {
     @ViewBuilder var label: Label
@@ -379,11 +390,17 @@ struct FantasyOnboardingView: View {
                     .kerning(-1)
                     .foregroundStyle(.white)
                     .padding(.top, 30)
+                if store.isTactical {
+                    rule("person.3.sequence.fill", "5 hráčů, 5 pozic", "Vyber kohokoli a dej ho na Captain, Power, Finisher, Sniper nebo Warrior. Každá pozice boduje jinak.")
+                    rule("crown.fill", "Captain ×2, ostatní se specializují", "Captain zdvojnásobí všechno. Power dostane víc za 180, Finisher za checkouty, Sniper za průměr a Warrior za výhry.")
+                    rule("arrow.left.arrow.right", "Pozice měníš zdarma", "Až do uzávěrky přeskládej pětici, jak chceš. Výměna pozic není přestup.")
+                } else {
                 rule("person.3.sequence.fill", "5 hráčů, 5 kategorií", "Jeden Superstar, Elite, Challenger, Contender a Underdog. Nižší kategorie násobí body víc.")
                 rule("star.circle.fill", "Kapitán ×2", "Kapitán získá dvojnásobek bodů. Když nenastoupí, přebírá to vicekapitán.")
+                }
                 rule("sterlingsign.circle.fill", "Rozpočet £100M", "Ceny hráčů se po každém kole mění podle formy a zájmu. Prodej vrací polovinu zisku.")
                 rule("arrow.left.arrow.right.circle.fill", "2 přestupy zdarma", "Každé kolo. Další přestup stojí 4 body. Za odhlášeného hráče je výměna zdarma.")
-                rule("arrow.triangle.2.circlepath.circle.fill", "Rotace 3 z 10", "Jeden hráč může za tvůj klub nastoupit nejvýš 3× v 10 kolech.")
+                if !store.isTactical { rule("arrow.triangle.2.circlepath.circle.fill", "Rotace 3 z 10", "Jeden hráč může za tvůj klub nastoupit nejvýš 3× v 10 kolech.") }
                 rule("checkmark.seal.fill", "Jen ověřené výsledky", "Finální body a odměny vznikají až z ověřených výsledků. Virtuální měna nejde vyplatit.")
             }
             .padding(.horizontal, 26)
@@ -481,7 +498,7 @@ struct FantasyOnboardingView: View {
                 .font(FantasyStyle.display(64))
                 .kerning(-2)
                 .foregroundStyle(Theme.brand)
-            Text("Hned po založení sestavíš první tým a vybereš kapitána. Do uzávěrky prvního kola můžeš sestavu měnit bez omezení.")
+            Text("Hned po založení sestavíš první tým. Do uzávěrky prvního kola můžeš sestavu měnit bez omezení.")
                 .font(.system(size: 15))
                 .foregroundStyle(.white.opacity(0.65))
             if let error {

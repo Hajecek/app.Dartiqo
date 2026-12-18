@@ -22,16 +22,16 @@ struct FantasyPlayerSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(slot.name ?? "").font(FantasyStyle.display(24)).kerning(-0.6).foregroundStyle(.white)
                             .lineLimit(2).minimumScaleFactor(0.7)
-                        Text(FantasyCategory(rawValue: slot.slot).map { "\($0.name), body \($0.multiplier.replacingOccurrences(of: ".", with: ","))" } ?? "")
+                        Text(FantasyPosition(rawValue: slot.slot).map { "\($0.name): \($0.effect.prefix(1).lowercased() + $0.effect.dropFirst())" } ?? FantasyCategory(rawValue: slot.slot).map { "\($0.name), body \($0.multiplier.replacingOccurrences(of: ".", with: ","))" } ?? "")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(color)
                     }
                 }
                 if store.team?.editable == true, let id = slot.playerId {
                     VStack(spacing: 10) {
-                        HStack(spacing: 10) {
+                        if !store.isTactical { HStack(spacing: 10) {
                             choice("Kapitán", symbol: "c.circle.fill", on: store.effectiveCaptain == id) { store.setCaptain(id) }
                             choice("Vicekapitán", symbol: "v.circle.fill", on: store.effectiveVice == id) { store.setVice(id) }
-                        }
+                        } }
                         HStack(spacing: 10) {
                             if slot.incoming {
                                 choice("Vrátit", symbol: "arrow.uturn.backward", on: false) { store.revert(slot: slot.slot); dismiss() }
@@ -41,8 +41,12 @@ struct FantasyPlayerSheet: View {
                                 .buttonStyle(FantasyPrimaryButtonStyle())
                         }
                     }
-                    Text("Taktická role").font(.headline).foregroundStyle(.white).padding(.top, 4)
-                    ForEach(FantasyText.roles(profile: store.team?.gameweek?.scoringProfile ?? "BASIC"), id: \.self) { role in
+                    if store.isTactical {
+                        FantasyPositionSwapRow(slot: slot.slot) { _ in dismiss() }
+                    } else {
+                        Text("Taktická role").font(.headline).foregroundStyle(.white).padding(.top, 4)
+                    }
+                    ForEach(store.isTactical ? [] : FantasyText.roles(profile: store.team?.gameweek?.scoringProfile ?? "BASIC"), id: \.self) { role in
                         let on = store.effectiveRole(id) == role
                         Button { store.setRole(on ? nil : role, for: id) } label: {
                             HStack {
@@ -65,7 +69,7 @@ struct FantasyPlayerSheet: View {
                         detail("Nákupní cena", o.purchasePrice.display)
                         detail("Cena na trhu", o.marketPrice.display)
                         detail("Při prodeji dostaneš", o.sellingPrice.display)
-                        if let r = o.rotation {
+                        if let r = o.rotation, !store.isTactical || r.blocked {
                             detail("Nasazení v posledních 10 kolech", "\(r.used) z \(r.max)", tint: r.blocked ? .orange : .white)
                         }
                     }
@@ -77,6 +81,7 @@ struct FantasyPlayerSheet: View {
                     Text("Prodej vrací nákupní cenu a polovinu zhodnocení; ztrátu neseš celou.")
                         .font(.footnote).foregroundStyle(FantasyStyle.dim)
                 }
+                if store.isTactical, let id = slot.playerId { FantasyTacticalProfile(playerID: id, slot: slot.slot) }
                 FantasyPhotoCredit(photo: slot.photo)
             }
             .padding(22)
@@ -172,19 +177,21 @@ struct FantasyAutopickSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Návrh sestavy").font(FantasyStyle.display(28)).kerning(-0.8).foregroundStyle(.white)
-                Text("Podle formy, dostupnosti, rotace a rozpočtu. Nic se nekoupí, dokud změnu neuložíš.")
+                Text(store.isTactical ? "Nejlepší pětice, která se vejde do rozpočtu, rozmístěná podle vhodnosti na pozice. Nic se nekoupí, dokud změnu neuložíš." : "Podle formy, dostupnosti, rotace a rozpočtu. Nic se nekoupí, dokud změnu neuložíš.")
                     .font(.system(size: 14)).foregroundStyle(FantasyStyle.dim)
                 ForEach(suggestion.players) { p in
                     HStack(spacing: 12) {
-                        FantasyPlayerAvatar(name: p.name, category: p.category, size: 40, photo: p.photo)
+                        FantasyPlayerAvatar(name: p.name, category: p.slot, size: 40, photo: p.photo)
                         VStack(alignment: .leading, spacing: 3) {
-                            FantasyCategoryTag(code: p.category)
+                            FantasyCategoryTag(code: p.slot)
                             Text(p.name).font(.system(size: 16, weight: .heavy)).foregroundStyle(.white)
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(p.price.display).font(.system(size: 15, weight: .heavy)).foregroundStyle(.white)
-                            Text("Ø \(FantasyText.points(p.recentPoints)) b.").font(.system(size: 12)).foregroundStyle(FantasyStyle.dim)
+                            if let points = p.recentPoints ?? p.expectedPoints {
+                                Text("\(p.recentPoints == nil ? "čekáme" : "Ø") \(FantasyText.points(p.recentPoints == nil ? points.rounded() : points)) b.").font(.system(size: 12)).foregroundStyle(FantasyStyle.dim)
+                            }
                         }
                     }
                     .padding(12)
