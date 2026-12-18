@@ -74,6 +74,7 @@ struct FantasyMarketTab: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { scouting = true } label: { Label("Scout", systemImage: "binoculars") }
+                    .tint(FantasyStyle.bar)
             }
         }
         .sheet(isPresented: $scouting) {
@@ -528,7 +529,7 @@ struct FantasyMarketPlayerSheet: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Zavřít", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) { Button("Zavřít", systemImage: "xmark") { dismiss() }.tint(FantasyStyle.bar) }
             }
         }
         .environment(\.colorScheme, .dark)

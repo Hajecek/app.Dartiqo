@@ -53,6 +53,7 @@ struct FantasyGameweekTab: View {
                     Button { share = FantasyShareRef(kind: .result, gameweekID: r.gameweek.id) } label: {
                         Label("Sdílet výsledek", systemImage: "square.and.arrow.up")
                     }
+                    .tint(FantasyStyle.bar)
                 }
             }
         }

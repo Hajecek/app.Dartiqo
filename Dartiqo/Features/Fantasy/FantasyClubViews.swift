@@ -101,7 +101,7 @@ struct FantasyClubTab: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu { logoActions } label: { Label("Upravit logo", systemImage: "pencil") }
-                    .tint(store.bannerInk[.club] ?? Theme.brand)
+                    .tint(store.barTint(.club))
                     .disabled(uploadingLogo || store.backend == nil)
             }
         }
@@ -615,7 +615,7 @@ struct FantasyWalletSheet: View {
             .navigationTitle("Všechny pohyby")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") } }
+                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") }.tint(FantasyStyle.bar) }
             }
         }
     }

@@ -167,7 +167,7 @@ extension EnvironmentValues {
 
 /// Tlačítko Zavřít v levé části toolbaru.
 struct FantasyCloseItem: ToolbarContent {
-    var tint: Color = Theme.brand
+    var tint = FantasyStyle.bar
     @Environment(\.fantasyClose) private var close
 
     var body: some ToolbarContent {
@@ -188,6 +188,7 @@ struct FantasyTabRoot<Content: View>: View {
     var body: some View {
         NavigationStack {
             content
+                .tint(Theme.brand)
                 // Tým, Přestupy a Klub mají vlastní plochu v barvě klubu, pod ní čistou černou
                 .background {
                     if tab == .team || tab == .market || tab == .club { Color.black.ignoresSafeArea() } else { FantasyBackdrop(color: store.clubColor) }
@@ -195,12 +196,12 @@ struct FantasyTabRoot<Content: View>: View {
                 // Tým, Kolo a Klub mají vlastní hlavičku; titulek do lišty si nastavuje sám až po odscrollování
                 .modifier(FantasyRootTitle(title: tab == .team || tab == .gameweek || tab == .club ? nil : tab.title, large: tab != .market))
                 .toolbar {
-                    FantasyCloseItem(tint: store.bannerInk[tab] ?? Theme.brand)
+                    FantasyCloseItem(tint: store.barTint(tab))
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showNotifications = true } label: {
                             Label("Notifikace", systemImage: store.unread > 0 ? "bell.badge" : "bell")
                         }
-                        .tint(store.bannerInk[tab] ?? Theme.brand)
+                        .tint(store.barTint(tab))
                         .badge(store.unread)
                         .accessibilityLabel(store.unread > 0 ? "Notifikace, \(store.unread) nepřečtené" : "Notifikace")
                     }
@@ -209,9 +210,12 @@ struct FantasyTabRoot<Content: View>: View {
                 .onChange(of: showNotifications) { _, now in store.chromeCovered = now }
                 .sheet(isPresented: $showNotifications) {
                     FantasyNotificationsSheet()
+                        .tint(Theme.brand)
                         .presentationDetents([.large])
                 }
         }
+        // Tlačítko Zpět
+        .tint(FantasyStyle.bar)
     }
 }
 

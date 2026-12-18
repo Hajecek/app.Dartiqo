@@ -210,7 +210,7 @@ struct FantasyPickSheet: View {
             .searchable(text: $query, prompt: "Hledat hráče")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Zavřít", systemImage: "xmark") { dismiss() }
+                    Button("Zavřít", systemImage: "xmark") { dismiss() }.tint(FantasyStyle.bar)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -223,6 +223,7 @@ struct FantasyPickSheet: View {
                     } label: {
                         Label("Řazení", systemImage: "arrow.up.arrow.down")
                     }
+                    .tint(FantasyStyle.bar)
                 }
             }
         }

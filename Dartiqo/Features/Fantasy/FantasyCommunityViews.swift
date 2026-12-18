@@ -53,7 +53,7 @@ struct FantasyLeaguesTab: View {
         .task(id: store.revision) { await load() }
         .islandRefresh(fill: false) { await load() }
         .navigationDestination(for: Route.self) { route in
-            switch route {
+            Group { switch route {
             case .leaderboard: FantasyLeaderboardScreen()
             case .friends:
                 FantasyFriendsView()
@@ -63,7 +63,8 @@ struct FantasyLeaguesTab: View {
                 FantasyCompetitionsView()
                     .background(FantasyBackdrop(color: store.clubColor))
                     .navigationTitle("Soutěže").navigationBarTitleDisplayMode(.inline)
-            }
+            } }
+            .tint(Theme.brand)
         }
         .sheet(item: $opened, onDismiss: { Task { await load() } }) { o in
             FantasyLeagueDetailSheet(leagueID: o.id)
@@ -302,7 +303,7 @@ struct FantasyLeagueDetailSheet: View {
             .navigationTitle("Liga")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Hotovo") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Hotovo") { dismiss() }.tint(FantasyStyle.bar) }
             }
         }
         .environment(\.colorScheme, .dark)
@@ -548,9 +549,9 @@ struct FantasyCreateLeagueSheet: View {
             .navigationTitle("Nová liga")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Zrušit") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Zrušit") { dismiss() }.tint(FantasyStyle.bar) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Založit") { Task { await create() } }.disabled(!form.isValid || saving)
+                    Button("Založit") { Task { await create() } }.tint(FantasyStyle.bar).disabled(!form.isValid || saving)
                 }
             }
         }
@@ -621,7 +622,7 @@ struct FantasyJoinLeagueSheet: View {
             .searchable(text: $query, prompt: "Hledat veřejnou ligu")
             .navigationTitle("Připojit se")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zavřít") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zavřít") { dismiss() }.tint(FantasyStyle.bar) } }
         }
         .environment(\.colorScheme, .dark)
         .task(id: query) {
@@ -676,7 +677,7 @@ struct FantasyInviteFriendsSheet: View {
             .scrollContentBackground(.hidden)
             .navigationTitle("Pozvat přátele")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Hotovo") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Hotovo") { dismiss() }.tint(FantasyStyle.bar) } }
         }
         .environment(\.colorScheme, .dark)
         .task { friends = try? await store.backend?.friends() }
@@ -850,12 +851,14 @@ struct FantasyNotificationsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { settings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Nastavení notifikací")
+                    Button { settings = true } label: { Image(systemName: "gearshape") }.tint(FantasyStyle.bar).accessibilityLabel("Nastavení notifikací")
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Hotovo") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Hotovo") { dismiss() }.tint(FantasyStyle.bar) }
             }
-            .navigationDestination(isPresented: $settings) { FantasyNotificationSettingsView() }
+            .navigationDestination(isPresented: $settings) { FantasyNotificationSettingsView().tint(Theme.brand) }
         }
+        // Tlačítko Zpět
+        .tint(FantasyStyle.bar)
         .environment(\.colorScheme, .dark)
         .task {
             data = try? await store.backend?.notifications()
@@ -966,7 +969,7 @@ struct FantasyShareSheet: View {
             }
             .navigationTitle("Sdílet")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zrušit") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zrušit") { dismiss() }.tint(FantasyStyle.bar) } }
         }
         .environment(\.colorScheme, .dark)
         .task(id: ref.includeCode) {

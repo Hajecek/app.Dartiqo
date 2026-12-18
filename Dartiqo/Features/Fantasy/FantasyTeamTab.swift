@@ -61,10 +61,10 @@ struct FantasyTeamTab: View {
                     .accessibilityHidden(refreshing)
             }
             .sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .topBarTrailing) { menu.tint(store.bannerInk[.team] ?? Theme.brand).badge(issues.count) }
+            ToolbarItem(placement: .topBarTrailing) { menu.tint(store.barTint(.team)).badge(issues.count) }
         }
         .animation(.snappy, value: store.hasDraft)
-        .navigationDestination(isPresented: $showBoard) { FantasyLeaderboardScreen() }
+        .navigationDestination(isPresented: $showBoard) { FantasyLeaderboardScreen().tint(Theme.brand) }
         .sheet(item: $selected, onDismiss: {
             if let p = pendingPick { pendingPick = nil; picking = p }
         }) { slot in

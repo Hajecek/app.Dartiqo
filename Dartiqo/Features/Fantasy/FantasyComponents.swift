@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Vizuální jazyk Fantasy: černé plochy, žlutý akcent Dartiqo, výrazná široká typografie.
 enum FantasyStyle {
+    /// Tlačítka v horní liště jako v systému: na tmavé bílá. Nad plochou v barvě klubu platí `FantasyStore.barTint`.
+    static let bar = Color.white
     static let surface = Color.white.opacity(0.075)
     static let raised = Color.white.opacity(0.13)
     static let line = Color.white.opacity(0.08)

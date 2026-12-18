@@ -50,10 +50,10 @@ struct FantasyScoutSheet: View {
             .navigationTitle("Scout")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Hledat hráče")
-            .navigationDestination(for: Int.self) { FantasyScoutDetailView(playerID: $0) }
+            .navigationDestination(for: Int.self) { FantasyScoutDetailView(playerID: $0).tint(Theme.brand) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") }
+                    Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") }.tint(FantasyStyle.bar)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -65,6 +65,7 @@ struct FantasyScoutSheet: View {
                             Label("Cena", systemImage: "tag").tag("price")
                         }
                     } label: { Label("Řazení", systemImage: "arrow.up.arrow.down") }
+                    .tint(FantasyStyle.bar)
                 }
             }
             .task(id: "\(indicator?.rawValue ?? "")|\(sort)|\(query)") {
@@ -72,6 +73,8 @@ struct FantasyScoutSheet: View {
                 await load()
             }
         }
+        // Tlačítko Zpět
+        .tint(FantasyStyle.bar)
     }
 
     private var indicators: some View {
@@ -628,7 +631,7 @@ struct FantasyCabinetSheet: View {
             .navigationTitle("Vitrína a XP")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") } }
+                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") }.tint(FantasyStyle.bar) }
             }
             .task { await load() }
         }
@@ -764,7 +767,7 @@ struct FantasyHallOfFameSheet: View {
             .navigationTitle("Hall of Fame")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") } }
+                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") }.tint(FantasyStyle.bar) }
             }
             .task {
                 do { data = try await store.backend?.hallOfFame() } catch { failed = error.localizedDescription }
@@ -988,7 +991,7 @@ struct FantasyPremierLeagueSheet: View {
             .navigationTitle("Premier League Fantasy")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") } }
+                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Label("Zavřít", systemImage: "xmark") }.tint(FantasyStyle.bar) }
             }
             .task { await load() }
         }
