@@ -23,11 +23,14 @@ struct FantasyTeamTab: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 16) {
                 banner
                 if let t = store.team {
                     lineupHeader(t)
-                    slots(t)
+                    VStack(spacing: 12) {
+                        FantasyBudget().padding(.horizontal, 20)
+                        slots(t)
+                    }
                     problems
                     facts(t)
                 } else {
@@ -93,7 +96,7 @@ struct FantasyTeamTab: View {
         let color = store.clubColor
         let ink = FantasyStyle.ink(on: color)
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 38, bottomTrailingRadius: 38, style: .continuous)
-        return VStack(alignment: .leading, spacing: 20) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 FantasyEmblemBadge(code: club?.emblem.code ?? "", primary: ink, secondary: color, size: 46, logo: club?.logo)
                 VStack(alignment: .leading, spacing: 1) {
@@ -113,7 +116,7 @@ struct FantasyTeamTab: View {
                 VStack(alignment: .leading, spacing: -2) {
                     bannerLabel("BODY SEZÓNY")
                     Text(FantasyText.points(season?.totalPoints))
-                        .font(FantasyStyle.display(68))
+                        .font(FantasyStyle.display(56))
                         .kerning(-3)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
@@ -137,7 +140,7 @@ struct FantasyTeamTab: View {
         .foregroundStyle(ink)
         .padding(.horizontal, 20)
         .padding(.top, 6)
-        .padding(.bottom, 16)
+        .padding(.bottom, 14)
         .background {
             ZStack(alignment: .top) {
                 shape.fill(color)
@@ -312,12 +315,10 @@ struct FantasyTeamTab: View {
         }
     }
 
-    /// Hotovost, přestupy a taktická karta kola jako tři dlaždice.
+    /// Přestupy a taktická karta kola; peníze jsou v přehledu rozpočtu nad sestavou.
     private func facts(_ t: FantasyTeam) -> some View {
-        let cash = store.preview?.preview.cashAfter ?? t.finance.cash
         let chip = t.chip.map { active in store.chips.first { $0.code == active.code }?.name ?? active.code }
         return HStack(spacing: 10) {
-            tile("sterlingsign", cash.display, "Hotovost", tint: cash.amount < 0 ? .red : .white)
             tile("arrow.left.arrow.right", t.transfers.initialPhase ? "Volně" : "\(t.transfers.freeLeft)/\(t.transfers.freeTotal)",
                  t.transfers.penaltyTotal > 0 ? "−\(FantasyText.points(t.transfers.penaltyTotal)) b. penalizace" : "Přestupy zdarma",
                  tint: t.transfers.penaltyTotal > 0 ? .orange : .white)
@@ -415,57 +416,35 @@ struct FantasySlotCard: View {
 
     var body: some View {
         let color = FantasyStyle.categoryColor(slot.slot)
-        let cat = FantasyCategory(rawValue: slot.slot)
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        VStack(spacing: large ? 10 : 8) {
-            HStack(spacing: 4) {
-                Text((cat?.name ?? slot.slot).uppercased())
-                    .font(.system(size: 9, weight: .heavy)).kerning(0.9)
-                    .foregroundStyle(color)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if large, let cat {
-                    Text(cat.multiplier).font(.system(size: 9, weight: .heavy)).foregroundStyle(.secondary)
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        Group {
+            if large {
+                HStack(spacing: 12) {
+                    shirt(color)
+                    VStack(alignment: .leading, spacing: 4) {
+                        heading(color)
+                        texts(color, alignment: .leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Spacer(minLength: 0)
-                badges
-            }
-            .frame(height: 20)
-            shirt(color)
-            VStack(spacing: 1) {
-                if large {
-                    Text(slot.name.map(Self.firstName) ?? " ")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            } else {
+                VStack(spacing: 5) {
+                    heading(color)
+                    shirt(color)
+                    texts(color, alignment: .center)
                 }
-                Text(slot.name.map(Self.surname) ?? "Volné místo")
-                    .font(.system(size: large ? 17 : 13, weight: .heavy).width(.expanded))
-                    .kerning(-0.3)
-                    .foregroundStyle(slot.name == nil ? Color.secondary : .white)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            Text(slot.price?.display ?? (editable ? "Vybrat" : "—"))
-                .font(.system(size: large ? 13 : 11, weight: .heavy).width(.expanded))
-                .monospacedDigit()
-                .foregroundStyle(slot.name == nil ? color : .white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .contentTransition(.numericText())
                 .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .frame(maxWidth: large ? nil : .infinity)
-                .background(color.opacity(slot.name == nil ? 0.12 : 0.2), in: Capsule())
+                .padding(.vertical, 8)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
         .background {
             ZStack {
                 shape.fill(Color(white: 0.085))
                 // Světlo v barvě kategorie shora, za dresem
-                shape.fill(RadialGradient(colors: [color.opacity(0.24), .clear], center: UnitPoint(x: 0.5, y: 0.3),
+                shape.fill(RadialGradient(colors: [color.opacity(0.24), .clear], center: UnitPoint(x: large ? 0.2 : 0.5, y: 0.5),
                                           startRadius: 0, endRadius: large ? 130 : 95))
             }
         }
@@ -476,14 +455,43 @@ struct FantasySlotCard: View {
         .accessibilityLabel(accessibility)
     }
 
+    private func heading(_ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Text((FantasyCategory(rawValue: slot.slot)?.name ?? slot.slot).uppercased())
+                .font(.system(size: 10, weight: .heavy)).kerning(0.6)
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+            badges
+        }
+        .frame(height: 20)
+    }
+
+    private func texts(_ color: Color, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            Text(slot.name.map(Self.surname) ?? "Volné místo")
+                .font(.system(size: large ? 16 : 13, weight: .heavy).width(.expanded))
+                .kerning(-0.3)
+                .foregroundStyle(slot.name == nil ? Color.secondary : .white)
+            Text(slot.price?.display ?? (editable ? "Vybrat" : "—"))
+                .font(.subheadline.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .contentTransition(.numericText())
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+
     /// Šipkařský dres: plný v barvě kategorie s iniciálami, u volného místa jen obrys s plusem.
     @ViewBuilder private func shirt(_ color: Color) -> some View {
-        let w: CGFloat = large ? 84 : 62
+        let w: CGFloat = large ? 56 : 46
         if slot.name == nil {
             FantasyShirt()
                 .stroke(color.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round, dash: [5, 4]))
                 .background(FantasyShirt().fill(color.opacity(0.08)))
-                .overlay(Image(systemName: "plus").font((large ? Font.title2 : .headline).weight(.heavy)).foregroundStyle(color).offset(y: 3))
+                .overlay(Image(systemName: "plus").font(Font.headline.weight(.heavy)).foregroundStyle(color).offset(y: 3))
                 .frame(width: w, height: w * 0.9)
         } else {
             FantasyShirt()
@@ -508,14 +516,9 @@ struct FantasySlotCard: View {
                 .foregroundStyle(.black)
                 .frame(width: 20, height: 20)
                 .background(Color.orange, in: Circle())
-        } else if slot.incoming, !large {
-            // Na malé kartě jen tečka, ať se vejde celý název kategorie
-            Circle().fill(.white).frame(width: 9, height: 9).accessibilityHidden(true)
         } else if slot.incoming {
-            Text("NOVÝ").font(.system(size: 9, weight: .black)).foregroundStyle(.black)
-                .padding(.horizontal, 6).padding(.vertical, 3)
-                .background(.white, in: Capsule())
-                .fixedSize()
+            // Neuložený hráč: jen tečka, ať se vejde celý název kategorie
+            Circle().fill(.white).frame(width: 9, height: 9).accessibilityHidden(true)
         }
         if captain {
             FantasyArmband(letter: "C")
@@ -528,11 +531,6 @@ struct FantasySlotCard: View {
     nonisolated static func surname(_ name: String) -> String {
         let parts = name.split(separator: " ")
         return parts.count > 1 ? parts.dropFirst().joined(separator: " ") : name
-    }
-
-    nonisolated static func firstName(_ name: String) -> String {
-        let parts = name.split(separator: " ")
-        return parts.count > 1 ? String(parts[0]) : " "
     }
 
     private var accessibility: String {

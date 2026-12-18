@@ -216,6 +216,29 @@ final class FantasyStore: ObservableObject {
         }
     }
 
+    // MARK: Rozpočet
+
+    /// Náhled ze serveru neodpovídá poslední změně (ještě se počítá nebo selhal).
+    @Published private var previewStale = false
+
+    /// Hotovost po rozpracovaných změnách. Platí náhled serveru; než dorazí, orientačně stejný součet
+    /// (hotovost + prodejní ceny − nákupní ceny), ať se čísla při výběru neopožďují.
+    var budgetCash: FantasyMoney? {
+        guard let cash = team?.finance.cash else { return nil }
+        guard hasDraft else { return cash }
+        if !previewStale, let p = preview { return p.preview.cashAfter }
+        return .estimate(swaps.reduce(cash.amount) { sum, swap in
+            sum + (team?.player(in: swap.key)?.sellingPrice.amount ?? 0) - swap.value.price.amount
+        })
+    }
+
+    /// Kolik může stát hráč na tomhle místě: hotovost plus to, co uvolní hráč, který tam je.
+    func spendable(in slot: String) -> FantasyMoney? {
+        guard let cash = budgetCash else { return nil }
+        guard let s = lineup.first(where: { $0.slot == slot }), s.playerId != nil else { return cash }
+        return .estimate(cash.amount + (s.owned?.sellingPrice.amount ?? s.price?.amount ?? 0))
+    }
+
     private var lineupIDs: [Int] { lineup.compactMap(\.playerId) }
 
     var effectiveCaptain: Int? {
@@ -286,6 +309,7 @@ final class FantasyStore: ObservableObject {
     private func schedulePreview() {
         confirmKey = UUID().uuidString
         previewTask?.cancel()
+        previewStale = true
         guard hasDraft else { preview = nil; return }
         previewTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
@@ -299,7 +323,10 @@ final class FantasyStore: ObservableObject {
         previewing = true
         defer { previewing = false }
         do {
-            preview = try await backend.preview(draft)
+            let result = try await backend.preview(draft)
+            guard !Task.isCancelled else { return }
+            preview = result
+            previewStale = false
         } catch {
             self.error = error.localizedDescription
         }

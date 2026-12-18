@@ -46,44 +46,98 @@ struct FantasyJersey: View {
 
 // MARK: - Rozpočet
 
-/// Kolik z rozpočtu zabírá který hráč a kolik zbývá. Částky jsou ze serveru, pruh je jen poměr.
-struct FantasyBudgetBar: View {
-    var lineup: [FantasyStore.SlotView]
-    var cash: FantasyMoney
+extension FantasyMoney {
+    /// Orientační částka spočítaná v aplikaci, ve stejném tvaru jako ze serveru („£24.75M“). O uložení rozhoduje server.
+    static func estimate(_ amount: Int) -> FantasyMoney {
+        let hundredths = abs(amount) / 10_000
+        var text = "\(hundredths / 100)"
+        if hundredths % 100 != 0 {
+            text += "." + (hundredths % 10 == 0 ? "\(hundredths % 100 / 10)" : String(format: "%02d", hundredths % 100))
+        }
+        return FantasyMoney(amount: amount, display: "\(amount < 0 ? "−" : "")£\(text)M")
+    }
+
+    /// Bez znaménka, pro texty „chybí £2M“.
+    var unsigned: String { FantasyMoney.estimate(abs(amount)).display }
+}
+
+/// Kolik zbývá, na kolik hráčů to musí vystačit a kdo kolik z rozpočtu zabírá.
+/// Ve výběru hráče (`slot`) je velké číslo to, co jde utratit právě na tomhle místě.
+struct FantasyBudget: View {
+    var slot: String?
+    @EnvironmentObject private var store: FantasyStore
 
     var body: some View {
+        let lineup = store.lineup
+        let open = lineup.filter { $0.playerId == nil }
+        let swapping = slot != nil && lineup.contains { $0.slot == slot && $0.playerId != nil }
+        if let cash = store.budgetCash, let amount = slot.flatMap({ store.spendable(in: $0) }) ?? store.budgetCash {
+            let over = amount.amount < 0
+            VStack(spacing: 10) {
+                HStack(alignment: .lastTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(over ? "Chybí ti" : swapping ? "Na výměnu máš" : slot != nil ? "Na hráče máš" : "Zbývá ti")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(over ? amount.unsigned : amount.display)
+                            .font(FantasyStyle.display(28))
+                            .kerning(-1)
+                            .foregroundStyle(over ? .red : .white)
+                            .contentTransition(.numericText())
+                    }
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        if open.isEmpty {
+                            Text("Sestava plná")
+                        } else {
+                            Text(Self.openText(open.count))
+                            if cash.amount > 0 {
+                                Text("průměrně \(FantasyMoney.estimate(cash.amount / open.count / 100_000 * 100_000).display) na hráče")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .monospacedDigit()
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                bar(lineup, cash: cash)
+            }
+            .foregroundStyle(.white)
+            .animation(.snappy, value: cash.amount)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Díly v barvách kategorií jsou ceny hráčů, zbytek je volná hotovost.
+    private func bar(_ lineup: [FantasyStore.SlotView], cash: FantasyMoney) -> some View {
         let spent = lineup.compactMap { s in s.price.map { (slot: s.slot, amount: Double($0.amount)) } }
         let total = max(spent.reduce(0) { $0 + $1.amount } + Double(max(cash.amount, 0)), 1)
-        VStack(spacing: 8) {
-            HStack {
-                Text("Rozpočet").foregroundStyle(.secondary)
-                Spacer()
-                Text(cash.amount < 0 ? "chybí \(cash.display.replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "−", with: ""))" : "zbývá \(cash.display)")
-                    .monospacedDigit()
-                    .foregroundStyle(cash.amount < 0 ? .red : .white)
-                    .contentTransition(.numericText())
-            }
-            .font(.subheadline.weight(.semibold))
-            GeometryReader { geo in
-                HStack(spacing: 2) {
-                    ForEach(spent, id: \.slot) { s in
-                        Rectangle().fill(FantasyStyle.categoryColor(s.slot))
-                            .frame(width: max(geo.size.width * s.amount / total - 2, 0))
-                    }
-                    Rectangle().fill(Color.white.opacity(0.14))
+        return GeometryReader { geo in
+            HStack(spacing: 2) {
+                ForEach(spent, id: \.slot) { s in
+                    Rectangle().fill(FantasyStyle.categoryColor(s.slot))
+                        .opacity(slot == nil || slot == s.slot ? 1 : 0.45)
+                        .frame(width: max(geo.size.width * s.amount / total - 2, 0))
                 }
+                Rectangle().fill(Color.white.opacity(0.16))
             }
-            .frame(height: 10)
-            .clipShape(Capsule())
-            .animation(.snappy, value: cash.amount)
         }
-        .accessibilityElement(children: .combine)
+        .frame(height: 8)
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+
+    static func openText(_ n: Int) -> String {
+        n == 1 ? "1 volné místo" : n < 5 ? "\(n) volná místa" : "\(n) volných míst"
     }
 }
 
 // MARK: - Výběr hráče
 
-/// Výběr hráče: nahoře pětice dresů (kde jsem a co chybí), pod ní hráči jedné kategorie.
+/// Výběr hráče: nahoře celá sestava s cenami a kolik jde na tohle místo utratit, pod ní hráči jedné kategorie.
+/// U každého hráče je vidět, kolik po jeho výběru zbude.
 /// Je-li místo obsazené, první je současný hráč s volbou kapitána, vicekapitána a role.
 /// Klepnutí hráče nasadí a přejde na další volné místo; když žádné nezbývá, list se zavře.
 /// Ceny a dostupnost určuje server; cena nad rozpočet je jen upozornění, rozhodne náhled.
@@ -104,7 +158,6 @@ struct FantasyPickSheet: View {
     private var current: FantasyStore.SlotView? { store.lineup.first { $0.slot == category.rawValue } }
     /// Nabídka bez hráče, který už na místě je (ten má nahoře vlastní kartu).
     private var offered: [FantasyMarketPlayer] { players.filter { $0.playerId != current?.playerId } }
-    private var cash: FantasyMoney? { store.preview?.preview.cashAfter ?? store.team?.finance.cash }
 
     var body: some View {
         NavigationStack {
@@ -180,27 +233,9 @@ struct FantasyPickSheet: View {
     }
 
     private var head: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                ForEach(store.lineup) { s in
-                    let on = s.slot == category.rawValue
-                    let tint = FantasyStyle.categoryColor(s.slot)
-                    let filled = s.playerId != nil
-                    Button {
-                        if let c = FantasyCategory(rawValue: s.slot) { query = ""; withAnimation(.snappy) { category = c } }
-                    } label: {
-                        FantasyJersey(name: s.name, shirt: tint, ink: filled ? .black : tint, width: 40)
-                            .padding(.vertical, 10)
-                            .frame(maxWidth: .infinity)
-                            .background(tint.opacity(on ? 0.28 : 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay { if on { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tint, lineWidth: 2) } }
-                    }
-                    .buttonStyle(FantasyPressStyle())
-                    .accessibilityLabel("\(FantasyCategory(rawValue: s.slot)?.name ?? s.slot): \(s.name ?? "volné")")
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            if let cash { FantasyBudgetBar(lineup: store.lineup, cash: cash) }
+        VStack(spacing: 14) {
+            HStack(spacing: 6) { ForEach(store.lineup) { chip($0) } }
+            FantasyBudget(slot: category.rawValue)
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
@@ -208,6 +243,41 @@ struct FantasyPickSheet: View {
         .frame(maxWidth: 700)
         .frame(maxWidth: .infinity)
         .background(Color.black)
+    }
+
+    /// Jedno místo sestavy v záhlaví: dres, příjmení a cena; klepnutí na něj přepne nabídku.
+    private func chip(_ s: FantasyStore.SlotView) -> some View {
+        let on = s.slot == category.rawValue
+        let tint = FantasyStyle.categoryColor(s.slot)
+        let cat = FantasyCategory(rawValue: s.slot)
+        return Button {
+            if let cat { query = ""; withAnimation(.snappy) { category = cat } }
+        } label: {
+            VStack(spacing: 3) {
+                FantasyJersey(name: s.name, shirt: tint, ink: s.playerId != nil ? .black : tint, width: 36)
+                    .padding(.bottom, 2)
+                Text(s.name.map(FantasyJersey.surname) ?? cat?.name ?? s.slot)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(s.name == nil ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
+                Text(s.price?.display ?? "volné")
+                    .font(.caption2.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            // Bez pevné výšky by se text v záhlaví zbytečně zmenšoval
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(tint.opacity(on ? 0.26 : 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay { if on { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(tint, lineWidth: 2) } }
+        }
+        .foregroundStyle(.white)
+        .buttonStyle(FantasyPressStyle())
+        .accessibilityLabel("\(cat?.name ?? s.slot): \([s.name, s.price?.display].compactMap { $0 }.joined(separator: ", "))\(s.name == nil ? "volné" : "")")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// Současný hráč místa: cena a prodej, případné varování a volby kapitán / vice / role.
@@ -272,7 +342,9 @@ struct FantasyPickSheet: View {
 
     private func row(_ p: FantasyMarketPlayer) -> some View {
         let reason = Self.blocked(p)
-        let over = reason == nil && isOverBudget(p)
+        // Kolik po výběru zbude (záporné = nestačí rozpočet); rozhoduje náhled serveru
+        let left = reason == nil ? store.spendable(in: category.rawValue).map { FantasyMoney.estimate($0.amount - p.price.amount) } : nil
+        let over = (left?.amount ?? 0) < 0
         return Button { pick(p) } label: {
             HStack(spacing: 14) {
                 FantasyJersey(name: p.name, shirt: color, ink: .black, width: 50)
@@ -288,7 +360,12 @@ struct FantasyPickSheet: View {
                         .font(.system(size: 17, weight: .heavy).width(.expanded))
                         .monospacedDigit()
                         .foregroundStyle(over ? .red : .white)
-                    if over { Text("Nad rozpočet").font(.caption.weight(.semibold)).foregroundStyle(.red) }
+                    if let left {
+                        Text(over ? "chybí \(left.unsigned)" : "zbude \(left.display)")
+                            .font(.footnote.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(over ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    }
                 }
                 .fixedSize()
             }
@@ -309,13 +386,6 @@ struct FantasyPickSheet: View {
         if p.rotation?.blocked == true { return "Odpočívá" }
         if p.entryStatus != "CONFIRMED" && p.entryStatus != "UNCONFIRMED" { return FantasyText.entryShort(p.entryStatus) }
         return nil
-    }
-
-    /// Orientačně: zbývající hotovost plus to, co uvolní stávající hráč.
-    private func isOverBudget(_ p: FantasyMarketPlayer) -> Bool {
-        guard let cash else { return false }
-        let freed = current?.owned?.sellingPrice.amount ?? current?.price?.amount ?? 0
-        return p.price.amount > cash.amount + freed
     }
 
     private func pick(_ p: FantasyMarketPlayer) {

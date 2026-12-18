@@ -3036,8 +3036,8 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyHomeView.swift": {
-    "mtime": 1797587630.0709496,
-    "seen": 1797587889.075454,
+    "mtime": 1797588747.610487,
+    "seen": 1797590065.155375,
     "ast_hash": "edf327794dc5fbcd946d6a3174c6343e",
     "semantic_hash": ""
   },
@@ -3048,15 +3048,15 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyStore.swift": {
-    "mtime": 1797587630.070126,
-    "seen": 1797587889.075456,
-    "ast_hash": "72a395a4317b1b4faae9d107435a8e56",
+    "mtime": 1797589867.884854,
+    "seen": 1797590065.1553779,
+    "ast_hash": "26d1f306ee692bf0e8fa61c83c0704f1",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyTeamViews.swift": {
-    "mtime": 1797587292.9522913,
-    "seen": 1797587889.075458,
-    "ast_hash": "a5f01655c8b1d989c9312382edc77f44",
+    "mtime": 1797588747.5944753,
+    "seen": 1797590065.155379,
+    "ast_hash": "04b74f4191906682a94b002c14a92fcb",
     "semantic_hash": ""
   },
   "Dartiqo/Data/Online/FantasyCommunityAPI.swift": {
@@ -3078,9 +3078,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyStageViews.swift": {
-    "mtime": 1797542906.722777,
-    "seen": 1797587889.075456,
-    "ast_hash": "bfed9224b488cbcbc566943ccc161e23",
+    "mtime": 1797588732.5937784,
+    "seen": 1797590065.1553779,
+    "ast_hash": "f7ab2fc0efee855a59dc0dd46687a85a",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyStageBackdrop.swift": {
@@ -3108,9 +3108,15 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyTeamTab.swift": {
-    "mtime": 1797587802.4268332,
-    "seen": 1797587889.075457,
-    "ast_hash": "8948dddfbb7d201c5707264667b6504e",
+    "mtime": 1797589973.9116051,
+    "seen": 1797590065.155379,
+    "ast_hash": "39db580203083934089ae7bec4183c84",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Fantasy/FantasySquadViews.swift": {
+    "mtime": 1797589973.911116,
+    "seen": 1797590065.155377,
+    "ast_hash": "de9922e1c6f211da8e434493ab85abb8",
     "semantic_hash": ""
   }
 }
