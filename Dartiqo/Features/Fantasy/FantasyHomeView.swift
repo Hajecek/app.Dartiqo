@@ -100,7 +100,7 @@ struct FantasyHomeView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
-                .glassEffect(.regular, in: Capsule())
+                .glassEffect(.regular.tint(.black.opacity(0.7)), in: Capsule())
                 .padding(.top, 6)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .task(id: text) {
@@ -260,7 +260,9 @@ struct FantasyDraftAccessory: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Neuložené změny").font(.subheadline.weight(.semibold)).lineLimit(1)
                 if placement != .inline, let p = store.preview {
-                    Text(stats(p)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(p.errors.first?.message ?? stats(p)).font(.caption)
+                        .foregroundStyle(p.errors.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                        .lineLimit(p.errors.isEmpty ? 1 : 2).minimumScaleFactor(0.8)
                         .contentTransition(.numericText())
                 }
             }

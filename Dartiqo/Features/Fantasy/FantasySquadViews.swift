@@ -61,22 +61,21 @@ extension FantasyMoney {
     var unsigned: String { FantasyMoney.estimate(abs(amount)).display }
 }
 
-/// Kolik zbývá, na kolik hráčů to musí vystačit a kdo kolik z rozpočtu zabírá.
-/// Ve výběru hráče (`slot`) je velké číslo to, co jde utratit právě na tomhle místě.
+/// Ve výběru hráče: kolik jde utratit právě na tomhle místě, na kolik hráčů to musí vystačit a kdo kolik zabírá.
 struct FantasyBudget: View {
-    var slot: String?
+    var slot: String
     @EnvironmentObject private var store: FantasyStore
 
     var body: some View {
         let lineup = store.lineup
         let open = lineup.filter { $0.playerId == nil }
-        let swapping = slot != nil && lineup.contains { $0.slot == slot && $0.playerId != nil }
-        if let cash = store.budgetCash, let amount = slot.flatMap({ store.spendable(in: $0) }) ?? store.budgetCash {
+        let swapping = lineup.contains { $0.slot == slot && $0.playerId != nil }
+        if let cash = store.budgetCash, let amount = store.spendable(in: slot) {
             let over = amount.amount < 0
             VStack(spacing: 10) {
                 HStack(alignment: .lastTextBaseline, spacing: 12) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(over ? "Chybí ti" : swapping ? "Na výměnu máš" : slot != nil ? "Na hráče máš" : "Zbývá ti")
+                        Text(over ? "Chybí ti" : swapping ? "Na výměnu máš" : "Na hráče máš")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Text(over ? amount.unsigned : amount.display)
@@ -102,7 +101,7 @@ struct FantasyBudget: View {
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                bar(lineup, cash: cash)
+                FantasyBudgetBar(slot: slot)
             }
             .foregroundStyle(.white)
             .animation(.snappy, value: cash.amount)
@@ -110,11 +109,21 @@ struct FantasyBudget: View {
         }
     }
 
-    /// Díly v barvách kategorií jsou ceny hráčů, zbytek je volná hotovost.
-    private func bar(_ lineup: [FantasyStore.SlotView], cash: FantasyMoney) -> some View {
-        let spent = lineup.compactMap { s in s.price.map { (slot: s.slot, amount: Double($0.amount)) } }
-        let total = max(spent.reduce(0) { $0 + $1.amount } + Double(max(cash.amount, 0)), 1)
-        return GeometryReader { geo in
+    static func openText(_ n: Int) -> String {
+        n == 1 ? "1 volné místo" : n < 5 ? "\(n) volná místa" : "\(n) volných míst"
+    }
+}
+
+/// Pruh rozpočtu: díly v barvách kategorií jsou ceny hráčů, zbytek je volná hotovost. `slot` zvýrazní jedno místo.
+struct FantasyBudgetBar: View {
+    var slot: String?
+    @EnvironmentObject private var store: FantasyStore
+
+    var body: some View {
+        let cash = Double(max(store.budgetCash?.amount ?? 0, 0))
+        let spent = store.lineup.compactMap { s in s.price.map { (slot: s.slot, amount: Double($0.amount)) } }
+        let total = max(spent.reduce(0) { $0 + $1.amount } + cash, 1)
+        GeometryReader { geo in
             HStack(spacing: 2) {
                 ForEach(spent, id: \.slot) { s in
                     Rectangle().fill(FantasyStyle.categoryColor(s.slot))
@@ -126,11 +135,8 @@ struct FantasyBudget: View {
         }
         .frame(height: 8)
         .clipShape(Capsule())
+        .animation(.snappy, value: cash)
         .accessibilityHidden(true)
-    }
-
-    static func openText(_ n: Int) -> String {
-        n == 1 ? "1 volné místo" : n < 5 ? "\(n) volná místa" : "\(n) volných míst"
     }
 }
 
@@ -254,7 +260,7 @@ struct FantasyPickSheet: View {
             if let cat { query = ""; withAnimation(.snappy) { category = cat } }
         } label: {
             VStack(spacing: 3) {
-                FantasyJersey(name: s.name, shirt: tint, ink: s.playerId != nil ? .black : tint, width: 36)
+                FantasyFace(name: s.name, photo: s.photo, color: tint, size: 38)
                     .padding(.bottom, 2)
                 Text(s.name.map(FantasyJersey.surname) ?? cat?.name ?? s.slot)
                     .font(.caption2.weight(.semibold))
@@ -285,7 +291,7 @@ struct FantasyPickSheet: View {
         let role = store.effectiveRole(id)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
-                FantasyJersey(name: s.name, shirt: color, ink: .black, width: 62)
+                FantasyFace(name: s.name, photo: s.photo, color: color, size: 64)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(s.name ?? "").font(FantasyStyle.display(20)).kerning(-0.5).minimumScaleFactor(0.6)
                     Text([s.price.map { "cena \($0.display)" }, s.owned.map { "prodej \($0.sellingPrice.display)" } ?? "zatím neuložený"]
@@ -347,7 +353,7 @@ struct FantasyPickSheet: View {
         let over = (left?.amount ?? 0) < 0
         return Button { pick(p) } label: {
             HStack(spacing: 14) {
-                FantasyJersey(name: p.name, shirt: color, ink: .black, width: 50)
+                FantasyFace(name: p.name, photo: p.photo, color: color, size: 52)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(p.name).font(.body.weight(.bold)).minimumScaleFactor(0.8)
                     Text(reason ?? (p.entryStatus == "UNCONFIRMED" ? "Účast nepotvrzená" : p.points.map { "\(FantasyText.points($0)) bodů" } ?? "Zatím bez bodů"))

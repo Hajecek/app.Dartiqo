@@ -122,18 +122,22 @@ struct FantasyArmband: View {
     }
 }
 
-/// Iniciály hráče (fotky jen z licencovaného zdroje – zatím žádné).
+/// Profilovka hráče v kroužku; bez fotky iniciály.
 struct FantasyPlayerAvatar: View {
     var name: String
     var category: String
     var size: CGFloat = 48
+    var photo: FantasyPhoto?
 
     var body: some View {
         let initials = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
-        Text(initials)
-            .font(.system(size: size * 0.36, weight: .heavy).width(.expanded))
-            .foregroundStyle(.white)
+        FantasyPhotoFill(photo: photo) {
+            Text(initials)
+                .font(.system(size: size * 0.36, weight: .heavy).width(.expanded))
+                .foregroundStyle(.white)
+        }
             .frame(width: size, height: size)
+            .clipShape(Circle())
             .background(
                 Circle().fill(LinearGradient(colors: [FantasyStyle.categoryColor(category).opacity(0.55), Color(white: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
             )

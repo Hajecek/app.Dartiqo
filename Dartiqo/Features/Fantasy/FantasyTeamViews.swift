@@ -18,7 +18,7 @@ struct FantasyPlayerSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 16) {
-                    FantasyJersey(name: slot.name, shirt: color, ink: .black, width: 76)
+                    FantasyFace(name: slot.name, photo: slot.photo, color: color, size: 84)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(slot.name ?? "").font(FantasyStyle.display(24)).kerning(-0.6).foregroundStyle(.white)
                             .lineLimit(2).minimumScaleFactor(0.7)
@@ -77,6 +77,7 @@ struct FantasyPlayerSheet: View {
                     Text("Prodej vrací nákupní cenu a polovinu zhodnocení; ztrátu neseš celou.")
                         .font(.footnote).foregroundStyle(FantasyStyle.dim)
                 }
+                FantasyPhotoCredit(photo: slot.photo)
             }
             .padding(22)
             .padding(.top, 8)
@@ -175,7 +176,7 @@ struct FantasyAutopickSheet: View {
                     .font(.system(size: 14)).foregroundStyle(FantasyStyle.dim)
                 ForEach(suggestion.players) { p in
                     HStack(spacing: 12) {
-                        FantasyPlayerAvatar(name: p.name, category: p.category, size: 40)
+                        FantasyPlayerAvatar(name: p.name, category: p.category, size: 40, photo: p.photo)
                         VStack(alignment: .leading, spacing: 3) {
                             FantasyCategoryTag(code: p.category)
                             Text(p.name).font(.system(size: 16, weight: .heavy)).foregroundStyle(.white)

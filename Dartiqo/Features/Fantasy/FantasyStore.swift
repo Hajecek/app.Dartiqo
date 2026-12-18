@@ -199,6 +199,7 @@ final class FantasyStore: ObservableObject {
         var slot: String
         var playerId: Int?
         var name: String?
+        var photo: FantasyPhoto?
         var price: FantasyMoney?
         var owned: FantasyTeam.Player?
         var incoming: Bool
@@ -209,10 +210,10 @@ final class FantasyStore: ObservableObject {
         let slots = team?.slots ?? FantasyCategory.allCases.map(\.rawValue)
         return slots.map { slot in
             if let p = swaps[slot] {
-                return SlotView(slot: slot, playerId: p.playerId, name: p.name, price: p.price, owned: nil, incoming: true)
+                return SlotView(slot: slot, playerId: p.playerId, name: p.name, photo: p.photo, price: p.price, owned: nil, incoming: true)
             }
             let o = team?.player(in: slot)
-            return SlotView(slot: slot, playerId: o?.playerId, name: o?.name, price: o?.marketPrice, owned: o, incoming: false)
+            return SlotView(slot: slot, playerId: o?.playerId, name: o?.name, photo: o?.photo, price: o?.marketPrice, owned: o, incoming: false)
         }
     }
 
@@ -364,7 +365,7 @@ final class FantasyStore: ObservableObject {
         discardDraft()
         for pick in s.players where team?.player(in: pick.category)?.playerId != pick.playerId {
             swaps[pick.category] = FantasyMarketPlayer(playerId: pick.playerId, name: pick.name, country: nil, category: pick.category, price: pick.price,
-                                                       entryStatus: "CONFIRMED", events: .init(entered: 0, total: 0), tournaments: [], points: nil, selectedBy: 0, rotation: nil)
+                                                       entryStatus: "CONFIRMED", events: .init(entered: 0, total: 0), tournaments: [], points: nil, selectedBy: 0, rotation: nil, photo: pick.photo)
         }
         if effectiveCaptain == nil { captainChoice = s.players.first?.playerId }
         rebuild()

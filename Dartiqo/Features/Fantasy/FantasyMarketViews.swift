@@ -156,7 +156,7 @@ struct FantasyMarketTab: View {
         let transfers = store.team?.transfers
         return HStack(spacing: 14) {
             if let name = current?.name {
-                FantasyPlayerAvatar(name: name, category: category.rawValue, size: 46)
+                FantasyPlayerAvatar(name: name, category: category.rawValue, size: 46, photo: current?.photo)
             } else {
                 Circle()
                     .strokeBorder(color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
@@ -204,7 +204,7 @@ struct FantasyMarketTab: View {
         let unavailable = p.entryStatus != "CONFIRMED" && p.entryStatus != "UNCONFIRMED"
         let color = FantasyStyle.categoryColor(p.category)
         return HStack(spacing: 12) {
-            FantasyPlayerAvatar(name: p.name, category: p.category, size: 50)
+            FantasyPlayerAvatar(name: p.name, category: p.category, size: 50, photo: p.photo)
             VStack(alignment: .leading, spacing: 6) {
                 Text(p.name).font(.body.weight(.bold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.85)
                 ViewThatFits(in: .horizontal) {
@@ -290,7 +290,7 @@ struct FantasyMarketPlayerSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 14) {
-                    FantasyPlayerAvatar(name: p.name, category: p.category, size: 68)
+                    FantasyPlayerAvatar(name: p.name, category: p.category, size: 68, photo: p.photo)
                         .shadow(color: color.opacity(0.5), radius: 14, y: 4)
                     VStack(alignment: .leading, spacing: 6) {
                         FantasyCategoryTag(code: p.category, showMultiplier: true)
@@ -333,9 +333,9 @@ struct FantasyMarketPlayerSheet: View {
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 if let c = current, let name = c.name, !inLineup {
                     HStack(spacing: 12) {
-                        FantasyPlayerAvatar(name: name, category: p.category, size: 36)
+                        FantasyPlayerAvatar(name: name, category: p.category, size: 36, photo: c.photo)
                         Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                        FantasyPlayerAvatar(name: p.name, category: p.category, size: 36)
+                        FantasyPlayerAvatar(name: p.name, category: p.category, size: 36, photo: p.photo)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Nahradí \(name)").font(.subheadline.weight(.semibold)).lineLimit(1)
                             Text(c.owned.map { "prodej \($0.sellingPrice.display) · hotovost ukáže náhled" } ?? "hotovost a penalizaci ukáže náhled")
@@ -356,6 +356,7 @@ struct FantasyMarketPlayerSheet: View {
                 .tint(Theme.brand)
                 .foregroundStyle(.black)
                 .disabled(inLineup || store.team?.editable != true)
+                FantasyPhotoCredit(photo: p.photo)
             }
             .padding(22)
         }
@@ -665,6 +666,7 @@ struct FantasyGameweekTab: View {
     private struct Line: Identifiable {
         var slot: String
         var name: String?
+        var photo: FantasyPhoto?
         var points: Double?
         var note: String
         var captain = false
@@ -682,7 +684,7 @@ struct FantasyGameweekTab: View {
             lineupCard(l.players.map { line($0, l) }, title: "Moje sestava", hint: "Klepni na hráče pro rozpad", lineup: l)
         } else if upcoming, store.lineup.contains(where: { $0.playerId != nil }) {
             lineupCard(store.lineup.map { s in
-                Line(slot: s.slot, name: s.name, note: s.incoming ? "neuložený" : "",
+                Line(slot: s.slot, name: s.name, photo: s.photo, note: s.incoming ? "neuložený" : "",
                      captain: s.playerId != nil && s.playerId == store.effectiveCaptain, vice: s.playerId != nil && s.playerId == store.effectiveVice)
             }, title: "Moje sestava", hint: "Body naskočí po začátku kola")
         } else {
@@ -704,7 +706,7 @@ struct FantasyGameweekTab: View {
             if let b = p.breakdown?.roleBonus, b != 0 { notes.append("role +\(FantasyText.points(b))") }
         }
         if p.isTemporary { notes.append("dočasný") }
-        return Line(slot: p.slot, name: p.name, points: p.points, note: notes.joined(separator: " · "), captain: captain,
+        return Line(slot: p.slot, name: p.name, photo: p.photo, points: p.points, note: notes.joined(separator: " · "), captain: captain,
                     vice: p.isViceCaptain && !captain, role: p.role != nil, muted: idle != nil, player: p)
     }
 
@@ -755,7 +757,7 @@ struct FantasyGameweekTab: View {
         let color = FantasyStyle.categoryColor(line.slot)
         let cat = FantasyCategory(rawValue: line.slot)
         return HStack(spacing: 12) {
-            FantasyJersey(name: line.name, shirt: color, ink: line.name == nil ? color : .black, width: 46)
+            FantasyFace(name: line.name, photo: line.photo, color: color, size: 48)
                 .overlay(alignment: .topTrailing) {
                     Group {
                         if line.captain { FantasyArmband(letter: "C") } else if line.vice { FantasyArmband(letter: "V", filled: false).background(.black, in: Circle()) }
@@ -806,7 +808,7 @@ struct FantasyGameweekTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 14) {
-                    FantasyJersey(name: p.name, shirt: FantasyStyle.categoryColor(p.slot), ink: .black, width: 62)
+                    FantasyFace(name: p.name, photo: p.photo, color: FantasyStyle.categoryColor(p.slot), size: 62)
                     VStack(alignment: .leading, spacing: 6) {
                         FantasyCategoryTag(code: p.category, showMultiplier: true)
                         Text(p.name).font(FantasyStyle.display(20)).kerning(-0.6).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
@@ -830,6 +832,7 @@ struct FantasyGameweekTab: View {
                 } else {
                     Text("Rozpad bodů zatím není – čeká se na výsledky.").font(.system(size: 14)).foregroundStyle(FantasyStyle.dim)
                 }
+                FantasyPhotoCredit(photo: p.photo)
             }
             .padding(22)
         }

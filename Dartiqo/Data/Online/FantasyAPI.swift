@@ -197,6 +197,12 @@ struct FantasyMoney: Decodable, Hashable {
     var display: String
 }
 
+/// Fotka hráče s volnou licencí; `credit` je autor a licence.
+struct FantasyPhoto: Decodable, Hashable {
+    var url: String
+    var credit: String
+}
+
 struct FantasyRotation: Decodable, Hashable {
     var used: Int
     var max: Int
@@ -409,6 +415,7 @@ struct FantasyMarketPlayer: Decodable, Hashable, Identifiable {
     var points: Double?
     var selectedBy: Int
     var rotation: FantasyRotation?
+    var photo: FantasyPhoto? = nil
     var id: Int { playerId }
 }
 
@@ -457,6 +464,7 @@ struct FantasyResults: Decodable {
         var played: Bool?
         var points: Double?
         var breakdown: FantasyBreakdown?
+        var photo: FantasyPhoto? = nil
         var id: Int { playerId }
     }
     struct Lineup: Decodable, Hashable {
@@ -505,6 +513,7 @@ struct FantasyTeam: Decodable, Hashable {
         var events: FantasyEvents?
         var rotation: FantasyRotation?
         var mandatoryTransfer: String?
+        var photo: FantasyPhoto? = nil
         var id: Int { playerId }
     }
     struct Transfers: Decodable, Hashable {
@@ -617,6 +626,7 @@ struct FantasyAutopick: Decodable, Hashable {
         var category: String
         var price: FantasyMoney
         var recentPoints: Double
+        var photo: FantasyPhoto? = nil
         var id: Int { playerId }
     }
     var players: [Pick]
