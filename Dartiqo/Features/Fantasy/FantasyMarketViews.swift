@@ -52,7 +52,7 @@ struct FantasyGameweekTab: View {
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 130 } action: { _, now in
             withAnimation(.easeInOut(duration: 0.2)) { scrolled = now }
         }
-        .navigationTitle(scrolled ? scrolledTitle : "")
+        .navigationTitle(scrolled ? scrolledTitle : seasonTitle)
         .toolbar {
             // Místo v liště drží už podle historie, ať při načtení neposkočí zvonek
             if let gw = current, canShare(gw) {
@@ -86,15 +86,20 @@ struct FantasyGameweekTab: View {
         }
     }
 
-    /// Po odscrollování zůstane v liště název kola i s body.
+    /// Kola se číslují v každé sezóně od jedničky, proto je nahoře vždy vidět, které sezóny jsou.
+    private var seasonTitle: String { store.dashboard?.season.map { "Sezóna \($0.code)" } ?? "" }
+
+    /// Po odscrollování zůstane v liště číslo kola i s body (celý název turnaje by se do ní nevešel).
     private var scrolledTitle: String {
         guard let r = results else { return "Kolo" }
-        return [Self.shortName(r.gameweek), r.myLineup?.totalPoints.map { "\(FantasyText.points($0)) b." }].compactMap { $0 }.joined(separator: " · ")
+        return ["Kolo \(r.gameweek.sequence)", r.myLineup?.totalPoints.map { "\(FantasyText.points($0)) b." }].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// Jen „Kolo N“, doplněk názvu za tečkou se vynechává.
-    private static func shortName(_ gw: FantasyGameweek) -> String {
-        gw.name.components(separatedBy: " · ").first ?? gw.name
+    /// Název turnaje kola. Kolo pojmenované „Kolo N · doplněk“ ukáže doplněk, číslo je u něj vždy zvlášť.
+    private static func title(_ gw: FantasyGameweek) -> String {
+        let parts = gw.name.components(separatedBy: " · ")
+        guard parts[0] == "Kolo \(gw.sequence)" else { return gw.name }
+        return parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : gw.tournaments?.first?.name ?? gw.name
     }
 
     private func canShare(_ gw: FantasyGameweek) -> Bool {
@@ -118,7 +123,7 @@ struct FantasyGameweekTab: View {
         store.rounds[gw.id]?.myLineup?.totalPoints ?? store.roundHistory[gw.id]?.points
     }
 
-    /// Kola jako sloupce s mými body (nejnovější vlevo); výška sloupce ukazuje, jak se kolo povedlo proti ostatním.
+    /// Kola jako karty s celým názvem a mými body (nejnovější vlevo).
     private var picker: some View {
         let best = max(store.gameweeks.compactMap { points($0) }.max() ?? 1, 1)
         return ScrollViewReader { proxy in
@@ -126,7 +131,7 @@ struct FantasyGameweekTab: View {
                 HStack(spacing: 8) {
                     if store.gameweeks.isEmpty {
                         ForEach(-6 ..< 0, id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.07)).frame(width: 68, height: 89)
+                            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.07)).frame(width: 148, height: 84)
                         }
                     }
                     ForEach(store.gameweeks) { gw in round(gw, best: best).id(gw.id) }
@@ -147,38 +152,48 @@ struct FantasyGameweekTab: View {
         let pts = points(gw)
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return Button { withAnimation(.snappy) { selectedID = gw.id } } label: {
-            VStack(spacing: 5) {
-                VStack {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text("Kolo \(gw.sequence)")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(on ? AnyShapeStyle(.black.opacity(0.65)) : AnyShapeStyle(.secondary))
                     Spacer(minLength: 0)
                     if let pts {
-                        Capsule()
-                            .fill(on ? Color.black : store.clubColor)
-                            .frame(width: 8, height: max(6, 26 * max(pts, 0) / best))
+                        Text(FantasyText.points(pts))
+                            .font(.system(size: 14, weight: .heavy).width(.expanded))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
                     } else {
                         Image(systemName: Self.statusSymbol(gw.status))
-                            .font(.footnote.weight(.bold))
+                            .font(.caption2.weight(.bold))
                             .foregroundStyle(on ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(.secondary))
                     }
                 }
-                .frame(height: 26)
-                Text(pts.map { FantasyText.points($0) } ?? "—")
-                    .font(.system(size: 16, weight: .heavy).width(.expanded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                Text("Kolo \(gw.sequence)")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(on ? AnyShapeStyle(.black.opacity(0.65)) : AnyShapeStyle(.secondary))
+                .lineLimit(1)
+                Text(Self.title(gw))
+                    .font(.footnote.weight(.bold))
+                    .lineLimit(2, reservesSpace: true)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.leading)
+                // Délka pruhu ukazuje, jak se kolo povedlo proti mému nejlepšímu
+                Capsule()
+                    .fill(on ? Color.black.opacity(0.18) : Color.white.opacity(0.08))
+                    .frame(height: 4)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { g in
+                            Capsule().fill(on ? Color.black : store.clubColor).frame(width: g.size.width * max(pts ?? 0, 0) / best)
+                        }
+                    }
+                    .opacity(pts == nil ? 0 : 1)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
             .foregroundStyle(on ? .black : .white)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .frame(width: 68)
+            .frame(width: 148)
             .background(on ? store.clubColor : Color.white.opacity(0.07), in: shape)
         }
         .buttonStyle(FantasyPressStyle())
-        .accessibilityLabel("\(gw.name), \(pts.map { "\(FantasyText.points($0)) bodů" } ?? FantasyText.gameweekStatus(gw.status))")
+        .accessibilityLabel("Kolo \(gw.sequence), \(Self.title(gw)), \(pts.map { "\(FantasyText.points($0)) bodů" } ?? FantasyText.gameweekStatus(gw.status))")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -215,12 +230,13 @@ struct FantasyGameweekTab: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.shortName(gw)).font(FantasyStyle.display(22)).kerning(-0.6).contentTransition(.numericText()).fantasyPending(gw.id < 0)
+                    Text("KOLO \(gw.sequence)").font(.caption2.weight(.heavy)).kerning(1.2).foregroundStyle(store.clubColor).fantasyPending(gw.id < 0)
+                    Text(Self.title(gw)).font(FantasyStyle.display(22)).kerning(-0.6).lineLimit(nil).fixedSize(horizontal: false, vertical: true).fantasyPending(gw.id < 0)
                     Text(status.compactMap { $0 }.joined(separator: " · "))
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .fantasyPending(gw.id < 0)
-                    if let first = gw.tournaments?.first {
+                    if let first = gw.tournaments?.first, first.name != Self.title(gw) {
                         let others = (gw.tournaments?.count ?? 1) - 1
                         Text(others > 0 ? "\(first.name) +\(others)" : first.name).font(.footnote).foregroundStyle(.secondary)
                     }
