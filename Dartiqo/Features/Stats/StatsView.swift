@@ -389,26 +389,21 @@ struct HistoryView: View {
         let draws = ranked.filter { outcome($0) == .draw }.count
         let totals = MatchTotals(games, me: store.profile?.id)
         return SummaryHero(
-            eyebrow: mode == .all ? "Celková bilance" : "Bilance · \(mode.menuTitle)",
-            headline: recordHeadline(wins: wins, ranked: ranked.count),
-            detail: recordDetail(wins: wins, losses: losses, ranked: ranked),
-            rate: ranked.isEmpty ? nil : Double(wins) / Double(ranked.count),
+            positive: .init(count: wins, label: czechUnit(wins, "výhra", "výhry", "výher"), color: Theme.positive),
+            neutral: .init(count: draws, label: czechUnit(draws, "remíza", "remízy", "remíz"), color: .orange),
+            negative: .init(count: losses, label: czechUnit(losses, "prohra", "prohry", "proher"), color: .red),
             rateCaption: "výher",
-            tone: recordTone(wins: wins, ranked: ranked.count),
-            parts: [
-                .init(count: wins, label: "výhry", color: Theme.positive),
-                .init(count: draws, label: "remízy", color: .orange),
-                .init(count: losses, label: "prohry", color: .red)
-            ],
             stats: [
-                .init(value: "\(games.count)", label: "Zápasy"),
                 .init(value: totals.average, label: "Průměr X01"),
-                .init(value: totals.bestTurn > 0 ? "\(totals.bestTurn)" : "—", label: "Nejlepší kolo"),
-                .init(value: "\(totals.oneEighties)", label: "180"),
                 .init(value: totals.bestCheckout > 0 ? "\(totals.bestCheckout)" : "—", label: "Max checkout"),
+                .init(value: "\(totals.oneEighties)", label: "180")
+            ],
+            more: [
+                .init(value: "\(games.count)", label: "Zápasy"),
+                .init(value: totals.bestTurn > 0 ? "\(totals.bestTurn)" : "—", label: "Nejlepší kolo"),
                 .init(value: totals.darts.formatted(), label: "Šipek")
             ],
-            form: ranked.prefix(8).map(outcome),
+            form: ranked.prefix(5).map(outcome),
             seconds: totals.seconds
         )
     }
@@ -421,58 +416,27 @@ struct HistoryView: View {
         let accuracy = results.isEmpty ? nil : results.reduce(0.0) { $0 + $1.accuracy } / Double(results.count)
         let challenges = all.filter { $0.config.isDaily || $0.config.isWeekly }.count
         return SummaryHero(
-            eyebrow: "Celkem v tréninku",
-            headline: trainingHeadline(done: done, total: all.count),
-            detail: all.isEmpty ? "Zatím bez dokončených tréninků" : "\(done) splněno · \(miss) nesplněno",
-            rate: all.isEmpty ? nil : Double(done) / Double(all.count),
+            positive: .init(count: done, label: "splněno", color: Theme.positive),
+            negative: .init(count: miss, label: "nesplněno", color: .red),
             rateCaption: "splněno",
-            tone: recordTone(wins: done, ranked: all.count),
-            parts: [
-                .init(count: done, label: "splněno", color: Theme.positive),
-                .init(count: miss, label: "nesplněno", color: .red)
-            ],
             stats: [
-                .init(value: "\(all.count)", label: "Tréninky"),
                 .init(value: accuracy.map { "\(Int(($0 * 100).rounded())) %" } ?? "—", label: "Přesnost"),
-                .init(value: results.reduce(0) { $0 + $1.darts }.formatted(), label: "Šipek"),
                 .init(value: "\(results.map(\.bestStreak).max() ?? 0)", label: "Nejdelší série"),
-                .init(value: "\(results.reduce(0) { $0 + $1.oneEighties })", label: "180"),
-                .init(value: "\(challenges)", label: "Výzvy")
+                .init(value: "\(results.reduce(0) { $0 + $1.oneEighties })", label: "180")
             ],
-            form: all.prefix(8).map(trainingOutcome),
+            more: [
+                .init(value: "\(all.count)", label: "Tréninky"),
+                .init(value: "\(challenges)", label: "Výzvy"),
+                .init(value: results.reduce(0) { $0 + $1.darts }.formatted(), label: "Šipek")
+            ],
+            form: all.prefix(5).map(trainingOutcome),
             formSymbols: true,
             seconds: all.reduce(0.0) { $0 + trainingDuration($1) }
         )
     }
 
-    private func recordTone(wins: Int, ranked: Int) -> Color {
-        guard ranked > 0 else { return .secondary }
-        if wins > ranked / 2 { return Theme.positive }
-        if wins * 2 == ranked { return .orange }
-        return .red
-    }
-
-    private func recordHeadline(wins: Int, ranked: Int) -> String {
-        guard ranked > 0 else { return "Bez soutěžních her" }
-        if wins == ranked { return "Bez porážky" }
-        if wins > ranked / 2 { return "Kladná bilance" }
-        if wins * 2 == ranked { return "Vyrovnaná bilance" }
-        return "Je na čem pracovat"
-    }
-
-    private func recordDetail(wins: Int, losses: Int, ranked: [Match]) -> String {
-        if let streak = currentStreak(in: ranked) {
-            return streak.count == 1
-                ? "Poslední zápas: \(streak.outcome.title.lowercased())"
-                : "\(streak.count)× \(streak.outcome == .win ? "výhra" : streak.outcome == .loss ? "prohra" : "remíza") v řadě"
-        }
-        return "\(wins) výher · \(losses) proher"
-    }
-
-    private func currentStreak(in ranked: [Match]) -> (outcome: GameOutcome, count: Int)? {
-        guard let first = ranked.first.map(outcome), first != .practice else { return nil }
-        let count = ranked.prefix { outcome($0) == first }.count
-        return (first, count)
+    private func czechUnit(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
+        count == 1 ? one : (2...4).contains(count) ? few : many
     }
 
     private func outcome(_ match: Match) -> GameOutcome {
@@ -495,14 +459,6 @@ struct HistoryView: View {
         return keys.map {
             HistoryMonth(id: $0, title: $0.formatted(.dateTime.month(.wide).year()), matches: grouped[$0] ?? [])
         }
-    }
-
-    private func trainingHeadline(done: Int, total: Int) -> String {
-        guard total > 0 else { return "Bez tréninků" }
-        if done == total { return "Všechny splněné" }
-        if done > total / 2 { return "Dobrá série" }
-        if done * 2 == total { return "Půl na půl" }
-        return "Je na čem pracovat"
     }
 
     private func trainingGroups(_ sessions: [TrainingSession]) -> [TrainingHistoryMonth] {
@@ -619,31 +575,6 @@ private enum GameOutcome {
 
 // MARK: Jednotný vzhled sekce Moje hry
 
-/// Tmavý panel nahoře v přehledu i v detailu. Barva výsledku jen jemně prosvítá.
-private struct HistoryHeroStyle: ViewModifier {
-    let tint: Color
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        content
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                ZStack(alignment: .topLeading) {
-                    Color(white: 0.085)
-                    Circle()
-                        .fill(tint.opacity(0.16))
-                        .frame(width: 260, height: 260)
-                        .blur(radius: 90)
-                        .offset(x: -110, y: -130)
-                }
-            }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
-            .environment(\.colorScheme, .dark)
-    }
-}
-
 private struct HistoryCardStyle: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -663,7 +594,6 @@ private struct HistoryPressStyle: ButtonStyle {
 }
 
 private extension View {
-    func historyHero(_ tint: Color) -> some View { modifier(HistoryHeroStyle(tint: tint)) }
     func historyCard() -> some View { modifier(HistoryCardStyle()) }
     func historyGroupRow(_ place: HistoryRowPlace) -> some View { modifier(HistoryGroupRowStyle(place: place)) }
     func historyRow(top: CGFloat = 5, bottom: CGFloat = 5) -> some View {
@@ -969,43 +899,8 @@ private struct HistorySection<Content: View>: View {
 }
 
 
-private struct RateRing: View {
-    let rate: Double?
-    let tint: Color
-    let caption: String
-
-    private var text: String { rate.map { "\(Int(($0 * 100).rounded())) %" } ?? "—" }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(Color.primary.opacity(0.1), lineWidth: 8)
-            if let rate, rate > 0 {
-                Circle()
-                    .trim(from: 0, to: rate)
-                    .stroke(tint, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: tint.opacity(0.55), radius: 6)
-            }
-            VStack(spacing: 0) {
-                Text(text)
-                    .font(.system(size: 22, weight: .heavy))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text(caption)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(12)
-        }
-        .frame(width: 92, height: 92)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(text) \(caption)")
-    }
-}
-
-/// Celkové statistiky nahoře v Moje hry. Pro zápasy i trénink stejné rozložení.
+/// Celkové statistiky nahoře v Moje hry jako skóre výher a proher. Pro zápasy i trénink stejné rozložení.
+/// Méně důležitá čísla se ukážou po klepnutí.
 private struct SummaryHero: View {
     struct Part {
         let count: Int
@@ -1019,96 +914,134 @@ private struct SummaryHero: View {
         let label: String
     }
 
-    let eyebrow: String
-    let headline: String
-    let detail: String
-    let rate: Double?
+    let positive: Part
+    var neutral: Part?
+    let negative: Part
     let rateCaption: String
-    let tone: Color
-    let parts: [Part]
     let stats: [Stat]
+    let more: [Stat]
     let form: [GameOutcome]
     var formSymbols = false
     let seconds: TimeInterval
 
+    @State private var expanded = false
+
+    private var parts: [Part] { [positive, neutral, negative].compactMap { $0 } }
+
+    private var rateText: String {
+        let total = parts.reduce(0) { $0 + $1.count }
+        guard total > 0 else { return "Bez výsledků" }
+        let rate = Int((Double(positive.count) / Double(total) * 100).rounded())
+        var text = "\(rate) % \(rateCaption)"
+        if let neutral, neutral.count > 0 { text += " · \(neutral.count) \(neutral.label)" }
+        return text
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 8) {
-                Image(systemName: formSymbols ? "figure.strengthtraining.traditional" : "chart.pie.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.brand)
-                Text(eyebrow.uppercased())
-                    .font(.system(size: 12, weight: .semibold))
-                    .kerning(1.2)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .accessibilityAddTraits(.isHeader)
-
-            HStack(spacing: 16) {
-                RateRing(rate: rate, tint: tone, caption: rateCaption)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(headline)
-                        .font(.system(size: 22, weight: .heavy).width(.expanded))
-                        .kerning(-0.4)
-                        .foregroundStyle(.white)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .accessibilityElement(children: .combine)
-
-            VStack(spacing: 10) {
-                shareBar
-                HStack(spacing: 0) {
-                    ForEach(parts, id: \.label) { part in
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(part.color)
-                                .frame(width: 7, height: 7)
-                            Text("\(part.count)")
-                                .font(.system(.subheadline).weight(.bold))
-                                .monospacedDigit()
-                            Text(part.label)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                ForEach(stats) { stat in
-                    HistoryStatCell(value: stat.value, label: stat.label)
-                }
-            }
-
+        Button {
+            withAnimation(.snappy) { expanded.toggle() }
+        } label: {
             VStack(spacing: 12) {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.08))
-                    .frame(height: 1)
+                scoreRow
+                shareBar
+                statRow(stats)
+                if expanded {
+                    moreStats
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.42))
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 10)
+            // Řádek seznamu při rozbalení nabídne málo výšky a písmo by se zmenšilo.
+            .fixedSize(horizontal: false, vertical: true)
+            .background(Color(white: 0.085), in: shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(HistoryPressStyle())
+        .sensoryFeedback(.selection, trigger: expanded)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(expanded ? "Rozbaleno" : "Sbaleno")
+        .accessibilityHint(expanded ? "Skryje další statistiky" : "Zobrazí další statistiky")
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }
+
+    private var scoreRow: some View {
+        HStack(spacing: 8) {
+            score(positive, alignment: .leading)
+            VStack(spacing: 7) {
                 if !form.isEmpty {
                     formRow
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Label("Celkem u terče", systemImage: "clock")
-                        .font(.subheadline)
+                Text(rateText)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .layoutPriority(1)
+            score(negative, alignment: .trailing)
+        }
+    }
+
+    private func score(_ part: Part, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 1) {
+            Text("\(part.count)")
+                .font(.system(size: 38, weight: .black).width(.expanded))
+                .monospacedDigit()
+                .foregroundStyle(part.count > 0 ? part.color : .white.opacity(0.3))
+                .contentTransition(.numericText())
+            Text(part.label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+    }
+
+    /// Tři čísla vedle sebe, krajní zarovnaná ke krajům karty stejně jako skóre nad nimi.
+    private func statRow(_ items: [Stat]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, stat in
+                let side: HorizontalAlignment = index == 0 ? .leading : index == items.count - 1 ? .trailing : .center
+                VStack(alignment: side, spacing: 1) {
+                    Text(stat.value)
+                        .font(.system(.title3).weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                    Text(stat.label)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    PlayTimeLabel(seconds: seconds, layout: .inline)
                 }
-                .accessibilityElement(children: .combine)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: side, vertical: .center))
             }
         }
-        .historyHero(tone)
+    }
+
+    private var moreStats: some View {
+        VStack(spacing: 12) {
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 1)
+            statRow(more)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Label("Celkem u terče", systemImage: "clock")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                PlayTimeLabel(seconds: seconds, layout: .inline)
+            }
+        }
+        .transition(.opacity)
     }
 
     private var shareBar: some View {
@@ -1131,31 +1064,25 @@ private struct SummaryHero: View {
                 }
             }
         }
-        .frame(height: 8)
+        .frame(height: 5)
         .accessibilityHidden(true)
     }
 
     private var formRow: some View {
-        HStack(spacing: 10) {
-            Text("Forma")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            HStack(spacing: 5) {
-                ForEach(Array(form.enumerated()), id: \.offset) { _, item in
-                    Group {
-                        if formSymbols {
-                            Image(systemName: item.badgeSymbol)
-                                .font(.system(size: 10, weight: .black))
-                        } else {
-                            Text(item.shortTitle)
-                                .font(.caption2.weight(.heavy))
-                        }
+        HStack(spacing: 4) {
+            ForEach(Array(form.enumerated()), id: \.offset) { _, item in
+                Group {
+                    if formSymbols {
+                        Image(systemName: item.badgeSymbol)
+                            .font(.system(size: 9, weight: .black))
+                    } else {
+                        Text(item.shortTitle)
+                            .font(.system(size: 11, weight: .heavy))
                     }
-                    .foregroundStyle(item.onFill)
-                    .frame(width: 22, height: 22)
-                    .background(item.color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
+                .foregroundStyle(item.onFill)
+                .frame(width: 20, height: 20)
+                .background(item.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
         }
         .accessibilityElement(children: .ignore)
