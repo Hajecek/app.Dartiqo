@@ -72,6 +72,10 @@ struct FantasyAPI {
         try await request(FantasyResults.self, "gameweeks/\(id)/results", method: "GET")
     }
 
+    func matches(_ id: Int) async throws -> FantasyRoundMatches {
+        try await request(FantasyRoundMatches.self, "gameweeks/\(id)/matches", method: "GET")
+    }
+
     // MARK: Tým
 
     func team() async throws -> FantasyTeam {
@@ -202,6 +206,9 @@ enum FantasyRound {
     static func name(_ code: String) -> String {
         switch code {
         case "PRELIM": "předkolo"
+        case "PRELIM_1": "1. předkolo"
+        case "PRELIM_2": "2. předkolo"
+        case "PRELIM_3": "3. předkolo"
         case "GROUP": "skupina"
         case "ROUND_1": "1. kolo"
         case "ROUND_2": "2. kolo"

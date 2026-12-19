@@ -197,6 +197,23 @@ final class FantasyTacticalUITests: XCTestCase {
 
         launch()
         XCTAssertTrue(app.buttons["Akce"].waitForExistence(timeout: 20))
+        tab("Kolo")
+        let matches = button("Všechny zápasy")
+        XCTAssertTrue(matches.waitForExistence(timeout: 5))
+        reveal(matches)
+        matches.tap()
+        XCTAssertTrue(app.buttons["Finále"].waitForExistence(timeout: 5))
+        shot("12a Zápasy turnaje")
+        app.buttons["Finále"].tap()
+        let final = app.buttons.matching(NSPredicate(format: "label CONTAINS ' 6, '")).firstMatch
+        XCTAssertTrue(final.waitForExistence(timeout: 5))
+        final.tap()
+        XCTAssertTrue(app.staticTexts["na legy"].waitForExistence(timeout: 5))
+        shot("12b Detail zápasu")
+        app.terminate()
+
+        launch()
+        XCTAssertTrue(app.buttons["Akce"].waitForExistence(timeout: 20))
         button("POŘADÍ").tap()
         sleep(2)
         shot("13 Žebříček")

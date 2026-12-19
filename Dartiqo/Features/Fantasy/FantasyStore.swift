@@ -12,6 +12,7 @@ protocol FantasyBackend {
     func gameweeks() async throws -> [FantasyGameweek]
     func gameweekPlayers(_ id: Int, category: String?, query: String?, sort: String, page: Int) async throws -> FantasyMarketPage
     func results(_ id: Int) async throws -> FantasyResults
+    func matches(_ id: Int) async throws -> FantasyRoundMatches
     func team() async throws -> FantasyTeam
     func preview(_ change: FantasyTeamChange) async throws -> FantasyPreview
     func confirm(_ change: FantasyTeamChange, key: String) async throws -> FantasyTeam
@@ -184,6 +185,11 @@ final class FantasyStore: ObservableObject {
         withAnimation(.smooth(duration: 0.45)) { rounds[id] = r }
         roundLoadedAt[id] = .now
         return true
+    }
+
+    func matches(_ id: Int) async throws -> FantasyRoundMatches {
+        guard let backend else { throw CancellationError() }
+        return try await backend.matches(id)
     }
 
     func loadRoundHistory() async {

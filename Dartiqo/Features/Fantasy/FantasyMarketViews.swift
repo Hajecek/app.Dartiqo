@@ -13,6 +13,7 @@ struct FantasyGameweekTab: View {
     @State private var detail: FantasyResults.LineupPlayer?
     @State private var share: FantasyShareRef?
     @State private var scrolled = false
+    @State private var matchesOf: FantasyGameweek?
 
     private var current: FantasyGameweek? { store.gameweeks.first { $0.id == selectedID } ?? store.latestRound }
     private var results: FantasyResults? { current.flatMap { store.rounds[$0.id] } }
@@ -33,6 +34,7 @@ struct FantasyGameweekTab: View {
                     } else {
                         lineup(r?.gameweek ?? gw, r)
                     }
+                    if ["IN_PROGRESS", "VERIFYING", "COMPLETED"].contains(gw.status), gw.id > 0 { matchesLink(gw) }
                     if let r {
                         Group {
                             FantasyMissionsSection(gameweekID: r.gameweek.id)
@@ -76,6 +78,7 @@ struct FantasyGameweekTab: View {
             await load(force: true)
             await history
         }
+        .navigationDestination(item: $matchesOf) { FantasyMatchesScreen(gameweek: $0).tint(Theme.brand) }
         .sheet(item: $share) { ref in
             FantasyShareSheet(ref: ref)
                 .presentationDetents([.large])
@@ -105,6 +108,26 @@ struct FantasyGameweekTab: View {
     private func canShare(_ gw: FantasyGameweek) -> Bool {
         guard let r = store.rounds[gw.id] else { return store.roundHistory[gw.id] != nil }
         return r.myLineup.map { $0.valid && $0.totalPoints != nil } ?? false
+    }
+
+    private func matchesLink(_ gw: FantasyGameweek) -> some View {
+        Button { matchesOf = gw } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "list.bullet.rectangle.portrait").font(.title3.weight(.semibold)).foregroundStyle(store.clubColor).frame(width: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Všechny zápasy").font(.body.weight(.bold))
+                    Text("Výsledky a statistiky od prvního kola").font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
+            }
+            .foregroundStyle(.white)
+            .padding(16)
+            .contentShape(Rectangle())
+            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(FantasyPressStyle())
+        .padding(.horizontal, 16)
     }
 
     private var retry: some View {

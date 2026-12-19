@@ -69,4 +69,18 @@ struct FantasyTacticalDecodeTests {
         #expect(preview.penalty == 0 && preview.transfers.isEmpty)
         #expect(try decode(FantasyLeaderboard.self, "leaderboard").entries.first?.points == 49)
     }
+
+    @Test func matchesFromFirstRound() throws {
+        let m = try decode(FantasyRoundMatches.self, "matches")
+        let rounds = try #require(m.tournaments.first).rounds
+        #expect(rounds.first?.code == "PRELIM_1" && rounds.last?.code == "FINAL")
+        #expect(FantasyRound.name("PRELIM_1") == "1. předkolo")
+        let names = Set(m.players.map(\.id))
+        for match in rounds.flatMap(\.matches) {
+            #expect(names.isSuperset(of: [match.a.playerId, match.b.playerId]))
+            #expect((match.sides[0].score ?? 0) >= (match.sides[1].score ?? 0), "vítěz je první")
+        }
+        #expect(rounds.last?.matches.first?.a.average != nil)
+        #expect(rounds.last?.matches.first?.a.checkouts100Plus != nil)
+    }
 }

@@ -182,6 +182,22 @@ final class FantasyDemoBackend: FantasyBackend {
     static let rounds: [(Int, Double, Int, String?, Int)] = [(6, 88.0, 54, "ALL_IN", 1_000_000), (5, 61.5, 210, nil, 500_000), (4, 74.0, 120, nil, 750_000),
                                                               (3, 42.0, 640, nil, 0), (2, 69.0, 180, "TRIPLE_CAPTAIN", 750_000), (1, 77.5, 96, nil, 1_000_000)]
 
+    /// Ukázkový turnaj kola: posledních šestnáct z ukázkových hráčů, čísla smyšlená.
+    func matches(_ id: Int) async throws -> FantasyRoundMatches {
+        var left = Array(pros.sorted { $0.points > $1.points }.prefix(16)), rounds: [FantasyRoundMatches.Round] = []
+        for code in ["LAST_16", "QUARTER_FINAL", "SEMI_FINAL", "FINAL"] where left.count > 1 {
+            let half = left.count / 2
+            rounds.append(.init(code: code, matches: (0 ..< half).map { i in
+                let side = { (p: Int, won: Bool) in
+                    FantasyRoundMatches.Side(playerId: p, score: won ? 6 : i % 5, average: (won ? 99.4 : 92.1) - Double(i), maximums180: won ? 3 : 1, checkouts100Plus: i % 2, highestCheckout: won ? 121 : 80, checkoutPct: won ? 46.2 : 33.3)
+                }
+                return .init(id: id * 1_000 + rounds.count * 100 + i, date: "2027-03-08", format: "LEGS", resultType: "PLAYED", winner: "A", verified: true, source: "Ukázka", a: side(left[i].id, true), b: side(left[left.count - 1 - i].id, false))
+            }))
+            left = Array(left.prefix(half))
+        }
+        return .init(players: pros.map { .init(id: $0.id, name: $0.name, country: $0.country, photo: $0.photo) }, tournaments: [.init(id: id, name: "Ukázkový turnaj", rounds: rounds)])
+    }
+
     func results(_ id: Int) async throws -> FantasyResults {
         // Otevřené kolo ještě nemá uzamčenou sestavu ani body
         if id == gameweek.id { return FantasyResults(gameweek: gameweek, topPlayers: [], myLineup: nil) }
