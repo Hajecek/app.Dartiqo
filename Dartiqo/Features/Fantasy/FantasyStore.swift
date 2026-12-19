@@ -250,6 +250,9 @@ final class FantasyStore: ObservableObject {
     var isTactical: Bool { team.map(\.isTactical) ?? (dashboard?.season?.gameMode == FantasyPosition.mode) }
     var slots: [String] { team?.slots ?? (isTactical ? FantasyPosition.allCases.map(\.rawValue) : FantasyCategory.allCases.map(\.rawValue)) }
 
+    /// Žádné kolo není otevřené, ale sezóna má hráče a ceny: trh jde prohlížet, ne nakupovat.
+    var browsingMarket: Bool { team != nil && team?.gameweek == nil && isTactical && dashboard?.season != nil }
+
     private var savedSeats: [String: Seat] {
         Dictionary((team?.players ?? []).map { ($0.slot, .owned($0.playerId)) }, uniquingKeysWith: { a, _ in a })
     }
@@ -382,11 +385,12 @@ final class FantasyStore: ObservableObject {
 
     /// Hráči pro místo v sestavě: v Tactical Five celý trh seřazený pro pozici, jinak hráči kategorie.
     func candidates(slot: String, query: String, sort: String, filter: FantasyMarketFilter = .init(), page: Int) async throws -> (players: [FantasyMarketPlayer], total: Int) {
-        guard let backend, let id = team?.gameweek?.id else { return ([], 0) }
+        guard let backend else { return ([], 0) }
         if isTactical {
             let r = try await backend.market(position: slot, query: query, sort: sort, filter: filter, page: page)
             return (r.players, r.total)
         }
+        guard let id = team?.gameweek?.id else { return ([], 0) }
         let r = try await backend.gameweekPlayers(id, category: slot, query: query, sort: sort, page: page)
         return (r.players, r.total)
     }

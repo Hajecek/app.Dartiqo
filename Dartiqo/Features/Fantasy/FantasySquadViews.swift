@@ -197,7 +197,7 @@ struct FantasyPickSheet: View {
                             .foregroundStyle(.secondary)
                             .padding(.top, 60)
                     } else {
-                        ForEach(0..<6, id: \.self) { _ in
+                        ForEach(-6 ..< 0, id: \.self) { _ in
                             RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.06)).frame(height: 76)
                         }
                     }

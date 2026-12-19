@@ -125,7 +125,7 @@ struct FantasyGameweekTab: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     if store.gameweeks.isEmpty {
-                        ForEach(0..<6, id: \.self) { _ in
+                        ForEach(-6 ..< 0, id: \.self) { _ in
                             RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.07)).frame(width: 68, height: 89)
                         }
                     }

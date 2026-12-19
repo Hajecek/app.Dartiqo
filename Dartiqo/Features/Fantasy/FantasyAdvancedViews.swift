@@ -31,7 +31,7 @@ struct FantasyScoutSheet: View {
                                 .buttonStyle(FantasyPressStyle())
                         }
                     } else if loading {
-                        ForEach(0..<6, id: \.self) { _ in FantasySkeleton(height: 92).padding(.horizontal, 16) }
+                        ForEach(-6 ..< 0, id: \.self) { _ in FantasySkeleton(height: 92).padding(.horizontal, 16) }
                     } else if let failed {
                         FantasyPlaceholder(symbol: "exclamationmark.triangle", title: "Scout se nenačetl", text: failed)
                     } else {
