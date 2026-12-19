@@ -122,11 +122,24 @@ struct SocialChatView: View {
 
     private var other: SocialAuthor { model.other }
 
+    /// Obrazovka se skládá po částech a každá se zabalí do `AnyView`. V jednom řetězu modifikátorů drží
+    /// každý krok kopii celého předchozího view: `body` pak potřebovalo 690 KB zásobníku a na iPhonu
+    /// (hlavní vlákno má 1 MB) aplikace při otevření chatu spadla na EXC_BAD_ACCESS.
     var body: some View {
+        let list = messageList
+        let framed = withChrome(list)
+        let live = withLifecycle(framed)
+        let reacting = withReactions(live)
+        let presenting = withDestinations(reacting)
+        return withConfirmations(presenting)
+    }
+
+    /// Seznam zpráv a jeho scrollování.
+    private var messageList: AnyView {
         // Stav pod zprávami se spočítá jednou za překreslení.
         let lastMine = lastMineId
         let read = readItemId
-        return ScrollView {
+        return AnyView(ScrollView {
             LazyVStack(spacing: 4) {
                 if model.hasMore {
                     olderRow
@@ -194,7 +207,12 @@ struct SocialChatView: View {
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .modifier(BottomTracking(view: self))
         .scrollDismissesKeyboard(.interactively)
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.hidden))
+    }
+
+    /// Spodní lišta, pozadí a horní lišta.
+    private func withChrome(_ content: AnyView) -> AnyView {
+        AnyView(content
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .background { SocialProfileBackground().ignoresSafeArea() }
         .navigationBarTitleDisplayMode(.inline)
@@ -204,7 +222,12 @@ struct SocialChatView: View {
             ToolbarItem(placement: .topBarTrailing) { hubButton }
             ToolbarItem(placement: .topBarTrailing) { menu }
         }
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar))
+    }
+
+    /// Načtení, polling a stav připojení.
+    private func withLifecycle(_ content: AnyView) -> AnyView {
+        AnyView(content
         .task {
             if !model.fetched { await model.load() }
             // I když se načetlo dřív (nebo se první běh přerušil), `initialScrolled` nesmí zůstat false,
@@ -255,7 +278,12 @@ struct SocialChatView: View {
                 pause()
             }
         }
-        .onChange(of: model.conversationId) { _, _ in if onScreen { markVisible() } }
+        .onChange(of: model.conversationId) { _, _ in if onScreen { markVisible() } })
+    }
+
+    /// Efekty, oznámení a posun na nové zprávy.
+    private func withReactions(_ content: AnyView) -> AnyView {
+        AnyView(content
         .overlay { SocialChatEffectOverlay(player: effects) }
         .overlay(alignment: .top) {
             if arrived {
@@ -300,7 +328,12 @@ struct SocialChatView: View {
             }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
-        .sensoryFeedback(.selection, trigger: replyPulse)
+        .sensoryFeedback(.selection, trigger: replyPulse))
+    }
+
+    /// Profil chatu, hub a výběry příloh.
+    private func withDestinations(_ content: AnyView) -> AnyView {
+        AnyView(content
         .navigationDestination(isPresented: $showInfo) {
             if model.isGroup {
                 groupInfo
@@ -340,7 +373,12 @@ struct SocialChatView: View {
         .sheet(item: $reporting) { item in
             SafetyReportSheet(target: item.target)
         }
-        .modifier(AttachmentModals(view: self))
+        .modifier(AttachmentModals(view: self)))
+    }
+
+    /// Potvrzovací okna a chyby.
+    private func withConfirmations(_ content: AnyView) -> AnyView {
+        AnyView(content
         .safetyBlockConfirm(author: $confirmBlock) { author in block(author) }
         .socialConfirm(
             isPresented: $confirmDelete,
@@ -376,7 +414,7 @@ struct SocialChatView: View {
             Button("OK") { model.error = nil }
         } message: {
             Text(model.error ?? "")
-        }
+        })
     }
 
     /// Výběry příloh, prohlížeč médií a online lobby (oddělené od `body` kvůli kontrole typů).
@@ -1203,9 +1241,8 @@ struct SocialChatView: View {
 
     // MARK: Spodní lišta
 
-    @ViewBuilder
     private var bottomBar: some View {
-        VStack(spacing: 8) {
+        let content = AnyView(VStack(spacing: 8) {
             if model.incomingRequest {
                 requestBar
             }
@@ -1214,48 +1251,12 @@ struct SocialChatView: View {
             } else if !model.canMessage {
                 barNotice(model.blockReason ?? "Tomuto hráči teď nelze psát.", icon: "lock.fill")
             } else if model.loaded {
-                if !network.online || waitingCount > 0 {
-                    SocialChatOfflineBar(online: network.online, waiting: waitingCount)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                if let notice = model.notice {
-                    Label(notice, systemImage: "checkmark.circle.fill")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.positive)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .transition(.opacity)
-                        .task(id: notice) {
-                            try? await Task.sleep(for: .seconds(2.5))
-                            model.notice = nil
-                        }
-                }
-                if let sendError = model.sendError {
-                    Text(sendError)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .transition(.opacity)
-                }
-                composerContext
-                if let mediaNotice {
-                    SocialChatNoticeCard(notice: mediaNotice, onPickAnother: {
-                        self.mediaNotice = nil
-                        pickingMedia = true
-                    }, onClose: { self.mediaNotice = nil })
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                } else if preparingMedia {
-                    SocialChatPreparingCard(isVideo: preparingVideo, onCancel: cancelPrepare)
-                        .transition(.opacity)
-                }
-                if let draft, model.editing == nil {
-                    SocialChatDraftAttachment(attachment: draft) { replaceDraft(nil) }
-                        .transition(.opacity)
-                }
+                barNotices
+                barAttachments
                 composer
             }
-        }
+        })
+        return content
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 8)
@@ -1285,6 +1286,57 @@ struct SocialChatView: View {
                  ? "Smazání jen pro tebe druhý nepozná. Po smazání pro všechny uvidíte oba „Zpráva byla smazána“."
                  : "Zpráva zmizí jen u tebe, \(other.displayName) ji uvidí dál.")
         }
+    }
+
+    /// Offline lišta, potvrzení a chyba odeslání. Zabalené zvlášť kvůli zásobníku (viz `body`).
+    private var barNotices: AnyView {
+        AnyView(Group {
+            if !network.online || waitingCount > 0 {
+                SocialChatOfflineBar(online: network.online, waiting: waitingCount)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let notice = model.notice {
+                Label(notice, systemImage: "checkmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.positive)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .transition(.opacity)
+                    .task(id: notice) {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        model.notice = nil
+                    }
+            }
+            if let sendError = model.sendError {
+                Text(sendError)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .transition(.opacity)
+            }
+        })
+    }
+
+    /// Odpověď nebo úprava, upozornění k médiím a rozepsaná příloha.
+    private var barAttachments: AnyView {
+        AnyView(Group {
+            composerContext
+            if let mediaNotice {
+                SocialChatNoticeCard(notice: mediaNotice, onPickAnother: {
+                    self.mediaNotice = nil
+                    pickingMedia = true
+                }, onClose: { self.mediaNotice = nil })
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else if preparingMedia {
+                SocialChatPreparingCard(isVideo: preparingVideo, onCancel: cancelPrepare)
+                    .transition(.opacity)
+            }
+            if let draft, model.editing == nil {
+                SocialChatDraftAttachment(attachment: draft) { replaceDraft(nil) }
+                    .transition(.opacity)
+            }
+        })
     }
 
     /// Lišta nad polem: citace, na kterou odpovídám, nebo „Úprava zprávy“; ✕ ji zruší.
