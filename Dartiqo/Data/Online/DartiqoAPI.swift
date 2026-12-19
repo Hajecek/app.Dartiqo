@@ -218,6 +218,8 @@ final class APIConnection: @unchecked Sendable {
 
     private let lock = NSLock()
     private var session: URLSession
+    /// Kolik požadavků má relaci právě půjčenou (i tu už vyměněnou).
+    private var borrowed: [ObjectIdentifier: Int] = [:]
 
     /// Nahrávání velkých souborů (videa): delší limity než běžné požadavky.
     private let uploadSession: URLSession = {
@@ -243,26 +245,47 @@ final class APIConnection: @unchecked Sendable {
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         let local = ServerConfig.isLocal(request.url?.absoluteString ?? "")
+        let lease = borrow()
         do {
-            return try await current().data(for: Self.prepared(request, local: local))
+            defer { giveBack(lease) }
+            return try await lease.data(for: Self.prepared(request, local: local))
         } catch let error as URLError where local && Self.resets(error) {
-            replace()
-            return try await current().data(for: Self.prepared(request, local: true))
+            replace(lease)
         }
+        let fresh = borrow()
+        defer { giveBack(fresh) }
+        return try await fresh.data(for: Self.prepared(request, local: true))
     }
 
-    private func current() -> URLSession {
+    /// Půjčí současnou relaci. Dokud ji někdo má půjčenou, nesmí se zneplatnit: vytvoření požadavku
+    /// na zneplatněné relaci vyhodí výjimku Objective-C, kterou Swift nezachytí, a aplikace spadne.
+    private func borrow() -> URLSession {
         lock.lock()
         defer { lock.unlock() }
+        borrowed[ObjectIdentifier(session), default: 0] += 1
         return session
     }
 
-    private func replace() {
+    /// Vrátí půjčenou relaci; vyměněná se uklidí, až ji vrátí poslední požadavek.
+    private func giveBack(_ lease: URLSession) {
         lock.lock()
-        let old = session
-        session = Self.make()
+        let key = ObjectIdentifier(lease)
+        let left = (borrowed[key] ?? 1) - 1
+        borrowed[key] = left > 0 ? left : nil
+        let retired = left <= 0 && lease !== session
         lock.unlock()
-        old.invalidateAndCancel()
+        if retired { lease.finishTasksAndInvalidate() }
+    }
+
+    /// Vymění relaci, na které požadavek selhal. Když ji mezitím vyměnil jiný požadavek, nedělá nic.
+    /// Volá se až po `giveBack`: jestli ji ještě někdo má, uklidí ji poslední `giveBack`.
+    private func replace(_ failed: URLSession) {
+        lock.lock()
+        guard failed === session else { return lock.unlock() }
+        session = Self.make()
+        let idle = borrowed[ObjectIdentifier(failed)] == nil
+        lock.unlock()
+        if idle { failed.finishTasksAndInvalidate() }
     }
 
     private static func make() -> URLSession {

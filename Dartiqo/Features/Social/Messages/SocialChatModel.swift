@@ -263,7 +263,8 @@ final class SocialChatModel {
         polling = true
         defer { polling = false }
         do {
-            let page = try await api.messages(id, after: lastCursor, changedSince: changedSince)
+            let after = lastCursor
+            let page = try await api.messages(id, after: after, changedSince: changedSince)
             apply(page.conversation)
             presence = page.presence
             let before = messages.count
@@ -271,11 +272,20 @@ final class SocialChatModel {
             messages = Self.merge(messages, page.messages, changed: page.changed)
             // Nové cizí zprávy, které přišly, zatímco je chat otevřený: view je ukáže s animací.
             let fresh = page.messages.filter { !$0.mine && !known.contains($0.clientId) }.map(\.clientId)
-            if !fresh.isEmpty {
+            // První stránka po nepovedeném načtení je historie, ne nové zprávy.
+            if !fresh.isEmpty, after != nil || fetched {
                 arrivedIds.formUnion(fresh)
                 arrivals += 1
             }
             if let token = page.changedSince { changedSince = token }
+            // První načtení visí nebo selhalo a tohle je první stránka: chat se ukáže hned,
+            // nečeká na vypršení `load()` a stará chyba zmizí.
+            if after == nil, !fetched {
+                hasMore = page.hasMore
+                error = nil
+                loaded = true
+                saveSnapshot()
+            }
             if page.messages.contains(where: { !$0.mine }) || messages.count > before { markRead() }
             // Server zase odpovídá: čekající zprávy můžou jít (i když systém síť ještě nehlásí).
             if messages.contains(where: { $0.status == .waiting }) { Task { await self.flushWaiting() } }
