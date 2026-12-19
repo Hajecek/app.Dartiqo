@@ -130,17 +130,11 @@ struct FantasyTeamTab: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 FantasyEmblemBadge(code: club?.emblem.code ?? "", primary: ink, secondary: color, size: 46, logo: club?.logo)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(club?.name ?? "Můj tým")
-                        .font(FantasyStyle.display(21))
-                        .kerning(-0.6)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text([season?.name, club.map { "\($0.manager.name) · úroveň \($0.manager.level)" }].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption.weight(.semibold))
-                        .opacity(0.62)
-                        .lineLimit(1)
-                }
+                Text(club?.name ?? "Můj tým")
+                    .font(FantasyStyle.display(21))
+                    .kerning(-0.6)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Spacer(minLength: 0)
             }
             HStack(alignment: .lastTextBaseline, spacing: 12) {
