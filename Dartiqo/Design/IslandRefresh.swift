@@ -15,15 +15,24 @@ enum IslandDrop {
     static let band: CGFloat = 150
 
     /// Ostrůvek v bodech obrazovky; kreslený tvar je menší než skutečný, ať se vždy schová v jeho černé.
-    /// Na telefonech bez ostrůvku kapka vytéká z horního okraje. Počítá se jednou, ne v každém snímku.
-    static let island: CGRect = {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let top = scene?.keyWindow?.safeAreaInsets.top ?? 0
-        let screen = scene?.screen.bounds.width ?? 402
-        return CGRect(x: (screen - 84) / 2, y: top >= 51 ? 14 : -30, width: 84, height: 30)
-    }()
+    /// Na telefonech bez ostrůvku kapka vytéká z horního okraje.
+    @MainActor static var island: CGRect {
+        isPhone ? phoneIsland : measured()
+    }
 
-    static func center(_ drop: CGFloat) -> CGPoint {
+    @MainActor private static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+    /// Na telefonu se počítá jednou, ne v každém snímku.
+    @MainActor private static let phoneIsland = measured()
+
+    /// Podle okna, ne podle displeje: na iPadu může být okno užší.
+    @MainActor private static func measured() -> CGRect {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let top = window?.safeAreaInsets.top ?? 0
+        let width = window?.bounds.width ?? 402
+        return CGRect(x: (width - 84) / 2, y: isPhone && top >= 51 ? 14 : -30, width: 84, height: 30)
+    }
+
+    @MainActor static func center(_ drop: CGFloat) -> CGPoint {
         CGPoint(x: island.midX, y: island.midY + 6 + drop * fall)
     }
 }

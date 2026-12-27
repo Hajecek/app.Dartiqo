@@ -484,6 +484,12 @@ struct VisitDetailView: View {
                         .buttonStyle(.glassProminent)
                         .tint(.orange)
                         .controlSize(.large)
+                        .confirmationDialog("Vrátit hru na toto kolo?", isPresented: $confirmRewind, titleVisibility: .visible) {
+                            Button("Vrátit hru sem", role: .destructive) { onRewind?(visit) }
+                            Button("Zrušit", role: .cancel) {}
+                        } message: {
+                            Text(Self.rewindMessage(game: game, visit: visit))
+                        }
                         Text(Self.rewindMessage(game: game, visit: visit))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -498,12 +504,6 @@ struct VisitDetailView: View {
         .screen()
         .navigationTitle("Leg \(visit.leg) · kolo \(round)")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Vrátit hru na toto kolo?", isPresented: $confirmRewind, titleVisibility: .visible) {
-            Button("Vrátit hru sem", role: .destructive) { onRewind?(visit) }
-            Button("Zrušit", role: .cancel) {}
-        } message: {
-            Text(Self.rewindMessage(game: game, visit: visit))
-        }
     }
 
     private var header: some View {

@@ -71,6 +71,8 @@ private enum SetupStep: Int, Comparable {
 }
 
 struct SetupView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.verticalSizeClass) private var verticalSize
     @EnvironmentObject var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
@@ -281,11 +283,12 @@ struct SetupView: View {
     var body: some View {
         ZStack {
             ScrollView {
-                page(for: step)
-                    .padding(.horizontal, 20)
-                    .padding(.top, step == .game ? 20 : 8)
-                    .padding(.bottom, 20)
-                    .frame(maxWidth: 760)
+                CenteredPage(limit: pageLimit) {
+                    page(for: step)
+                        .padding(.horizontal, 20)
+                        .padding(.top, step == .game ? 20 : 8)
+                        .padding(.bottom, 20)
+                }
             }
             .id(step)
             .transition(reduceMotion ? .opacity : .push(from: stepsForward ? .trailing : .leading))
@@ -362,14 +365,6 @@ struct SetupView: View {
                 pregameSeen = false
                 pregameSeries = nil
             }
-        }
-        .confirmationDialog("Máš rozehraný zápas", isPresented: $replace, titleVisibility: .visible) {
-            Button("Pokračovat v rozehraném") {
-                pregameSeen = false
-                live = true
-            }
-            Button("Zahodit rozehraný a spustit nový", role: .destructive) { confirmReplace() }
-            Button("Zrušit", role: .cancel) { pregameSeen = false }
         }
         .fullScreenCover(isPresented: $live) {
             NavigationStack { MatchView() }
@@ -555,6 +550,16 @@ struct SetupView: View {
         return "Rozehraný zápas. Skóre \(liveMark(match)). Pokračovat ve hře."
     }
 
+    /// Široké okno unese dva sloupce. Pravidla jsou řádky přes celou šířku, ta zůstávají užší.
+    private var pageLimit: @Sendable (CGFloat) -> CGFloat {
+        let tall = verticalSize != .compact
+        let splits = step != .rules
+        return { splits && WideLayout.setupColumns(width: $0, tall: tall) == 2 ? 1180 : 760 }
+    }
+
+    /// Dvě skupiny vedle sebe, když stránka dostala šířku pro dva sloupce.
+    private static let pageColumns: @Sendable (CGFloat) -> Int = { $0 > 760 ? 2 : 1 }
+
     private var setupBar: some View {
         VStack(spacing: 8) {
             if let onlineNotice, !onlineNotice.isEmpty {
@@ -626,6 +631,15 @@ struct SetupView: View {
                     .buttonStyle(.plain)
                     .glassEffect(stepReady ? .regular.tint(Theme.brand).interactive() : .regular, in: Capsule())
                     .disabled(!stepReady || onlineSending)
+                    // Na iPadu je to bublina, musí vycházet z tlačítka, které ji otevřelo.
+                    .confirmationDialog("Máš rozehraný zápas", isPresented: $replace, titleVisibility: .visible) {
+                        Button("Pokračovat v rozehraném") {
+                            pregameSeen = false
+                            live = true
+                        }
+                        Button("Zahodit rozehraný a spustit nový", role: .destructive) { confirmReplace() }
+                        Button("Zrušit", role: .cancel) { pregameSeen = false }
+                    }
                     .animation(motion, value: stepReady)
                     .animation(motion, value: isLastStep)
                     .animation(motion, value: isSoloTraining)
@@ -635,6 +649,17 @@ struct SetupView: View {
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 6)
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
+        .background {
+            // Na iPadu je nad tlačítky volná plocha a obsah by prosvítal pod nápovědou.
+            if horizontalSize == .regular, verticalSize == .regular {
+                LinearGradient(colors: [.black.opacity(0), .black.opacity(0.85), .black], startPoint: .top, endPoint: .bottom)
+                    .padding(.top, -24)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+        }
         .sensoryFeedback(.success, trigger: presetSaved)
         .alert("Uložit jako předvolbu", isPresented: $namingPreset) {
             TextField("Název předvolby", text: $presetName)
@@ -720,9 +745,18 @@ struct SetupView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 setupSectionHeader("Hry", symbol: "circle.grid.2x2.fill")
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    ForEach(GameMode.allCases) { mode in
-                        gameCard(mode)
+                ViewThatFits(in: .horizontal) {
+                    // Široké okno: všechny hry v jedné řadě.
+                    HStack(spacing: 12) {
+                        ForEach(GameMode.allCases) { mode in
+                            gameCard(mode).frame(minWidth: 220)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        ForEach(GameMode.allCases) { mode in
+                            gameCard(mode)
+                        }
                     }
                 }
             }
@@ -929,10 +963,7 @@ struct SetupView: View {
         case .rules:
             rulesStep
         case .opening:
-            VStack(alignment: .leading, spacing: 16) {
-                openingStep
-                matchSummary
-            }
+            openingStep
         }
     }
 
@@ -1179,12 +1210,58 @@ struct SetupView: View {
                     ? "Ty a jeden soupeř. Bota ani ghosta online nevezmeš."
                     : isSoloTraining
                     ? "Jsi tu sám. Přidej soupeře, nebo jdi trénovat."
-                    : "Klepni na hráče a změníš ho. Další přidáš níž."
+                    : "Klepni na hráče a změníš ho, nebo přidej dalšího."
             )
 
-            ruleHeader("Sestava", value: "\(draft.seats.count) ze \(isOnline ? 2 : 4)")
-            lineupGrid
+            CardColumns(count: Self.pageColumns, gap: 24, rowGap: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ruleHeader("Sestava", value: "\(draft.seats.count) ze \(isOnline ? 2 : 4)")
+                    lineupGrid
+                }
+                addPlayers
+            }
+        }
+        .animation(motion, value: draft.seats.count)
+        .animation(motion, value: canAddSeat)
+        .sensoryFeedback(.selection, trigger: draft.seats.count)
+        .sheet(item: $friendPicker) { target in
+            FriendPickerSheet(
+                taken: takenFriends(excluding: target.seatID),
+                slots: target.seatID == nil ? friendPickerSlots : 1
+            ) { picked in
+                applyPickedFriends(picked, replacing: target.seatID)
+            }
+            .environmentObject(store)
+        }
+        .sheet(item: $botPicker) { target in
+            BotPickerSheet(
+                initial: target.choice,
+                title: target.seatID == nil ? "Přidat bota" : "Změnit bota",
+                confirmTitle: target.seatID == nil ? "Přidat bota" : "Potvrdit",
+                adaptiveEnabled: store.data.adaptiveAI != false,
+                reading: adaptiveReading
+            ) { choice in
+                confirmBot(choice, target: target)
+            }
+        }
+        .sheet(item: $ghostPicker) { target in
+            GhostPickerSheet(
+                startingScore: draft.config.startingScore,
+                outRule: draft.config.outRule,
+                initialKind: target.initialKind,
+                initialMatchID: draft.ghostMatchID,
+                title: target.adding ? "Přidat ghosta" : "Změnit ghosta",
+                confirmTitle: target.adding ? "Přidat ghosta" : "Potvrdit"
+            ) { selection in
+                confirmGhost(selection, adding: target.adding)
+            }
+            .environmentObject(store)
+        }
+    }
 
+    /// Kdo se dá přidat a hra bez vlastního profilu. V širokém okně vedle sestavy.
+    private var addPlayers: some View {
+        VStack(alignment: .leading, spacing: 0) {
             if canAddSeat {
                 VStack(alignment: .leading, spacing: 0) {
                     ruleHeader("Přidat hráče", value: nil)
@@ -1227,42 +1304,6 @@ struct SetupView: View {
             if !isOnline {
                 scoreOnlyCard
             }
-        }
-        .animation(motion, value: draft.seats.count)
-        .animation(motion, value: canAddSeat)
-        .sensoryFeedback(.selection, trigger: draft.seats.count)
-        .sheet(item: $friendPicker) { target in
-            FriendPickerSheet(
-                taken: takenFriends(excluding: target.seatID),
-                slots: target.seatID == nil ? friendPickerSlots : 1
-            ) { picked in
-                applyPickedFriends(picked, replacing: target.seatID)
-            }
-            .environmentObject(store)
-        }
-        .sheet(item: $botPicker) { target in
-            BotPickerSheet(
-                initial: target.choice,
-                title: target.seatID == nil ? "Přidat bota" : "Změnit bota",
-                confirmTitle: target.seatID == nil ? "Přidat bota" : "Potvrdit",
-                adaptiveEnabled: store.data.adaptiveAI != false,
-                reading: adaptiveReading
-            ) { choice in
-                confirmBot(choice, target: target)
-            }
-        }
-        .sheet(item: $ghostPicker) { target in
-            GhostPickerSheet(
-                startingScore: draft.config.startingScore,
-                outRule: draft.config.outRule,
-                initialKind: target.initialKind,
-                initialMatchID: draft.ghostMatchID,
-                title: target.adding ? "Přidat ghosta" : "Změnit ghosta",
-                confirmTitle: target.adding ? "Přidat ghosta" : "Potvrdit"
-            ) { selection in
-                confirmGhost(selection, adding: target.adding)
-            }
-            .environmentObject(store)
         }
     }
 
@@ -2525,8 +2566,7 @@ struct SetupView: View {
     }
 
     private var openingStep: some View {
-        let waiting = opening == nil
-        return VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             pageHeader("Kdo začíná?", hint: openingHint) {
                 if let opening {
                     Button { openingInfo = opening } label: {
@@ -2540,22 +2580,29 @@ struct SetupView: View {
                     .accessibilityLabel("Jak funguje start")
                 }
             }
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    openingTile("Náhodně", detail: "Los", symbol: "dice.fill", mode: .random)
-                    openingTile("Vybrat", detail: "Určíš sám", symbol: "hand.point.up.fill", mode: .pick)
-                    openingTile("Rozhoz", detail: "Hod na střed", symbol: "smallcircle.filled.circle", mode: .bull)
-                }
-                if opening == .pick, let starter = pickedStarter, draft.seats.indices.contains(starter) {
-                    openingResult("Začíná \(seatName(starter))", action: "Změnit") { showStarterPicker = true }
-                }
-                if opening == .bull, let bullWinner {
-                    openingResult("Začíná \(seatName(bullWinner))", action: "Hodit znovu") { showBullOff = true }
-                }
+            CardColumns(count: Self.pageColumns, gap: 24, rowGap: 16) {
+                openingChoice
+                matchSummary
             }
-            .padding(10)
-            .setupCard(highlight: waiting)
         }
+    }
+
+    private var openingChoice: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                openingTile("Náhodně", detail: "Los", symbol: "dice.fill", mode: .random)
+                openingTile("Vybrat", detail: "Určíš sám", symbol: "hand.point.up.fill", mode: .pick)
+                openingTile("Rozhoz", detail: "Hod na střed", symbol: "smallcircle.filled.circle", mode: .bull)
+            }
+            if opening == .pick, let starter = pickedStarter, draft.seats.indices.contains(starter) {
+                openingResult("Začíná \(seatName(starter))", action: "Změnit") { showStarterPicker = true }
+            }
+            if opening == .bull, let bullWinner {
+                openingResult("Začíná \(seatName(bullWinner))", action: "Hodit znovu") { showBullOff = true }
+            }
+        }
+        .padding(10)
+        .setupCard(highlight: opening == nil)
     }
 
     private func openingTile(_ title: String, detail: String, symbol: String, mode: Opening) -> some View {
@@ -4042,6 +4089,7 @@ struct StarterPickerView: View {
                     .padding(.bottom, 10)
             }
             .padding(.horizontal, 24)
+            .frame(maxWidth: 760)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { backdrop }
             .navigationTitle("Výběr hráče")

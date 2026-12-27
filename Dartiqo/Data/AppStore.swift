@@ -125,6 +125,10 @@ struct JSONDocument: FileDocument {
 }
 enum AppSection: Hashable {
     case home, history, training
+    /// Moduly v postranním panelu iPadu. Na telefonu se otevírají z Domů.
+    case ranked, online, career, tournaments
+    /// Fantasy má vlastní lištu, proto se otevře přes celé okno a záložka se nezmění.
+    case fantasy
     /// Kulaté tlačítko vpravo od lišty: není záložka, přepne vlnou do Dartiqo Social.
     case social
 }

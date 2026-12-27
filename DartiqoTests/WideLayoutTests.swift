@@ -1,0 +1,119 @@
+import XCTest
+@testable import Dartiqo
+
+/// Rozložení podle velikosti okna. iPhone musí zůstat na dnešních hodnotách.
+final class WideLayoutTests: XCTestCase {
+    private let phones = [CGSize(width: 402, height: 780), CGSize(width: 440, height: 860), CGSize(width: 956, height: 390), CGSize(width: 874, height: 350)]
+    private let landscapePads = [CGSize(width: 1210, height: 750), CGSize(width: 1133, height: 660), CGSize(width: 1376, height: 950)]
+    private let portraitPads = [CGSize(width: 834, height: 1110), CGSize(width: 744, height: 1040), CGSize(width: 1032, height: 1290)]
+
+    func testHomeColumnsFollowTheWidth() {
+        XCTAssertEqual(WideLayout.homeColumns(width: 402, tall: true), 1)
+        XCTAssertEqual(WideLayout.homeColumns(width: 699, tall: true), 1)
+        XCTAssertEqual(WideLayout.homeColumns(width: 700, tall: true), 2)
+        XCTAssertEqual(WideLayout.homeColumns(width: 1079, tall: true), 2)
+        XCTAssertEqual(WideLayout.homeColumns(width: 1080, tall: true), 3)
+    }
+
+    func testPhoneOnItsSideKeepsOneColumn() {
+        XCTAssertEqual(WideLayout.homeColumns(width: 956, tall: false), 1)
+        XCTAssertEqual(WideLayout.setupColumns(width: 956, tall: false), 1)
+        XCTAssertFalse(WideLayout.isRoomy(CGSize(width: 956, height: 390)))
+    }
+
+    func testSetupSplitsOnlyOnAWideWindow() {
+        XCTAssertEqual(WideLayout.setupColumns(width: 834, tall: true), 1)
+        XCTAssertEqual(WideLayout.setupColumns(width: 900, tall: true), 2)
+    }
+
+    func testPhoneMatchKeepsTodaysSizes() {
+        for size in phones {
+            for players in 1...4 {
+                let metrics = MatchLayoutMetrics(size: size, players: players)
+                XCTAssertFalse(metrics.splits)
+                XCTAssertEqual(metrics.scoreColumns, min(2, players))
+                XCTAssertEqual(metrics.scoreFont, 72)
+                XCTAssertEqual(metrics.scoreHeight, 80)
+                XCTAssertNil(metrics.padRow)
+                XCTAssertNil(metrics.boardSide)
+            }
+        }
+    }
+
+    func testLandscapePadPutsScoreBesideTheInput() {
+        for size in landscapePads {
+            let metrics = MatchLayoutMetrics(size: size, players: 2)
+            XCTAssertTrue(metrics.splits)
+            XCTAssertEqual(metrics.scoreColumns, 1, "dva hráči pod sebou mají větší číslice")
+            XCTAssertGreaterThan(metrics.scoreFont, 130, "skóre se čte od čáry")
+        }
+    }
+
+    func testPortraitPadStaysInOneColumnWithBiggerDigits() {
+        for size in portraitPads {
+            let metrics = MatchLayoutMetrics(size: size, players: 2)
+            XCTAssertFalse(metrics.splits)
+            XCTAssertGreaterThan(metrics.scoreFont, 100)
+            XCTAssertGreaterThan(metrics.padRow ?? 0, 60)
+        }
+    }
+
+    /// Tři číslice se vejdou celé, čtyři (1001) a BUST nejvýš na polovinu (`minimumScaleFactor`).
+    func testDigitsFitTheirPanel() {
+        for size in landscapePads + portraitPads {
+            for players in 1...4 {
+                let metrics = MatchLayoutMetrics(size: size, players: players)
+                let room = metrics.scoreWidth / CGFloat(metrics.scoreColumns) - 32
+                XCTAssertLessThanOrEqual(metrics.scoreFont * 0.66 * 3, room + 0.5, "\(size) \(players)")
+                XCTAssertLessThanOrEqual(metrics.scoreFont * 0.5 * 0.7 * 4, room, "\(size) \(players)")
+            }
+        }
+    }
+
+    /// Číselník se v zápase neposouvá, takže se celý sloupec musí vejít nad spodní lištu.
+    func testEverythingFitsWithoutScrolling() {
+        for size in landscapePads + portraitPads {
+            for players in 1...4 {
+                let metrics = MatchLayoutMetrics(size: size, players: players)
+                let rows = CGFloat((players + metrics.scoreColumns - 1) / metrics.scoreColumns)
+                let panels = rows * (metrics.scoreHeight + MatchLayoutMetrics.panelChrome)
+                let pad = (metrics.padRow ?? 44) * 6 + MatchLayoutMetrics.padGaps
+                let bar = MatchLayoutMetrics.barHeight
+                if metrics.splits {
+                    XCTAssertLessThanOrEqual(panels + metrics.stripsHeight, size.height + 0.5, "\(size) \(players)")
+                    XCTAssertLessThanOrEqual(pad + bar, size.height, "\(size) \(players)")
+                } else {
+                    XCTAssertLessThanOrEqual(panels + MatchLayoutMetrics.strips + pad + bar, size.height + 0.5, "\(size) \(players)")
+                }
+            }
+        }
+    }
+
+    func testBoardFitsBesideTheScore() {
+        for size in landscapePads {
+            let metrics = MatchLayoutMetrics(size: size, players: 2)
+            let side = metrics.boardSide ?? 0
+            XCTAssertGreaterThan(side, 480)
+            XCTAssertLessThanOrEqual(side + MatchLayoutMetrics.barHeight, size.height)
+            XCTAssertLessThanOrEqual(side, metrics.inputWidth)
+        }
+    }
+
+    /// Tabulka cricketu a další řádky uberou místo číslicím, ne spodní liště. Rozložení při tom smí
+    /// hráče přeskládat vedle sebe, proto se hlídá velikost číslic a celková výška.
+    func testExtraStripsShrinkTheDigits() {
+        for size in landscapePads {
+            for players in 1...4 {
+                // Tabulka cricketu, viz `layoutMetrics` v zápase.
+                let extra = 60 + 34 * CGFloat(players)
+                let plain = MatchLayoutMetrics(size: size, players: players)
+                let cricket = MatchLayoutMetrics(size: size, players: players, extra: extra)
+                XCTAssertLessThanOrEqual(cricket.scoreFont, plain.scoreFont, "\(size) \(players)")
+                XCTAssertGreaterThanOrEqual(cricket.scoreFont, 48)
+                let rows = CGFloat((players + cricket.scoreColumns - 1) / cricket.scoreColumns)
+                let panels = rows * (cricket.scoreHeight + MatchLayoutMetrics.panelChrome)
+                XCTAssertLessThanOrEqual(panels + cricket.stripsHeight + extra, size.height + 0.5, "\(size) \(players)")
+            }
+        }
+    }
+}

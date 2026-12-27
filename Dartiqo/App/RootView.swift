@@ -96,7 +96,9 @@ struct RootView: View {
 
 struct MainTabView: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var resumeMatch = false
+    @State private var showFantasy = false
     @State private var profileZoom = ProfileZoom()
     @State private var social = SocialSwitch()
 
@@ -120,14 +122,28 @@ struct MainTabView: View {
         }
     }
 
-    private var tabs: some View {
-        TabView(selection: Binding(
+    private var section: Binding<AppSection> {
+        Binding(
             get: { store.section },
             set: { item in
+                switch item {
                 // Social není záložka: přepne celou appku vlnou a lišta zůstane na původní záložce.
-                if item == .social { social.set(open: true) } else { store.section = item }
+                case .social: social.set(open: true)
+                case .fantasy: showFantasy = true
+                default: store.section = item
+                }
             }
-        )) {
+        )
+    }
+
+    /// Moduly jsou jen v postranním panelu širokého okna. Když se okno zúží, zůstane v liště
+    /// ten právě otevřený, ať zmenšení okna nezahodí rozdělanou práci.
+    private func hidesModule(_ item: AppSection) -> Bool {
+        sizeClass == .compact && store.section != item
+    }
+
+    private var tabs: some View {
+        TabView(selection: section) {
             Tab("Domů", systemImage: "house.fill", value: AppSection.home) {
                 NavigationStack { HomeView() }
                     .id(store.homeStackGeneration)
@@ -145,7 +161,33 @@ struct MainTabView: View {
             Tab("Social", image: "SocialWideO", value: AppSection.social) {
                 Color.black
             }
+            TabSection("Hrát") {
+                Tab("Ranked", systemImage: "shield.lefthalf.filled", value: AppSection.ranked) {
+                    ModuleTab { RankedHomeView() }
+                }
+                .hidden(hidesModule(.ranked))
+                Tab("Online", systemImage: "globe", value: AppSection.online) {
+                    ModuleTab { OnlineHomeView() }
+                }
+                .hidden(hidesModule(.online))
+                Tab("Kariéra", systemImage: "trophy.fill", value: AppSection.career) {
+                    ModuleTab { NavigationStack { CareerHomeView() } }
+                }
+                .hidden(hidesModule(.career))
+                Tab("Turnaje", systemImage: "flag.checkered", value: AppSection.tournaments) {
+                    ModuleTab { NavigationStack { TournamentHubView() } }
+                }
+                .hidden(hidesModule(.tournaments))
+                Tab("Fantasy", systemImage: "person.2.fill", value: AppSection.fantasy) {
+                    Color.black
+                }
+                .hidden(hidesModule(.fantasy))
+            }
+            .defaultVisibility(.hidden, for: .tabBar)
         }
+        // iPad: lišta nahoře, rozbalitelná do postranního panelu. Telefon a úzké okno: lišta dole.
+        .tabViewStyle(.sidebarAdaptable)
+        .fullScreenCover(isPresented: $showFantasy) { FantasyHomeView() }
         .tabViewBottomAccessory(isEnabled: store.activeMatch != nil && !store.localSetupCoversBar) {
             if let match = store.activeMatch {
                 MatchTabAccessory(match: match) {
@@ -184,6 +226,19 @@ struct MainTabView: View {
             guard url == MatchActivityAttributes.openURL, store.activeMatch != nil else { return }
             resumeMatch = true
         }
+    }
+}
+
+/// Modul otevřený jako záložka: nemá co zavírat, odchod z něj přepne na Domů. Moduly jsou vždy tmavé.
+private struct ModuleTab<Content: View>: View {
+    @EnvironmentObject private var store: AppStore
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .environment(\.closeModule, { store.section = .home })
+            .environment(\.colorScheme, .dark)
+            .id(store.homeGeneration)
     }
 }
 
@@ -243,6 +298,9 @@ private struct MatchTabAccessory: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 4)
+        // Bez toho by prázdné místo mezi jmény a skóre nereagovalo, na iPadu většina proužku.
+        // Přesah míří k okrajům proužku a výšku nemění.
+        .contentShape(Rectangle().inset(by: -8))
     }
 
     private var inline: some View {

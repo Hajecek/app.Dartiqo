@@ -4,6 +4,7 @@ import UIKit
 /// Lobby ve stylu herní aplikace. Navigace a tab bar zůstávají systémové.
 struct HomeView: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.verticalSizeClass) private var verticalSize
     @State private var showOnline = false
     @State private var showRanked = false
     @State private var showDaily = false
@@ -28,62 +29,15 @@ struct HomeView: View {
                     trend: averageTrend
                 )
                     .padding(.bottom, 14)
-                // Ranked hned pod hlavičkou, stejně na očích jako lokální hra.
-                HomeRankedCard(open: showRanked) {
-                    store.tapHaptic()
-                    showRanked = true
+                CardColumns(count: homeColumns, margin: 20, rowGap: 34, single: 700, widest: 1360) {
+                    // Vedle sebe: hrát a pod tím poslední hry, aktivita, další části.
+                    playGroup.columnOrder(0)
+                    HomeActivityCard().columnOrder(1)
+                    recentGroup.columnOrder(3)
+                    moreGroup.columnOrder(2)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 14)
-                VStack(spacing: 14) {
-                    // Klepnutí: nastavení lokální hry. Podržení: rychlá hra.
-                    HomeLocalPlayLabel()
-                        .overlay {
-                            TapOrHoldOverlay(
-                                onTap: {
-                                    store.tapHaptic()
-                                    openLocalSetup = true
-                                },
-                                onLongPress: {
-                                    store.tapHaptic(.medium)
-                                    showQuickPlay = true
-                                }
-                            )
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityHint("Podrž pro rychlou hru")
-                        .accessibilityAction(.default) { openLocalSetup = true }
-                        .accessibilityAction(named: "Rychlá hra") { showQuickPlay = true }
-                    // Rozehraná kariéra hned pod hlavními tlačítky, ať je na očích bez scrollování.
-                    if let activeCareer {
-                        HomeCareerCard(career: activeCareer, reload: loadActiveCareer)
-                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                    }
-                }
-                .padding(.horizontal, 20)
-
-                HomeActivityCard()
-                    .padding(.horizontal, 20)
-                    .padding(.top, 34)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("MOJE HRY")
-                        .font(.system(size: 13, weight: .semibold))
-                        .kerning(1.2)
-                        .foregroundStyle(.white.opacity(0.42))
-                        .padding(.horizontal, 5)
-                        .accessibilityAddTraits(.isHeader)
-                    RecentGamesCard()
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 34)
-
-                moreGroup
-                    .padding(.top, 34)
             }
             .padding(.bottom, 40)
-            .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
             // Barva značky jede se scrollem: nad obsahem sahá až pod horní lištu.
             .background(alignment: .top) {
@@ -191,6 +145,59 @@ struct HomeView: View {
         .onChange(of: store.homeGeneration) { _, _ in
             closeWizards()
             launchQuickMatch = false
+        }
+    }
+
+    /// Telefon na šířku má málo výšky, drží jeden sloupec.
+    private var homeColumns: @Sendable (CGFloat) -> Int {
+        let tall = verticalSize != .compact
+        return { WideLayout.homeColumns(width: $0, tall: tall) }
+    }
+
+    /// Hrát: ranked, lokální hra a rozehraná kariéra.
+    private var playGroup: some View {
+        VStack(spacing: 14) {
+            // Ranked hned pod hlavičkou, stejně na očích jako lokální hra.
+            HomeRankedCard(open: showRanked) {
+                store.tapHaptic()
+                showRanked = true
+            }
+            // Klepnutí: nastavení lokální hry. Podržení: rychlá hra.
+            HomeLocalPlayLabel()
+                .overlay {
+                    TapOrHoldOverlay(
+                        onTap: {
+                            store.tapHaptic()
+                            openLocalSetup = true
+                        },
+                        onLongPress: {
+                            store.tapHaptic(.medium)
+                            showQuickPlay = true
+                        }
+                    )
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Podrž pro rychlou hru")
+                .accessibilityAction(.default) { openLocalSetup = true }
+                .accessibilityAction(named: "Rychlá hra") { showQuickPlay = true }
+            // Rozehraná kariéra hned pod hlavními tlačítky, ať je na očích bez scrollování.
+            if let activeCareer {
+                HomeCareerCard(career: activeCareer, reload: loadActiveCareer)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+        }
+    }
+
+    private var recentGroup: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("MOJE HRY")
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(.white.opacity(0.42))
+                .padding(.horizontal, 5)
+                .accessibilityAddTraits(.isHeader)
+            RecentGamesCard()
         }
     }
 
@@ -397,7 +404,6 @@ struct HomeView: View {
             .accessibilityHint("Fantasy manažer nad skutečnými výsledky profesionálů")
         }
         .buttonStyle(HomePressStyle())
-        .padding(.horizontal, 20)
     }
 
     private var profileRow: some View {
@@ -843,8 +849,8 @@ private struct QuickPlaySheet: View {
     var onPick: (SetupDraft) -> Void
     var onResume: () -> Void
 
-    @State private var replace = false
-    @State private var pending: SetupDraft?
+    /// Formát, který čeká na potvrzení, protože je rozehraný jiný zápas.
+    @State private var pending: QuickPlayOption.ID?
 
     private var options: [QuickPlayOption] {
         QuickPlayOption.build(store: store)
@@ -862,11 +868,16 @@ private struct QuickPlaySheet: View {
                     VStack(spacing: 10) {
                         ForEach(options) { option in
                             Button {
-                                pick(option.draft)
+                                pick(option)
                             } label: {
                                 optionRow(option)
                             }
                             .buttonStyle(.plain)
+                            .confirmationDialog("Máš rozehraný zápas", isPresented: asksToReplace(option), titleVisibility: .visible) {
+                                Button("Pokračovat v rozehraném", action: onResume)
+                                Button("Zahodit rozehraný a spustit nový", role: .destructive) { onPick(option.draft) }
+                                Button("Zrušit", role: .cancel) {}
+                            }
                         }
                     }
                 }
@@ -890,19 +901,6 @@ private struct QuickPlaySheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .confirmationDialog("Máš rozehraný zápas", isPresented: $replace, titleVisibility: .visible) {
-            Button("Pokračovat v rozehraném") {
-                pending = nil
-                onResume()
-            }
-            Button("Zahodit rozehraný a spustit nový", role: .destructive) {
-                if let draft = pending {
-                    pending = nil
-                    onPick(draft)
-                }
-            }
-            Button("Zrušit", role: .cancel) { pending = nil }
-        }
     }
 
     private func optionRow(_ option: QuickPlayOption) -> some View {
@@ -941,13 +939,16 @@ private struct QuickPlaySheet: View {
         .accessibilityHint("Otevře výběr, kdo hází první")
     }
 
-    private func pick(_ draft: SetupDraft) {
+    private func asksToReplace(_ option: QuickPlayOption) -> Binding<Bool> {
+        Binding(get: { pending == option.id }, set: { if !$0 { pending = nil } })
+    }
+
+    private func pick(_ option: QuickPlayOption) {
         store.tapHaptic(.medium)
         if let active = store.activeMatch, !active.finished {
-            pending = draft
-            replace = true
+            pending = option.id
         } else {
-            onPick(draft)
+            onPick(option.draft)
         }
     }
 }
@@ -1500,6 +1501,7 @@ private struct HomeHero: View {
                 .padding(.top, 4)
 
                 statsPanel
+                    .frame(maxWidth: 660)
                     .padding(.horizontal, 20)
                     .padding(.top, 2)
             }

@@ -41,8 +41,8 @@
 - [ ] Ověřit v simulátoru, commit.
 
 ### Task 3: Domů
-**Files:** Modify `HomeView.swift`, Create `Dartiqo/Features/Home/HomeColumns.swift` (`struct HomeColumns: Layout`, tři podřízené pohledy: hrát, přehled, další)
-- [ ] 1 sloupec = dnešní pořadí a mezery; 2 = hrát a další vlevo, přehled vpravo; 3 = vedle sebe.
+**Files:** Modify `HomeView.swift`, Create `Dartiqo/Design/CardColumns.swift` (`struct CardColumns: Layout`, použije ho i příprava hry)
+- [ ] 1 sloupec = dnešní pořadí a mezery; 2 = hrát a další vlevo, aktivita a hry vpravo; 3 = hrát a hry, aktivita, další.
 - [ ] Ověřit 1, 2 a 3 sloupce, commit.
 
 ### Task 4: Příprava hry

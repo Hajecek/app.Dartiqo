@@ -381,6 +381,8 @@ struct HeadToHeadPregameView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 6)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: Průběh

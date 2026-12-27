@@ -72,6 +72,8 @@ struct ThrowSlotTile: View {
 
     private var slotRadius: CGFloat { onGlass ? 12 : 14 }
 
+    @Environment(\.throwTextScale) private var scale
+
     var body: some View {
         if let dart {
             let face = ThrowSlotFace(index: index, dart: dart, onGlass: onGlass, plain: plain, unsure: unsure)
@@ -144,20 +146,20 @@ struct ThrowSlotTile: View {
         return VStack(spacing: plain ? 2 : (onGlass ? 3 : 5)) {
             HStack(spacing: 3) {
                 Image(systemName: setup ? "arrow.turn.up.right" : "sparkles")
-                    .font(.system(size: onGlass || plain ? 8 : 9, weight: .bold))
+                    .font(.system(size: (onGlass || plain ? 8 : 9) * scale, weight: .bold))
                 Text(setup ? "Sehrávka" : "AI")
-                    .font(AppFont.caption(onGlass || plain ? 9 : 10, weight: .heavy))
+                    .font(AppFont.caption((onGlass || plain ? 9 : 10) * scale, weight: .heavy))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             .foregroundStyle(tagColor)
             Text(suggestion.label)
-                .font(AppFont.display(plain ? 26 : (onGlass ? 24 : 28), weight: .heavy))
+                .font(AppFont.display((plain ? 26 : (onGlass ? 24 : 28)) * scale, weight: .heavy))
                 .foregroundStyle(labelColor)
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
             Text(setup ? "na \(setupLeave ?? "")" : "\(suggestion.score)")
-                .font(AppFont.caption(onGlass || plain ? 11 : 12, weight: .bold))
+                .font(AppFont.caption((onGlass || plain ? 11 : 12) * scale, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(metaColor)
                 .lineLimit(1)
@@ -223,6 +225,7 @@ struct TotalScorePad: View {
     var onQuick: (Int) -> Void
     var onBust: () -> Void = {}
     var onTap: () -> Void = {}
+    @Environment(\.scorePadRow) private var row
     /// Čísla jdou za sebou. Po záseku se neslijí do jednoho překreslení.
     @State private var pace = ScoringPace()
 
@@ -236,9 +239,9 @@ struct TotalScorePad: View {
                         pace.enqueue { quick(score) }
                     } label: {
                         Text("\(score)")
-                            .font(AppFont.caption(13, weight: .bold))
+                            .font(AppFont.caption(row == nil ? 13 : 20, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .frame(maxWidth: .infinity, minHeight: row ?? 44)
                             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                 }
@@ -246,7 +249,7 @@ struct TotalScorePad: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(keys, id: \.self) { key in
                     if key.isEmpty {
-                        Color.clear.frame(maxWidth: .infinity, minHeight: 48)
+                        Color.clear.frame(maxWidth: .infinity, minHeight: row ?? 48)
                     } else {
                         InstantPressButton(
                             accessibilityLabel: key == "⌫" ? "Smazat" : key == "BUST" ? "Přehoz" : key
@@ -255,9 +258,9 @@ struct TotalScorePad: View {
                             pace.enqueue { apply(key) }
                         } label: {
                             Text(key)
-                                .font(key == "BUST" || key == "⌫" ? AppFont.caption(14, weight: .bold) : AppFont.display(24, weight: .bold))
+                                .font(key == "BUST" || key == "⌫" ? AppFont.caption(row == nil ? 14 : 20, weight: .bold) : AppFont.display(row.map { min(44, $0 * 0.42) } ?? 24, weight: .bold))
                                 .foregroundStyle(key == "BUST" ? ScoringChrome.coral : Color.white)
-                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .frame(maxWidth: .infinity, minHeight: row ?? 48)
                                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
@@ -511,6 +514,8 @@ struct ManualScorePad: View {
     var numbers: [Int]? = nil
     var onSelect: () -> Void = {}
     var onHit: (Dart) -> Void
+    /// Výška řady ve velkém okně. `nil` = telefon.
+    @Environment(\.scorePadRow) private var row
     /// Šipky jdou za sebou, ať se po záseku neobjeví dvě pole najednou.
     @State private var pace = ScoringPace()
 
@@ -529,8 +534,14 @@ struct ManualScorePad: View {
     }
     /// Málo polí = větší tlačítka. Celá klávesnice zůstane hustá.
     private var roomy: Bool { limited && shownNumbers.count <= 8 }
-    private var tileHeight: CGFloat { roomy ? 64 : 44 }
-    private var tileFont: CGFloat { roomy ? 32 : 24 }
+    private var tileHeight: CGFloat {
+        if let row { return roomy ? max(64, row * 1.4) : row }
+        return roomy ? 64 : 44
+    }
+    private var tileFont: CGFloat {
+        if let row { return max(roomy ? 32 : 24, min(48, tileHeight * 0.42)) }
+        return roomy ? 32 : 24
+    }
     private var limitedColumns: Int {
         let count = shownNumbers.count + 1
         if count <= 4 { return count }
@@ -643,9 +654,9 @@ struct ManualScorePad: View {
             multiplier = selected ? 1 : value
         } label: {
             Text(title)
-                .font(.subheadline.weight(.bold))
+                .font((row == nil ? Font.subheadline : .title3).weight(.bold))
                 .foregroundStyle(selected ? Theme.onAccent : .white)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: row.map { max(44, min(72, $0 * 0.8)) } ?? 44)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -812,14 +823,16 @@ struct ThrowSlotFace: View {
     private var ink: Color { onGlass ? .white : ScoringChrome.ink }
     private var compact: Bool { onGlass || plain }
 
+    @Environment(\.throwTextScale) private var scale
+
     var body: some View {
         if let dart {
             VStack(spacing: plain ? 2 : (onGlass ? 2 : 4)) {
                 Text("\(index + 1)")
-                    .font(AppFont.caption(compact ? 9 : 10, weight: .bold))
+                    .font(AppFont.caption((compact ? 9 : 10) * scale, weight: .bold))
                     .foregroundStyle(ink.opacity(onGlass ? 0.45 : 0.4))
                 Text("\(dart.score)")
-                    .font(AppFont.display(plain ? 26 : (onGlass ? 22 : 26), weight: .bold))
+                    .font(AppFont.display((plain ? 26 : (onGlass ? 22 : 26)) * scale, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(ink)
                 HStack(spacing: 4) {
@@ -827,7 +840,7 @@ struct ThrowSlotFace: View {
                         Circle().fill(ScoringChrome.amber).frame(width: 6, height: 6)
                     }
                     Text(unsure ? "\(dart.label) · nejisté" : dart.label)
-                        .font(AppFont.caption(compact ? 11 : 12, weight: .bold))
+                        .font(AppFont.caption((compact ? 11 : 12) * scale, weight: .bold))
                         .foregroundStyle(unsure ? ScoringChrome.amber : ink.opacity(onGlass ? 0.7 : 0.65))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -846,11 +859,11 @@ struct ThrowSlotFace: View {
         } else {
             VStack(spacing: plain ? 2 : (onGlass ? 2 : 4)) {
                 Text("\(index + 1)")
-                    .font(AppFont.caption(compact ? 9 : 10, weight: .bold))
+                    .font(AppFont.caption((compact ? 9 : 10) * scale, weight: .bold))
                     .foregroundStyle(ink.opacity(onGlass ? 0.4 : 0.35))
                 // Pomlčka drží výšku slotu i pod plusem, ať lišta při změně neposkočí.
                 Text("—")
-                    .font(AppFont.display(plain ? 26 : (onGlass ? 22 : 26), weight: .bold))
+                    .font(AppFont.display((plain ? 26 : (onGlass ? 22 : 26)) * scale, weight: .bold))
                     .foregroundStyle(ink.opacity(adds ? 0 : (onGlass ? 0.28 : 0.22)))
                     .overlay {
                         if adds {
@@ -862,7 +875,7 @@ struct ThrowSlotFace: View {
                         }
                     }
                 Text(note ?? (adds ? "přidat ručně" : "\(index + 1). šipka"))
-                    .font(AppFont.caption(compact ? 10 : 11, weight: .semibold))
+                    .font(AppFont.caption((compact ? 10 : 11) * scale, weight: .semibold))
                     .foregroundStyle(ink.opacity(onGlass ? 0.5 : 0.4))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -892,11 +905,12 @@ struct ScoringDartboard: View {
     var suggestion: Dart? = nil
     var markBeds = false
     var onHit: (Dart) -> Void = { _ in }
+    @Environment(\.scoreBoardSide) private var side
 
     var body: some View {
         TouchDartboard(marks: marks, interactive: interactive, suggestion: suggestion, markBeds: markBeds, onHit: onHit)
             .allowsHitTesting(interactive)
-            .frame(maxWidth: 420)
+            .frame(maxWidth: side ?? 420)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))

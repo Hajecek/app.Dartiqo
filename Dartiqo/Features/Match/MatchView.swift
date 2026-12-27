@@ -366,14 +366,6 @@ struct MatchView: View {
                     .preferredColorScheme(.dark)
                 }
             }
-            .confirmationDialog("Kolik šipek jsi použil na zavření?", isPresented: $finishPrompt, titleVisibility: .visible) {
-                ForEach(1...3, id: \.self) { count in Button("\(count) šipky · správné zavření") { submitTotal(darts: count) } }
-                Button("Zrušit", role: .cancel) {}
-            } message: { Text("Potvrď, že poslední šipka splnila pravidlo out.") }
-            .confirmationDialog("Po kolika šipkách nastal přehoz?", isPresented: $bustPrompt, titleVisibility: .visible) {
-                ForEach(1...3, id: \.self) { n in Button("\(n) šipky") { bust(n) } }
-                Button("Zrušit", role: .cancel) {}
-            }
             .alert("Zápis skóre", isPresented: scoreErrorPresented) { Button("OK") {} } message: { Text(error ?? "") }
     }
     private var scoreErrorPresented: Binding<Bool> {
@@ -620,101 +612,154 @@ struct MatchView: View {
         return game.currentDarts
     }
     private func live(_ game: Match) -> some View {
+        GeometryReader { proxy in
+            liveLayout(game, metrics: layoutMetrics(game, size: proxy.size), height: proxy.size.height)
+        }
+    }
+
+    /// Velikosti podle okna. Řádky navíc (tabulka cricketu, živá čísla, ghost) uberou místo číslicím.
+    private func layoutMetrics(_ game: Match, size: CGSize) -> MatchLayoutMetrics {
+        let players = CGFloat(game.players.count)
+        var extra: CGFloat = 0
+        if game.config.mode == .cricket { extra += 60 + 34 * players }
+        if game.config.mode == .aroundClock { extra += 76 }
+        if liveStatsNeedRoom(game) { extra += 30 + 34 * players }
+        if game.tracksGhostAverage { extra += 42 }
+        return MatchLayoutMetrics(size: size, players: game.players.count, extra: extra)
+    }
+
+    /// Na šířku iPadu skóre vlevo a zápis vpravo, jinak pod sebou. Oba sloupce zůstávají při otočení
+    /// stejnými pohledy, takže se nepřeruší rozjeté kolo ani kamera.
+    private func liveLayout(_ game: Match, metrics: MatchLayoutMetrics, height: CGFloat) -> some View {
+        let columns = metrics.splits
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
+            : AnyLayout(VStackLayout(spacing: 14))
+        return ScrollView {
+            columns {
+                scoreColumn(game, metrics: metrics)
+                    .frame(maxWidth: metrics.splits ? metrics.scoreWidth : nil)
+                inputColumn(game, metrics: metrics)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, surface == .grid ? 6 : 10)
+            .frame(maxWidth: metrics.splits ? .infinity : 780, minHeight: metrics.splits ? height : nil)
+        }
+        .environment(\.scorePadRow, metrics.padRow)
+        .environment(\.scoreBoardSide, metrics.boardSide)
+        .scrollIndicators(.hidden)
+        .scrollDisabled(pinsScoringPad && !showingBotBoard && !liveStatsNeedRoom(game))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !metrics.splits { bottomBar(game) }
+        }
+    }
+
+    private func scoreColumn(_ game: Match, metrics: MatchLayoutMetrics) -> some View {
         let shown = game.liveProjection
         let showThrowStrip = (!game.needsBullOff || isHoldingVisit)
             && (game.legWinner == nil || isHoldingVisit || legCeremony != nil)
-        return ScrollView {
-            VStack(spacing: 14) {
-                VStack(spacing: 6) {
-                    matchProgressStrip(game)
-                    scoreboard(game, shown: shown)
-                    if showThrowStrip {
-                        if game.config.mode == .cricket || game.config.mode == .aroundClock {
-                            gameStrip(game, shown: shown)
-                        }
-                        currentThrowStrip(game, shown: shown)
-                    }
-                    liveStatsStrip(game, shown: shown)
-                    if game.tracksGhostAverage, let ghostAvg = game.ghostAverage,
-                       let human = game.players.indices.first(where: { game.players[$0].botLevel == nil && !game.isGhost($0) }) {
-                        ghostRaceStrip(human: shown.average(for: human), ghost: ghostAvg)
-                    }
+        return VStack(spacing: 6) {
+            matchProgressStrip(game)
+            scoreboard(game, shown: shown, metrics: metrics)
+            if showThrowStrip {
+                if game.config.mode == .cricket || game.config.mode == .aroundClock {
+                    gameStrip(game, shown: shown)
                 }
-                ZStack(alignment: .top) {
-                // Kamera běží a je vidět celý zápas, i když hází bot: hráč může házet kdykoli a šipka se zapíše,
-                // jakmile přijde na řadu. Kdyby se s každým kolem vypínala, startovala by přes vteřinu.
-                if surface == .camera {
-                    let watching = cameraWatching(game)
-                    let visible = !(game.needsBullOff && !isHoldingVisit) && !(game.legWinner != nil && !isHoldingVisit && legCeremony == nil)
-                    // Značky jen u hráčova kola. Hody bota jsou v řádku nahoře.
-                    let ownDarts = showingBotBoard ? -1 : (isHoldingVisit ? holdDarts.count : game.currentDarts.count)
-                    let ownMarks = cameraHits.count == ownDarts
-                    CameraScoreView(
-                        calibration: store.boardCalibration,
-                        dartCount: game.currentDarts.count,
-                        marks: ownMarks ? cameraMarks : [],
-                        request: $cameraRequest,
-                        onDart: { recordCameraHit($0) },
-                        onCorrect: !link.isOnline && ownMarks && legCeremony == nil ? { correcting = $0 } : nil,
-                        zoomState: $cameraZoom,
-                        active: watching,
-                        offGame: game.needsBullOff
-                    )
-                    .padding(.top, 2)
-                    .opacity(visible ? 1 : 0)
-                    .allowsHitTesting(visible)
-                    .accessibilityHidden(!visible)
-                }
-                if game.needsBullOff && !isHoldingVisit {
-                    bullOffCard(game)
-                } else if game.legWinner != nil && !isHoldingVisit && legCeremony == nil {
-                    // Ceremony overlay handles continuation; keep a quiet placeholder underneath.
-                    Color.clear.frame(height: 1)
-                } else {
-                    if showingBotBoard && surface == .camera {
-                        // Kamera zůstává vidět, hody bota ukazuje řádek nahoře.
-                        Color.clear.frame(height: 1).allowsHitTesting(false)
-                    } else if showingBotBoard {
-                        let darts = stripDarts(for: game)
-                        let playerIndex = holdPlayer ?? game.active
-                        let name = game.players.indices.contains(playerIndex) ? game.players[playerIndex].name : game.currentPlayer.name
-                        matchDartboard(marks: darts, interactive: false, markBeds: true)
-                            .accessibilityElement(children: .contain)
-                            .accessibilityLabel(holdingBotVisit ? "\(name) dokončil hod" : "\(name) hází")
-                            .accessibilityValue(darts.map(\.label).joined(separator: ", "))
-                            .padding(.top, 14)
-                    } else {
-                    Group {
-                    if surface == .voice {
-                        voiceInput(game)
-                    } else if isHoldingVisit && !keepsNumberPad {
-                        // Součet i terč: čísla nechávají mřížku na místě, ať se layout při třetí šipce nesloží.
-                        // Kolo z kamery zůstává v obraze kamery i se značkami.
-                        if holdSurface != .total && !(holdSurface == .camera && surface == .camera) {
-                            frozenHumanSurface(game)
-                        }
-                    } else if !isHoldingVisit && surface == .total && canUseTotal(game) {
-                        totalInput(game)
-                    } else if !isHoldingVisit && surface == .board {
-                        boardInput(game)
-                    } else if !isHoldingVisit && surface == .camera {
-                        // Obraz kamery leží pod tímhle (viz výš), tady po něm zbývá jen místo.
-                        Color.clear.frame(height: 1).allowsHitTesting(false)
-                    } else {
-                        dartGrid(game, shown: shown)
-                            .allowsHitTesting(!isHoldingVisit)
-                    }
-                    }
-                    // Kamera má nad obrazem vlastní řádek se stavem: menší mezera nechá obrazu víc místa.
-                    .padding(.top, surface == .grid ? 8 : surface == .camera ? 2 : 14)
-                    }
-                }
-                }
-            }.padding(.horizontal, 16).padding(.vertical, surface == .grid ? 6 : 10).frame(maxWidth: 780)
+                currentThrowStrip(game, shown: shown, scale: metrics.textScale)
+                    .environment(\.throwTextScale, metrics.textScale)
+            }
+            liveStatsStrip(game, shown: shown)
+            if game.tracksGhostAverage, let ghostAvg = game.ghostAverage,
+               let human = game.players.indices.first(where: { game.players[$0].botLevel == nil && !game.isGhost($0) }) {
+                ghostRaceStrip(human: shown.average(for: human), ghost: ghostAvg)
+            }
         }
-        .scrollIndicators(.hidden)
-        .scrollDisabled(pinsScoringPad && !showingBotBoard && !liveStatsNeedRoom(game))
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar(game) }
+    }
+
+    private func inputColumn(_ game: Match, metrics: MatchLayoutMetrics) -> some View {
+        VStack(spacing: 0) {
+            inputSurface(game, metrics: metrics)
+            if metrics.splits {
+                // Spodní lišta patří k zápisu, skóre vlevo jde až dolů.
+                Spacer(minLength: 0)
+                bottomBar(game)
+                    .padding(.horizontal, -16)
+            }
+        }
+    }
+
+    private func inputSurface(_ game: Match, metrics: MatchLayoutMetrics) -> some View {
+        let shown = game.liveProjection
+        return ZStack(alignment: .top) {
+        // Kamera běží a je vidět celý zápas, i když hází bot: hráč může házet kdykoli a šipka se zapíše,
+        // jakmile přijde na řadu. Kdyby se s každým kolem vypínala, startovala by přes vteřinu.
+        if surface == .camera {
+            let watching = cameraWatching(game)
+            let visible = !(game.needsBullOff && !isHoldingVisit) && !(game.legWinner != nil && !isHoldingVisit && legCeremony == nil)
+            // Značky jen u hráčova kola. Hody bota jsou v řádku nahoře.
+            let ownDarts = showingBotBoard ? -1 : (isHoldingVisit ? holdDarts.count : game.currentDarts.count)
+            let ownMarks = cameraHits.count == ownDarts
+            CameraScoreView(
+                calibration: store.boardCalibration,
+                dartCount: game.currentDarts.count,
+                marks: ownMarks ? cameraMarks : [],
+                request: $cameraRequest,
+                onDart: { recordCameraHit($0) },
+                onCorrect: !link.isOnline && ownMarks && legCeremony == nil ? { correcting = $0 } : nil,
+                zoomState: $cameraZoom,
+                active: watching,
+                offGame: game.needsBullOff
+            )
+            .frame(maxWidth: metrics.boardSide.map { $0 - 44 } ?? .infinity)
+            .padding(.top, 2)
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible)
+            .accessibilityHidden(!visible)
+        }
+        if game.needsBullOff && !isHoldingVisit {
+            bullOffCard(game)
+        } else if game.legWinner != nil && !isHoldingVisit && legCeremony == nil {
+            // Ceremony overlay handles continuation; keep a quiet placeholder underneath.
+            Color.clear.frame(height: 1)
+        } else {
+            if showingBotBoard && surface == .camera {
+                // Kamera zůstává vidět, hody bota ukazuje řádek nahoře.
+                Color.clear.frame(height: 1).allowsHitTesting(false)
+            } else if showingBotBoard {
+                let darts = stripDarts(for: game)
+                let playerIndex = holdPlayer ?? game.active
+                let name = game.players.indices.contains(playerIndex) ? game.players[playerIndex].name : game.currentPlayer.name
+                matchDartboard(marks: darts, interactive: false, markBeds: true)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(holdingBotVisit ? "\(name) dokončil hod" : "\(name) hází")
+                    .accessibilityValue(darts.map(\.label).joined(separator: ", "))
+                    .padding(.top, 14)
+            } else {
+            Group {
+            if surface == .voice {
+                voiceInput(game)
+            } else if isHoldingVisit && !keepsNumberPad {
+                // Součet i terč: čísla nechávají mřížku na místě, ať se layout při třetí šipce nesloží.
+                // Kolo z kamery zůstává v obraze kamery i se značkami.
+                if holdSurface != .total && !(holdSurface == .camera && surface == .camera) {
+                    frozenHumanSurface(game)
+                }
+            } else if !isHoldingVisit && surface == .total && canUseTotal(game) {
+                totalInput(game)
+            } else if !isHoldingVisit && surface == .board {
+                boardInput(game)
+            } else if !isHoldingVisit && surface == .camera {
+                // Obraz kamery leží pod tímhle (viz výš), tady po něm zbývá jen místo.
+                Color.clear.frame(height: 1).allowsHitTesting(false)
+            } else {
+                dartGrid(game, shown: shown)
+                    .allowsHitTesting(!isHoldingVisit)
+            }
+            }
+            // Kamera má nad obrazem vlastní řádek se stavem: menší mezera nechá obrazu víc místa.
+            .padding(.top, surface == .grid ? 8 : surface == .camera ? 2 : 14)
+            }
+        }
+        }
     }
 
     @ViewBuilder
@@ -1260,15 +1305,15 @@ struct MatchView: View {
         return parts.joined(separator: " a ")
     }
 
-    private func scoreboard(_ game: Match,shown: Match) -> some View {
-        let columns = min(2, game.players.count)
+    private func scoreboard(_ game: Match, shown: Match, metrics: MatchLayoutMetrics) -> some View {
+        let columns = metrics.scoreColumns
         let rows = stride(from: 0, to: game.players.count, by: columns).map { Array($0..<min($0 + columns, game.players.count)) }
         let activeIndex = isHoldingVisit ? (holdPlayer ?? game.active) : game.active
         return Grid(horizontalSpacing: 0, verticalSpacing: 0) {
             ForEach(rows, id: \.first) { row in
                 GridRow {
                     ForEach(row, id: \.self) { i in
-                        playerPanel(game, shown: shown, index: i)
+                        playerPanel(game, shown: shown, index: i, metrics: metrics)
                     }
                     if row.count < columns { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
                 }
@@ -1282,7 +1327,7 @@ struct MatchView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: activeIndex)
     }
 
-    private func playerPanel(_ game: Match, shown: Match, index: Int) -> some View {
+    private func playerPanel(_ game: Match, shown: Match, index: Int, metrics: MatchLayoutMetrics) -> some View {
         let player = game.players[index]
         let ceremonyOpen = legCeremony != nil && !ceremonyLeaving
         let active = (!isHoldingVisit && !ceremonyOpen && game.active == index)
@@ -1296,9 +1341,9 @@ struct MatchView: View {
             Button(action: openStats) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        playerAvatar(game, index: index, size: 22)
+                        playerAvatar(game, index: index, size: metrics.nameFont + 8)
                         Text(player.name)
-                            .font(AppFont.body(14, weight: .semibold))
+                            .font(AppFont.body(metrics.nameFont, weight: .semibold))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if player.botLevel != nil {
@@ -1315,28 +1360,34 @@ struct MatchView: View {
                             .accessibilityLabel("Handicap \(game.config.ruleLine(for: index))")
                     }
                     Text(score.headline)
-                        .font(AppFont.display(72, weight: .bold))
+                        .font(AppFont.display(metrics.scoreFont, weight: .bold))
                         .monospacedDigit()
                         .minimumScaleFactor(0.5)
                         .lineLimit(1)
                         .foregroundStyle(active ? Color.white : MatchColors.ink)
+                        .padding(.vertical, -metrics.digitTrim)
                         .contentTransition(score.headline == "BUST" ? .opacity : .numericText(value: score.headlineNumber))
                         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: score.headline)
                         .accessibilityLabel(score.headline == "BUST" ? "Přehoz" : score.headline)
-                        .frame(maxWidth: .infinity, minHeight: 80, maxHeight: 80, alignment: .leading)
+                        .frame(
+                            maxWidth: .infinity,
+                            minHeight: metrics.splits ? 80 : metrics.scoreHeight,
+                            maxHeight: metrics.splits ? .infinity : metrics.scoreHeight,
+                            alignment: .leading
+                        )
                     if !chips.isEmpty, !perLeg {
-                        panelChipRow(chips)
+                        panelChipRow(chips, scale: metrics.textScale)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
                 .padding(.bottom, perLeg && !chips.isEmpty ? 4 : 16)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: metrics.splits ? .infinity : nil, alignment: .topLeading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if perLeg, !chips.isEmpty {
-                perLegChipRow(chips, open: openStats)
+                perLegChipRow(chips, scale: metrics.textScale, open: openStats)
                     .padding(.bottom, 12)
             }
         }
@@ -1450,15 +1501,15 @@ struct MatchView: View {
         )
     }
 
-    private func panelChipRow(_ chips: [PanelChip]) -> some View {
+    private func panelChipRow(_ chips: [PanelChip], scale: CGFloat) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) { ForEach(chips) { panelChip($0) } }
-            VStack(alignment: .leading, spacing: 4) { ForEach(chips) { panelChip($0) } }
+            HStack(spacing: 4) { ForEach(chips) { panelChip($0, scale: scale) } }
+            VStack(alignment: .leading, spacing: 4) { ForEach(chips) { panelChip($0, scale: scale) } }
         }
     }
 
     /// Rozehraný leg je první a zvýrazněný. Ostatní jsou vedle něj a řádek se posouvá do strany.
-    private func perLegChipRow(_ chips: [PanelChip], open: @escaping () -> Void) -> some View {
+    private func perLegChipRow(_ chips: [PanelChip], scale: CGFloat, open: @escaping () -> Void) -> some View {
         let current = chips.last(where: \.prominent) ?? chips.last
         var ordered: [PanelChip] = []
         if let current { ordered.append(current) }
@@ -1466,7 +1517,7 @@ struct MatchView: View {
         return ScrollView(.horizontal) {
             HStack(spacing: 4) {
                 ForEach(ordered) { item in
-                    Button(action: open) { panelChip(item) }
+                    Button(action: open) { panelChip(item, scale: scale) }
                         .buttonStyle(.plain)
                 }
             }
@@ -1478,12 +1529,12 @@ struct MatchView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func panelChip(_ chip: PanelChip) -> some View {
+    private func panelChip(_ chip: PanelChip, scale: CGFloat) -> some View {
         HStack(spacing: 4) {
             Text(chip.title)
-                .font(AppFont.caption(chip.compact ? 11 : 12, weight: .heavy))
+                .font(AppFont.caption((chip.compact ? 11 : 12) * scale, weight: .heavy))
                 .opacity(chip.prominent ? 0.9 : 0.6)
-            liveNumber(chip.value, number: chip.number, font: AppFont.body(chip.compact ? 14 : 15, weight: .bold))
+            liveNumber(chip.value, number: chip.number, font: AppFont.body((chip.compact ? 14 : 15) * scale, weight: .bold))
         }
         .padding(.horizontal, chip.compact ? 7 : 10)
         .padding(.vertical, chip.compact ? 3 : 4)
@@ -1840,7 +1891,7 @@ struct MatchView: View {
     }
     /// Current throw: tři šipky, nebo jeden součet kola (hlas / číselný zápis).
     @ViewBuilder
-    private func currentThrowStrip(_ game: Match, shown: Match) -> some View {
+    private func currentThrowStrip(_ game: Match, shown: Match, scale: CGFloat) -> some View {
         if holdingBust(game) {
             bustScoreStrip(game)
         } else if let total = heldTotalScore(game) {
@@ -1882,7 +1933,7 @@ struct MatchView: View {
                     )
                 }
             }
-            .frame(height: 72)
+            .frame(height: 72 * scale)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(minHeight: 36)
@@ -2802,9 +2853,28 @@ struct MatchView: View {
             .padding(.top, 8)
             .padding(.bottom, 6)
             .frame(maxWidth: 780)
+            .background { scorePrompts }
             .frame(maxWidth: .infinity)
             .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: surface)
         }
+    }
+
+    /// Otázky na počet šipek. Visí na spodní liště, ne na celé obrazovce: na iPadu jsou to bubliny
+    /// a ty musí vycházet z místa, kde hráč klepl. Přehoz i zavření jde říct i hlasem, lišta je vidět vždy.
+    private var scorePrompts: some View {
+        Color.clear
+            .confirmationDialog("Kolik šipek jsi použil na zavření?", isPresented: $finishPrompt, titleVisibility: .visible) {
+                ForEach(1...3, id: \.self) { count in
+                    Button("\(czechCount(count, one: "šipka", few: "šipky", many: "šipek")) · správné zavření") { submitTotal(darts: count) }
+                }
+                Button("Zrušit", role: .cancel) {}
+            } message: { Text("Potvrď, že poslední šipka splnila pravidlo out.") }
+            .confirmationDialog("Po kolika šipkách nastal přehoz?", isPresented: $bustPrompt, titleVisibility: .visible) {
+                ForEach(1...3, id: \.self) { count in
+                    Button(czechCount(count, one: "šipka", few: "šipky", many: "šipek")) { bust(count) }
+                }
+                Button("Zrušit", role: .cancel) {}
+            }
     }
 
     /// Online místo vracení šipek: kdo je na tahu.
@@ -3704,7 +3774,7 @@ struct MatchView: View {
         flushClock()
         leavingSnapshot = activeMatch
         let notice = activeMatch.map(MatchExitNotice.init(saved:))
-        let bounds = UIScreen.main.bounds
+        let bounds = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds ?? UIScreen.main.bounds
         let origin = source.flatMap { $0 == .zero ? nil : $0 }
             ?? CGRect(x: bounds.midX - 80, y: bounds.maxY - 130, width: 160, height: 54)
         let store = store

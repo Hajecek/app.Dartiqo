@@ -11,6 +11,7 @@ enum RankedRoute: Hashable {
 /// Samotný zápas běží jako ranked online lobby se stejnými pravidly pro všechny.
 struct RankedHomeView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeModule) private var closeModule
     @EnvironmentObject private var store: AppStore
     @ObservedObject private var account = DartiqoAccount.shared
     @StateObject private var session = OnlineSession()
@@ -31,6 +32,12 @@ struct RankedHomeView: View {
     private var api: DartiqoAPI? { account.api }
     private var standing: RankedStanding { overview?.standing ?? .empty }
 
+    /// Přes obrazovku se ranked zavře, v záložce iPadu přepne na Domů.
+    private func close() {
+        exitAfterResult = false
+        if let closeModule { closeModule() } else { dismiss() }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             Group {
@@ -48,8 +55,10 @@ struct RankedHomeView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Zavřít", systemImage: "xmark") { dismiss() }
+                if closeModule == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Zavřít", systemImage: "xmark") { close() }
+                    }
                 }
                 if account.user != nil {
                     ToolbarItem(placement: .principal) {
@@ -70,6 +79,7 @@ struct RankedHomeView: View {
             }
             .navigationDestination(for: RankedRoute.self) { route in
                 destination(route)
+                    .toolbar(closeModule == nil ? .automatic : .hidden, for: .tabBar)
             }
         }
         .preferredColorScheme(.dark)
@@ -85,7 +95,7 @@ struct RankedHomeView: View {
             RankedResultView(change: item.change, forfeit: item.forfeit, opponentLeft: item.opponentLeft) {
                 result = nil
                 if exitAfterResult {
-                    dismiss()
+                    close()
                 } else if item.opponentLeft {
                     // Soupeř odešel: hned se hledá další zápas, až se výsledek zavře.
                     Task { @MainActor in
@@ -108,7 +118,7 @@ struct RankedHomeView: View {
                 onCancel: leaveRoom,
                 onHome: {
                     session.returnToHall()
-                    dismiss()
+                    close()
                 }
             )
         case .room(let id):
@@ -145,7 +155,7 @@ struct RankedHomeView: View {
             notice = error.localizedDescription
         }
         // Po odchodu bez započítaného výsledku (zrušené lobby) rovnou Domů.
-        if exitAfterResult, result == nil { dismiss() }
+        if exitAfterResult, result == nil { close() }
         if result == nil { opponentQuit = false }
     }
 

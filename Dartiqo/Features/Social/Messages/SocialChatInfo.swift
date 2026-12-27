@@ -328,7 +328,7 @@ enum SocialChatIsland {
     @MainActor static var rect: CGRect? {
         guard topInset >= 59 else { return nil }
         let width = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }.first?.screen.bounds.width ?? 393
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.width ?? 393
         let size = CGSize(width: 88, height: 32)
         return CGRect(x: (width - size.width) / 2, y: 31 - size.height / 2, width: size.width, height: size.height)
     }

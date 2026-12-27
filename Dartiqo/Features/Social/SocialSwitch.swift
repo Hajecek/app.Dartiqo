@@ -43,11 +43,16 @@ final class SocialSwitch {
 
     /// Poslední položka spodní lišty (Social v Dartiqo, Dartiqo v Social) v souřadnicích okna.
     /// Systém její rámeček nedává, poloha odpovídá plovoucí liště iOS 26+.
+    /// Na iPadu je lišta nahoře uprostřed a Social je její poslední položka.
     private static func barButtonFrame() -> CGRect {
-        let bounds = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.bounds }
-            .first ?? CGRect(x: 0, y: 0, width: 402, height: 874)
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
+            .first
+        let bounds = window?.bounds ?? CGRect(x: 0, y: 0, width: 402, height: 874)
         let size: CGFloat = 62
+        if let window, window.traitCollection.userInterfaceIdiom == .pad, window.traitCollection.horizontalSizeClass == .regular {
+            return CGRect(x: bounds.midX + 130 - size / 2, y: window.safeAreaInsets.top + 30 - size / 2, width: size, height: size)
+        }
         return CGRect(x: bounds.maxX - 68 - size / 2, y: bounds.maxY - 52 - size / 2, width: size, height: size)
     }
 }

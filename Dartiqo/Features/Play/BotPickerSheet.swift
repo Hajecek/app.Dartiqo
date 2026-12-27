@@ -50,6 +50,19 @@ struct BotPortrait: View {
     }
 }
 
+/// Okraje karuselu do ztracena. Na telefonu končí karty až krajem displeje, tam se nic nemění.
+private struct CarouselFade: View {
+    var on: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if on { LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 40) }
+            Rectangle()
+            if on { LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 40) }
+        }
+    }
+}
+
 /// Výběr soupeře: hotová úroveň, Adaptive AI, nebo vlastní průměr a double.
 struct BotPickerSheet: View {
     private enum Mode: String, CaseIterable, Identifiable {
@@ -176,22 +189,11 @@ struct BotPickerSheet: View {
 
                     modeBar
                         .padding(.top, 20)
-                    switch mode {
-                    case .roster:
-                        rosterCarousel
-                            .padding(.top, 16)
-                        levelScrubber
-                    case .adaptive:
-                        hero
-                            .padding(.top, 16)
-                        adaptiveGuide
-                    case .custom:
-                        hero
-                            .padding(.top, 16)
-                        customDials
+                    // V širokém listu na iPadu bot vlevo a nastavení vpravo, jinak pod sebou.
+                    CardColumns(count: { $0 >= 780 ? 2 : 1 }, gap: 32, rowGap: 0) {
+                        portrait
+                        settings
                     }
-                    if mode != .custom { abilityCard }
-                    stylePicker
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 110)
@@ -215,6 +217,8 @@ struct BotPickerSheet: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { confirmBar }
         }
         .presentationDetents([.large])
+        // Na iPadu vyšší list, ať je posuvník úrovně vidět hned. Telefon tohle nečte.
+        .presentationSizing(.page)
         .presentationDragIndicator(.visible)
         .presentationBackground(.black)
         .onAppear {
@@ -245,6 +249,25 @@ struct BotPickerSheet: View {
         .sensoryFeedback(.selection, trigger: style)
         .animation(motion, value: level)
         .animation(motion, value: mode)
+    }
+
+    private var portrait: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if mode == .roster { rosterCarousel } else { hero }
+        }
+        .padding(.top, 16)
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch mode {
+            case .roster: levelScrubber
+            case .adaptive: adaptiveGuide
+            case .custom: customDials
+            }
+            if mode != .custom { abilityCard }
+            stylePicker
+        }
     }
 
     private var modeBar: some View {
@@ -409,6 +432,10 @@ struct BotPickerSheet: View {
         .contentMargins(.horizontal, 82, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $carouselLevel, anchor: .center)
+        // V širokém listu zůstane karta na šířku telefonu a sousední karty u kraje mizí.
+        .mask { CarouselFade(on: UIDevice.current.userInterfaceIdiom == .pad) }
+        .frame(maxWidth: 440)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, -20)
         .frame(height: 360)
         .overlay(alignment: .bottom) {

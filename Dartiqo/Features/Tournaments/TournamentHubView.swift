@@ -3,6 +3,8 @@ import SwiftUI
 /// Tournament Hub: reálné šipkové turnaje, na které se dá dojet. Tři části: Turnaje (seznam podle času),
 /// Mapa a Moje (uložené, účast, přidané a spravované).
 struct TournamentHubView: View {
+    /// V záložce iPadu zůstává lišta aplikace vidět.
+    @Environment(\.closeModule) private var closeModule
     private let model = TournamentHubModel.shared
     @State private var sheet: Sheet?
     @State private var searching = false
@@ -29,7 +31,7 @@ struct TournamentHubView: View {
         .screen()
         .navigationTitle("Turnaje")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .toolbar(closeModule == nil ? .hidden : .automatic, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text("TURNAJE")

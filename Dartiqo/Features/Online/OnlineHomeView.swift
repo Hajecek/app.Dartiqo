@@ -304,6 +304,7 @@ final class OnlineSession: ObservableObject {
 
 struct OnlineHomeView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeModule) private var closeModule
     @EnvironmentObject private var store: AppStore
     @ObservedObject private var account = DartiqoAccount.shared
     @StateObject private var session = OnlineSession()
@@ -318,6 +319,11 @@ struct OnlineHomeView: View {
     init(start: OnlineStart? = nil) {
         self.start = start
         if case .room(let id) = start { _path = State(initialValue: [.room(id)]) }
+    }
+
+    /// Přes obrazovku se online zavře, v záložce iPadu přepne na Domů.
+    private func close() {
+        if let closeModule { closeModule() } else { dismiss() }
     }
 
     private var mine: OnlineMatch? {
@@ -358,6 +364,7 @@ struct OnlineHomeView: View {
             }
             .navigationDestination(for: OnlineRoute.self) { route in
                 destination(route)
+                    .toolbar(closeModule == nil ? .automatic : .hidden, for: .tabBar)
             }
         }
         .preferredColorScheme(.dark)
@@ -387,12 +394,12 @@ struct OnlineHomeView: View {
         case .create:
             SetupView(
                 mode: .x01,
-                onHome: { dismiss() },
+                onHome: { close() },
                 online: OnlineSetupMode(finish: finishSetup),
                 onlineNotice: $setupNotice
             )
         case .join:
-            OnlineJoinView(session: session, onHome: { dismiss() }) { id in path = [.room(id)] }
+            OnlineJoinView(session: session, onHome: { close() }) { id in path = [.room(id)] }
         case .room(let id):
             OnlineRoomView(
                 session: session,
@@ -406,7 +413,7 @@ struct OnlineHomeView: View {
                 SetupView(
                     mode: .x01,
                     preset: preset(for: match),
-                    onHome: { dismiss() },
+                    onHome: { close() },
                     online: OnlineSetupMode(
                         editing: true,
                         isPublic: match.isPublic,
@@ -472,7 +479,7 @@ struct OnlineHomeView: View {
     /// Zrušené lobby i vzdání zápasu zavře celý online kryt a ukáže Domů.
     private func leaveToHome() {
         session.returnToHall()
-        dismiss()
+        close()
     }
 
     private func tryJoin(_ lobby: OnlineLobby) {
@@ -563,20 +570,22 @@ struct OnlineHomeView: View {
     private var hallMenu: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
-                Button { dismiss() } label: {
-                    Image(systemName: "house.fill")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 56, height: 56)
-                        .contentShape(Circle())
+                if closeModule == nil {
+                    Button { close() } label: {
+                        Image(systemName: "house.fill")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 56, height: 56)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: Circle())
+                    .accessibilityLabel("Domů")
                 }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel("Domů")
 
                 if account.user == nil {
                     Button {
-                        dismiss()
+                        close()
                         account.leaveGuest()
                     } label: {
                         HStack(spacing: 8) {
@@ -630,6 +639,8 @@ struct OnlineHomeView: View {
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 6)
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
     }
 
     /// Vlastní lobby nebo rozehraný zápas jako karta hry z průvodce.

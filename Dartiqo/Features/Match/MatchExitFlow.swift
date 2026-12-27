@@ -332,7 +332,7 @@ struct MatchExitToast: View {
     private static var island: CGRect {
         if let rect = SocialChatIsland.rect { return rect }
         let width = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }.first?.screen.bounds.width ?? 393
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.width ?? 393
         return CGRect(x: (width - 88) / 2, y: -44, width: 88, height: 32)
     }
 
