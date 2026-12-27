@@ -38,10 +38,22 @@ Varianty: A velká karta Hrát lokálně a kolem ní zbytek (vybraná), B osobn�
 
 **Zprávy a Social:** nedělí se na sloupce. Feed, seznam zpráv i chat jdou přes celé okno a příspěvek nebo konverzace se otevřou jako další obrazovka, stejně jako na iPhonu. Karty a text drží na iPadu uprostřed šířku nejvýš 700 bodů. (Rozhodnutí uživatele 27. 12. po vyzkoušení rozdělené podoby.)
 
+**Fantasy, Kariéra a Turnaje:** uživatel 27. 12. vybral z nákresů „všude A“.
+
+Varianty: Fantasy A velká sestava a vedle přehled (vybraná), B tři stejné sloupce. Kariéra A velký zápas a vedle žebříčky (vybraná), B úzký sloupec s hráčem vlevo. Turnaje A karty po dvou vedle sebe (vybraná), B seznam vedle mapy.
+
+- Společná hranice: vedle sebe od 860 bodů šířky, když je okno dost vysoké. Pod ní (iPad 11" na výšku, Split View) stojí karty pod sebou, nejvýš 700 bodů široké.
+- Fantasy, Tým: žlutý pruh přes celé okno, jeho obsah drží hrany karet pod ním. Vlevo velká sestava na terči, vpravo karty Rozpočet, Kolo a Karty. Na výšku jsou Kolo a Karty pod sestavou.
+- Fantasy, Klub: pruh přes celé okno. Kolo: výběr kola jede přes celé okno. Přestupy: hledání běžně široké. Zakládání klubu: obsah i tlačítko nejvýš 560 bodů.
+- Kariéra, Přehled: nahoře nízký pruh (hráč, datum, peníze a pořadí), pod ním vlevo velký zápas a program, vpravo žebříčky, obhajoba a hráč. Tlačítko Hrát je vidět hned po otevření, lišta s časem ho nezakrývá.
+- Kariéra, ostatní obrazovky: seznamy a karty nejvýš 700 bodů uprostřed, barevné pozadí přes celé okno. Pavouk zůstává přes celé okno.
+- Turnaje: karty po dvou v řádku podle času, každá se svým datem, karty v řádku jsou stejně vysoké. Přepínač Turnaje, Mapa, Moje má nejvýš 420 bodů a stojí uprostřed. Mapa zůstává samostatná přes celé okno. Detail turnaje i spodní tlačítka nejvýš 700 bodů.
+- iPhone beze změny.
+
 **Pořadí**
 1. Navigace, Domů, příprava hry, zápas a zamrznutí po otočení.
 2. Moje hry (seznam a detail vedle sebe), Zprávy a Social (viz níž).
-3. Fantasy, Kariéra, Turnaje a zbytek.
+3. Fantasy, Kariéra a Turnaje (viz výš).
 
 **Mimo první část:** detail zápasu, Social, vnitřek modulů, zkratky na klávesnici.
 
