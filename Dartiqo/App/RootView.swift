@@ -71,6 +71,7 @@ struct RootView: View {
         Group {
             if CalibrationDemo.isOn { NavigationStack { BoardCalibrationView() } }
             else if FantasyDemo.opensAtLaunch { FantasyHomeView() }
+            else if let demo = SocialDemo.screen { demo }
             else if store.needsRecovery { StorageRecoveryView() }
             else if needsBiometricGate { LockView(promptsAutomatically: !launching) }
             else if let user = account.user {

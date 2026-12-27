@@ -247,3 +247,13 @@ struct SocialTagFeedView: View {
         .padding(.top, 60)
     }
 }
+
+#if DEBUG
+extension SocialTagFeedView {
+    /// Feed s tagem s ukázkovými příspěvky, bez sítě a bez účtu.
+    init(tag: String, preview feed: SocialFeedModel) {
+        self.init(tag: tag)
+        _feed = State(initialValue: feed)
+    }
+}
+#endif

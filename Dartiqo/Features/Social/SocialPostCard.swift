@@ -134,14 +134,15 @@ struct SocialPostCard: View {
             }
             // U ankety jen hlavička a otázka: rychlá klepnutí na odpovědi nesmí dát lajk.
             .contentShape(Rectangle())
-            .gesture(cardTap, isEnabled: hasControls)
-            content
+            .gesture(likeTap, isEnabled: hasControls)
+            // Klepnutí na fotku nebo Moment patří kartě.
+            content.gesture(cardTap, isEnabled: !hasControls)
             }
             // Dvojklik kamkoli na obsah dá klasický lajk.
             .contentShape(Rectangle())
-            .gesture(cardTap, isEnabled: !hasControls)
+            .gesture(likeTap, isEnabled: !hasControls)
             // U ankety otevře detail klepnutí kamkoli mimo odpovědi.
-            .gesture(TapGesture().onEnded { open() }, isEnabled: hasControls && onOpen != nil)
+            .gesture(openTap, isEnabled: onOpen != nil)
             actions
         }
         // Menu ⋯ na místě vyhrazeném v hlavičce, ale mimo gesto karty.
@@ -609,7 +610,17 @@ struct SocialPostCard: View {
             .accessibilityHidden(true)
     }
 
-    /// Dvojklik dá lajk, jedno klepnutí otevře detail (počká, jestli nepřijde druhé).
+    /// Hlavička a text: dvojklik dá lajk, jedno klepnutí otevře detail. Schválně dvě samostatná gesta,
+    /// složené `cardTap` by sebralo klepnutí tlačítkům pod sebou (autor, štítek kontroly).
+    private var likeTap: some Gesture {
+        SpatialTapGesture(count: 2, coordinateSpace: .socialPostCard).onEnded { doubleTapLike(at: $0.location) }
+    }
+
+    private var openTap: some Gesture {
+        TapGesture().onEnded { open() }
+    }
+
+    /// Obsah: totéž jako jedno složené gesto, má přednost i před gesty a tlačítky uvnitř obsahu.
     private var cardTap: some Gesture {
         ExclusiveGesture(SpatialTapGesture(count: 2, coordinateSpace: .socialPostCard), TapGesture(count: 1)).onEnded { value in
             switch value {
