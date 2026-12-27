@@ -13,7 +13,8 @@ enum OneEightyCelebration {
     }
 }
 
-/// Celá obrazovka edge-to-edge — GIF jednou doběhne a zmizí.
+/// Celá obrazovka edge-to-edge — GIF jednou doběhne a zmizí. Ve velkém okně iPadu je z něj karta
+/// uprostřed: GIF má tvar telefonu a přes celou šířku by z něj zbyl jen rozmazaný výřez.
 struct OneEightyCelebrationOverlay: View {
     let onFinished: () -> Void
 
@@ -22,12 +23,14 @@ struct OneEightyCelebrationOverlay: View {
 
     var body: some View {
         GeometryReader { geo in
+            let card = Self.card(in: geo.size)
             ZStack {
-                Color.black
-                CelebrationFillGIF(resource: OneEightyCelebration.resource) {
+                Color.black.opacity(card == nil ? 1 : 0.78)
+                CelebrationFillGIF(resource: OneEightyCelebration.resource, crop: card == nil ? Self.whole : Self.focus) {
                     dismiss()
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
+                .frame(width: card?.width ?? geo.size.width, height: card?.height ?? geo.size.height)
+                .clipShape(RoundedRectangle(cornerRadius: card == nil ? 0 : 40, style: .continuous))
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .scaleEffect(visible ? 1 : 1.03)
@@ -48,6 +51,18 @@ struct OneEightyCelebrationOverlay: View {
         }
     }
 
+    private static let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// Číslo 20 a triple s šipkami (GIF je 360 × 780).
+    private static let focus = CGRect(x: 0, y: 0.13, width: 1, height: 0.6)
+
+    /// Velikost karty ve velkém okně, `nil` = přes celou obrazovku jako na telefonu.
+    static func card(in size: CGSize) -> CGSize? {
+        guard WideLayout.isRoomy(size) else { return nil }
+        let ratio = 360 / (780 * focus.height)
+        let height = min(size.height * 0.8, size.width * 0.8 / ratio, 820)
+        return CGSize(width: (height * ratio).rounded(), height: height.rounded())
+    }
+
     private func dismiss() {
         guard !finished else { return }
         finished = true
@@ -62,6 +77,8 @@ struct OneEightyCelebrationOverlay: View {
 /// GIF přes celý rámec, jednou, bez ovládání.
 private struct CelebrationFillGIF: UIViewRepresentable {
     let resource: String
+    /// Která část GIFu se ukáže (0…1).
+    let crop: CGRect
     let onEnded: () -> Void
 
     final class Coordinator: NSObject, CAAnimationDelegate {
@@ -87,6 +104,7 @@ private struct CelebrationFillGIF: UIViewRepresentable {
         view.clipsToBounds = true
         view.isUserInteractionEnabled = false
         view.layer.contentsGravity = .resizeAspectFill
+        view.layer.contentsRect = crop
         view.layer.masksToBounds = true
 
         guard let animation = Self.makeAnimation(resource: resource) else {
@@ -100,7 +118,9 @@ private struct CelebrationFillGIF: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func updateUIView(_ uiView: UIView, context: Context) {
+        uiView.layer.contentsRect = crop
+    }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
         coordinator.onEnded = nil

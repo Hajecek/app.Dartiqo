@@ -99,6 +99,8 @@ struct MainTabView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var resumeMatch = false
     @State private var showFantasy = false
+    /// Social nebo Fantasy na okamžik po klepnutí, viz `bounce`.
+    @State private var detour: AppSection?
     @State private var profileZoom = ProfileZoom()
     @State private var social = SocialSwitch()
 
@@ -124,16 +126,27 @@ struct MainTabView: View {
 
     private var section: Binding<AppSection> {
         Binding(
-            get: { store.section },
+            get: { detour ?? store.section },
             set: { item in
                 switch item {
                 // Social není záložka: přepne celou appku vlnou a lišta zůstane na původní záložce.
-                case .social: social.set(open: true)
-                case .fantasy: showFantasy = true
+                case .social:
+                    bounce(item)
+                    social.set(open: true)
+                case .fantasy:
+                    bounce(item)
+                    showFantasy = true
                 default: store.section = item
                 }
             }
         )
+    }
+
+    /// Lišta na iPhonu se po odmítnutém výběru vrátí sama. Postranní panel iPadu ne: zůstal by na
+    /// položce, která nemá vlastní obsah, a po návratu ze Social by byla obrazovka černá. Výběr se
+    /// proto na jedno překreslení přijme a hned vrátí, tím se panel srovná s otevřenou záložkou.
+    private func bounce(_ item: AppSection) {
+        if sizeClass == .regular { detour = item }
     }
 
     /// Moduly jsou jen v postranním panelu širokého okna. Když se okno zúží, zůstane v liště
@@ -187,6 +200,9 @@ struct MainTabView: View {
         }
         // iPad: lišta nahoře, rozbalitelná do postranního panelu. Telefon a úzké okno: lišta dole.
         .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: detour) { _, item in
+            if item != nil { detour = nil }
+        }
         .fullScreenCover(isPresented: $showFantasy) { FantasyHomeView() }
         .tabViewBottomAccessory(isEnabled: store.activeMatch != nil && !store.localSetupCoversBar) {
             if let match = store.activeMatch {

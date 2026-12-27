@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Dartiqo
 
@@ -113,6 +114,41 @@ final class WideLayoutTests: XCTestCase {
                 let rows = CGFloat((players + cricket.scoreColumns - 1) / cricket.scoreColumns)
                 let panels = rows * (cricket.scoreHeight + MatchLayoutMetrics.panelChrome)
                 XCTAssertLessThanOrEqual(panels + cricket.stripsHeight + extra, size.height + 0.5, "\(size) \(players)")
+            }
+        }
+    }
+
+    /// Panely pod sebou: výřez „na tahu“ musí být v panelu hráče, který opravdu hází.
+    func testTurnMarkSitsOnTheActivePanel() {
+        let card = CGRect(x: 0, y: 0, width: 600, height: 600)
+        for (columns, players) in [(1, 2), (1, 3), (2, 3), (2, 4)] {
+            let rows = (players + columns - 1) / columns
+            let rowHeight = card.height / CGFloat(rows)
+            for active in 0..<players {
+                let shape = ScoreboardBottomCutout.beside(activeIndex: active, columns: columns, rows: rows)
+                let path = shape.path(in: card)
+                for row in 0..<rows {
+                    let y = (CGFloat(row) + 0.5) * rowHeight
+                    let left = !path.contains(CGPoint(x: 2, y: y))
+                    let right = !path.contains(CGPoint(x: card.maxX - 2, y: y))
+                    let hasTurn = active / columns == row
+                    let onRight = columns == 1 || active % columns == 1
+                    XCTAssertEqual(right, hasTurn && onRight, "\(columns) \(players) \(active) \(row)")
+                    XCTAssertEqual(left, hasTurn && !onRight, "\(columns) \(players) \(active) \(row)")
+                }
+                XCTAssertTrue(path.contains(CGPoint(x: card.midX, y: card.maxY - 2)), "dole výřez není")
+            }
+        }
+    }
+
+    /// Telefon má značku dole jako dřív, iPad ji dá na bok, jen když jsou panely ve víc řadách.
+    func testTurnMarkMovesToTheSideOnlyOnThePad() {
+        for players in 1...4 {
+            XCTAssertFalse(MatchLayoutMetrics(size: CGSize(width: 402, height: 778), players: players).marksRow)
+            XCTAssertFalse(MatchLayoutMetrics(size: CGSize(width: 874, height: 381), players: players).marksRow)
+            for size in landscapePads {
+                let metrics = MatchLayoutMetrics(size: size, players: players)
+                XCTAssertEqual(metrics.marksRow, players > metrics.scoreColumns, "\(size) \(players)")
             }
         }
     }

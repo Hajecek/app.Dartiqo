@@ -1320,9 +1320,11 @@ struct MatchView: View {
             }
         }
         .clipShape(
-            ScoreboardBottomCutout(
-                centerX: ScoreboardBottomCutout.centerX(activeIndex: activeIndex, columns: columns)
-            )
+            metrics.marksRow
+                ? ScoreboardBottomCutout.beside(activeIndex: activeIndex, columns: columns, rows: rows.count)
+                : ScoreboardBottomCutout(
+                    centerX: ScoreboardBottomCutout.centerX(activeIndex: activeIndex, columns: columns)
+                )
         )
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: activeIndex)
     }
@@ -5087,10 +5089,29 @@ struct ScoreboardBottomCutout: Shape {
     var corner: CGFloat = 22
     var cutWidth: CGFloat = 18
     var cutDepth: CGFloat = 10
+    /// Panely ve víc řadách: střed výřezu na výšku karty (0…1). Výřez je pak na boku, ne dole.
+    var centerY: CGFloat?
+    /// Který bok: 0 = levý, 1 = pravý.
+    var side: CGFloat = 1
 
-    var animatableData: CGFloat {
-        get { centerX }
-        set { centerX = newValue }
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(centerX, AnimatablePair(centerY ?? 0, side)) }
+        set {
+            centerX = newValue.first
+            if centerY != nil { centerY = newValue.second.first }
+            side = newValue.second.second
+        }
+    }
+
+    /// Výřez na vnějším boku panelu hráče na tahu. Jediný sloupec míří doprava, k číselníku.
+    static func beside(activeIndex: Int, columns: Int, rows: Int) -> ScoreboardBottomCutout {
+        let cols = max(1, columns)
+        let row = activeIndex / cols
+        return ScoreboardBottomCutout(
+            centerX: centerX(activeIndex: activeIndex, columns: cols),
+            centerY: (CGFloat(row) + 0.5) / CGFloat(max(1, rows)),
+            side: cols == 1 || activeIndex % cols == cols - 1 ? 1 : 0
+        )
     }
 
     static func centerX(activeIndex: Int, columns: Int) -> CGFloat {
@@ -5110,17 +5131,33 @@ struct ScoreboardBottomCutout: Shape {
         path.move(to: CGPoint(x: rect.minX + corner, y: rect.minY))
         path.addLine(to: CGPoint(x: rect.maxX - corner, y: rect.minY))
         path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + corner), control: CGPoint(x: rect.maxX, y: rect.minY))
+        if let cy = sideCenter(in: rect) {
+            path.addLine(to: CGPoint(x: rect.maxX, y: cy - half))
+            path.addLine(to: CGPoint(x: rect.maxX - depth * min(max(side, 0), 1), y: cy))
+            path.addLine(to: CGPoint(x: rect.maxX, y: cy + half))
+        }
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - corner))
         path.addQuadCurve(to: CGPoint(x: rect.maxX - corner, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: right, y: rect.maxY))
-        path.addLine(to: CGPoint(x: cx, y: rect.maxY - depth))
-        path.addLine(to: CGPoint(x: left, y: rect.maxY))
+        if centerY == nil {
+            path.addLine(to: CGPoint(x: right, y: rect.maxY))
+            path.addLine(to: CGPoint(x: cx, y: rect.maxY - depth))
+            path.addLine(to: CGPoint(x: left, y: rect.maxY))
+        }
         path.addLine(to: CGPoint(x: rect.minX + corner, y: rect.maxY))
         path.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - corner), control: CGPoint(x: rect.minX, y: rect.maxY))
+        if let cy = sideCenter(in: rect) {
+            path.addLine(to: CGPoint(x: rect.minX, y: cy + half))
+            path.addLine(to: CGPoint(x: rect.minX + depth * (1 - min(max(side, 0), 1)), y: cy))
+            path.addLine(to: CGPoint(x: rect.minX, y: cy - half))
+        }
         path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + corner))
         path.addQuadCurve(to: CGPoint(x: rect.minX + corner, y: rect.minY), control: CGPoint(x: rect.minX, y: rect.minY))
         path.closeSubpath()
         return path
+    }
+
+    private func sideCenter(in rect: CGRect) -> CGFloat? {
+        centerY.map { rect.minY + rect.height * min(max($0, 0), 1) }
     }
 }
 

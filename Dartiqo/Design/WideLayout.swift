@@ -45,6 +45,8 @@ struct MatchLayoutMetrics: Equatable {
     /// Skóre vlevo, zápis vpravo.
     private(set) var splits = false
     private(set) var scoreColumns: Int
+    /// Panely jsou ve víc řadách: značka „na tahu“ patří na bok panelu, spodní hrana by ukázala na jiného hráče.
+    private(set) var marksRow = false
     private(set) var scoreFont: CGFloat = 72
     private(set) var scoreHeight: CGFloat = 80
     private(set) var nameFont: CGFloat = 14
@@ -68,6 +70,7 @@ struct MatchLayoutMetrics: Equatable {
         scoreWidth = max(0, min(size.width, 780) - 32)
         inputWidth = scoreWidth
         guard WideLayout.isRoomy(size) else { return }
+        defer { marksRow = players > scoreColumns }
         if size.width >= 900, size.width > size.height {
             split(size, players: players, extra: extra)
         } else {

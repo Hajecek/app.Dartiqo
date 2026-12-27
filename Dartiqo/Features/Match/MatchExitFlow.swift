@@ -440,14 +440,21 @@ private struct IslandToastStage<Content: View>: View, Animatable {
         }
     }
 
+    @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+
     private static var height: CGFloat { 62 }
+    /// Velké okno iPadu: kapsle nesmí být přes celou šířku ani zakrýt záložky nahoře.
+    private var roomy: Bool { horizontalSize == .regular && verticalSize == .regular }
+    private var top: CGFloat { max(topInset, island.maxY) + (roomy ? 60 : 6) }
 
     var body: some View {
         GeometryReader { geo in
+            let width = min(geo.size.width - 24, roomy ? 440 : .infinity)
             let full = CGRect(
-                x: 12,
-                y: max(topInset, island.maxY) + 6,
-                width: geo.size.width - 24,
+                x: (geo.size.width - width) / 2,
+                y: top,
+                width: width,
                 height: Self.height
             )
             let pill = Self.pill(drop: drop, spread: spread, island: island, full: full)
@@ -483,7 +490,7 @@ private struct IslandToastStage<Content: View>: View, Animatable {
                     .position(x: pill.midX, y: pill.midY)
             }
         }
-        .frame(height: max(topInset, island.maxY) + Self.height + 40)
+        .frame(height: top + Self.height + 34)
         .frame(maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
     }
