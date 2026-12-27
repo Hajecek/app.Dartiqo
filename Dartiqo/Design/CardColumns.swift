@@ -5,13 +5,9 @@ import SwiftUI
 struct CardColumns: Layout {
     /// Kolik sloupců se vejde do dané šířky.
     var count: @Sendable (CGFloat) -> Int
-    var margin: CGFloat = 0
     var gap: CGFloat = 20
     /// Mezera mezi skupinami pod sebou.
     var rowGap: CGFloat
-    /// Největší šířka i s okraji pro jeden sloupec a pro víc sloupců.
-    var single: CGFloat = .infinity
-    var widest: CGFloat = .infinity
 
     private struct Slot {
         var origin: CGPoint
@@ -35,33 +31,16 @@ struct CardColumns: Layout {
 
     private func arrange(width: CGFloat, subviews: Subviews) -> (slots: [Slot], height: CGFloat) {
         let columns = max(1, count(width))
-        let content = max(0, min(width, columns == 1 ? single : widest) - 2 * margin)
-        let column = max(0, (content - CGFloat(columns - 1) * gap) / CGFloat(columns))
-        let left = (width - content) / 2
+        let column = max(0, (width - CGFloat(columns - 1) * gap) / CGFloat(columns))
         var bottoms = Array(repeating: CGFloat(0), count: columns)
         var slots = Array(repeating: Slot(origin: .zero, width: column), count: subviews.count)
-        // Pod sebou jdou skupiny tak, jak jsou napsané. Ve sloupcích se rozdávají zleva doprava podle `columnOrder`.
-        let order = columns == 1 ? Array(subviews.indices) : subviews.indices.sorted {
-            (subviews[$0][ColumnOrder.self] ?? $0) < (subviews[$1][ColumnOrder.self] ?? $1)
-        }
-        for (turn, index) in order.enumerated() {
-            let target = turn % columns
+        for index in subviews.indices {
+            let target = index % columns
             let y = bottoms[target] > 0 ? bottoms[target] + rowGap : 0
-            slots[index].origin = CGPoint(x: left + CGFloat(target) * (column + gap), y: y)
+            slots[index].origin = CGPoint(x: CGFloat(target) * (column + gap), y: y)
             bottoms[target] = y + subviews[index].sizeThatFits(ProposedViewSize(width: column, height: nil)).height
         }
         return (slots, bottoms.max() ?? 0)
-    }
-}
-
-private struct ColumnOrder: LayoutValueKey {
-    static let defaultValue: Int? = nil
-}
-
-extension View {
-    /// Pořadí skupiny ve víc sloupcích `CardColumns`. V jednom sloupci platí pořadí v kódu.
-    func columnOrder(_ order: Int) -> some View {
-        layoutValue(key: ColumnOrder.self, value: order)
     }
 }
 

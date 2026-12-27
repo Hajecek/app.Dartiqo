@@ -10,11 +10,10 @@ enum WideLayout {
         size.width >= 600 && size.height >= tallEnough
     }
 
-    /// Domů: jeden sloupec na telefonu, dva na výšku, tři na celou šířku iPadu.
-    static func homeColumns(width: CGFloat, tall: Bool) -> Int {
-        guard tall else { return 1 }
-        if width >= 1080 { return 3 }
-        return width >= 700 ? 2 : 1
+    /// Domů: jeden sloupec na telefonu, dvě poloviny na výšku, velké Hrát na celou šířku iPadu.
+    nonisolated static func home(width: CGFloat, tall: Bool) -> HomeArrangement {
+        guard tall, width >= 700 else { return .phone }
+        return width >= 1080 ? .wide : .tall
     }
 
     /// Příprava hry: dva sloupce, až když má každý aspoň šířku telefonu.

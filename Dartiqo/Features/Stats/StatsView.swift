@@ -644,6 +644,10 @@ private extension View {
 /// Moje hry na domovské stránce: tři nejnovější zápasy a tréninky ve stejných řádcích
 /// jako v historii, pod nimi odkaz na celou historii s filtry.
 struct RecentGamesCard: View {
+    /// Kolik posledních her ukáže.
+    var rows = 3
+    /// Karta vyplní svoje místo: hry nahoře, všechny hry u spodní hrany.
+    var fills = false
     @EnvironmentObject private var store: AppStore
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -669,7 +673,7 @@ struct RecentGamesCard: View {
     private var entries: [Entry] {
         let matches = store.matches.prefix(6).map(Entry.match)
         let trainings = store.trainingHistory.prefix(6).map(Entry.training)
-        return Array((matches + trainings).sorted { $0.date > $1.date }.prefix(3))
+        return Array((matches + trainings).sorted { $0.date > $1.date }.prefix(rows))
     }
 
     private var countLine: String {
@@ -694,8 +698,13 @@ struct RecentGamesCard: View {
                 }
                 .buttonStyle(HistoryPressStyle())
             }
+            if fills, !items.isEmpty { Spacer(minLength: 0) }
             allLink
                 .buttonStyle(HistoryPressStyle())
+        }
+        .frame(maxHeight: fills ? .infinity : nil)
+        .background {
+            if fills { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(white: 0.085)) }
         }
     }
 

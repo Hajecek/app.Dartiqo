@@ -16,28 +16,27 @@ struct HomeView: View {
     /// Naposledy hraná kariéra pro kartu pod hlavními tlačítky.
     @State private var activeCareer: CareerSummary?
     @State private var launchQuickMatch = false
+    /// Rozvržení podle velikosti okna.
+    @State private var page = HomeView.lastPage
+    /// Po návratu ze hry se stránka staví znovu. S poslední velikostí se na iPadu nejdřív neukáže podoba telefonu.
+    private static var lastPage = HomePage()
     /// Jen zápis zdroje zoomu. Čtení `visible` drží malé podřízené pohledy, ať se při otevírání profilu nepřekresluje celá domovská obrazovka.
     @Environment(ProfileZoom.self) private var profileZoom
 
     private let canvas = Color.black
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                HomeHero(
-                    name: store.profile?.name ?? "Hráč",
-                    average: store.ownVisits.isEmpty ? nil : store.average,
-                    trend: averageTrend
-                )
-                    .padding(.bottom, 14)
-                CardColumns(count: homeColumns, margin: 20, rowGap: 34, single: 700, widest: 1360) {
-                    // Vedle sebe: hrát a pod tím poslední hry, aktivita, další části.
-                    playGroup.columnOrder(0)
-                    HomeActivityCard().columnOrder(1)
-                    recentGroup.columnOrder(3)
-                    moreGroup.columnOrder(2)
-                }
+            HomeBoard(arrangement: page.arrangement, viewport: page.height) {
+                HomeGreeting(name: store.profile?.name ?? "Hráč").homeItem(.greeting)
+                HomeAveragePanel(average: store.ownVisits.isEmpty ? nil : store.average, trend: averageTrend)
+                    .homeItem(.average)
+                playCards
+                HomeActivityCard().homeItem(.activity)
+                recentCards
+                moreCards
             }
-            .padding(.bottom, 40)
+            .environment(\.homeLarge, page.arrangement != .phone)
+            .padding(.bottom, page.bottom)
             .frame(maxWidth: .infinity)
             // Barva značky jede se scrollem: nad obsahem sahá až pod horní lištu.
             .background(alignment: .top) {
@@ -46,6 +45,13 @@ struct HomeView: View {
             }
         }
         .scrollIndicators(.hidden)
+        // Telefon má pořád stejnou hodnotu, takže se kvůli měření nepřekresluje.
+        .onGeometryChange(for: HomePage.self) { [tall = verticalSize != .compact] geo in
+            HomePage(size: geo.size, tall: tall)
+        } action: {
+            page = $0
+            Self.lastPage = $0
+        }
         // Bez rozmazaného pozadí pod lištou: obsah při scrollu jede čistě pod logem a avatarem.
         .scrollEdgeEffectHidden(true, for: .top)
         // Potažení dolů a puštění: čerstvá data z účtu, kapka z ostrůvku mezitím ukazuje načítání.
@@ -148,57 +154,52 @@ struct HomeView: View {
         }
     }
 
-    /// Telefon na šířku má málo výšky, drží jeden sloupec.
-    private var homeColumns: @Sendable (CGFloat) -> Int {
-        let tall = verticalSize != .compact
-        return { WideLayout.homeColumns(width: $0, tall: tall) }
-    }
-
     /// Hrát: ranked, lokální hra a rozehraná kariéra.
-    private var playGroup: some View {
-        VStack(spacing: 14) {
-            // Ranked hned pod hlavičkou, stejně na očích jako lokální hra.
-            HomeRankedCard(open: showRanked) {
-                store.tapHaptic()
-                showRanked = true
+    @ViewBuilder
+    private var playCards: some View {
+        // Ranked hned pod hlavičkou, stejně na očích jako lokální hra.
+        HomeRankedCard(open: showRanked) {
+            store.tapHaptic()
+            showRanked = true
+        }
+        .homeItem(.ranked)
+        // Klepnutí: nastavení lokální hry. Podržení: rychlá hra.
+        HomeLocalPlay()
+            .overlay {
+                TapOrHoldOverlay(
+                    onTap: {
+                        store.tapHaptic()
+                        openLocalSetup = true
+                    },
+                    onLongPress: {
+                        store.tapHaptic(.medium)
+                        showQuickPlay = true
+                    }
+                )
             }
-            // Klepnutí: nastavení lokální hry. Podržení: rychlá hra.
-            HomeLocalPlayLabel()
-                .overlay {
-                    TapOrHoldOverlay(
-                        onTap: {
-                            store.tapHaptic()
-                            openLocalSetup = true
-                        },
-                        onLongPress: {
-                            store.tapHaptic(.medium)
-                            showQuickPlay = true
-                        }
-                    )
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Podrž pro rychlou hru")
-                .accessibilityAction(.default) { openLocalSetup = true }
-                .accessibilityAction(named: "Rychlá hra") { showQuickPlay = true }
-            // Rozehraná kariéra hned pod hlavními tlačítky, ať je na očích bez scrollování.
-            if let activeCareer {
-                HomeCareerCard(career: activeCareer, reload: loadActiveCareer)
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
-            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Podrž pro rychlou hru")
+            .accessibilityAction(.default) { openLocalSetup = true }
+            .accessibilityAction(named: "Rychlá hra") { showQuickPlay = true }
+            .homeItem(.local)
+        // Rozehraná kariéra hned pod hlavními tlačítky, ať je na očích bez scrollování.
+        if let activeCareer {
+            HomeCareerCard(career: activeCareer, reload: loadActiveCareer)
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                .homeItem(.career)
         }
     }
 
-    private var recentGroup: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("MOJE HRY")
-                .font(.system(size: 13, weight: .semibold))
-                .kerning(1.2)
-                .foregroundStyle(.white.opacity(0.42))
-                .padding(.horizontal, 5)
+    @ViewBuilder
+    private var recentCards: some View {
+        if page.arrangement == .phone {
+            HomeSectionTitle("MOJE HRY")
                 .accessibilityAddTraits(.isHeader)
-            RecentGamesCard()
+                .homeItem(.recentTitle)
         }
+        RecentGamesCard(rows: page.arrangement.recentGames, fills: page.arrangement != .phone)
+            .homeItem(.recent)
     }
 
     private func closeWizards() {
@@ -265,143 +266,46 @@ struct HomeView: View {
     }
 
     /// Další části aplikace jako mozaika buněk ve stylu karet profilu.
-    private var moreGroup: some View {
-        let tasks = TrainingDaily.tasks(in: store.trainingHistory, profile: store.profile?.id)
-        let done = tasks.filter(\.done).count
-        let streak = store.trainingStreak
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("DALŠÍ")
-                .font(.system(size: 13, weight: .semibold))
-                .kerning(1.2)
-                .foregroundStyle(.white.opacity(0.42))
-                .padding(.horizontal, 5)
-
-            NavigationLink { TrainingCenterView() } label: {
-                HomeCell(symbol: "scope", label: "TRÉNINK") {
-                    HStack(alignment: .bottom) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Trénovat")
-                                .font(.system(size: 26, weight: .black).width(.expanded))
-                                .kerning(-0.8)
-                                .foregroundStyle(.white)
-                            Text("Přesnost, výzvy a rekordy")
-                                .font(.system(size: 14))
-                                .foregroundStyle(.white.opacity(0.45))
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: "target")
-                            .font(.system(size: 54, weight: .light))
-                            .foregroundStyle(Theme.brand.opacity(0.9))
-                            .accessibilityHidden(true)
-                    }
+    @ViewBuilder
+    private var moreCards: some View {
+        if page.arrangement == .phone {
+            HomeSectionTitle("DALŠÍ").homeItem(.moreTitle)
+        }
+        Group {
+            NavigationLink { TrainingCenterView() } label: { HomeTrainingCell() }
+                .homeItem(.training)
+            Button { showDaily = true } label: { HomeChallengeCell() }
+                .homeItem(.challenge)
+            Button { showStreak = true } label: { HomeStreakCell() }
+                .homeItem(.streak)
+            Button { showOnline = true } label: {
+                HomeCell(symbol: "globe", label: "ONLINE") {
+                    HomeCellText(title: "Hrát online", detail: "Lobby a kamarádi", largeSize: 24)
                 }
             }
-
-            HStack(alignment: .top, spacing: 12) {
-                Button { showDaily = true } label: {
-                    HomeCell(symbol: "flag.fill", label: "VÝZVA") {
-                        HStack(spacing: 12) {
-                            HomeRing(progress: tasks.isEmpty ? 0 : Double(done) / Double(tasks.count))
-                                .frame(width: 52, height: 52)
-                                .overlay {
-                                    Text(tasks.isEmpty ? "—" : "\(done)/\(tasks.count)")
-                                        .font(.system(size: 14, weight: .heavy))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.white)
-                                }
-                            Text("Denní\nvýzva")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
-                        }
-                    }
-                }
-                Button { showStreak = true } label: {
-                    HomeCell(symbol: "flame.fill", label: "SÉRIE") {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("\(streak)")
-                                .font(.system(size: 40, weight: .black).width(.expanded))
-                                .monospacedDigit()
-                                .foregroundStyle(streak > 0 ? Theme.brand : .white)
-                            Text(streak == 1 ? "den" : (2...4).contains(streak) ? "dny" : "dní")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.45))
-                        }
-                    }
+            .homeItem(.online)
+            NavigationLink { CareerHomeView() } label: {
+                HomeCell(symbol: "trophy.fill", label: "KARIÉRA") {
+                    HomeCellText(title: "Kariéra", detail: "Až po Tour Card")
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 12) {
-                Button { showOnline = true } label: {
-                    HomeCell(symbol: "globe", label: "ONLINE") {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Hrát online")
-                                .font(.system(size: 18, weight: .heavy).width(.expanded))
-                                .kerning(-0.4)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                            Text("Lobby a kamarádi")
-                                .font(.system(size: 13))
-                                .foregroundStyle(.white.opacity(0.45))
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                NavigationLink { CareerHomeView() } label: {
-                    HomeCell(symbol: "trophy.fill", label: "KARIÉRA") {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Kariéra")
-                                .font(.system(size: 18, weight: .heavy).width(.expanded))
-                                .kerning(-0.4)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Text("Až po Tour Card")
-                                .font(.system(size: 13))
-                                .foregroundStyle(.white.opacity(0.45))
-                                .lineLimit(1)
-                        }
-                    }
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-
+            .homeItem(.careerMode)
             NavigationLink { TournamentHubView() } label: {
                 HomeCell(symbol: "flag.2.crossed.fill", label: "TURNAJE") {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Najít turnaj")
-                            .font(.system(size: 18, weight: .heavy).width(.expanded))
-                            .kerning(-0.4)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text("Skutečné turnaje v Česku a na Slovensku")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.45))
-                            .lineLimit(1)
-                    }
+                    HomeCellText(title: "Najít turnaj", detail: "Skutečné turnaje v Česku a na Slovensku")
                 }
             }
             .accessibilityLabel("Turnaje")
             .accessibilityHint("Skutečné šipkové turnaje ve tvém okolí")
-
+            .homeItem(.tournaments)
             FantasyLaunchLink {
                 HomeCell(symbol: "person.3.sequence.fill", label: "FANTASY") {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Fantasy")
-                            .font(.system(size: 18, weight: .heavy).width(.expanded))
-                            .kerning(-0.4)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text("Tým z profesionálů PDC")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.45))
-                            .lineLimit(1)
-                    }
+                    HomeCellText(title: "Fantasy", detail: "Tým z profesionálů PDC")
                 }
             }
             .accessibilityLabel("Fantasy")
             .accessibilityHint("Fantasy manažer nad skutečnými výsledky profesionálů")
+            .homeItem(.fantasy)
         }
         .buttonStyle(HomePressStyle())
     }
@@ -598,6 +502,15 @@ private struct TapOrHoldOverlay: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: TapOrHoldControl, context: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions()
+    }
+}
+
+/// Hrát lokálně: na telefonu tlačítko, ve velkém okně hlavní karta.
+private struct HomeLocalPlay: View {
+    @Environment(\.homeLarge) private var large
+
+    var body: some View {
+        if large { HomeLocalPlayCard() } else { HomeLocalPlayLabel() }
     }
 }
 
@@ -1450,68 +1363,96 @@ private struct StreakDay: Identifiable {
 
 // MARK: - Nová domovská obrazovka
 
-/// Hlavička: velký průměr vpravo nahoře, dnešní datum s vějířem čárek a velké „Vítej, jméno“ v chromu nad rastrem teček.
-private struct HomeHero: View {
+/// Pozdrav nahoře. Na telefonu dnešní datum s vějířem čárek a velké „Vítej, jméno“ v chromu nad rastrem teček,
+/// ve velkém okně jen řádek vlevo vedle průměru.
+private struct HomeGreeting: View {
     var name: String
+    @Environment(\.homeLarge) private var large
+
+    var body: some View {
+        if large { line } else { hero }
+    }
+
+    private var line: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("DNES · \(HomeDateText.today.uppercased())")
+                .font(.system(size: 13, weight: .semibold))
+                .kerning(1)
+                .foregroundStyle(.white.opacity(0.75))
+            Text("VÍTEJ, \(name.uppercased())")
+                .font(.system(size: 42, weight: .black).width(.expanded))
+                .kerning(-1.6)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .foregroundStyle(.white)
+        }
+        .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+        .padding(.leading, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var hero: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                HomeTicks()
+                    .frame(height: 60)
+                VStack(spacing: 3) {
+                    Text("DNES")
+                        .font(.system(size: 12, weight: .semibold))
+                        .kerning(1)
+                        .foregroundStyle(.white.opacity(0.55))
+                    Text(HomeDateText.today)
+                        .font(.system(size: 18, weight: .bold).width(.expanded))
+                        .kerning(-0.6)
+                        .foregroundStyle(.white)
+                }
+            }
+            .padding(.top, 2)
+
+            ZStack {
+                HomeDots()
+                    .frame(height: 120)
+                    .mask(
+                        RadialGradient(colors: [.black, .black.opacity(0.6), .clear], center: .center, startRadius: 20, endRadius: 160)
+                    )
+                VStack(spacing: -4) {
+                    Text("VÍTEJ")
+                    Text(name.uppercased())
+                }
+                .font(.system(size: 36, weight: .black).width(.expanded))
+                .kerning(-1.4)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .foregroundStyle(ProfileChrome.gradient)
+                .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
+                .padding(.horizontal, 20)
+            }
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Průměr v horním panelu: velké číslo vlevo, vpravo křivka, jak se průměr vyvíjí zápas od zápasu.
+private struct HomeAveragePanel: View {
     var average: Double?
     /// Průměry posledních zápasů pro křivku vedle čísla.
     var trend: [Double]
+    @Environment(\.homeLarge) private var large
     @Environment(\.launchCovering) private var launchCovering
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 0…1: jak daleko čísla naběhla.
     @State private var counted: Double = 0
 
     var body: some View {
-        ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                ZStack {
-                    HomeTicks()
-                        .frame(height: 60)
-                    VStack(spacing: 3) {
-                        Text("DNES")
-                            .font(.system(size: 12, weight: .semibold))
-                            .kerning(1)
-                            .foregroundStyle(.white.opacity(0.55))
-                        Text(HomeDateText.today)
-                            .font(.system(size: 18, weight: .bold).width(.expanded))
-                            .kerning(-0.6)
-                            .foregroundStyle(.white)
-                    }
-                }
-                .padding(.top, 2)
-
-                ZStack {
-                    HomeDots()
-                        .frame(height: 120)
-                        .mask(
-                            RadialGradient(colors: [.black, .black.opacity(0.6), .clear], center: .center, startRadius: 20, endRadius: 160)
-                        )
-                    VStack(spacing: -4) {
-                        Text("VÍTEJ")
-                        Text(name.uppercased())
-                    }
-                    .font(.system(size: 36, weight: .black).width(.expanded))
-                    .kerning(-1.4)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
-                    .foregroundStyle(ProfileChrome.gradient)
-                    .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
-                    .padding(.horizontal, 20)
-                }
-                .padding(.top, 4)
-
-                statsPanel
-                    .frame(maxWidth: 660)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 2)
+        panel
+            // Čísla naběhnou spolu s úvodem pozadí, až když je obrazovka vidět.
+            .onAppear { if !launchCovering { countUp() } }
+            .onChange(of: launchCovering) { _, covering in
+                if !covering { countUp() }
             }
-        }
-        .frame(maxWidth: .infinity)
-        // Čísla naběhnou spolu s úvodem pozadí, až když je obrazovka vidět.
-        .onAppear { if !launchCovering { countUp() } }
-        .onChange(of: launchCovering) { _, covering in
-            if !covering { countUp() }
-        }
     }
 
     private func countUp() {
@@ -1523,8 +1464,7 @@ private struct HomeHero: View {
         withAnimation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 1.6).delay(0.45)) { counted = 1 }
     }
 
-    /// Průměr v horním panelu: velké číslo vlevo, vpravo křivka, jak se průměr vyvíjí zápas od zápasu.
-    private var statsPanel: some View {
+    private var panel: some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -1550,6 +1490,7 @@ private struct HomeHero: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
+        .frame(maxHeight: large ? .infinity : nil)
         .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Průměr \(average.map { String(format: "%.1f", $0) } ?? "zatím žádný")")
@@ -1733,6 +1674,7 @@ struct HomeHeroBackground: View {
 /// Aktivita: souhrn měsíce, sloupcový graf tohoto týdne a pás teček za celý měsíc.
 private struct HomeActivityCard: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.homeLarge) private var large
 
     private static let months = ["LEDEN", "ÚNOR", "BŘEZEN", "DUBEN", "KVĚTEN", "ČERVEN",
                                  "ČERVENEC", "SRPEN", "ZÁŘÍ", "ŘÍJEN", "LISTOPAD", "PROSINEC"]
@@ -1758,8 +1700,13 @@ private struct HomeActivityCard: View {
         let weekTotal = weekDates.reduce(0) { $0 + (counts[$1] ?? 0) }
         let best = monthDates.map { counts[$0] ?? 0 }.max() ?? 0
         let month = Self.months[max(1, min(12, calendar.component(.month, from: now))) - 1]
+        /// Nejvyšší sloupec týdne.
+        let bar: CGFloat = large ? 72 : 86
 
-        VStack(alignment: .leading, spacing: 20) {
+        // Ve velkém okně stojí souhrn vedle týdne, ať karta není vyšší než ostatní v řadě.
+        let columns = large ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 24)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
+
+        VStack(alignment: .leading, spacing: large ? 14 : 20) {
             HStack(spacing: 8) {
                 Image(systemName: "chart.bar.fill")
                     .font(.system(size: 13, weight: .bold))
@@ -1775,54 +1722,60 @@ private struct HomeActivityCard: View {
                     .foregroundStyle(.white.opacity(0.4))
             }
 
-            // Souhrn: velký počet aktivních dní a dvě malá čísla vedle.
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("\(activeMonth)")
-                        .font(.system(size: 52, weight: .black).width(.expanded))
-                        .kerning(-1.5)
-                        .monospacedDigit()
-                        .foregroundStyle(activeMonth > 0 ? Theme.brand : .white)
-                    Text(dayWord(activeMonth))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-                Spacer(minLength: 12)
-                mini("\(weekTotal)", "tento týden")
-                mini("\(best)", "nejvíc za den")
-                    .padding(.leading, 18)
-            }
-
-            // Tento týden jako sloupce: výška podle počtu her, dnešek zvýrazněný.
-            HStack(alignment: .bottom, spacing: 10) {
-                ForEach(Array(weekDates.enumerated()), id: \.offset) { index, date in
-                    let count = counts[date] ?? 0
-                    let isToday = date == todayStart
-                    let future = date > todayStart
-                    VStack(spacing: 8) {
-                        ZStack(alignment: .bottom) {
-                            Capsule()
-                                .fill(Color.white.opacity(future ? 0.04 : 0.08))
-                            Capsule()
-                                .fill(
-                                    LinearGradient(colors: [Theme.brand, Color(red: 1, green: 0.62, blue: 0)], startPoint: .top, endPoint: .bottom)
-                                )
-                                .frame(height: count == 0 ? 0 : max(14, 86 * min(1, Double(count) / Double(max(best, 3)))))
-                                .shadow(color: Theme.brand.opacity(count > 0 ? 0.35 : 0), radius: 8)
-                        }
-                        .frame(width: 18, height: 86)
-                        .overlay {
-                            if isToday {
-                                Capsule().strokeBorder(Theme.brand, lineWidth: 1.5)
-                            }
-                        }
-                        Text(Self.weekdays[index])
-                            .font(.system(size: 12, weight: isToday ? .bold : .medium))
-                            .foregroundStyle(isToday ? Theme.brand : .white.opacity(future ? 0.25 : 0.5))
+            if large { Spacer(minLength: 0) }
+            columns {
+                // Souhrn: velký počet aktivních dní a dvě malá čísla vedle.
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("\(activeMonth)")
+                            .font(.system(size: 52, weight: .black).width(.expanded))
+                            .kerning(-1.5)
+                            .monospacedDigit()
+                            .foregroundStyle(activeMonth > 0 ? Theme.brand : .white)
+                        Text(dayWord(activeMonth))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.5))
                     }
-                    .frame(maxWidth: .infinity)
+                    if !large {
+                        Spacer(minLength: 12)
+                        mini("\(weekTotal)", "tento týden")
+                        mini("\(best)", "nejvíc za den")
+                            .padding(.leading, 18)
+                    }
+                }
+
+                // Tento týden jako sloupce: výška podle počtu her, dnešek zvýrazněný.
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(Array(weekDates.enumerated()), id: \.offset) { index, date in
+                        let count = counts[date] ?? 0
+                        let isToday = date == todayStart
+                        let future = date > todayStart
+                        VStack(spacing: 8) {
+                            ZStack(alignment: .bottom) {
+                                Capsule()
+                                    .fill(Color.white.opacity(future ? 0.04 : 0.08))
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(colors: [Theme.brand, Color(red: 1, green: 0.62, blue: 0)], startPoint: .top, endPoint: .bottom)
+                                    )
+                                    .frame(height: count == 0 ? 0 : max(14, bar * min(1, Double(count) / Double(max(best, 3)))))
+                                    .shadow(color: Theme.brand.opacity(count > 0 ? 0.35 : 0), radius: 8)
+                            }
+                            .frame(width: 18, height: bar)
+                            .overlay {
+                                if isToday {
+                                    Capsule().strokeBorder(Theme.brand, lineWidth: 1.5)
+                                }
+                            }
+                            Text(Self.weekdays[index])
+                                .font(.system(size: 12, weight: isToday ? .bold : .medium))
+                                .foregroundStyle(isToday ? Theme.brand : .white.opacity(future ? 0.25 : 0.5))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
                 }
             }
+            if large { Spacer(minLength: 0) }
 
             // Celý měsíc jako pás teček.
             VStack(alignment: .leading, spacing: 8) {
@@ -1849,6 +1802,7 @@ private struct HomeActivityCard: View {
             }
         }
         .padding(20)
+        .frame(maxHeight: large ? .infinity : nil)
         .background(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .fill(LinearGradient(colors: [Color(white: 0.11), Color(white: 0.07)], startPoint: .top, endPoint: .bottom))
@@ -1896,14 +1850,130 @@ private struct HomeActivityCard: View {
     }
 }
 
+/// Nadpis skupiny karet na telefonu.
+private struct HomeSectionTitle: View {
+    var text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .kerning(1.2)
+            .foregroundStyle(.white.opacity(0.42))
+            .padding(.horizontal, 5)
+    }
+}
+
+/// Název a popis v buňce.
+private struct HomeCellText: View {
+    var title: String
+    var detail: String
+    /// Velikost názvu ve velkém okně.
+    var largeSize: CGFloat = 20
+    @Environment(\.homeLarge) private var large
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: large ? largeSize : 18, weight: .heavy).width(.expanded))
+                .kerning(-0.4)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(detail)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.45))
+                .lineLimit(1)
+                .minimumScaleFactor(large ? 0.85 : 1)
+        }
+    }
+}
+
+/// Trénink: na telefonu široká buňka s terčem, ve velkém okně stejná dlaždice jako ostatní.
+private struct HomeTrainingCell: View {
+    @Environment(\.homeLarge) private var large
+
+    var body: some View {
+        HomeCell(symbol: "scope", label: "TRÉNINK") {
+            if large {
+                HomeCellText(title: "Trénovat", detail: "Přesnost, výzvy a rekordy")
+            } else {
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Trénovat")
+                            .font(.system(size: 26, weight: .black).width(.expanded))
+                            .kerning(-0.8)
+                            .foregroundStyle(.white)
+                        Text("Přesnost, výzvy a rekordy")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "target")
+                        .font(.system(size: 54, weight: .light))
+                        .foregroundStyle(Theme.brand.opacity(0.9))
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+}
+
+private struct HomeChallengeCell: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.homeLarge) private var large
+
+    var body: some View {
+        let tasks = TrainingDaily.tasks(in: store.trainingHistory, profile: store.profile?.id)
+        let done = tasks.filter(\.done).count
+        HomeCell(symbol: "flag.fill", label: "VÝZVA") {
+            HStack(spacing: 12) {
+                HomeRing(progress: tasks.isEmpty ? 0 : Double(done) / Double(tasks.count))
+                    .frame(width: large ? 44 : 52, height: large ? 44 : 52)
+                    .overlay {
+                        Text(tasks.isEmpty ? "—" : "\(done)/\(tasks.count)")
+                            .font(.system(size: large ? 13 : 14, weight: .heavy))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                    }
+                Text("Denní\nvýzva")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+            }
+        }
+    }
+}
+
+private struct HomeStreakCell: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.homeLarge) private var large
+
+    var body: some View {
+        let streak = store.trainingStreak
+        HomeCell(symbol: "flame.fill", label: "SÉRIE") {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(streak)")
+                    .font(.system(size: large ? 36 : 40, weight: .black).width(.expanded))
+                    .monospacedDigit()
+                    .foregroundStyle(streak > 0 ? Theme.brand : .white)
+                Text(streak == 1 ? "den" : (2...4).contains(streak) ? "dny" : "dní")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+        }
+    }
+}
+
 /// Buňka ve stylu karet profilu: žlutá ikona a štítek nahoře, šipka vpravo, obsah dole.
 private struct HomeCell<Content: View>: View {
     var symbol: String
     var label: String
     @ViewBuilder var content: Content
+    @Environment(\.homeLarge) private var large
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: large ? 8 : 16) {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
                     .font(.system(size: 13, weight: .bold))
@@ -1918,10 +1988,13 @@ private struct HomeCell<Content: View>: View {
                     .font(.system(size: 9))
                     .foregroundStyle(.white.opacity(0.5))
             }
+            // Ve velkém okně jsou karty v řadě stejně vysoké a obsah sedí dole.
+            if large { Spacer(minLength: 0) }
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(18)
+        .padding(.horizontal, 18)
+        .padding(.vertical, large ? 16 : 18)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
@@ -1940,6 +2013,7 @@ private struct HomeRankedCard: View {
     var onOpen: () -> Void
     @ObservedObject private var account = DartiqoAccount.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.homeLarge) private var large
     @State private var standing: RankedStanding?
     /// Lišta bodů naběhne od nuly, až se data načtou.
     @State private var filled = false
@@ -1959,6 +2033,12 @@ private struct HomeRankedCard: View {
                         .rotation3DEffect(.degrees(hover ? 8 : -8), axis: (x: 0, y: 1, z: 0))
                         .shadow(color: style.mid.opacity(0.45), radius: 14)
                     VStack(alignment: .leading, spacing: 7) {
+                        if large {
+                            Text("RANKED")
+                                .font(.system(size: 12, weight: .semibold))
+                                .kerning(1.2)
+                                .foregroundStyle(.white.opacity(0.6))
+                        }
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(standing?.title ?? "Ligy od Bronzu po Legendu")
                                 .font(.system(size: standing == nil ? 17 : 22, weight: .heavy).width(.expanded))
@@ -1993,6 +2073,7 @@ private struct HomeRankedCard: View {
                         }
                     }
                 }
+                .frame(maxHeight: large ? .infinity : nil)
                 .contentShape(Rectangle())
             }
             .buttonStyle(HomePressStyle())
@@ -2000,6 +2081,7 @@ private struct HomeRankedCard: View {
             .accessibilityHint("Otevře přehled rankedu")
         }
         .padding(16)
+        .frame(maxHeight: large ? .infinity : nil)
         .background {
             // Záře v overlayi: velikost pozadí určuje jen karta, ne kruh.
             RoundedRectangle(cornerRadius: 26, style: .continuous)

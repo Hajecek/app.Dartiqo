@@ -8,16 +8,16 @@ final class WideLayoutTests: XCTestCase {
     private let landscapePads = [CGSize(width: 1210, height: 750), CGSize(width: 1133, height: 660), CGSize(width: 1376, height: 950)]
     private let portraitPads = [CGSize(width: 834, height: 1110), CGSize(width: 744, height: 1040), CGSize(width: 1032, height: 1290)]
 
-    func testHomeColumnsFollowTheWidth() {
-        XCTAssertEqual(WideLayout.homeColumns(width: 402, tall: true), 1)
-        XCTAssertEqual(WideLayout.homeColumns(width: 699, tall: true), 1)
-        XCTAssertEqual(WideLayout.homeColumns(width: 700, tall: true), 2)
-        XCTAssertEqual(WideLayout.homeColumns(width: 1079, tall: true), 2)
-        XCTAssertEqual(WideLayout.homeColumns(width: 1080, tall: true), 3)
+    func testHomeFollowsTheWidth() {
+        XCTAssertEqual(WideLayout.home(width: 402, tall: true), .phone)
+        XCTAssertEqual(WideLayout.home(width: 699, tall: true), .phone)
+        XCTAssertEqual(WideLayout.home(width: 700, tall: true), .tall)
+        XCTAssertEqual(WideLayout.home(width: 1079, tall: true), .tall)
+        XCTAssertEqual(WideLayout.home(width: 1080, tall: true), .wide)
     }
 
     func testPhoneOnItsSideKeepsOneColumn() {
-        XCTAssertEqual(WideLayout.homeColumns(width: 956, tall: false), 1)
+        XCTAssertEqual(WideLayout.home(width: 956, tall: false), .phone)
         XCTAssertEqual(WideLayout.setupColumns(width: 956, tall: false), 1)
         XCTAssertFalse(WideLayout.isRoomy(CGSize(width: 956, height: 390)))
     }
