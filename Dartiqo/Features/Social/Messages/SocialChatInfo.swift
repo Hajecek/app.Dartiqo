@@ -27,13 +27,12 @@ struct SocialChatInfoView: View {
     @State private var showHub = false
     @State private var mediaTarget: SocialChatMediaTarget?
 
-    @Environment(\.columnBarTop) private var columnBarTop
-
     static let avatarSize: CGFloat = 104
 
     var body: some View {
         let island = SocialChatIsland.rect
-        let targetY = SocialChatIsland.target(columnBarTop)
+        // Kam profilovka míří: střed ostrůvku, bez něj horní okraj obrazovky.
+        let targetY = island?.midY ?? SocialChatIsland.topInset / 2
         let restY = avatarY + offset
         let travel = max(1, restY - targetY)
         let progress = min(1, max(0, offset / travel))
@@ -63,7 +62,7 @@ struct SocialChatInfoView: View {
                                        sender: { $0.mine ? Self.me : other }, onOpen: { mediaTarget = $0 })
                     .padding(.top, 28)
             }
-            .detailWidth()
+            .readableWidth()
             .padding(.bottom, 40)
             // + rezerva, ať jde dojet i za ostrůvek, až jméno úplně zmizí pod lištou.
             .frame(minHeight: viewport + travel + 100, alignment: .top)
@@ -86,11 +85,10 @@ struct SocialChatInfoView: View {
                     restY: restY - originY,
                     progress: progress,
                     stretch: max(0, -offset),
-                    top: targetY - originY,
                     island: island.map { $0.offsetBy(dx: 0, dy: -originY) }
                 )
             }
-            // Jen svisle: do stran by vrstva v širokém okně zasahovala i pod seznam a střed by neseděl.
+            // Jen svisle: do stran by vrstva na iPadu zasahovala i pod postranní panel a střed by neseděl.
             .ignoresSafeArea(edges: .vertical)
             .allowsHitTesting(false)
         }
@@ -103,14 +101,14 @@ struct SocialChatInfoView: View {
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .opacity(Double(SocialChatIslandAvatar.smooth(SocialChatIsland.barBottom(columnBarTop) - nameBottom, 0, 16)))
+                    .opacity(Double(SocialChatIslandAvatar.smooth(SocialChatIsland.topInset + 44 - nameBottom, 0, 16)))
             }
         }
         // Nahoře žádný pruh pozadí: obsah jede pod lištu čistě (jako ve vzoru).
         .scrollEdgeEffectHidden(true, for: .top)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .hidesTabBarOnPhone()
+        .toolbar(.hidden, for: .tabBar)
         .navigationDestination(isPresented: $showProfile) {
             SocialHomeView(tab: .profile, profileID: other.publicId, profileAuthor: other)
         }
@@ -335,14 +333,6 @@ enum SocialChatIsland {
             .safeAreaInsets.top ?? 0
     }
 
-    /// Kam profilovka míří: střed ostrůvku, bez něj horní okraj obrazovky, vedle seznamu lišta detailu.
-    @MainActor static func target(_ columnBarTop: CGFloat?) -> CGFloat {
-        rect?.midY ?? columnBarTop.map { $0 + 22 } ?? topInset / 2
-    }
-
-    /// Spodní okraj navigační lišty v souřadnicích okna.
-    @MainActor static func barBottom(_ columnBarTop: CGFloat?) -> CGFloat { (columnBarTop ?? topInset) + 44 }
-
     @MainActor static var rect: CGRect? {
         guard topInset >= 59 else { return nil }
         let width = UIApplication.shared.connectedScenes
@@ -372,8 +362,6 @@ struct SocialChatIslandAvatar: View {
     var progress: CGFloat
     /// Přetažení dolů: profilovka se trochu zvětší.
     var stretch: CGFloat
-    /// Výš profilovka bez ostrůvku nejede.
-    var top: CGFloat?
     var island: CGRect?
     /// Vlastní obsah místo profilovky (např. logo fantasy klubu); animace je stejná.
     var content: AnyView? = nil
@@ -383,7 +371,7 @@ struct SocialChatIslandAvatar: View {
         let scale = Self.scale(p, stretch: stretch, island: island != nil)
         let diameter = size * scale
         let y = island.map { Self.y(p, restY: restY, naturalY: naturalY, radius: diameter / 2, island: $0) }
-            ?? max(naturalY, top ?? SocialChatIsland.topInset / 2)
+            ?? max(naturalY, SocialChatIsland.topInset / 2)
         ZStack {
             if let island, p > 0.2 {
                 Canvas { context, _ in
@@ -754,7 +742,7 @@ struct SocialChatSearchView: View {
         .navigationTitle("Hledat ve zprávách")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .hidesTabBarOnPhone()
+        .toolbar(.hidden, for: .tabBar)
         .searchable(text: $query, isPresented: $presented, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "Hledat ve zprávách")
         .task(id: trimmed) { await search() }
@@ -922,10 +910,8 @@ struct SocialChatSearchView: View {
 /// Profil chatu nemá pozadí lišty: obsah se těsně pod ní plynule zprůhlední, takže se nepřekrývá
 /// s nadpisem ani tlačítkem zpět.
 struct SocialChatFadeUnderBar: ViewModifier {
-    @Environment(\.columnBarTop) private var columnBarTop
-
     func body(content: Content) -> some View {
-        let limit = SocialChatIsland.barBottom(columnBarTop)
+        let limit = SocialChatIsland.topInset + 44
         content.visualEffect { content, proxy in
             let frame = proxy.frame(in: .global)
             // Celé vidět 20 pt pod lištou, pryč, než horní okraj zajede pod ni (10 pt).

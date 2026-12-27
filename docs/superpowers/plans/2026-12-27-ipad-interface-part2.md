@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Návrh je schválený, plán se provádí rovnou v této session.
 
+> **Změna 27. 12.:** uživatel rozdělený Social nechce. Úkoly 3 a 4 v podobě se sloupci neplatí, Zprávy a Social mají zase běžnou navigaci (viz „Úkol 6“). Moje hry zůstávají se seznamem a detailem vedle sebe.
+
 **Goal:** Moje hry, Zprávy a Social ukážou ve velkém okně seznam a detail vedle sebe. V úzkém okně je to jeden sloupec jako na iPhonu.
 
 **Architecture:** Jeden společný kontejner `ListDetail` nad systémovým `NavigationSplitView`: detail má vlastní `NavigationStack` a sbalení řídí `preferredCompactColumn`. Zkouška na malé appce ukázala, že jen tahle podoba udrží při zúžení okna `@State` detailu i obrazovku otevřenou uvnitř něj.
@@ -59,3 +61,11 @@
 - [ ] iPad na šířku, na výšku, úzké okno, otočení s rozepsanou zprávou. iPhone: stejné snímky před a po.
 - [ ] Celá sada testů (6 testů padá už na čistém základu, řeší je jiná session).
 - [ ] `graphify update .`, sloučit do `main`.
+
+### Úkol 6: Social bez sloupců
+**Files:** Modify `SocialHomeView.swift`, `SocialMessagesView.swift`, `SocialChatView.swift`, `SocialTagFeedView.swift`, `SocialCommentsView.swift`, `SocialComposerView.swift`, `SocialFeedModel.swift`, `ListDetail.swift`, `SteadySheet.swift`, `WideLayout.swift`, Test `DartiqoTests/SocialWideWindowTests.swift`, `DartiqoTests/SteadySheetTests.swift`
+- [x] Příspěvek, chat, profil, upozornění i nový příspěvek se otevírají přes seznam v běžném `NavigationStack`.
+- [x] `View.readableWidth()`: na iPadu nejvýš 700 bodů uprostřed, na iPhonu beze změny.
+- [x] `steadySheet`/`steadyCover` zůstávají: změna šířky okna přepne záložky a obyčejné `.sheet` přitom ztratí rozepsaný text i bez sloupců.
+- [x] Z `ListDetail` zmizelo, co sloužilo jen Social (`keepsUnsent`, `hidesTabBarOnPhone`, `columnBarTop`, `detailWidth`).
+- [x] Test: chat, komentář i nový příspěvek se otevřou přes seznam a rozepsaný text přežije změnu šířky.

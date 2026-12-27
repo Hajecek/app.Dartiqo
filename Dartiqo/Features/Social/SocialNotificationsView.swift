@@ -124,7 +124,7 @@ struct SocialNotificationsView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 40)
-            .detailWidth()
+            .readableWidth()
             .animation(.snappy, value: model.items.map(\.id))
         }
         .scrollIndicators(.hidden)

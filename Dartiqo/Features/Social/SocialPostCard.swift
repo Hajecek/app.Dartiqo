@@ -141,7 +141,7 @@ struct SocialPostCard: View {
             // Dvojklik kamkoli na obsah dá klasický lajk.
             .contentShape(Rectangle())
             .gesture(likeTap, isEnabled: !hasControls)
-            // U ankety otevře detail klepnutí kamkoli mimo odpovědi.
+            // Klepnutí otevře detail, u ankety kamkoli mimo odpovědi.
             .gesture(openTap, isEnabled: onOpen != nil)
             actions
         }

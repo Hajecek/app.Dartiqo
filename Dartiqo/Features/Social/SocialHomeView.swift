@@ -97,11 +97,7 @@ struct SocialRootView: View {
 
     @ViewBuilder
     private func stack(_ item: SocialTab) -> some View {
-        if WideLayout.usesColumns, item == .messages {
-            SocialMessagesView(columns: true)
-        } else if WideLayout.usesColumns, item == .feed {
-            SocialHomeView(tab: item, columns: true, request: $request)
-        } else if item == .messages {
+        if item == .messages {
             NavigationStack { SocialMessagesView() }
         } else {
             NavigationStack { SocialHomeView(tab: item, request: $request) }
@@ -123,25 +119,12 @@ struct SocialRootView: View {
     }
 }
 
-/// Co je ve velkém okně otevřené vedle feedu. Na iPhonu se totéž otevírá přes feed.
-enum SocialFeedDetail: Hashable, Identifiable {
-    case post(String)
-    case notifications
-    case myProfile
-    case profile(SocialAuthor)
-    case tag(String)
-
-    var id: Self { self }
-}
-
 /// Domovská obrazovka záložky: hlavička se stupnicí jako na Dartiqo a text uprostřed.
 /// Potažením dolů se obnoví stejně jako na Dartiqo: kapka vyteče z Dynamic Islandu.
 struct SocialHomeView: View {
     @EnvironmentObject private var store: AppStore
     @ObservedObject private var account = DartiqoAccount.shared
     var tab: SocialTab
-    /// Kořen záložky Feed na iPadu: feed a detail vedle sebe, navigaci nese kontejner.
-    var columns: Bool
     /// Jen pro náhledy: chová se jako přihlášený i bez účtu.
     var assumeSignedIn = false
     /// Žádost o nový příspěvek z + ve spodním menu (vyřizuje ji jen feed).
@@ -189,21 +172,14 @@ struct SocialHomeView: View {
     @State private var stories = SocialStoriesModel()
     /// Otevřený builder nové Story.
     @State private var creatingStory = false
-    /// Co je otevřené vedle feedu (jen `columns`).
-    @State private var detail: SocialFeedDetail?
-    /// Profil otevřený z karty v detailu: patří nad detail, ne místo něj.
-    @State private var detailProfile: SocialAuthor?
-    /// Otevřený příspěvek, který feed mezitím vyřadil ze seznamu (přepnutí na Přátele, obnova).
-    @State private var held = SocialFeedModel(source: .everyone)
     @Environment(\.scenePhase) private var scenePhase
     @Namespace private var scopeSlider
 
     /// Jak často se feed na obrazovce ptá serveru na změny.
     private static let liveInterval: Duration = .seconds(5)
 
-    init(tab: SocialTab, columns: Bool = false, request: Binding<SocialComposeRequest?> = .constant(nil), profileID: String? = nil, profileAuthor: SocialAuthor? = nil) {
+    init(tab: SocialTab, request: Binding<SocialComposeRequest?> = .constant(nil), profileID: String? = nil, profileAuthor: SocialAuthor? = nil) {
         self.tab = tab
-        self.columns = columns
         _request = request
         self.profileID = profileID
         self.profileAuthor = profileAuthor
@@ -262,18 +238,12 @@ struct SocialHomeView: View {
         return sectionPosts[section]
     }
 
-    private func openProfile(_ author: SocialAuthor, inDetail: Bool = false) {
+    private func openProfile(_ author: SocialAuthor) {
         guard !(isProfile && author.publicId == profileTarget) else { return }
-        if !columns {
-            profileFor = author
-        } else if inDetail {
-            detailProfile = author
-        } else {
-            detail = .profile(author)
-        }
+        profileFor = author
     }
 
-    struct Composing: Hashable, Identifiable {
+    struct Composing: Hashable {
         let id = UUID()
         var kind: SocialPostKind
         /// Upravovaný vlastní příspěvek (nil = nový).
@@ -297,42 +267,13 @@ struct SocialHomeView: View {
     private var showsStories: Bool { tab == .feed && signedIn }
     private var signedIn: Bool { assumeSignedIn || account.user != nil }
 
-    var body: some View {
-        if columns {
-            // Okna feedu patří celé záložce. V úzkém okně seznam pod otevřeným příspěvkem není vidět
-            // a nic by z něj otevřít nešlo.
-            withSheets(withComposer(AnyView(sideBySide)))
-        } else {
-            screen
-        }
-    }
-
-    private var sideBySide: some View {
-        ListDetail(item: $detail, columns: true) {
-            screen
-        } detail: { item in
-            detailScreen(item)
-        } empty: {
-            DetailPlaceholder(symbol: "text.bubble", title: signedIn ? "Vyber příspěvek ze seznamu" : "")
-                .background { SocialProfileBackground().ignoresSafeArea() }
-        }
-        .onChange(of: detail) { _, _ in detailProfile = nil }
-        .modifier(HoldsOpenedPost(post: openedInFeed, held: held) { detail == $0 })
-        .socialOnlineCover(held)
-        .alert("Social", isPresented: Binding(get: { held.error != nil }, set: { if !$0 { held.error = nil } })) {
-            Button("OK") { held.error = nil }
-        } message: {
-            Text(held.error ?? "")
-        }
-    }
-
     /// Obrazovka se skládá po částech a každá se zabalí do `AnyView`: jeden řetěz modifikátorů drží
     /// v každém kroku kopii celého předchozího view a hlavní vlákno iPhonu má jen 1 MB zásobníku.
-    private var screen: AnyView {
+    var body: some View {
         let framed = withToolbar(AnyView(scroller))
         let live = withLiveUpdates(framed)
         let navigable = withNavigation(live)
-        return columns ? navigable : withSheets(navigable)
+        return withSheets(navigable)
     }
 
     private var scroller: some View {
@@ -459,13 +400,11 @@ struct SocialHomeView: View {
             if showsPosts && signedIn {
                 // Přidávání je v dolní liště; tady upozornění s počtem nových.
                 ToolbarItem(placement: .topBarTrailing) {
-                    SocialNotificationsBell(unread: notifications.unread) { openNotifications() }
+                    SocialNotificationsBell(unread: notifications.unread) { showNotifications = true }
                 }
                 // Avatar: můj profil (v liště už není).
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        if columns { detail = .myProfile } else { showMyProfile = true }
-                    } label: {
+                    Button { showMyProfile = true } label: {
                         if let me {
                             SocialAvatar(author: me, size: 40)
                         } else {
@@ -523,7 +462,6 @@ struct SocialHomeView: View {
             // nesmí zůstat ani při chybě nebo pozdní odpovědi dalšího načtení.
             stories.reset()
             notifications.reset()
-            detail = nil
             guard showsPosts, !isPushed else { return }
             Task {
                 if tab == .profile {
@@ -543,7 +481,6 @@ struct SocialHomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .socialPostEdited)) { note in
             guard let post = note.object as? SocialPost else { return }
             feed.replace(post)
-            held.replace(post)
             profile.replace(post)
             for (key, posts) in sectionPosts {
                 sectionPosts[key] = posts.map { $0.id == post.id ? post : $0 }
@@ -551,40 +488,29 @@ struct SocialHomeView: View {
         })
     }
 
-    /// Kam se odsud dá jít. Vedle feedu to otevírá `detail`, jinak navigace.
+    /// Nový příspěvek a kam se odsud dá jít.
     private func withNavigation(_ content: AnyView) -> AnyView {
-        let destinations = withDestinations(content)
-        return AnyView((columns ? destinations : withComposer(destinations))
-        .onChange(of: notifications.openRequest) { _, _ in openNotificationsFromPush() }
-        .onAppear { openNotificationsFromPush() }
-        // Klepnutí na @hráče nebo #tag v textu karty.
-        .socialLinkRouting(profile: isProfile ? profileTarget : nil, onOpen: columns ? { detail = $0 } : nil))
-    }
-
-    /// Nový příspěvek z + ve spodním menu a úprava vlastního.
-    private func withComposer(_ content: AnyView) -> AnyView {
         AnyView(content
         .onChange(of: request) { _, _ in takeRequest() }
         .onAppear { takeRequest() }
-        .socialComposer(item: $composing) { item in
+        .navigationDestination(item: $composing) { item in
             SocialComposerView(kind: item.kind, editing: item.editing) { post in
                 // Upravený příspěvek nahradí `.socialPostEdited` všude, nový jde nahoru.
                 guard item.editing == nil else { return }
                 withAnimation(.snappy) { feed.insert(post) }
             }
-        })
-    }
-
-    private func withDestinations(_ content: AnyView) -> AnyView {
-        guard !columns else { return content }
-        return AnyView(content
+        }
         .navigationDestination(item: $openedPost) { id in postDetail(id) }
         .navigationDestination(isPresented: $showPrivacy) { SocialPrivacySettingsView() }
         .navigationDestination(isPresented: $showNotifications) { SocialNotificationsView() }
         .navigationDestination(isPresented: $showMyProfile) { SocialHomeView(tab: .profile, request: $request) }
+        .onChange(of: notifications.openRequest) { _, _ in openNotificationsFromPush() }
+        .onAppear { openNotificationsFromPush() }
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
-        })
+        }
+        // Klepnutí na @hráče nebo #tag v textu karty.
+        .socialLinkRouting(profile: isProfile ? profileTarget : nil))
     }
 
     /// Listy, potvrzení a obrazovky přes celé okno.
@@ -638,49 +564,14 @@ struct SocialHomeView: View {
         })
     }
 
-    // MARK: Detail vedle feedu
-
-    @ViewBuilder
-    private func detailScreen(_ item: SocialFeedDetail) -> some View {
-        switch item {
-        case .post(let id):
-            postDetail(id)
-                .navigationDestination(item: $detailProfile) { author in
-                    SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
-                }
-        case .notifications: SocialNotificationsView()
-        case .myProfile: SocialHomeView(tab: .profile, request: $request)
-        case .profile(let author): SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
-        case .tag(let tag): SocialTagFeedView(tag: tag)
-        }
-    }
-
-    /// Příspěvek otevřený vedle feedu, dokud ho feed má v seznamu.
-    private var openedInFeed: SocialPost? {
-        guard case .post(let id) = detail else { return nil }
-        return feed.posts.first { $0.id == id }
-    }
-
-    /// Kdo drží příspěvek ukázaný v detailu: feed, nebo `held`, když ho feed ze seznamu vyřadil.
-    private func holder(of id: String) -> SocialFeedModel {
-        columns && !feed.posts.contains { $0.id == id } ? held : feed
-    }
-
-    /// Smazaný nebo skrytý příspěvek nemá vedle feedu zůstat otevřený.
-    private func closeDetail(of post: SocialPost) {
-        if detail == .post(post.id) { detail = nil }
-    }
-
     // MARK: Příspěvky
 
     @ViewBuilder
     private var posts: some View {
-        if isProfile {
-            profileContent
-                .detailWidth()
-        } else {
-            feedContent
+        Group {
+            if isProfile { profileContent } else { feedContent }
         }
+        .readableWidth()
     }
 
     private var feedContent: some View {
@@ -709,7 +600,6 @@ struct SocialHomeView: View {
                 LazyVStack(spacing: 14) {
                     ForEach(feed.posts) { post in
                         card(post)
-                            .modifier(OpenedPostOutline(opened: detail == .post(post.id)))
                             .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                             .onAppear {
                                 if post.id == feed.posts.last?.id { Task { await feed.loadMore() } }
@@ -767,8 +657,7 @@ struct SocialHomeView: View {
     /// Karta příspěvku se všemi akcemi. Ve feedu ji klepnutí otevře v detailu,
     /// v detailu ikona komentářů jen přesune kurzor do pole pod ní.
     private func card(_ post: SocialPost, inDetail: Bool = false) -> some View {
-        let feed = inDetail ? holder(of: post.id) : feed
-        return SocialPostCard(
+        SocialPostCard(
             post: post,
             onLike: { emoji in Task { await feed.like(post, emoji: emoji) } },
             onUnlike: { Task { await feed.unlike(post) } },
@@ -781,7 +670,7 @@ struct SocialHomeView: View {
             onVote: { options in await feed.vote(post, options: options) },
             onJoin: { await feed.joinChallenge(post) },
             onLeave: { await feed.leaveChallenge(post) },
-            onProfile: { openProfile($0, inDetail: inDetail) },
+            onProfile: { openProfile($0) },
             onOffer: { await feed.offerOpponent(post) },
             onWithdrawOffer: { await feed.withdrawOpponent(post) },
             onCloseOffer: { await feed.closeOpponent(post) },
@@ -796,18 +685,12 @@ struct SocialHomeView: View {
                 }
             },
             onReactions: { reactionsFor = post },
-            onDelete: {
-                closeDetail(of: post)
-                Task { await feed.delete(post) }
-            },
-            onHide: post.mine ? nil : {
-                closeDetail(of: post)
-                Task { await feed.hide(post) }
-            },
+            onDelete: { Task { await feed.delete(post) } },
+            onHide: post.mine ? nil : { Task { await feed.hide(post) } },
             onBlock: post.mine ? nil : { block(post.author) },
             onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
             onEdit: { composing = Composing(kind: post.kind, editing: post) },
-            onAuthor: { openProfile(post.author, inDetail: inDetail) },
+            onAuthor: { openProfile(post.author) },
             onOpen: inDetail ? nil : { open(post, keyboard: false) },
             menuInToolbar: inDetail
         )
@@ -817,31 +700,18 @@ struct SocialHomeView: View {
     private func openNotificationsFromPush() {
         guard notifications.pendingOpen, showsPosts, !isProfile, !isPushed else { return }
         notifications.pendingOpen = false
-        openNotifications()
-    }
-
-    private func openNotifications() {
-        if columns { detail = .notifications } else { showNotifications = true }
+        showNotifications = true
     }
 
     private func open(_ post: SocialPost, keyboard: Bool) {
         openWithKeyboard = keyboard
-        guard columns else {
-            openedPost = post.id
-            return
-        }
-        // Už otevřený příspěvek: ikona komentářů jen přesune kurzor do pole.
-        if keyboard, detail == .post(post.id) { detailFocus += 1 }
-        detail = .post(post.id)
+        openedPost = post.id
     }
 
     /// Po zablokování zmizí hráčovy příspěvky i Stories.
     private func block(_ author: SocialAuthor) {
         Task {
             guard await SafetyCenter.shared.setBlocked(author, true) else { return }
-            if case .post(let id) = detail, holder(of: id).posts.first(where: { $0.id == id })?.author.publicId == author.publicId {
-                detail = nil
-            }
             withAnimation(.snappy) {
                 feed.removeAuthor(author.publicId)
                 stories.removeAuthor(author.publicId)
@@ -984,12 +854,11 @@ struct SocialHomeView: View {
     @ViewBuilder
     private func postDetail(_ id: String) -> some View {
         Group {
-            if let post = holder(of: id).posts.first(where: { $0.id == id }) {
+            if let post = feed.posts.first(where: { $0.id == id }) {
                 SocialCommentsView(
                     post: post,
                     onCount: { count in
                         feed.setCommentCount(post.id, count)
-                        held.setCommentCount(post.id, count)
                         profile.setCommentCount(post.id, count)
                     },
                     header: AnyView(card(post, inDetail: true)),
@@ -1006,7 +875,7 @@ struct SocialHomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
-            if let post = holder(of: id).posts.first(where: { $0.id == id }) {
+            if let post = feed.posts.first(where: { $0.id == id }) {
                 ToolbarItem(placement: .principal) { detailStats(post) }
             }
         }
@@ -1302,40 +1171,6 @@ struct SocialHomeView: View {
     private static let headerTop: CGFloat = 8
 }
 
-/// Otevřený příspěvek má vedle detailu ve feedu žlutý okraj.
-private struct OpenedPostOutline: ViewModifier {
-    var opened: Bool
-    @Environment(\.besideList) private var besideList
-
-    func body(content: Content) -> some View {
-        content.overlay {
-            if opened, besideList {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(Theme.brand, lineWidth: 2)
-                    .allowsHitTesting(false)
-            }
-        }
-    }
-}
-
-/// Drží kopii otevřeného příspěvku, ať detail přežije, když ho feed vyřadí ze seznamu.
-/// Teprve potom se zeptá serveru, jestli příspěvek pořád existuje.
-private struct HoldsOpenedPost: ViewModifier {
-    var post: SocialPost?
-    var held: SocialFeedModel
-    var isOpen: (SocialFeedDetail) -> Bool
-
-    func body(content: Content) -> some View {
-        content.onChange(of: post, initial: true) { old, new in
-            if let new {
-                held.hold(new)
-            } else if let old, isOpen(.post(old.id)) {
-                Task { await held.verifyHeld() }
-            }
-        }
-    }
-}
-
 /// Teplé světlo značky shora: žlutá pod stavovým řádkem přejde přes jantar a spálenou oranžovou do černé.
 /// Oranžová končí kousek pod hlavičkou Social, níž už je čistá černá.
 /// Barvy jdou přes odstín, ne přes průhlednost, takže přechod nezešedne do olivové.
@@ -1426,13 +1261,12 @@ struct SocialRefreshFade: ViewModifier {
 
 #if DEBUG
 extension SocialHomeView {
-    /// Feed vedle detailu s ukázkovými příspěvky, bez sítě a bez účtu.
-    init(preview feed: SocialFeedModel, columns: Bool = true, opened: SocialFeedDetail? = nil,
-         request: Binding<SocialComposeRequest?> = .constant(nil)) {
-        self.init(tab: .feed, columns: columns, request: request)
+    /// Feed s ukázkovými příspěvky, bez sítě a bez účtu.
+    init(preview feed: SocialFeedModel, opened: String? = nil, request: Binding<SocialComposeRequest?> = .constant(nil)) {
+        self.init(tab: .feed, request: request)
         assumeSignedIn = true
         _feed = State(initialValue: feed)
-        _detail = State(initialValue: opened)
+        _openedPost = State(initialValue: opened)
     }
 }
 
@@ -1445,21 +1279,18 @@ enum SocialFeedPreviewData {
 
     @MainActor static func filledModel() -> SocialFeedModel {
         let model = SocialFeedModel(source: .everyone)
-        let posts = [
+        model.preview([
             post(5, SocialMessagesPreviewData.anna, "Dnes konečně padla 180! Trénink na dvacítkách se vyplácí 🎯", ago: 300, likes: 12, comments: 3, liked: true),
             post(4, SocialMessagesPreviewData.petr, "Kdo jde ve čtvrtek na #liga? Hledáme čtvrtého do týmu.", ago: 5400, likes: 4, comments: 6),
             post(3, SocialMessagesPreviewData.eva, "Checkout 121 přes T20, T11, D14. Pořád se mi klepou ruce.", ago: 9000, mine: true, likes: 21, comments: 1),
             post(2, SocialMessagesPreviewData.jan, "Nové šipky dorazily. 23 gramů a sedí v ruce líp než ty staré.", ago: 86_400, likes: 2)
-        ]
-        // Nejstarší první: každý další jde nahoru.
-        model.hold(posts[posts.count - 1])
-        for post in posts.dropLast().reversed() { model.insert(post) }
+        ])
         return model
     }
 }
 
-#Preview("Feed vedle detailu", traits: .landscapeLeft) {
-    SocialHomeView(preview: SocialFeedPreviewData.filledModel(), opened: .post("post5"))
+#Preview("Feed") {
+    NavigationStack { SocialHomeView(preview: SocialFeedPreviewData.filledModel()) }
         .environmentObject(AppStore())
         .environment(SocialSwitch())
         .preferredColorScheme(.dark)

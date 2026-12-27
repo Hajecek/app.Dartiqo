@@ -5,6 +5,8 @@ import SwiftUI
 struct SocialMentionSuggestions: View {
     /// Dotaz bez `@`, nil = nic se nepíše.
     let query: String?
+    /// Okraj vedle sloupce s textem (iPad).
+    var side: CGFloat = 0
     let onPick: (SocialAuthor) -> Void
 
     @State private var users: [SocialAuthor] = []
@@ -26,7 +28,7 @@ struct SocialMentionSuggestions: View {
                 }
                 .padding(.vertical, 4)
                 .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 16 + side)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }

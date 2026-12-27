@@ -109,7 +109,7 @@ struct SocialCommentsView: View {
                     }
                 }
                 .padding(embedded ? 16 : 20)
-                .detailWidth()
+                .readableWidth()
                 .animation(.snappy, value: comments.map(\.id))
                 .animation(.snappy, value: expanded)
             }
@@ -133,7 +133,7 @@ struct SocialCommentsView: View {
                     .padding(.vertical, 10)
             } else {
                 composer
-                    .detailWidth()
+                    .readableWidth()
             }
         }
         .steadySheet(item: $reporting) { comment in
@@ -155,7 +155,6 @@ struct SocialCommentsView: View {
                 focused = true
             }
         }
-        .keepsUnsent("\(DartiqoAccount.shared.user?.id.description ?? "")/comment/\(post.id)", text: $draft, draft: editing == nil ? draft : "")
         .task { await load() }
         .task { await SafetyCenter.shared.refreshPublishBlock() }
         .steadySheet(isPresented: $showingStanding) {

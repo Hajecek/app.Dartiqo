@@ -112,23 +112,13 @@ final class SocialFeedModel {
         }
     }
 
-    /// Podrží jediný příspěvek mimo seznam: je otevřený vedle feedu, který ho může vyřadit
-    /// (přepnutí na Přátele, obnova ze serveru). Akce v detailu pak běží nad ním.
-    func hold(_ post: SocialPost) {
-        posts = [post]
+    #if DEBUG
+    /// Jen pro náhledy a testy: ukázkové příspěvky místo načtení.
+    func preview(_ posts: [SocialPost]) {
+        self.posts = posts
         loaded = true
     }
-
-    /// Ověří podržený příspěvek na serveru. Smazaný nebo už neviditelný zmizí, výpadek sítě ho nechá.
-    func verifyHeld() async {
-        guard let id = posts.first?.id, let api = SocialAPI() else { return }
-        do {
-            let fresh = try await api.post(id)
-            if busy[id] == nil { replace(fresh) }
-        } catch let error as SocialHTTPError where error.status == 403 || error.status == 404 || error.status == 410 {
-            posts.removeAll { $0.id == id }
-        } catch {}
-    }
+    #endif
 
     /// Právě vytvořený příspěvek nahoru, bez čekání na nové načtení.
     func insert(_ post: SocialPost) {

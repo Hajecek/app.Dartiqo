@@ -85,6 +85,9 @@ struct SocialComposerView: View {
     @State private var started = false
     @State private var headerShown = false
     /// Publikum a komentáře jsou v `draft`. Výchozí hodnoty přijdou z nastavení soukromí.
+    /// Okraj vedle čitelného sloupce na iPadu, na iPhonu nula. Místo `readableWidth` jde do odsazení, které tu
+    /// už jsou: řada druhů se musí posouvat přes celé okno a skladba obrazovky se na iPhonu nemění.
+    @State private var side: CGFloat = 0
     @State private var choosingAudience = false
     /// Hráč publikum změnil ručně, načtené výchozí ho už nepřepíše.
     @State private var audienceTouched = false
@@ -377,7 +380,7 @@ struct SocialComposerView: View {
             if let publishBlock {
                 SafetyPublishBlockedScreen(block: publishBlock, subject: "příspěvek", newSubject: "nový příspěvek") { dismiss() }
                     .toolbar(.hidden, for: .navigationBar)
-                    .hidesTabBarOnPhone()
+                    .toolbar(.hidden, for: .tabBar)
                     .transition(.opacity)
             } else {
                 composerPage
@@ -396,7 +399,7 @@ struct SocialComposerView: View {
                     kind: editingPost == nil ? "Příspěvek" : "Úprava",
                     onDetails: { verdictSheet = .decision(ref: nil, moderation: verdict) }
                 )
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 16 + side)
                 .padding(.top, 8)
                 .padding(.bottom, 6)
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -426,7 +429,7 @@ struct SocialComposerView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 16 + side)
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
@@ -440,15 +443,19 @@ struct SocialComposerView: View {
                     uploadBar(uploadProgress)
                         .transition(.opacity)
                 }
-                SocialMentionSuggestions(query: mentionQuery, onPick: insertMention)
+                SocialMentionSuggestions(query: mentionQuery, side: side, onPick: insertMention)
                 if typeSelectable {
-                    SocialComposerTypeBar(selected: kind, onSelect: select)
+                    SocialComposerTypeBar(selected: kind, side: side, onSelect: select)
                         .transition(.opacity)
                 }
-                SocialComposerDock(items: dockItems, draft: draft.activeOnly, count: trimmed.unicodeScalars.count, limit: limit, locked: lockedActions, onAction: perform)
+                SocialComposerDock(items: dockItems, draft: draft.activeOnly, count: trimmed.unicodeScalars.count, limit: limit, locked: lockedActions, side: side, onAction: perform)
             }
         }
-        .background { backdrop }
+        .background {
+            backdrop.onGeometryChange(for: CGFloat.self) { [wide = WideLayout.usesColumns] geometry in
+                wide ? max(0, (geometry.size.width - WideLayout.readable) / 2) : 0
+            } action: { side = $0 }
+        }
         .sheet(isPresented: $choosingAudience) {
             SocialAudienceSheet(audience: draft.audience, comments: draft.comments, offersDefault: editingPost == nil) { newAudience, newComments, remember in
                 audienceTouched = true
@@ -486,7 +493,7 @@ struct SocialComposerView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
-        .hidesTabBarOnPhone()
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Zavřít", systemImage: "xmark") {
@@ -499,7 +506,6 @@ struct SocialComposerView: View {
                         confirmDiscard = true
                     }
                 }
-                .modifier(closeDialog(shown: WideLayout.usesColumns))
             }
             ToolbarItem(placement: .principal) { header }
             if showsDrafts {
@@ -580,19 +586,19 @@ struct SocialComposerView: View {
             // Psát dál: vybraný koncept se zahodí (po Otevřít už ho `loadPicked` vynulovalo).
             if !open { pickedDraft = nil }
         }
-        .modifier(closeDialog(shown: !WideLayout.usesColumns))
+        // Zahodit u konceptu zahodí jen změny, uložený koncept zůstane.
+        .confirmationDialog("Uložit rozepsaný příspěvek?", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("Uložit koncept") { saveDraft() }
+            Button("Zahodit", role: .destructive) { dismiss() }
+            Button("Pokračovat", role: .cancel) {}
+        } message: {
+            if draft.hasOtherKindData, let info {
+                Text("Do konceptu se uloží jen \(info.title). Ostatní rozepsané druhy se zahodí.")
+            }
+        }
         .sensoryFeedback(.selection, trigger: typeTaps)
         .sensoryFeedback(.selection, trigger: activeItem)
         .sensoryFeedback(.success, trigger: posted)
-    }
-
-    /// Dotaz na koncept při zavření. Na iPadu patří ke křížku, bublina jinak ukazuje na okraj okna.
-    private func closeDialog(shown: Bool) -> SocialComposerCloseDialog {
-        var note: String?
-        if draft.hasOtherKindData, let info {
-            note = "Do konceptu se uloží jen \(info.title). Ostatní rozepsané druhy se zahodí."
-        }
-        return SocialComposerCloseDialog(shown: shown, isPresented: $confirmClose, note: note, save: { saveDraft() }, discard: { dismiss() })
     }
 
     // MARK: Hlavička
@@ -831,7 +837,7 @@ struct SocialComposerView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 16 + side)
         .accessibilityElement(children: .combine)
     }
 

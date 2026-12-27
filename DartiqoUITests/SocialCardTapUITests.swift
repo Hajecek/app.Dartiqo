@@ -112,9 +112,8 @@ final class SocialCardTapUITests: XCTestCase {
         // V detailu je menu ⋯ v liště, ne na kartě.
         XCTAssertTrue(app.navigationBars.buttons["Možnosti příspěvku"].waitForExistence(timeout: 8), app.debugDescription)
         Thread.sleep(forTimeInterval: 1)
-        // Na iPadu je stejná karta i v seznamu vlevo: poslední je ta v detailu.
-        let names = app.buttons.matching(identifier: "Petr Dvořák").allElementsBoundByIndex.filter(\.isHittable)
-        names.max { $0.frame.minX < $1.frame.minX }?.tap()
+        // Pod detailem zůstává feed se stejnou kartou, na tu klepnout nejde.
+        app.buttons.matching(identifier: "Petr Dvořák").allElementsBoundByIndex.first(where: \.isHittable)?.tap()
         expectProfile("petr_d")
     }
 

@@ -52,6 +52,8 @@ struct SocialComposerDock: View {
     let limit: Int
     /// Tlačítka, která nejdou použít (při úpravě pole, které po zveřejnění nejde změnit).
     var locked: Set<SocialComposerAction> = []
+    /// Okraj vedle sloupce s textem (iPad).
+    var side: CGFloat = 0
     let onAction: (SocialComposerAction) -> Void
 
     var body: some View {
@@ -77,7 +79,7 @@ struct SocialComposerDock: View {
         .buttonStyle(SocialTileStyle())
         .padding(6)
         .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 16 + side)
         .padding(.bottom, 8)
     }
 

@@ -9,10 +9,7 @@ enum SocialDemo {
         switch ProcessInfo.processInfo.environment["DARTIQO_SOCIAL_DEMO"] {
         case "tag": return AnyView(wrap(NavigationStack { SocialTagFeedView(tag: "liga", preview: SocialFeedPreviewData.filledModel()) }))
         case "cards": return AnyView(wrap(SocialDemoCards()))
-        default:
-            let columns = WideLayout.usesColumns
-            let home = SocialHomeView(preview: SocialFeedPreviewData.filledModel(), columns: columns)
-            return AnyView(wrap(Group { if columns { home } else { NavigationStack { home } } }))
+        default: return AnyView(wrap(NavigationStack { SocialHomeView(preview: SocialFeedPreviewData.filledModel()) }))
         }
         #else
         return nil
@@ -70,7 +67,7 @@ private struct SocialDemoCards: View {
                 }
             }
             .padding(16)
-            .frame(maxWidth: 700)
+            .readableWidth()
             .environment(\.socialLocalMedia, [0: Self.image])
         }
         .safeAreaInset(edge: .top) {
