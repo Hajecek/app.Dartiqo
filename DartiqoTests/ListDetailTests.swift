@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import XCTest
 @testable import Dartiqo
@@ -69,6 +70,79 @@ final class ListDetailTests: XCTestCase {
         }
     }
 
+    /// Rozepsané okno (komentář, nový příspěvek) otevřené ze seznamu nebo z detailu.
+    @Observable
+    final class SheetProbe {
+        enum Kind: CaseIterable { case item, flag, coverItem, coverFlag }
+        var kind = Kind.item
+        var fromList = true
+        var shown = false
+        @ObservationIgnored var stamps: Set<UUID> = []
+        @ObservationIgnored var dismissed = 0
+        @ObservationIgnored var beside: Bool?
+        @ObservationIgnored var tag: String?
+    }
+
+    private final class SheetTag: ObservableObject { let name = "z aplikace" }
+
+    private struct SheetScreen: View {
+        @Bindable var probe: SheetProbe
+        @State var item: Row?
+        @StateObject private var tag = SheetTag()
+
+        var body: some View {
+            TabView {
+                Tab("Seznam", systemImage: "list.bullet") {
+                    ListDetail(item: $item, columns: true) {
+                        OpensSheet(probe: probe, active: probe.fromList)
+                    } detail: { _ in
+                        OpensSheet(probe: probe, active: !probe.fromList)
+                    } empty: {
+                        EmptyView()
+                    }
+                }
+                Tab("Jiná", systemImage: "circle") { EmptyView() }
+            }
+            .environmentObject(tag)
+        }
+    }
+
+    private struct OpensSheet: View {
+        @Bindable var probe: SheetProbe
+        let active: Bool
+
+        private func flag(_ kind: SheetProbe.Kind) -> Binding<Bool> {
+            Binding(get: { active && probe.shown && probe.kind == kind }, set: { probe.shown = $0 })
+        }
+
+        private func item(_ kind: SheetProbe.Kind) -> Binding<Row?> {
+            Binding(get: { flag(kind).wrappedValue ? Row(id: 1) : nil }, set: { probe.shown = $0 != nil })
+        }
+
+        var body: some View {
+            Text("Obsah")
+                .steadySheet(item: item(.item), onDismiss: { probe.dismissed += 1 }) { _ in SheetContent(probe: probe) }
+                .steadySheet(isPresented: flag(.flag), onDismiss: { probe.dismissed += 1 }) { SheetContent(probe: probe) }
+                .steadyCover(item: item(.coverItem), onDismiss: { probe.dismissed += 1 }) { _ in SheetContent(probe: probe) }
+                .steadyCover(isPresented: flag(.coverFlag), onDismiss: { probe.dismissed += 1 }) { SheetContent(probe: probe) }
+        }
+    }
+
+    private struct SheetContent: View {
+        let probe: SheetProbe
+        @State private var stamp = UUID()
+        @EnvironmentObject private var tag: SheetTag
+        @Environment(\.besideList) private var besideList
+
+        var body: some View {
+            Text("Rozepsáno").onAppear {
+                probe.stamps.insert(stamp)
+                probe.beside = besideList
+                probe.tag = tag.name
+            }
+        }
+    }
+
     private var window: UIWindow!
 
     private func show(_ view: some View, _ size: UIUserInterfaceSizeClass) async throws {
@@ -92,6 +166,18 @@ final class ListDetailTests: XCTestCase {
             return max(own, controller.children.map(deepest).max() ?? 0)
         }
         return window.rootViewController.map(deepest) ?? 0
+    }
+
+    /// Systémové tlačítko Zpět v té navigaci, která má kam se vracet.
+    private func goBack() async throws {
+        func find(_ controller: UIViewController) -> UINavigationController? {
+            for child in controller.children { if let found = find(child) { return found } }
+            guard let own = controller as? UINavigationController, own.viewControllers.count > 1 else { return nil }
+            return own
+        }
+        let navigation = try XCTUnwrap(window.rootViewController.flatMap(find))
+        navigation.popViewController(animated: false)
+        await settle()
     }
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(700)) }
@@ -125,6 +211,49 @@ final class ListDetailTests: XCTestCase {
         }
     }
 
+    /// Rozepsaný komentář nebo rozehraný online zápas nesmí se změnou šířky začít znovu.
+    private func checkSheet(_ kind: SheetProbe.Kind, fromList: Bool, selected: Bool) async throws {
+        let place = "\(kind) \(fromList ? "ze seznamu" : "z detailu"), vybráno \(selected)"
+        let probe = SheetProbe()
+        probe.kind = kind
+        probe.fromList = fromList
+        try await show(SheetScreen(probe: probe, item: selected ? Row(id: 1) : nil), .regular)
+        probe.shown = true
+        await settle()
+        XCTAssertEqual(probe.stamps.count, 1, place)
+        XCTAssertEqual(probe.tag, "z aplikace", place)
+        XCTAssertEqual(probe.beside, false, place)
+
+        for size in [UIUserInterfaceSizeClass.compact, .regular] {
+            await resize(size)
+            XCTAssertEqual(probe.stamps.count, 1, "\(place): okno nesmí vzniknout znovu")
+            XCTAssertTrue(probe.shown, place)
+            XCTAssertNotNil(window.rootViewController?.presentedViewController, place)
+        }
+
+        probe.shown = false
+        await settle()
+        XCTAssertNil(window.rootViewController?.presentedViewController, place)
+        XCTAssertEqual(probe.dismissed, 1, place)
+
+        // Druhé otevření ze stejného místa.
+        probe.shown = true
+        await settle()
+        XCTAssertEqual(probe.stamps.count, 2, place)
+        window.rootViewController?.dismiss(animated: false)
+        window.isHidden = true
+    }
+
+    func testResizingKeepsTheSheetFromTheList() async throws {
+        for kind in SheetProbe.Kind.allCases { try await checkSheet(kind, fromList: true, selected: false) }
+        // Po zúžení seznam zakryje otevřený detail.
+        try await checkSheet(.item, fromList: true, selected: true)
+    }
+
+    func testResizingKeepsTheSheetFromTheDetail() async throws {
+        for kind in SheetProbe.Kind.allCases { try await checkSheet(kind, fromList: false, selected: true) }
+    }
+
     func testResizingKeepsTheScreenInsideTheDetail() async throws {
         let probe = Probe()
         try await show(Screen(probe: probe), .regular)
@@ -137,6 +266,124 @@ final class ListDetailTests: XCTestCase {
         XCTAssertTrue(probe.pushedVisible)
         await resize(.regular)
         XCTAssertTrue(probe.pushedVisible)
+    }
+
+    /// Zpět z podobrazovky vede do detailu, výběr v seznamu zůstává.
+    func testBackFromTheScreenInsideKeepsTheDetail() async throws {
+        let probe = Probe()
+        try await show(Screen(probe: probe), .regular)
+        probe.item = 1
+        await settle()
+        probe.pushed = true
+        await settle()
+        XCTAssertTrue(probe.pushedVisible)
+        try await goBack()
+        XCTAssertFalse(probe.pushedVisible)
+        XCTAssertEqual(probe.item, 1)
+        XCTAssertFalse(probe.emptyVisible)
+    }
+
+    /// Totéž ve složeném okně: první Zpět vede do detailu, až druhé na seznam.
+    func testBackInACompactWindowGoesOneScreenAtATime() async throws {
+        let probe = Probe()
+        try await show(Screen(probe: probe), .compact)
+        probe.item = 1
+        await settle()
+        probe.pushed = true
+        await settle()
+        XCTAssertTrue(probe.pushedVisible)
+        try await goBack()
+        XCTAssertFalse(probe.pushedVisible)
+        XCTAssertEqual(probe.item, 1)
+        XCTAssertEqual(stackDepth, 2)
+        try await goBack()
+        XCTAssertNil(probe.item)
+        XCTAssertEqual(stackDepth, 1)
+    }
+
+    /// Po návratu z podobrazovky musí jít otevřít znovu a výběr se dá zrušit i odjinud (smazaný záznam).
+    func testDetailWorksAfterBackInACompactWindow() async throws {
+        let probe = Probe()
+        try await show(Screen(probe: probe), .compact)
+        probe.item = 1
+        await settle()
+        probe.pushed = true
+        await settle()
+        try await goBack()
+        probe.pushed = false
+        await settle()
+        probe.pushed = true
+        await settle()
+        XCTAssertTrue(probe.pushedVisible)
+        try await goBack()
+        XCTAssertEqual(probe.item, 1)
+        XCTAssertEqual(stackDepth, 2)
+        probe.item = nil
+        await settle()
+        XCTAssertEqual(stackDepth, 1)
+        probe.item = 2
+        await settle()
+        XCTAssertEqual(stackDepth, 2)
+        XCTAssertNotNil(probe.stamps[2])
+    }
+
+    /// Jiný chat z upozornění, když nad detailem leží podobrazovka otevřená podruhé.
+    func testAnotherItemAfterBackInACompactWindow() async throws {
+        let probe = Probe()
+        try await show(Screen(probe: probe), .compact)
+        probe.item = 1
+        await settle()
+        probe.pushed = true
+        await settle()
+        try await goBack()
+        probe.pushed = false
+        await settle()
+        probe.pushed = true
+        await settle()
+        probe.item = 2
+        await settle()
+        XCTAssertFalse(probe.pushedVisible)
+        XCTAssertNotNil(probe.stamps[2])
+        XCTAssertEqual(stackDepth, 2)
+        try await goBack()
+        XCTAssertNil(probe.item)
+        XCTAssertEqual(stackDepth, 1)
+    }
+
+    /// Návrat z podobrazovky nesmí pokazit pozdější změnu velikosti okna.
+    func testResizingAfterBackKeepsTheDetail() async throws {
+        for start in [UIUserInterfaceSizeClass.compact, .regular] {
+            let probe = Probe()
+            try await show(Screen(probe: probe), start)
+            probe.item = 1
+            await settle()
+            probe.pushed = true
+            await settle()
+            try await goBack()
+            let stamp = probe.stamps[1]
+            for size in [UIUserInterfaceSizeClass.regular, .compact] {
+                await resize(size)
+                XCTAssertEqual(probe.item, 1)
+                XCTAssertEqual(probe.stamps[1], stamp)
+                XCTAssertFalse(probe.pushedVisible)
+            }
+            XCTAssertEqual(stackDepth, 2)
+            try await goBack()
+            XCTAssertNil(probe.item)
+            XCTAssertEqual(stackDepth, 1)
+            window.isHidden = true
+        }
+    }
+
+    /// Ve složeném okně vede Zpět z detailu na seznam a výběr zruší.
+    func testBackInACompactWindowClearsTheSelection() async throws {
+        let probe = Probe()
+        try await show(Screen(probe: probe), .compact)
+        probe.item = 1
+        await settle()
+        try await goBack()
+        XCTAssertNil(probe.item)
+        XCTAssertEqual(stackDepth, 1)
     }
 
     /// Jiný řádek otevře svůj detail, ne podobrazovku toho předchozího, a rozepsaný text počká.

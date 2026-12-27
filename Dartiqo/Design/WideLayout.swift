@@ -34,6 +34,9 @@ enum WideLayout {
 
     /// Nejširší obsah detailu, ať se řádky dobře čtou.
     static let detailContent: CGFloat = 700
+
+    /// Nejširší bublina chatu vedle seznamu. Na iPhonu ji drží šířka obrazovky.
+    static let bubble: CGFloat = 460
 }
 
 /// Velikosti zápasu pro dané okno. Na šířku stojí skóre vedle zápisu a číslice berou všechno volné místo,
