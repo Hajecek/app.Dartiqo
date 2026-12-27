@@ -413,7 +413,8 @@ struct HistoryView: View {
         let results = all.compactMap(\.result)
         let done = results.filter(\.success).count
         let miss = all.count - done
-        let accuracy = results.isEmpty ? nil : results.reduce(0.0) { $0 + $1.accuracy } / Double(results.count)
+        let measured = results.compactMap(\.accuracy)
+        let accuracy = measured.isEmpty ? nil : measured.reduce(0, +) / Double(measured.count)
         let challenges = all.filter { $0.config.isDaily || $0.config.isWeekly }.count
         return SummaryHero(
             positive: .init(count: done, label: "splněno", color: Theme.positive),
@@ -1410,7 +1411,9 @@ private struct TrainingSessionDetailView: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             HistoryStatCell(value: "\(result.score)", label: "Skóre", icon: "sum", tint: Theme.brand)
             HistoryStatCell(value: "\(result.darts)", label: "Šipek", icon: "smallcircle.filled.circle", tint: Theme.brand)
-            HistoryStatCell(value: "\(Int((result.accuracy * 100).rounded())) %", label: "Přesnost", icon: "scope", tint: Theme.brand)
+            if let accuracy = result.accuracy {
+                HistoryStatCell(value: "\(Int((accuracy * 100).rounded())) %", label: "Přesnost", icon: "scope", tint: Theme.brand)
+            }
             if let average = result.average {
                 HistoryStatCell(value: String(format: "%.1f", average), label: "Průměr", icon: "chart.line.uptrend.xyaxis", tint: Theme.brand)
             }

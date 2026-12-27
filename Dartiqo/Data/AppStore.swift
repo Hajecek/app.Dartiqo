@@ -1407,13 +1407,14 @@ enum InactivityLock {
         let start = Calendar.current.dateInterval(of: .weekOfYear, for: Date())?.start ?? .distantPast
         return (data.xpEvents ?? []).filter { $0.owner == id && $0.createdAt >= start }.reduce(0) { $0 + $1.amount }
     }
-    /// Přesnost z tréninků za posledních 7 dní. Bez šipek je prázdná.
+    /// Přesnost z tréninků za posledních 7 dní. Hry, které ji neměří, vynechá.
     var trainingAccuracy: Double? {
         let start = Calendar.current.date(byAdding: .day, value: -6, to: Calendar.current.startOfDay(for: Date())) ?? .distantPast
-        let recent = trainingHistory.filter { $0.status == .completed && ($0.finishedAt ?? $0.startedAt) >= start && ($0.result?.darts ?? 0) > 0 }
-        let rows = recent.isEmpty ? trainingHistory.filter { $0.status == .completed && ($0.result?.darts ?? 0) > 0 } : recent
+        let measured = trainingHistory.filter { $0.status == .completed && ($0.result?.darts ?? 0) > 0 && $0.result?.accuracy != nil }
+        let recent = measured.filter { ($0.finishedAt ?? $0.startedAt) >= start }
+        let rows = (recent.isEmpty ? measured : recent).compactMap { $0.result?.accuracy }
         guard !rows.isEmpty else { return nil }
-        return rows.reduce(0) { $0 + ($1.result?.accuracy ?? 0) } / Double(rows.count)
+        return rows.reduce(0, +) / Double(rows.count)
     }
     var trainingHistory: [TrainingSession] {
         guard let id = profile?.id else { return [] }
