@@ -4,6 +4,8 @@ import SwiftUI
 /// v barvě druhu, vybraný je podbarvený. Když se nevejde, jde posunout do strany.
 struct SocialComposerTypeBar: View {
     let selected: SocialPostKind
+    /// Okraj vedle sloupce s textem. Řada začíná zarovnaná s ním, ale posouvá se přes celé okno.
+    var side: CGFloat = 0
     let onSelect: (SocialPostKind) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,7 +19,7 @@ struct SocialComposerTypeBar: View {
                             .id(info.kind)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 16 + side)
             }
             .scrollIndicators(.hidden)
             .onChange(of: selected) { _, kind in

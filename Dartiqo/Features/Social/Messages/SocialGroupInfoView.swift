@@ -29,14 +29,12 @@ struct SocialGroupInfoView: View {
     /// Kolik členů je vidět, než se seznam rozbalí.
     private static let collapsedMembers = 5
     private var api: SocialAPI? { SocialAPI() }
-    @Environment(\.columnBarTop) private var columnBarTop
-
     private var info: SocialGroupInfo? { group ?? model.group }
     private var title: String { info?.title ?? model.other.displayName }
 
     var body: some View {
         let island = SocialChatIsland.rect
-        let targetY = SocialChatIsland.target(columnBarTop)
+        let targetY = island?.midY ?? SocialChatIsland.topInset / 2
         let restY = avatarY + offset
         let travel = max(1, restY - targetY)
         let progress = min(1, max(0, offset / travel))
@@ -78,7 +76,7 @@ struct SocialGroupInfoView: View {
                                        sender: { $0.mine ? SocialChatInfoView.me : $0.author }, onOpen: { mediaTarget = $0 })
                     .padding(.top, 28)
             }
-            .detailWidth()
+            .readableWidth()
             .padding(.bottom, 40)
             .frame(minHeight: viewport + travel + 100, alignment: .top)
         }
@@ -100,10 +98,10 @@ struct SocialGroupInfoView: View {
                     restY: restY - originY,
                     progress: progress,
                     stretch: max(0, -offset),
-                    top: targetY - originY,
                     island: island.map { $0.offsetBy(dx: 0, dy: -originY) }
                 )
             }
+            // Jen svisle: do stran by vrstva na iPadu zasahovala i pod postranní panel a střed by neseděl.
             .ignoresSafeArea(edges: .vertical)
             .allowsHitTesting(false)
         }
@@ -115,7 +113,7 @@ struct SocialGroupInfoView: View {
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .opacity(Double(SocialChatIslandAvatar.smooth(SocialChatIsland.barBottom(columnBarTop) - nameBottom, 0, 16)))
+                    .opacity(Double(SocialChatIslandAvatar.smooth(SocialChatIsland.topInset + 44 - nameBottom, 0, 16)))
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -136,7 +134,7 @@ struct SocialGroupInfoView: View {
         .scrollEdgeEffectHidden(true, for: .top)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .hidesTabBarOnPhone()
+        .toolbar(.hidden, for: .tabBar)
         .navigationDestination(isPresented: $showSearch) {
             SocialChatSearchView(conversationId: model.conversationId, other: model.other, onPick: onJump)
         }

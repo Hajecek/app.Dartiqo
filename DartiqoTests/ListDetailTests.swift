@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 import XCTest
 @testable import Dartiqo
@@ -35,7 +34,6 @@ final class ListDetailTests: XCTestCase {
 
         var body: some View {
             Text(text)
-                .keepsUnsent("row-\(id)", text: $text, draft: text)
                 .navigationDestination(isPresented: $pushed) {
                     Text("Další")
                         .onAppear { probe.pushedVisible = true }
@@ -66,79 +64,6 @@ final class ListDetailTests: XCTestCase {
                 Text("Prázdno")
                     .onAppear { probe.emptyVisible = true }
                     .onDisappear { probe.emptyVisible = false }
-            }
-        }
-    }
-
-    /// Rozepsané okno (komentář, nový příspěvek) otevřené ze seznamu nebo z detailu.
-    @Observable
-    final class SheetProbe {
-        enum Kind: CaseIterable { case item, flag, coverItem, coverFlag }
-        var kind = Kind.item
-        var fromList = true
-        var shown = false
-        @ObservationIgnored var stamps: Set<UUID> = []
-        @ObservationIgnored var dismissed = 0
-        @ObservationIgnored var beside: Bool?
-        @ObservationIgnored var tag: String?
-    }
-
-    private final class SheetTag: ObservableObject { let name = "z aplikace" }
-
-    private struct SheetScreen: View {
-        @Bindable var probe: SheetProbe
-        @State var item: Row?
-        @StateObject private var tag = SheetTag()
-
-        var body: some View {
-            TabView {
-                Tab("Seznam", systemImage: "list.bullet") {
-                    ListDetail(item: $item, columns: true) {
-                        OpensSheet(probe: probe, active: probe.fromList)
-                    } detail: { _ in
-                        OpensSheet(probe: probe, active: !probe.fromList)
-                    } empty: {
-                        EmptyView()
-                    }
-                }
-                Tab("Jiná", systemImage: "circle") { EmptyView() }
-            }
-            .environmentObject(tag)
-        }
-    }
-
-    private struct OpensSheet: View {
-        @Bindable var probe: SheetProbe
-        let active: Bool
-
-        private func flag(_ kind: SheetProbe.Kind) -> Binding<Bool> {
-            Binding(get: { active && probe.shown && probe.kind == kind }, set: { probe.shown = $0 })
-        }
-
-        private func item(_ kind: SheetProbe.Kind) -> Binding<Row?> {
-            Binding(get: { flag(kind).wrappedValue ? Row(id: 1) : nil }, set: { probe.shown = $0 != nil })
-        }
-
-        var body: some View {
-            Text("Obsah")
-                .steadySheet(item: item(.item), onDismiss: { probe.dismissed += 1 }) { _ in SheetContent(probe: probe) }
-                .steadySheet(isPresented: flag(.flag), onDismiss: { probe.dismissed += 1 }) { SheetContent(probe: probe) }
-                .steadyCover(item: item(.coverItem), onDismiss: { probe.dismissed += 1 }) { _ in SheetContent(probe: probe) }
-                .steadyCover(isPresented: flag(.coverFlag), onDismiss: { probe.dismissed += 1 }) { SheetContent(probe: probe) }
-        }
-    }
-
-    private struct SheetContent: View {
-        let probe: SheetProbe
-        @State private var stamp = UUID()
-        @EnvironmentObject private var tag: SheetTag
-        @Environment(\.besideList) private var besideList
-
-        var body: some View {
-            Text("Rozepsáno").onAppear {
-                probe.stamps.insert(stamp)
-                probe.beside = besideList
-                probe.tag = tag.name
             }
         }
     }
@@ -209,49 +134,6 @@ final class ListDetailTests: XCTestCase {
             XCTAssertEqual(probe.texts[1], "rozepsáno")
             XCTAssertEqual(probe.beside, size == .regular)
         }
-    }
-
-    /// Rozepsaný komentář nebo rozehraný online zápas nesmí se změnou šířky začít znovu.
-    private func checkSheet(_ kind: SheetProbe.Kind, fromList: Bool, selected: Bool) async throws {
-        let place = "\(kind) \(fromList ? "ze seznamu" : "z detailu"), vybráno \(selected)"
-        let probe = SheetProbe()
-        probe.kind = kind
-        probe.fromList = fromList
-        try await show(SheetScreen(probe: probe, item: selected ? Row(id: 1) : nil), .regular)
-        probe.shown = true
-        await settle()
-        XCTAssertEqual(probe.stamps.count, 1, place)
-        XCTAssertEqual(probe.tag, "z aplikace", place)
-        XCTAssertEqual(probe.beside, false, place)
-
-        for size in [UIUserInterfaceSizeClass.compact, .regular] {
-            await resize(size)
-            XCTAssertEqual(probe.stamps.count, 1, "\(place): okno nesmí vzniknout znovu")
-            XCTAssertTrue(probe.shown, place)
-            XCTAssertNotNil(window.rootViewController?.presentedViewController, place)
-        }
-
-        probe.shown = false
-        await settle()
-        XCTAssertNil(window.rootViewController?.presentedViewController, place)
-        XCTAssertEqual(probe.dismissed, 1, place)
-
-        // Druhé otevření ze stejného místa.
-        probe.shown = true
-        await settle()
-        XCTAssertEqual(probe.stamps.count, 2, place)
-        window.rootViewController?.dismiss(animated: false)
-        window.isHidden = true
-    }
-
-    func testResizingKeepsTheSheetFromTheList() async throws {
-        for kind in SheetProbe.Kind.allCases { try await checkSheet(kind, fromList: true, selected: false) }
-        // Po zúžení seznam zakryje otevřený detail.
-        try await checkSheet(.item, fromList: true, selected: true)
-    }
-
-    func testResizingKeepsTheSheetFromTheDetail() async throws {
-        for kind in SheetProbe.Kind.allCases { try await checkSheet(kind, fromList: false, selected: true) }
     }
 
     func testResizingKeepsTheScreenInsideTheDetail() async throws {
@@ -386,8 +268,8 @@ final class ListDetailTests: XCTestCase {
         XCTAssertEqual(stackDepth, 1)
     }
 
-    /// Jiný řádek otevře svůj detail, ne podobrazovku toho předchozího, a rozepsaný text počká.
-    func testAnotherRowOpensItsOwnDetailAndTheTextWaits() async throws {
+    /// Jiný řádek otevře svůj detail, ne podobrazovku toho předchozího.
+    func testAnotherRowOpensItsOwnDetail() async throws {
         let probe = Probe()
         try await show(Screen(probe: probe), .regular)
         probe.item = 1
@@ -400,10 +282,6 @@ final class ListDetailTests: XCTestCase {
         await settle()
         XCTAssertFalse(probe.pushedVisible)
         XCTAssertEqual(probe.texts[2], "", "text prvního nesmí skončit u druhého")
-        probe.texts = [:]
-        probe.item = 1
-        await settle()
-        XCTAssertEqual(probe.texts[1], "pro prvního")
     }
 
     /// Totéž, když se otevřený záznam smaže a pod podobrazovkou už nic není.

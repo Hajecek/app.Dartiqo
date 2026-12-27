@@ -23,9 +23,11 @@
 - Na výšku: jeden sloupec, větší číslice a vyšší tlačítka.
 - Dotykový terč a obraz kamery využijí celý pravý sloupec.
 
+**Zprávy a Social:** nedělí se na sloupce. Feed, seznam zpráv i chat jdou přes celé okno a příspěvek nebo konverzace se otevřou jako další obrazovka, stejně jako na iPhonu. Karty a text drží na iPadu uprostřed šířku nejvýš 700 bodů. (Rozhodnutí uživatele 27. 12. po vyzkoušení rozdělené podoby.)
+
 **Pořadí**
 1. Navigace, Domů, příprava hry, zápas a zamrznutí po otočení.
-2. Moje hry, Zprávy (seznam a detail vedle sebe) a Social.
+2. Moje hry (seznam a detail vedle sebe), Zprávy a Social (viz níž).
 3. Fantasy, Kariéra, Turnaje a zbytek.
 
 **Mimo první část:** detail zápasu, Social, vnitřek modulů, zkratky na klávesnici.

@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// Detail má vlastní `NavigationStack` a výběr řídí `preferredCompactColumn`. `navigationDestination`
 /// přímo ze seznamu by neotevřel další obrazovku v detailu a `NavigationStack` uvnitř cíle by při
-/// zúžení okna přišel o stav (rozepsanou zprávu).
+/// zúžení okna přišel o stav.
 struct ListDetail<Item: Hashable & Identifiable, Master: View, Detail: View, Empty: View>: View {
     @Binding var item: Item?
     var columns: Bool
@@ -18,9 +18,6 @@ struct ListDetail<Item: Hashable & Identifiable, Master: View, Detail: View, Emp
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var width: CGFloat = 0
-    /// Kde pod horním okrajem okna začíná lišta sloupců (stavový řádek a lišta záložek).
-    @State private var barTop: CGFloat = 0
-    @State private var unsent = UnsentTexts()
     @State private var path = NavigationPath()
     /// V detailu leží další obrazovka (profil chatu, záznam hodů).
     @State private var covered = false
@@ -39,7 +36,6 @@ struct ListDetail<Item: Hashable & Identifiable, Master: View, Detail: View, Emp
                 .ignoresSafeArea(.container, edges: sizeClass == .regular ? .top : [])
                 .background { SplitCompanion(reference: columnsInWindow) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barTop = $0 }
         } else {
             list.navigationDestination(item: $item) { detail($0).id($0.id) }
         }
@@ -57,8 +53,6 @@ struct ListDetail<Item: Hashable & Identifiable, Master: View, Detail: View, Emp
         }
         .navigationSplitViewStyle(.balanced)
         .environment(\.besideList, sizeClass == .regular)
-        .environment(\.columnBarTop, sizeClass == .regular ? barTop : nil)
-        .environment(\.unsentTexts, unsent)
         .onChange(of: item?.id) { old, new in
             if covered, old != nil { popToRoot() }
             guard misreported else { return }
@@ -177,7 +171,7 @@ private final class SplitReference {
 ///   záložek dvakrát (do záložky i do sloupců) a nad obsahem zůstane mezera 64 bodů, která zmizí až
 ///   po přepnutí tam a zpět. S druhým kontrolerem se počítá jednou.
 /// - Seznam se nedá schovat, tlačítko „Skrýt boční panel“ tu nemá co dělat. `toolbar(removing:)` ho ale
-///   u feedu odebere jen někdy.
+///   neodebere vždycky.
 private struct SplitCompanion: UIViewControllerRepresentable {
     let reference: SplitReference
 
@@ -241,66 +235,7 @@ struct DetailPlaceholder: View {
     }
 }
 
-/// Rozepsané texty detailů. Vedle seznamu stačí jedno klepnutí na jiný řádek a detail vznikne znovu,
-/// text se proto drží tady a po návratu se vrátí do pole.
-final class UnsentTexts {
-    var texts: [String: String] = [:]
-}
-
 extension EnvironmentValues {
     /// Detail opravdu stojí vedle seznamu (ne přes něj). Na iPhonu vždy `false`.
     @Entry var besideList = false
-    /// Horní okraj navigační lišty detailu v souřadnicích okna. Nad ní je ještě lišta záložek,
-    /// bezpečná oblast okna proto nestačí. Mimo dva sloupce `nil`.
-    @Entry var columnBarTop: CGFloat?
-    /// Jen v kontejneru se dvěma sloupci, jinde se rozepsaný text chová jako dřív. Podle toho poznají
-    /// kontejner i okna otevřená ze sloupců (`steadySheet`).
-    @Entry var unsentTexts: UnsentTexts?
-}
-
-private struct KeepsUnsent: ViewModifier {
-    let key: String
-    @Binding var text: String
-    let draft: String
-    @Environment(\.unsentTexts) private var unsent
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                if text.isEmpty, let saved = unsent?.texts[key] { text = saved }
-            }
-            .onChange(of: draft) { _, new in unsent?.texts[key] = new }
-    }
-}
-
-private struct HidesTabBarOnPhone: ViewModifier {
-    @Environment(\.besideList) private var besideList
-
-    func body(content: Content) -> some View {
-        content.toolbar(besideList ? .automatic : .hidden, for: .tabBar)
-    }
-}
-
-private struct DetailWidth: ViewModifier {
-    @Environment(\.besideList) private var besideList
-
-    func body(content: Content) -> some View {
-        content
-            .frame(maxWidth: besideList ? WideLayout.detailContent : .infinity)
-            .frame(maxWidth: .infinity)
-    }
-}
-
-extension View {
-    /// Rozepsaný text přežije přepnutí na jiný řádek seznamu. `draft` je to, co se má vrátit
-    /// (při úpravě odeslané zprávy je v poli něco jiného).
-    func keepsUnsent(_ key: String, text: Binding<String>, draft: String) -> some View {
-        modifier(KeepsUnsent(key: key, text: text, draft: draft))
-    }
-
-    /// Lišta záložek zmizí, jen když detail zakryl celé okno. Vedle seznamu zůstává.
-    func hidesTabBarOnPhone() -> some View { modifier(HidesTabBarOnPhone()) }
-
-    /// Čitelná šířka obsahu v širokém detailu. Mimo dva sloupce nic nemění.
-    func detailWidth() -> some View { modifier(DetailWidth()) }
 }

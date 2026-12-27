@@ -32,11 +32,24 @@ enum WideLayout {
         min(400, max(340, (width - 450).rounded(.down)))
     }
 
-    /// Nejširší obsah detailu, ať se řádky dobře čtou.
-    static let detailContent: CGFloat = 700
+    /// Nejširší sloupec karet a textu na iPadu, ať se řádky dobře čtou.
+    static let readable: CGFloat = 700
 
-    /// Nejširší bublina chatu vedle seznamu. Na iPhonu ji drží šířka obrazovky.
+    /// Nejširší bublina chatu na iPadu. Na iPhonu ji drží šířka obrazovky.
     static let bubble: CGFloat = 460
+}
+
+extension View {
+    /// Obsah uprostřed v čitelné šířce. V úzkém okně nic nemění a na iPhonu se rámeček nepřidá.
+    @ViewBuilder
+    func readableWidth() -> some View {
+        if WideLayout.usesColumns {
+            frame(maxWidth: WideLayout.readable)
+                .frame(maxWidth: .infinity)
+        } else {
+            self
+        }
+    }
 }
 
 /// Velikosti zápasu pro dané okno. Na šířku stojí skóre vedle zápisu a číslice berou všechno volné místo,

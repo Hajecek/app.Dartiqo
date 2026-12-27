@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// Okna otevřená ze seznamu nebo z detailu (`ListDetail`).
+/// Okna otevřená z obrazovky v záložce.
 ///
-/// Když se při změně šířky složí nebo rozloží sloupce, SwiftUI obsah okna otevřeného ze sloupce zahodí
-/// a postaví znovu. Zmizel by rozepsaný komentář nebo by začal odznovu rozehraný online zápas.
-/// Tady okno otevírá vlastní malý kontroler, kterého se skládání netýká. Mimo sloupce (iPhone,
-/// obrazovky přes celé okno) je to obyčejné `.sheet` a `.fullScreenCover`.
+/// Když se na iPadu změnou šířky okna přepnou záložky mezi horní a dolní lištou nebo se složí sloupce,
+/// SwiftUI obsah otevřeného okna zahodí a postaví znovu. Zmizel by rozepsaný komentář nebo by začal odznovu
+/// rozehraný online zápas. Tady okno otevírá vlastní malý kontroler, kterého se to netýká.
+/// Na iPhonu je to obyčejné `.sheet` a `.fullScreenCover`.
+///
+/// Obrazovka, ze které se okno otevírá, musí být vidět: zakrytá další obrazovkou v navigaci ho neotevře.
 extension View {
     func steadySheet<Item: Identifiable>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> some View) -> some View {
         modifier(Steady(active: item.wrappedValue != nil, presenting: SheetItem(item: item, onDismiss: onDismiss, sheet: content)))
@@ -59,14 +61,12 @@ private struct CoverFlag<Cover: View>: ViewModifier {
 private struct Steady<Presenting: ViewModifier>: ViewModifier {
     let active: Bool
     let presenting: Presenting
-    /// Jen uvnitř `ListDetail` a po celou jeho dobu stejné, takže se větev za běhu nepřepne.
-    @Environment(\.unsentTexts) private var insideColumns
     /// Kontroler vznikne až s prvním oknem (v seznamu je karet mnoho) a pak zůstane, ať okno stihne
     /// doběhnout zavření.
     @State private var used = false
 
     func body(content: Content) -> some View {
-        if insideColumns != nil {
+        if WideLayout.usesColumns {
             content
                 .background {
                     if used { SteadyPresenter(presenting: presenting).allowsHitTesting(false).accessibilityHidden(true) }
@@ -96,9 +96,7 @@ private struct SteadyPresenter<Presenting: ViewModifier>: UIViewControllerRepres
     private func root(_ environment: EnvironmentValues) -> AnyView {
         AnyView(Color.clear
             .modifier(presenting)
-            .environment(\.unsentTexts, nil)
             .environment(\.besideList, false)
-            .environment(\.columnBarTop, nil)
             .environment(\.self, environment))
     }
 }

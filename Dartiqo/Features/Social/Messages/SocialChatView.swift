@@ -72,7 +72,6 @@ struct SocialChatView: View {
     @State private var mediaTarget: SocialChatMediaTarget?
     /// Lobby online zápasu otevřené z pozvánky.
     @State private var onlineStart: OnlineStart?
-    @Environment(\.besideList) private var besideList
     /// Rozehraný Daily Duel přes celou obrazovku.
     @State private var playingDuel: SocialChatDuelTarget?
     /// Efekty zpráv, které se už přehrály (každá zpráva jen jednou).
@@ -122,11 +121,6 @@ struct SocialChatView: View {
     }
 
     private var other: SocialAuthor { model.other }
-
-    /// Rozepsaná zpráva patří hráči nebo skupině a účtu, který ji píše.
-    private var unsentKey: String {
-        "\(DartiqoAccount.shared.user?.id.description ?? "")/chat/\(model.isGroup ? model.conversationId ?? "" : other.publicId)"
-    }
 
     /// Obrazovka se skládá po částech a každá se zabalí do `AnyView`. V jednom řetězu modifikátorů drží
     /// každý krok kopii celého předchozího view: `body` pak potřebovalo 690 KB zásobníku a na iPhonu
@@ -201,6 +195,7 @@ struct SocialChatView: View {
             .animation(.spring(response: 0.4, dampingFraction: 0.7), value: model.presence.typing)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .readableWidth()
         }
         // Seznam vznikne znovu, až jsou zprávy načtené: „začít dole“ pak platí pro ně, ne pro prázdné
         // kolečko (jinak se chat ukázal od nejstarších zpráv a postupně skákal dolů).
@@ -219,11 +214,10 @@ struct SocialChatView: View {
     /// Spodní lišta, pozadí a horní lišta.
     private func withChrome(_ content: AnyView) -> AnyView {
         AnyView(content
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar.readableWidth() }
         .background { SocialProfileBackground().ignoresSafeArea() }
         .navigationBarTitleDisplayMode(.inline)
-        .hidesTabBarOnPhone()
-        .keepsUnsent(unsentKey, text: $text, draft: model.editing == nil ? text : draftBeforeEdit ?? "")
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) { header }
             ToolbarItem(placement: .topBarTrailing) { hubButton }
@@ -896,7 +890,7 @@ struct SocialChatView: View {
                 .padding(.horizontal, 6)
             }
         }
-        .frame(maxWidth: besideList ? WideLayout.bubble : .infinity, alignment: mine ? .trailing : .leading)
+        .frame(maxWidth: WideLayout.usesColumns ? WideLayout.bubble : .infinity, alignment: mine ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
         .padding(mine ? .leading : .trailing, mine ? 56 : 40)
         .onAppear { effects.trigger(item.message) }
