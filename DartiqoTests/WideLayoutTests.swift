@@ -27,6 +27,17 @@ final class WideLayoutTests: XCTestCase {
         XCTAssertEqual(WideLayout.setupColumns(width: 900, tall: true), 2)
     }
 
+    /// Seznam je široký aspoň jako telefon a detail vedle něj taky.
+    func testListLeavesRoomForTheDetail() {
+        for width: CGFloat in [744, 834, 1032, 1133, 1210, 1376] {
+            let list = WideLayout.listColumn(width: width)
+            XCTAssertGreaterThanOrEqual(list, 340)
+            XCTAssertLessThanOrEqual(list, 400)
+            XCTAssertGreaterThanOrEqual(width - list, 400, "\(width)")
+        }
+        XCTAssertGreaterThanOrEqual(WideLayout.listColumn(width: 834), 380, "na výšku se jména soupeřů nekrátí")
+    }
+
     func testPhoneMatchKeepsTodaysSizes() {
         for size in phones {
             for players in 1...4 {

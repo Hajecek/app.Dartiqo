@@ -21,6 +21,19 @@ enum WideLayout {
     static func setupColumns(width: CGFloat, tall: Bool) -> Int {
         tall && width >= 900 ? 2 : 1
     }
+
+    /// Kde se seznam a detail otevírají jako dva sloupce. O tom, jestli jsou zrovna vedle sebe, rozhoduje
+    /// šířka okna. iPhone zůstává u jednoho sloupce i na šířku, kde by ho systém u velkých modelů rozdělil.
+    @MainActor static let usesColumns = UIDevice.current.userInterfaceIdiom == .pad
+
+    /// Šířka seznamu vedle detailu: jako telefon, ať se nekrátí jména. Když by na detail zbylo
+    /// méně než 450 bodů, seznam se zúží.
+    static func listColumn(width: CGFloat) -> CGFloat {
+        min(400, max(340, (width - 450).rounded(.down)))
+    }
+
+    /// Nejširší obsah detailu, ať se řádky dobře čtou.
+    static let detailContent: CGFloat = 700
 }
 
 /// Velikosti zápasu pro dané okno. Na šířku stojí skóre vedle zápisu a číslice berou všechno volné místo,

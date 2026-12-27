@@ -77,14 +77,22 @@ private enum HistoryDeleteTarget: Identifiable, Equatable {
     }
 }
 
+/// Otevřený záznam v Moje hry. Zápas i trénink se otevírají na stejném místě.
+private enum HistoryEntry: Hashable, Identifiable {
+    case match(UUID)
+    case training(UUID)
+    var id: Self { self }
+}
+
 struct HistoryView: View {
+    /// Kořen záložky na iPadu: seznam a detail vedle sebe, navigaci nese kontejner.
+    var columns = false
     @EnvironmentObject private var store: AppStore
     @State private var mode: HistoryModeFilter = .all
     @State private var result: HistoryResultFilter = .all
     @State private var order: HistoryOrder = .newest
     @State private var pendingDelete: HistoryDeleteTarget?
-    @State private var selectedMatch: UUID?
-    @State private var selectedTraining: UUID?
+    @State private var opened: HistoryEntry?
 
     private var modeMatches: [Match] {
         store.matches.filter { match in
@@ -123,6 +131,61 @@ struct HistoryView: View {
     }
 
     var body: some View {
+        ListDetail(item: $opened, columns: columns) {
+            list
+        } detail: { entry in
+            detail(entry)
+        } empty: {
+            DetailPlaceholder(symbol: "clock.arrow.circlepath", title: "Vyber hru ze seznamu")
+                .background(Color.black.ignoresSafeArea())
+        }
+        // Vedle seznamu jde smazat i to, co je zrovna otevřené.
+        .onChange(of: openedExists) { _, exists in
+            if !exists { opened = nil }
+        }
+        .sensoryFeedback(.selection, trigger: mode)
+        .sensoryFeedback(.selection, trigger: result)
+        .sensoryFeedback(.selection, trigger: order)
+        .alert(deleteAlertTitle, isPresented: deleteDialog) {
+            Button(deleteConfirmTitle, role: .destructive) {
+                if let pendingDelete {
+                    switch pendingDelete {
+                    case .match(let id): store.deleteMatch(id)
+                    case .training(let id): store.deleteTraining(id)
+                    }
+                }
+                pendingDelete = nil
+            }
+            Button("Zrušit", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text(deleteAlertMessage)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var openedExists: Bool {
+        switch opened {
+        case .match(let id): return store.matches.contains { $0.id == id }
+        case .training(let id): return store.trainingHistory.contains { $0.id == id }
+        case nil: return true
+        }
+    }
+
+    @ViewBuilder
+    private func detail(_ entry: HistoryEntry) -> some View {
+        switch entry {
+        case .match(let id):
+            if let match = store.matches.first(where: { $0.id == id }) {
+                MatchDetailView(match: match, profileID: store.profile?.id)
+            }
+        case .training(let id):
+            if let session = store.trainingHistory.first(where: { $0.id == id }) {
+                TrainingSessionDetailView(session: session)
+            }
+        }
+    }
+
+    private var list: some View {
         List {
             header
                 .historyRow(top: 6, bottom: 0)
@@ -149,34 +212,6 @@ struct HistoryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar { historyToolbar }
-        .navigationDestination(item: $selectedMatch) { id in
-            if let match = store.matches.first(where: { $0.id == id }) {
-                MatchDetailView(match: match, profileID: store.profile?.id)
-            }
-        }
-        .navigationDestination(item: $selectedTraining) { id in
-            if let session = store.trainingHistory.first(where: { $0.id == id }) {
-                TrainingSessionDetailView(session: session)
-            }
-        }
-        .sensoryFeedback(.selection, trigger: mode)
-        .sensoryFeedback(.selection, trigger: result)
-        .sensoryFeedback(.selection, trigger: order)
-        .alert(deleteAlertTitle, isPresented: deleteDialog) {
-            Button(deleteConfirmTitle, role: .destructive) {
-                if let pendingDelete {
-                    switch pendingDelete {
-                    case .match(let id): store.deleteMatch(id)
-                    case .training(let id): store.deleteTraining(id)
-                    }
-                }
-                pendingDelete = nil
-            }
-            Button("Zrušit", role: .cancel) { pendingDelete = nil }
-        } message: {
-            Text(deleteAlertMessage)
-        }
-        .environment(\.colorScheme, .dark)
     }
 
     /// Velký nadpis jako na ostatních obrazovkách, pod ním aktuální výběr.
@@ -284,10 +319,10 @@ struct HistoryView: View {
 
     private func matchLink(_ match: Match, place: HistoryRowPlace) -> some View {
         Button {
-            selectedMatch = match.id
+            opened = .match(match.id)
         } label: {
             MatchHistoryRow(match: match, outcome: outcome(match))
-                .historyGroupRow(place)
+                .historyGroupRow(place, selected: opened == .match(match.id))
         }
         .buttonStyle(HistoryPressStyle())
         .contentShape(.contextMenuPreview, place.shape)
@@ -309,10 +344,10 @@ struct HistoryView: View {
 
     private func trainingLink(_ session: TrainingSession, place: HistoryRowPlace) -> some View {
         Button {
-            selectedTraining = session.id
+            opened = .training(session.id)
         } label: {
             TrainingHistoryRow(session: session)
-                .historyGroupRow(place)
+                .historyGroupRow(place, selected: opened == .training(session.id))
         }
         .buttonStyle(HistoryPressStyle())
         .contentShape(.contextMenuPreview, place.shape)
@@ -595,7 +630,9 @@ private struct HistoryPressStyle: ButtonStyle {
 
 private extension View {
     func historyCard() -> some View { modifier(HistoryCardStyle()) }
-    func historyGroupRow(_ place: HistoryRowPlace) -> some View { modifier(HistoryGroupRowStyle(place: place)) }
+    func historyGroupRow(_ place: HistoryRowPlace, selected: Bool = false) -> some View {
+        modifier(HistoryGroupRowStyle(place: place, selected: selected))
+    }
     func historyRow(top: CGFloat = 5, bottom: CGFloat = 5) -> some View {
         listRowInsets(EdgeInsets(top: top, leading: 20, bottom: bottom, trailing: 20))
             .listRowBackground(Color.clear)
@@ -607,6 +644,7 @@ private extension View {
 /// jako v historii, pod nimi odkaz na celou historii s filtry.
 struct RecentGamesCard: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private enum Entry: Identifiable {
         case match(Match)
@@ -655,13 +693,19 @@ struct RecentGamesCard: View {
                 }
                 .buttonStyle(HistoryPressStyle())
             }
-            NavigationLink {
-                HistoryView()
-            } label: {
-                allRow
-                    .historyGroupRow(HistoryRowPlace(index: items.count, count: count))
-            }
-            .buttonStyle(HistoryPressStyle())
+            allLink
+                .buttonStyle(HistoryPressStyle())
+        }
+    }
+
+    /// Ve velkém okně je celá historie na záložce Moje hry i s detailem vedle seznamu.
+    @ViewBuilder
+    private var allLink: some View {
+        let place = HistoryRowPlace(index: entries.count, count: entries.count + 1)
+        if WideLayout.usesColumns, sizeClass == .regular {
+            Button { store.section = .history } label: { allRow.historyGroupRow(place) }
+        } else {
+            NavigationLink { HistoryView() } label: { allRow.historyGroupRow(place) }
         }
     }
 
@@ -739,10 +783,13 @@ private struct HistoryRowPlace {
 
 private struct HistoryGroupRowStyle: ViewModifier {
     let place: HistoryRowPlace
+    /// Otevřený řádek se označí, jen když detail stojí vedle seznamu.
+    var selected = false
+    @Environment(\.besideList) private var besideList
 
     func body(content: Content) -> some View {
         content
-            .background(Color(white: 0.085), in: place.shape)
+            .background(Color(white: selected && besideList ? 0.2 : 0.085), in: place.shape)
             .overlay(alignment: .bottom) {
                 if !place.isLast {
                     Rectangle()

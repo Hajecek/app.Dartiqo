@@ -162,8 +162,14 @@ struct MainTabView: View {
                     .id(store.homeStackGeneration)
             }
             Tab("Moje hry", systemImage: "clock.arrow.circlepath", value: AppSection.history) {
-                NavigationStack { HistoryView() }
-                    .id(store.homeGeneration)
+                Group {
+                    if WideLayout.usesColumns {
+                        HistoryView(columns: true)
+                    } else {
+                        NavigationStack { HistoryView() }
+                    }
+                }
+                .id(store.homeGeneration)
             }
             Tab("Trénink", systemImage: "scope", value: AppSection.training) {
                 NavigationStack { TrainingCenterView() }
