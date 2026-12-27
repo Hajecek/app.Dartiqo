@@ -124,6 +124,7 @@ struct SocialNotificationsView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 40)
+            .detailWidth()
             .animation(.snappy, value: model.items.map(\.id))
         }
         .scrollIndicators(.hidden)
@@ -139,7 +140,7 @@ struct SocialNotificationsView: View {
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
-        .sheet(item: $commentsFor) { post in
+        .steadySheet(item: $commentsFor) { post in
             SocialCommentsView(post: post) { _ in }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)

@@ -109,6 +109,7 @@ struct SocialCommentsView: View {
                     }
                 }
                 .padding(embedded ? 16 : 20)
+                .detailWidth()
                 .animation(.snappy, value: comments.map(\.id))
                 .animation(.snappy, value: expanded)
             }
@@ -132,9 +133,10 @@ struct SocialCommentsView: View {
                     .padding(.vertical, 10)
             } else {
                 composer
+                    .detailWidth()
             }
         }
-        .sheet(item: $reporting) { comment in
+        .steadySheet(item: $reporting) { comment in
             SafetyReportSheet(target: .comment(postID: post.id, commentID: comment.id))
         }
         .safetyBlockConfirm(author: $blocking) { author in
@@ -153,9 +155,10 @@ struct SocialCommentsView: View {
                 focused = true
             }
         }
+        .keepsUnsent("\(DartiqoAccount.shared.user?.id.description ?? "")/comment/\(post.id)", text: $draft, draft: editing == nil ? draft : "")
         .task { await load() }
         .task { await SafetyCenter.shared.refreshPublishBlock() }
-        .sheet(isPresented: $showingStanding) {
+        .steadySheet(isPresented: $showingStanding) {
             NavigationStack { SafetyStandingView() }
                 .presentationDragIndicator(.visible)
         }

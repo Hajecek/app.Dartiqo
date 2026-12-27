@@ -323,7 +323,8 @@ struct SocialChatCheckoutSheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium])
+        // Střední výška má na iPadu pevných 400 bodů a tlačítko by leželo na okraji.
+        .presentationDetents([WideLayout.usesColumns ? .height(444) : .medium])
         .presentationBackground(Color(white: 0.06))
         .sensoryFeedback(.selection, trigger: score)
     }

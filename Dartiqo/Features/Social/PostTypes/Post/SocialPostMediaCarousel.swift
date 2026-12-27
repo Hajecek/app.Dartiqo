@@ -156,7 +156,7 @@ private struct SocialMediaPhoto: View {
             .contentShape(Rectangle())
             .onTapGesture(count: 2, coordinateSpace: .socialPostCard) { onDoubleTap?($0) }
             .onTapGesture { if data != nil { zoomed = true } }
-            .fullScreenCover(isPresented: $zoomed) {
+            .steadyCover(isPresented: $zoomed) {
                 SocialPhotoViewer(data: data)
             }
             .accessibilityLabel("Fotka")

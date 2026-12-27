@@ -48,6 +48,8 @@ nonisolated enum SocialLink: Equatable {
 struct SocialLinkRouting: ViewModifier {
     var currentProfile: String? = nil
     var currentTag: String? = nil
+    /// Feed vedle detailu otevírá odkazy tam, ne přes sebe.
+    var onOpen: ((SocialFeedDetail) -> Void)? = nil
     @State private var profile: SocialAuthor?
     @State private var tag: String?
 
@@ -58,10 +60,11 @@ struct SocialLinkRouting: ViewModifier {
                 switch link {
                 case .user(let publicId):
                     guard publicId != currentProfile else { return .handled }
-                    profile = SocialAuthor(publicId: publicId, username: SocialLink.handle(of: publicId) ?? "", first: "", last: "", photo: nil)
+                    let author = SocialAuthor(publicId: publicId, username: SocialLink.handle(of: publicId) ?? "", first: "", last: "", photo: nil)
+                    if let onOpen { onOpen(.profile(author)) } else { profile = author }
                 case .tag(let value):
                     guard value.lowercased() != currentTag?.lowercased() else { return .handled }
-                    tag = value
+                    if let onOpen { onOpen(.tag(value)) } else { tag = value }
                 }
                 return .handled
             })
@@ -75,8 +78,8 @@ struct SocialLinkRouting: ViewModifier {
 }
 
 extension View {
-    func socialLinkRouting(profile: String? = nil, tag: String? = nil) -> some View {
-        modifier(SocialLinkRouting(currentProfile: profile, currentTag: tag))
+    func socialLinkRouting(profile: String? = nil, tag: String? = nil, onOpen: ((SocialFeedDetail) -> Void)? = nil) -> some View {
+        modifier(SocialLinkRouting(currentProfile: profile, currentTag: tag, onOpen: onOpen))
     }
 }
 
@@ -88,8 +91,9 @@ struct SocialTagFeedView: View {
     @State private var commentsFor: SocialPost?
     @State private var reactionsFor: SocialPost?
     @State private var profileFor: SocialAuthor?
-    /// Id upravovaného vlastního příspěvku.
-    @State private var editingID: String?
+    /// Upravovaný vlastní příspěvek.
+    @State private var editing: SocialHomeView.Composing?
+    @Environment(\.besideList) private var besideList
 
     init(tag: String) {
         self.tag = tag
@@ -121,11 +125,15 @@ struct SocialTagFeedView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 40)
+            .detailWidth()
             .animation(.snappy, value: feed.posts.map(\.id))
         }
         .scrollIndicators(.hidden)
         .refreshable { await feed.reload() }
-        .background { SocialBackground().ignoresSafeArea() }
+        .background {
+            // V pravém sloupci je tmavé pozadí jako u ostatních detailů, žlutá patří seznamu.
+            if besideList { SocialProfileBackground().ignoresSafeArea() } else { SocialBackground().ignoresSafeArea() }
+        }
         .navigationTitle("#\(tag)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -137,16 +145,14 @@ struct SocialTagFeedView: View {
         .navigationDestination(item: $profileFor) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
-        .navigationDestination(item: $editingID) { id in
-            if let post = feed.posts.first(where: { $0.id == id }) {
-                SocialComposerView(kind: post.kind, editing: post) { _ in }
-            }
+        .socialComposer(item: $editing) { item in
+            SocialComposerView(kind: item.kind, editing: item.editing) { _ in }
         }
         .onReceive(NotificationCenter.default.publisher(for: .socialPostEdited)) { note in
             guard let post = note.object as? SocialPost else { return }
             feed.replace(post)
         }
-        .sheet(item: $commentsFor) { post in
+        .steadySheet(item: $commentsFor) { post in
             SocialCommentsView(post: post) { count in feed.setCommentCount(post.id, count) }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -193,7 +199,7 @@ struct SocialTagFeedView: View {
                 Task { if await SafetyCenter.shared.setBlocked(author, true) { withAnimation(.snappy) { feed.removeAuthor(author.publicId) } } }
             },
             onPrivacy: { audience, comments in Task { await feed.setPrivacy(post, audience: audience, comments: comments) } },
-            onEdit: { editingID = post.id },
+            onEdit: { editing = SocialHomeView.Composing(kind: post.kind, editing: post) },
             onAuthor: { profileFor = post.author }
         )
     }

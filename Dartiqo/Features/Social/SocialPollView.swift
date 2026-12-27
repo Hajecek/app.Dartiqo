@@ -26,7 +26,7 @@ struct SocialPollView: View {
         }
         .sensoryFeedback(.success, trigger: voted)
         .sensoryFeedback(.selection, trigger: tapped)
-        .sheet(isPresented: $showVoters) {
+        .steadySheet(isPresented: $showVoters) {
             SocialPollVotersSheet(postID: postID, poll: poll)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(.black)

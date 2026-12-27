@@ -37,16 +37,8 @@ struct SocialDialTransition<Home: View, Social: View>: View {
                     .ignoresSafeArea()
                     .blur(radius: motion ? 14 * (1 - c) * (1 - c) : 0)
                     .scaleEffect(motion ? 1.08 - 0.08 * c : 1, anchor: anchor)
-                    .mask {
-                        if motion {
-                            Circle()
-                                .frame(width: max(radius * 2, 0.1), height: max(radius * 2, 0.1))
-                                .position(center)
-                                .ignoresSafeArea()
-                        } else {
-                            Rectangle().opacity(c).ignoresSafeArea()
-                        }
-                    }
+                    .clipShape(RevealCircle(center: center, radius: motion && c > 0 && c < 1 ? radius : nil))
+                    .opacity(motion ? (c > 0 ? 1 : 0) : c)
                     .allowsHitTesting(social.isOpen && !social.moving)
                     .accessibilityHidden(!social.isOpen)
 
@@ -76,5 +68,17 @@ struct SocialDialTransition<Home: View, Social: View>: View {
         let dx = max(center.x, size.width - center.x)
         let dy = max(center.y, size.height - center.y)
         return (dx * dx + dy * dy).squareRoot() + 8
+    }
+}
+
+/// Kruh z tlačítka, kterým je Social během přechodu vidět. Bez poloměru celá obrazovka: pod kruhem systém
+/// nepozná roh okna a v zúženém okně iPadu by tlačítko Zpět i logo zajely pod ovládání okna.
+private struct RevealCircle: Shape {
+    let center: CGPoint
+    let radius: CGFloat?
+
+    func path(in rect: CGRect) -> Path {
+        guard let radius else { return Path(rect) }
+        return Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
     }
 }

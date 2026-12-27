@@ -359,7 +359,7 @@ struct SafetyPublishBlockedScreen: View {
             }
         }
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $showingStanding) {
+        .steadySheet(isPresented: $showingStanding) {
             NavigationStack { SafetyStandingView() }
                 .presentationDragIndicator(.visible)
         }

@@ -377,7 +377,7 @@ struct SocialComposerView: View {
             if let publishBlock {
                 SafetyPublishBlockedScreen(block: publishBlock, subject: "příspěvek", newSubject: "nový příspěvek") { dismiss() }
                     .toolbar(.hidden, for: .navigationBar)
-                    .toolbar(.hidden, for: .tabBar)
+                    .hidesTabBarOnPhone()
                     .transition(.opacity)
             } else {
                 composerPage
@@ -486,7 +486,7 @@ struct SocialComposerView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .tabBar)
+        .hidesTabBarOnPhone()
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Zavřít", systemImage: "xmark") {
@@ -499,6 +499,7 @@ struct SocialComposerView: View {
                         confirmDiscard = true
                     }
                 }
+                .modifier(closeDialog(shown: WideLayout.usesColumns))
             }
             ToolbarItem(placement: .principal) { header }
             if showsDrafts {
@@ -579,19 +580,19 @@ struct SocialComposerView: View {
             // Psát dál: vybraný koncept se zahodí (po Otevřít už ho `loadPicked` vynulovalo).
             if !open { pickedDraft = nil }
         }
-        // Zahodit u konceptu zahodí jen změny, uložený koncept zůstane.
-        .confirmationDialog("Uložit rozepsaný příspěvek?", isPresented: $confirmClose, titleVisibility: .visible) {
-            Button("Uložit koncept") { saveDraft() }
-            Button("Zahodit", role: .destructive) { dismiss() }
-            Button("Pokračovat", role: .cancel) {}
-        } message: {
-            if draft.hasOtherKindData, let info {
-                Text("Do konceptu se uloží jen \(info.title). Ostatní rozepsané druhy se zahodí.")
-            }
-        }
+        .modifier(closeDialog(shown: !WideLayout.usesColumns))
         .sensoryFeedback(.selection, trigger: typeTaps)
         .sensoryFeedback(.selection, trigger: activeItem)
         .sensoryFeedback(.success, trigger: posted)
+    }
+
+    /// Dotaz na koncept při zavření. Na iPadu patří ke křížku, bublina jinak ukazuje na okraj okna.
+    private func closeDialog(shown: Bool) -> SocialComposerCloseDialog {
+        var note: String?
+        if draft.hasOtherKindData, let info {
+            note = "Do konceptu se uloží jen \(info.title). Ostatní rozepsané druhy se zahodí."
+        }
+        return SocialComposerCloseDialog(shown: shown, isPresented: $confirmClose, note: note, save: { saveDraft() }, discard: { dismiss() })
     }
 
     // MARK: Hlavička

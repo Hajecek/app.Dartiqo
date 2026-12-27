@@ -91,7 +91,7 @@ struct SocialQuizCard: View {
             guard old == .pending, case let .revealed(correct, mine) = new else { return nil }
             return mine == correct ? .success : .error
         }
-        .sheet(isPresented: showVoters) {
+        .steadySheet(isPresented: showVoters) {
             SocialPollVotersSheet(postID: postID, poll: poll)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(.black)

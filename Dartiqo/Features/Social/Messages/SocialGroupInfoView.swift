@@ -29,12 +29,14 @@ struct SocialGroupInfoView: View {
     /// Kolik členů je vidět, než se seznam rozbalí.
     private static let collapsedMembers = 5
     private var api: SocialAPI? { SocialAPI() }
+    @Environment(\.columnBarTop) private var columnBarTop
+
     private var info: SocialGroupInfo? { group ?? model.group }
     private var title: String { info?.title ?? model.other.displayName }
 
     var body: some View {
         let island = SocialChatIsland.rect
-        let targetY = island?.midY ?? SocialChatIsland.topInset / 2
+        let targetY = SocialChatIsland.target(columnBarTop)
         let restY = avatarY + offset
         let travel = max(1, restY - targetY)
         let progress = min(1, max(0, offset / travel))
@@ -76,6 +78,7 @@ struct SocialGroupInfoView: View {
                                        sender: { $0.mine ? SocialChatInfoView.me : $0.author }, onOpen: { mediaTarget = $0 })
                     .padding(.top, 28)
             }
+            .detailWidth()
             .padding(.bottom, 40)
             .frame(minHeight: viewport + travel + 100, alignment: .top)
         }
@@ -97,10 +100,11 @@ struct SocialGroupInfoView: View {
                     restY: restY - originY,
                     progress: progress,
                     stretch: max(0, -offset),
+                    top: targetY - originY,
                     island: island.map { $0.offsetBy(dx: 0, dy: -originY) }
                 )
             }
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: .vertical)
             .allowsHitTesting(false)
         }
         .background { SocialProfileBackground().ignoresSafeArea() }
@@ -111,7 +115,7 @@ struct SocialGroupInfoView: View {
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .opacity(Double(SocialChatIslandAvatar.smooth(SocialChatIsland.topInset + 44 - nameBottom, 0, 16)))
+                    .opacity(Double(SocialChatIslandAvatar.smooth(SocialChatIsland.barBottom(columnBarTop) - nameBottom, 0, 16)))
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -132,14 +136,14 @@ struct SocialGroupInfoView: View {
         .scrollEdgeEffectHidden(true, for: .top)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
+        .hidesTabBarOnPhone()
         .navigationDestination(isPresented: $showSearch) {
             SocialChatSearchView(conversationId: model.conversationId, other: model.other, onPick: onJump)
         }
         .navigationDestination(item: $profile) { author in
             SocialHomeView(tab: .profile, profileID: author.publicId, profileAuthor: author)
         }
-        .fullScreenCover(item: $mediaTarget) { target in
+        .steadyCover(item: $mediaTarget) { target in
             SocialChatMediaViewer(target: target)
         }
         .socialGroupEditor(conversationId: model.conversationId ?? "", group: info, edit: $groupEdit) { conversation in
@@ -376,6 +380,11 @@ struct SocialGroupInfoView: View {
     private func leave() async {
         await perform("leave") { onLeft() }
     }
+}
+
+/// Porovnání jako u profilu chatu (`SocialChatInfoView`): nové akce samy o sobě stránku nepřekreslí.
+extension SocialGroupInfoView: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.model === rhs.model }
 }
 
 /// Texty skupin.

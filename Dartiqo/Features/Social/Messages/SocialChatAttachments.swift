@@ -758,7 +758,7 @@ struct SocialChatOnlineCover: ViewModifier {
     @EnvironmentObject private var store: AppStore
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(item: $start) { start in
+        content.steadyCover(item: $start) { start in
             OnlineHomeView(start: start)
                 .environmentObject(store)
         }
@@ -958,7 +958,7 @@ struct SocialChatTournamentCard: View {
         }
         .buttonStyle(.plain)
         .disabled(share.isUnavailable)
-        .sheet(isPresented: $open) {
+        .steadySheet(isPresented: $open) {
             NavigationStack {
                 TournamentLinkView(id: share.id)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zavřít") { open = false } } }

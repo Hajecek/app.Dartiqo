@@ -224,7 +224,7 @@ struct SocialPostCard: View {
             confirm: SocialOpponentCopy.withdrawMenu,
             onConfirm: { Task { _ = await onWithdrawOffer() } }
         )
-        .sheet(isPresented: $opponentApplicants) {
+        .steadySheet(isPresented: $opponentApplicants) {
             if let search = post.opponent {
                 SocialOpponentApplicantsSheet(
                     applicants: search.applicants,
@@ -237,7 +237,7 @@ struct SocialPostCard: View {
                 )
             }
         }
-        .sheet(isPresented: $challengeBoard) {
+        .steadySheet(isPresented: $challengeBoard) {
             if let challenge = post.challenge {
                 SocialChallengeBoardSheet(
                     postID: post.id, challenge: challenge,
@@ -249,16 +249,16 @@ struct SocialPostCard: View {
                 )
             }
         }
-        .sheet(isPresented: $reporting) {
+        .steadySheet(isPresented: $reporting) {
             SafetyReportSheet(target: .post(post.id))
         }
         .safetyBlockConfirm(author: $confirmBlock) { _ in onBlock?() }
-        .sheet(isPresented: $editingPrivacy) {
+        .steadySheet(isPresented: $editingPrivacy) {
             SocialAudienceSheet(audience: post.audience ?? .everyone, comments: post.commentPolicy ?? .everyone, title: "Soukromí příspěvku", confirm: "Uložit") { audience, comments, _ in
                 onPrivacy(audience, comments)
             }
         }
-        .fullScreenCover(isPresented: $camera) {
+        .steadyCover(isPresented: $camera) {
             SocialReactionCamera { data in onReact(data) }
                 .presentationBackground(.clear)
         }
@@ -985,7 +985,7 @@ struct SocialPhotoView: View {
                     withAnimation(.easeOut(duration: 0.25)) { data = loaded }
                 }
             }
-            .fullScreenCover(isPresented: $zoomed) {
+            .steadyCover(isPresented: $zoomed) {
                 SocialPhotoViewer(data: data)
             }
             .accessibilityLabel("Fotka")
@@ -1073,7 +1073,7 @@ struct SocialMomentView: View {
             thumbnail = SocialMediaCache.shared.cachedImage(postID, "thumbnail")
             if thumbnail == nil { thumbnail = await SocialMediaCache.shared.image(postID, "thumbnail") }
         }
-        .fullScreenCover(isPresented: $playing) {
+        .steadyCover(isPresented: $playing) {
             SocialVideoPlayer(postID: postID, videoPath: compact ? videoPath : nil)
         }
     }

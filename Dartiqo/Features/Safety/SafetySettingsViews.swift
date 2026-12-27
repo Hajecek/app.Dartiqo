@@ -136,7 +136,7 @@ struct SafetyStandingView: View {
         .safetyScreen(SafetyText.settingsStanding)
         .task { await load() }
         .task { await SafetyCenter.shared.loadGuidelines() }
-        .sheet(item: $appealing) { restriction in
+        .steadySheet(item: $appealing) { restriction in
             NavigationStack {
                 SafetyAppealForm { statement in
                     guard let api = SocialAPI() else { throw APIError.unauthorized(SafetyText.signIn) }
@@ -146,7 +146,7 @@ struct SafetyStandingView: View {
             }
             .presentationDetents([.large])
         }
-        .sheet(item: $safari) { page in SafariView(url: page.url).ignoresSafeArea() }
+        .steadySheet(item: $safari) { page in SafariView(url: page.url).ignoresSafeArea() }
     }
 
     private func load() async {

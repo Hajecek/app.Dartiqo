@@ -45,7 +45,7 @@ private struct SocialGroupEditor: ViewModifier {
                 case .removePhoto: Task { await removePhoto() }
                 }
             }
-            .sheet(isPresented: $adding) {
+            .steadySheet(isPresented: $adding) {
                 SocialFriendPickerSheet(title: "Přidat členy", confirm: "Přidat",
                                         excluded: Set(group?.members.map(\.id) ?? []),
                                         limit: max(0, (group?.maxMembers ?? 32) - (group?.memberCount ?? 0))) { picked in

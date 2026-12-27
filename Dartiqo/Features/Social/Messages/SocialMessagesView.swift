@@ -13,9 +13,13 @@ struct SocialChatTarget: Hashable, Identifiable {
 struct SocialMessagesView: View {
     enum Box: Hashable { case inbox, requests }
 
+    /// Kořen záložky na iPadu: seznam a chat vedle sebe, navigaci nese kontejner.
+    var columns = false
     var model: SocialMessagesModel = .shared
     /// Jen pro náhledy: chová se jako přihlášený i bez účtu.
     var assumeSignedIn = false
+    /// Jen pro náhledy: chat s ukázkovými zprávami bez sítě.
+    var previewChat: ((SocialChatTarget) -> SocialChatModel)?
     @ObservedObject private var account = DartiqoAccount.shared
     @State private var box: Box = .inbox
     @State private var chat: SocialChatTarget?
@@ -35,6 +39,34 @@ struct SocialMessagesView: View {
     private var signedIn: Bool { assumeSignedIn || account.user != nil }
 
     var body: some View {
+        ListDetail(item: $chat, columns: columns) {
+            list
+        } detail: { target in
+            // Jiný cíl (push) = nový chat s vlastním modelem, ne přepsaný starý.
+            if let previewChat {
+                SocialChatView(model: previewChat(target))
+            } else {
+                SocialChatView(other: target.other, conversationId: target.conversationId, group: target.group)
+            }
+        } empty: {
+            DetailPlaceholder(symbol: "bubble.left.and.bubble.right", title: signedIn ? "Vyber konverzaci ze seznamu" : "")
+                .background { SocialProfileBackground().ignoresSafeArea() }
+        }
+        // Nová zpráva i skupina patří celé záložce, ne sloupci: otevřou se a drží nezávisle na něm.
+        .sheet(isPresented: $composing) {
+            SocialNewMessageView { author in
+                composing = false
+                let existing = (model.inbox + model.requests).first { !$0.isGroup && $0.other.publicId == author.publicId }
+                chat = SocialChatTarget(other: author, conversationId: existing?.id)
+            }
+        }
+        .sheet(isPresented: $creatingGroup) {
+            SocialFriendPickerSheet(title: "Nová skupina", confirm: "Založit", askTitle: true, onDone: { _ in nil },
+                                    onDoneWithTitle: { title, members in await createGroup(title, members) })
+        }
+    }
+
+    private var list: some View {
         ScrollView {
             LazyVStack(spacing: 8) {
                 if !signedIn {
@@ -158,22 +190,6 @@ struct SocialMessagesView: View {
             openFromPush()
         }
         .onDisappear { onScreen = false }
-        .navigationDestination(item: $chat) { target in
-            SocialChatView(other: target.other, conversationId: target.conversationId, group: target.group)
-                // Jiný cíl (push) = nový chat s vlastním modelem, ne přepsaný starý.
-                .id(target.id)
-        }
-        .sheet(isPresented: $composing) {
-            SocialNewMessageView { author in
-                composing = false
-                let existing = (model.inbox + model.requests).first { !$0.isGroup && $0.other.publicId == author.publicId }
-                chat = SocialChatTarget(other: author, conversationId: existing?.id)
-            }
-        }
-        .sheet(isPresented: $creatingGroup) {
-            SocialFriendPickerSheet(title: "Nová skupina", confirm: "Založit", askTitle: true, onDone: { _ in nil },
-                                    onDoneWithTitle: { title, members in await createGroup(title, members) })
-        }
     }
 
     // MARK: Přepínač
@@ -264,9 +280,16 @@ struct SocialMessagesView: View {
         Button {
             chat = SocialChatTarget(other: conversation.other, conversationId: conversation.id, group: conversation.group)
         } label: {
-            SocialConversationRow(conversation: conversation)
+            SocialConversationRow(conversation: conversation, selected: isOpen(conversation))
         }
         .buttonStyle(SocialTileStyle())
+    }
+
+    /// Chat otevřený z výběru hráče ještě nemusí znát id konverzace.
+    private func isOpen(_ conversation: SocialConversation) -> Bool {
+        guard let chat else { return false }
+        if let id = chat.conversationId { return id == conversation.id }
+        return !conversation.isGroup && conversation.other.publicId == chat.other.publicId
     }
 
     // MARK: Prázdné stavy
@@ -386,6 +409,9 @@ struct SocialMessagesView: View {
 /// Řádek konverzace: fotka, jméno, náhled poslední zprávy, čas a tečka u nepřečtené.
 struct SocialConversationRow: View {
     var conversation: SocialConversation
+    /// Otevřená konverzace se označí, jen když chat stojí vedle seznamu.
+    var selected = false
+    @Environment(\.besideList) private var besideList
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -455,10 +481,11 @@ struct SocialConversationRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(conversation.unread ? Theme.brand.opacity(0.08) : .white.opacity(0.04))
+                .fill(selected && besideList ? .white.opacity(0.16) : conversation.unread ? Theme.brand.opacity(0.08) : .white.opacity(0.04))
         }
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected && besideList ? .isSelected : [])
         .accessibilityValue(conversation.unread ? "Nepřečteno" : "")
     }
 

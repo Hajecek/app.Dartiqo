@@ -69,7 +69,7 @@ struct SocialThisOrThatCard: View {
             content(now: context.date)
         }
         .sensoryFeedback(.success, trigger: voted)
-        .sheet(isPresented: showVoters) {
+        .steadySheet(isPresented: showVoters) {
             SocialPollVotersSheet(postID: postID, poll: poll)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(.black)

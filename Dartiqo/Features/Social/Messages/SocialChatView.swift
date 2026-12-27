@@ -72,6 +72,7 @@ struct SocialChatView: View {
     @State private var mediaTarget: SocialChatMediaTarget?
     /// Lobby online zápasu otevřené z pozvánky.
     @State private var onlineStart: OnlineStart?
+    @Environment(\.besideList) private var besideList
     /// Rozehraný Daily Duel přes celou obrazovku.
     @State private var playingDuel: SocialChatDuelTarget?
     /// Efekty zpráv, které se už přehrály (každá zpráva jen jednou).
@@ -121,6 +122,11 @@ struct SocialChatView: View {
     }
 
     private var other: SocialAuthor { model.other }
+
+    /// Rozepsaná zpráva patří hráči nebo skupině a účtu, který ji píše.
+    private var unsentKey: String {
+        "\(DartiqoAccount.shared.user?.id.description ?? "")/chat/\(model.isGroup ? model.conversationId ?? "" : other.publicId)"
+    }
 
     /// Obrazovka se skládá po částech a každá se zabalí do `AnyView`. V jednom řetězu modifikátorů drží
     /// každý krok kopii celého předchozího view: `body` pak potřebovalo 690 KB zásobníku a na iPhonu
@@ -216,7 +222,8 @@ struct SocialChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .background { SocialProfileBackground().ignoresSafeArea() }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .hidesTabBarOnPhone()
+        .keepsUnsent(unsentKey, text: $text, draft: model.editing == nil ? text : draftBeforeEdit ?? "")
         .toolbar {
             ToolbarItem(placement: .principal) { header }
             ToolbarItem(placement: .topBarTrailing) { hubButton }
@@ -342,6 +349,7 @@ struct SocialChatView: View {
                 pendingJump = message
                 showInfo = false
             }, onChallenge: { challengeFromHub() })
+            .equatable()
             }
         }
         .navigationDestination(isPresented: $showHub) {
@@ -370,7 +378,7 @@ struct SocialChatView: View {
             pendingJump = nil
             Task { await jump(to: message) }
         }
-        .sheet(item: $reporting) { item in
+        .steadySheet(item: $reporting) { item in
             SafetyReportSheet(target: item.target)
         }
         .modifier(AttachmentModals(view: self)))
@@ -429,7 +437,7 @@ struct SocialChatView: View {
                     view.pickedItem = nil
                     view.prepare(item)
                 }
-                .sheet(item: view.$picker) { picker in
+                .steadySheet(item: view.$picker) { picker in
                     switch picker {
                     case .invite:
                         SocialChatInviteSheet(other: view.other, onSend: { settings in
@@ -489,14 +497,14 @@ struct SocialChatView: View {
                         }, onClose: { view.picker = nil })
                     }
                 }
-                .fullScreenCover(item: view.$playingDuel) { target in
+                .steadyCover(item: view.$playingDuel) { target in
                     if let api = view.model.duelAPI {
                         SocialDuelPlayView(duelId: target.id, api: api,
                                            onUpdate: { view.model.applyDuel($0) },
                                            onClose: { view.playingDuel = nil })
                     }
                 }
-                .fullScreenCover(item: view.$mediaTarget) { target in
+                .steadyCover(item: view.$mediaTarget) { target in
                     SocialChatMediaViewer(target: target)
                 }
                 .modifier(SocialChatOnlineCover(start: view.$onlineStart))
@@ -650,6 +658,7 @@ struct SocialChatView: View {
                                     dismiss()
                                 }
                             })
+            .equatable()
     }
 
     private var pairHeader: some View {
@@ -887,6 +896,7 @@ struct SocialChatView: View {
                 .padding(.horizontal, 6)
             }
         }
+        .frame(maxWidth: besideList ? WideLayout.bubble : .infinity, alignment: mine ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
         .padding(mine ? .leading : .trailing, mine ? 56 : 40)
         .onAppear { effects.trigger(item.message) }
@@ -1975,7 +1985,7 @@ struct ReplySwipeGesture: UIGestureRecognizerRepresentable {
 #if DEBUG
 // MARK: - Náhledy
 
-private enum SocialChatPreviewData {
+enum SocialChatPreviewData {
     typealias Item = SocialChatModel.ChatItem
 
     static func item(_ id: Int, mine: Bool, _ body: String?, ago seconds: TimeInterval, status: Item.Status = .sent,
@@ -1986,8 +1996,8 @@ private enum SocialChatPreviewData {
         return Item(message: message, status: status)
     }
 
-    @MainActor static func chat() -> SocialChatModel {
-        let model = SocialChatModel(other: SocialMessagesPreviewData.anna, conversationId: "c1", api: nil)
+    @MainActor static func chat(with other: SocialAuthor = SocialMessagesPreviewData.anna, id: String? = "c1") -> SocialChatModel {
+        let model = SocialChatModel(other: other, conversationId: id, api: nil)
         model.preview([
             item(1, mine: false, "Ahoj! Viděla jsem tvůj zápas, ta 180 na konci byla parádní.", ago: 30 * 3600),
             item(2, mine: true, "Díky! Konečně to sedlo 🎯", ago: 30 * 3600 - 60),
