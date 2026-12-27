@@ -175,7 +175,7 @@ struct TrainingHomeView: View {
                     withAnimation(motion) { choose(definition.id) }
                 }, info: { info = definition })
             }
-            if let active = store.activeTrainingSession, active.status == .playing, let definition = TrainingCatalog.find(active.definitionID) {
+            if let active = store.activeTrainingSession, active.status == .playing, let definition = active.definition {
                 Button {
                     selectedID = definition.id
                     resume = true

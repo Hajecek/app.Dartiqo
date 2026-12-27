@@ -273,7 +273,8 @@ struct TrainingResult: Codable, Equatable {
     var higherIsBetter = true
     var darts = 0
     var hits = 0
-    var accuracy = 0.0
+    /// Podíl zásahů z pokusů, u checkoutů podíl zavřených. Skórovací hry nemají co minout, proto je u nich prázdná.
+    var accuracy: Double?
     var average: Double?
     var first9: Double?
     var bestVisit: Int?

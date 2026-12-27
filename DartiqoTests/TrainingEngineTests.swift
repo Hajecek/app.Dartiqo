@@ -20,6 +20,9 @@ final class TrainingEngineTests: XCTestCase {
             let lost = play(definition, perfectly: false)
             XCTAssertEqual(lost.status, .completed, definition.id)
             XCTAssertFalse(lost.result?.success == true, "\(definition.id) misses still won: \(lost.result?.summary ?? "")")
+            // Samá minutí nesmí dát přesnost ani XP za ni.
+            XCTAssertEqual(lost.result?.accuracy ?? 0, 0, "\(definition.id) přesnost ze samých minutí")
+            XCTAssertNil(accuracyLine(lost, definition), "\(definition.id) XP za přesnost ze samých minutí")
         }
     }
 
@@ -228,6 +231,90 @@ final class TrainingEngineTests: XCTestCase {
         throwing([Dart(8), Dart(20, 2)])
         XCTAssertEqual(session.status, .completed)
         XCTAssertEqual(session.result?.success, true)
+    }
+
+    // MARK: - Přesnost
+
+    func testCheckoutAccuracyIsTheShareOfClosedAttempts() throws {
+        let definition = SavedCheckouts.definition(for: [40, 80])
+        var session = start(definition)
+        // 40 zavřená, na 80 tři platné šipky bez zavření.
+        for dart in [Dart(20, 2), Dart(20), Dart(20), Dart(1)] {
+            TrainingEngine.record(.dart(dart), into: &session, at: session.startedAt)
+        }
+        let result = try XCTUnwrap(session.result)
+        XCTAssertEqual(result.checkoutHits, 1)
+        XCTAssertEqual(result.checkoutAttempts, 2)
+        XCTAssertEqual(result.accuracy, 0.5)
+        XCTAssertEqual(accuracyLine(session, definition)?.amount, 10)
+    }
+
+    func testBossCountsAMissedCheckoutAsOneMiss() throws {
+        let definition = try XCTUnwrap(TrainingCatalog.find("boss"))
+        var session = start(definition)
+        // První dva úkoly trefí napoprvé, všechno další mine. Checkout je třetí úkol.
+        for step in 0..<60 where session.status == .playing {
+            let ideal = try XCTUnwrap(TrainingEngine.project(session, at: session.startedAt).ideal)
+            TrainingEngine.record(step < 2 ? ideal : .dart(.miss), into: &session, at: session.startedAt)
+        }
+        let result = try XCTUnwrap(session.result)
+        let missedDarts = result.darts - 2 - result.checkoutAttempts * 3
+        XCTAssertGreaterThan(result.checkoutAttempts, 0)
+        XCTAssertEqual(result.accuracy, 2 / Double(2 + missedDarts + result.checkoutAttempts))
+    }
+
+    func testScoringGamesHaveNoAccuracy() throws {
+        let ids = [
+            "practice-301", "practice-501", "endurance-1001", "adaptive-501", "comeback",
+            "challenge-180", "ton", "ton-40", "scoring-ladder", "consistency", "high-score", "average-builder", "ghost"
+        ]
+        for id in ids {
+            let definition = try XCTUnwrap(TrainingCatalog.find(id), id)
+            let won = play(definition, perfectly: true)
+            let result = try XCTUnwrap(won.result, id)
+            XCTAssertNil(result.accuracy, id)
+            let lines = award(result, definition).lines.map(\.id)
+            XCTAssertFalse(lines.contains("accuracy"), id)
+            XCTAssertFalse(lines.contains("bonus"), id)
+        }
+    }
+
+    func testGamesWithTargetsKeepAccuracy() throws {
+        for id in ["treble-20", "around-clock", "bobs-27", "checkout-40", "boss"] {
+            let definition = try XCTUnwrap(TrainingCatalog.find(id), id)
+            let won = play(definition, perfectly: true)
+            XCTAssertEqual(won.result?.accuracy, 1, id)
+            XCTAssertEqual(accuracyLine(won, definition)?.amount, 20, id)
+        }
+    }
+
+    @MainActor
+    func testAveragesSkipGamesWithoutAccuracy() throws {
+        let profile = Profile(name: "Já")
+        var checkout = start(SavedCheckouts.definition(for: [40, 80]))
+        for dart in [Dart(20, 2), .miss, .miss, .miss] {
+            TrainingEngine.record(.dart(dart), into: &checkout, at: checkout.startedAt)
+        }
+        let scoring = play(try XCTUnwrap(TrainingCatalog.find("high-score")), perfectly: true)
+        let sessions = [checkout, scoring].map { session -> TrainingSession in
+            var copy = session
+            copy.owner = profile.id
+            return copy
+        }
+        var stored = StoredData()
+        stored.profiles = [profile]
+        stored.selectedProfile = profile.id
+        stored.trainingSessions = sessions
+        XCTAssertEqual(AppStore(preview: stored).trainingAccuracy, 0.5)
+        XCTAssertEqual(TrainingCoach.context(matches: [], sessions: sessions, profileID: profile.id).recentAccuracy, 0.5)
+    }
+
+    private func award(_ result: TrainingResult, _ definition: TrainingDefinition) -> TrainingXPBreakdown {
+        TrainingRewards.award(definition: definition, config: TrainingConfig(), result: result, completionsToday: 0, isRecord: false, isDaily: false, isWeekly: false)
+    }
+
+    private func accuracyLine(_ session: TrainingSession, _ definition: TrainingDefinition) -> TrainingXPLine? {
+        session.result.flatMap { result in award(result, definition).lines.first { $0.id == "accuracy" } }
     }
 
     private func start(_ definition: TrainingDefinition) -> TrainingSession {

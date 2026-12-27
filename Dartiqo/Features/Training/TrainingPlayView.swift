@@ -593,11 +593,11 @@ struct TrainingPlayView: View {
     }
 
     private func resultFacts(_ result: TrainingResult) -> [(value: String, label: String)] {
-        var facts: [(String, String)] = [
-            ("\(result.darts)", "Šipky"),
-            ("\(Int((result.accuracy * 100).rounded())) %", "Přesnost"),
-            ("\(result.score)", "Skóre")
-        ]
+        var facts: [(String, String)] = [("\(result.darts)", "Šipky")]
+        if let accuracy = result.accuracy {
+            facts.append(("\(Int((accuracy * 100).rounded())) %", "Přesnost"))
+        }
+        facts.append(("\(result.score)", "Skóre"))
         if let average = result.average {
             facts.append((String(format: "%.1f", average), "Průměr"))
         }

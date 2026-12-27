@@ -80,12 +80,13 @@ enum TrainingRewards {
                 amount: 30
             ))
         }
-        let accuracyXP = Int((min(1, max(0, result.accuracy)) * 20).rounded())
+        let accuracy = result.accuracy ?? 0
+        let accuracyXP = Int((min(1, max(0, accuracy)) * 20).rounded())
         if accuracyXP > 0 {
             lines.append(TrainingXPLine(
                 id: "accuracy",
                 title: "Přesnost",
-                detail: "\(Int((result.accuracy * 100).rounded())) % zásahů",
+                detail: "\(Int((accuracy * 100).rounded())) % úspěšných pokusů",
                 symbol: "scope",
                 amount: accuracyXP
             ))
@@ -99,11 +100,11 @@ enum TrainingRewards {
                 amount: 40
             ))
         }
-        if result.accuracy >= 0.5 || result.bestStreak >= 3 {
+        if accuracy >= 0.5 || result.bestStreak >= 3 {
             let detail: String
-            if result.accuracy >= 0.5, result.bestStreak >= 3 {
+            if accuracy >= 0.5, result.bestStreak >= 3 {
                 detail = "Přesnost aspoň 50 % a série \(result.bestStreak)"
-            } else if result.accuracy >= 0.5 {
+            } else if accuracy >= 0.5 {
                 detail = "Přesnost aspoň 50 %"
             } else {
                 detail = "Série aspoň 3 zásahy"

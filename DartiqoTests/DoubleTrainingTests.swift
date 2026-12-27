@@ -139,10 +139,21 @@ final class DoubleTrainingTests: XCTestCase {
     }
 
     func testEveryShelfGameExists() {
+        let saved = SavedCheckouts.scores
+        defer { SavedCheckouts.scores = saved }
+        // „Moje checkouty“ vznikají až z checkoutů uložených z chatu, ostatní hry existují vždy.
+        SavedCheckouts.scores = [121]
         for id in TrainingCatalog.showcase {
             XCTAssertNotNil(TrainingCatalog.find(id), id)
         }
         XCTAssertEqual(Set(TrainingCatalog.showcase).count, TrainingCatalog.showcase.count)
+
+        // Bez uložených checkoutů police hru vynechá a žádná jiná nechybí.
+        SavedCheckouts.scores = []
+        XCTAssertEqual(
+            TrainingCatalog.shelves.flatMap(\.definitions).map(\.id),
+            TrainingCatalog.showcase.filter { $0 != SavedCheckouts.definitionID }
+        )
     }
 
     private func completed(tallies: [AimTally]) -> TrainingSession {

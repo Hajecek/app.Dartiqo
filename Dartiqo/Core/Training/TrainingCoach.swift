@@ -139,7 +139,7 @@ enum TrainingCoach {
             Double($0.value.hits) / Double($0.value.attempts) < Double($1.value.hits) / Double($1.value.attempts)
         }.prefix(4).compactMap { key, _ in aim(from: key) }
         let averages = sessions.compactMap { $0.result?.average }
-        let accuracy = sessions.compactMap(\.result).filter { $0.darts > 0 }.map(\.accuracy)
+        let accuracy = sessions.compactMap(\.result).filter { $0.darts > 0 }.compactMap(\.accuracy)
         return TrainingContext(
             weakAims: Array(weak),
             rareSegments: Array(rare),

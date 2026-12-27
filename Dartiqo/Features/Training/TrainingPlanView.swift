@@ -91,7 +91,8 @@ struct TrainingChartsView: View {
         let grouped = Dictionary(grouping: sessions) { calendar.startOfDay(for: $0.finishedAt ?? $0.startedAt) }
         return grouped.keys.sorted().map { day in
             let rows = grouped[day] ?? []
-            let accuracy = rows.isEmpty ? 0 : rows.reduce(0) { $0 + ($1.result?.accuracy ?? 0) } / Double(rows.count)
+            let accuracies = rows.compactMap { $0.result?.accuracy }
+            let accuracy = accuracies.isEmpty ? nil : accuracies.reduce(0, +) / Double(accuracies.count)
             let averages = rows.compactMap { $0.result?.average }
             let average = averages.isEmpty ? nil : averages.reduce(0, +) / Double(averages.count)
             return TrainingDayPoint(day: day, accuracy: accuracy, average: average)
@@ -110,9 +111,13 @@ struct TrainingChartsView: View {
                 if points.isEmpty {
                     EmptyCard(title: "Málo dat", subtitle: "Graf se vykreslí z dokončených tréninků v tomhle okně.", symbol: "chart.xyaxis.line")
                 } else {
-                    chart("Přesnost", points.compactMap { point in
-                        Optional((point.day, point.accuracy * 100))
-                    }, suffix: " %")
+                    let accuracies = points.compactMap { point -> (Date, Double)? in
+                        guard let accuracy = point.accuracy else { return nil }
+                        return (point.day, accuracy * 100)
+                    }
+                    if !accuracies.isEmpty {
+                        chart("Přesnost", accuracies, suffix: " %")
+                    }
                     let averages = points.compactMap { point -> (Date, Double)? in
                         guard let average = point.average else { return nil }
                         return (point.day, average)
@@ -148,7 +153,7 @@ struct TrainingChartsView: View {
 
 struct TrainingDayPoint: Identifiable {
     var day: Date
-    var accuracy: Double
+    var accuracy: Double?
     var average: Double?
     var id: Date { day }
 }

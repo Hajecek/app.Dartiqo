@@ -262,7 +262,7 @@ private final class TrainingRun {
         result.higherIsBetter = higher
         result.darts = darts.count
         result.hits = hits
-        result.accuracy = hits + misses == 0 ? 0 : Double(hits) / Double(hits + misses)
+        result.accuracy = hits + misses == 0 ? nil : Double(hits) / Double(hits + misses)
         if trackAverage, !darts.isEmpty {
             let points = visitScores.reduce(0, +)
             result.average = Double(points) * 3 / Double(darts.count)
@@ -436,6 +436,7 @@ private final class TrainingRun {
 
     struct LeaveResult { var won = false; var waiting = false; var visits = 0 }
 
+    /// Do přesnosti se počítá celá návštěva: zavřeno je zásah, nezavřeno minutí.
     func playLeave(start: Int, maxVisits: Int, doubleIn: Bool) -> LeaveResult {
         var remaining = start
         var opened = !doubleIn
@@ -458,7 +459,6 @@ private final class TrainingRun {
                 chunk.append(thrown)
                 if !ScoringRules.counts(thrown, opened: opened, doubleIn: doubleIn) {
                     feedback = .miss
-                    misses += 1
                     continue
                 }
                 if doubleIn && !opened { opened = true; feedback = .advance }
@@ -474,7 +474,6 @@ private final class TrainingRun {
                 remaining -= thrown.score
                 credited += thrown.score
                 feedback = remaining == 0 ? .checkout : .hit
-                hits += 1
                 won = remaining == 0
             }
             closeVisit(credited, dartsUsed: chunk.count)
@@ -482,11 +481,13 @@ private final class TrainingRun {
             checkoutAttempts += 1
             checkoutLeaves.append(start)
             if won {
+                hits += 1
                 checkoutHits += 1
                 checkoutMade.append(start)
                 scoreText = "0"
                 return LeaveResult(won: true, visits: visits)
             }
+            misses += 1
             scoreText = "\(remaining)"
         }
         return LeaveResult(won: remaining == 0, visits: visits)
@@ -607,7 +608,6 @@ private final class TrainingRun {
                 chunk.append(thrown)
                 if !ScoringRules.counts(thrown, opened: opened, doubleIn: doubleIn) {
                     feedback = .miss
-                    misses += 1
                     continue
                 }
                 if doubleIn && !opened { opened = true }
@@ -622,7 +622,6 @@ private final class TrainingRun {
                 }
                 remaining -= thrown.score
                 credited += thrown.score
-                hits += 1
                 feedback = remaining == 0 ? .checkout : .hit
                 won = remaining == 0
             }
@@ -671,10 +670,9 @@ private final class TrainingRun {
                     push(thrown)
                     sum += thrown.score
                     feedback = .hit
-                    hits += 1
                 }
                 let ok = exact.map { sum == $0 } ?? atLeast.map { sum >= $0 } ?? true
-                if ok { got[player] += 1; feedback = .checkout } else { misses += 1 }
+                if ok { got[player] += 1; feedback = .checkout }
                 if player == 0 { closeVisit(sum, dartsUsed: 3) }
                 scoreText = "\(got[0])"
                 mark(got[0], of: need)
@@ -701,7 +699,6 @@ private final class TrainingRun {
             closeVisit(sum, dartsUsed: 3)
             scoreText = "\(sum)"
             if sum < target { record = offset; return finish(false, "\(sum) nestačí na \(target).") }
-            hits += 1
         }
         record = visitScores.reduce(0, +)
         return finish(true, "Žebřík je splněný.")
@@ -719,7 +716,6 @@ private final class TrainingRun {
                 guard let thrown = dart(Dart(20, 3)) else { return pause() }
                 push(thrown)
                 sum += thrown.score
-                hits += 1
             }
             closeVisit(sum, dartsUsed: 3)
             scoreText = "\(sum)"
@@ -745,7 +741,6 @@ private final class TrainingRun {
                     guard let thrown = dart(Dart(20, 3)) else { return pause() }
                     push(thrown)
                     sum += thrown.score
-                    hits += 1
                 }
                 totals[player] += sum
                 if player == 0 { closeVisit(sum, dartsUsed: 3) }
@@ -770,7 +765,6 @@ private final class TrainingRun {
                 guard let thrown = dart(Dart(20, 3)) else { return pause() }
                 push(thrown)
                 sum += thrown.score
-                hits += 1
             }
             closeVisit(sum, dartsUsed: 3)
             let average = Double(visitScores.reduce(0, +)) * 3 / Double(max(darts.count, 1))
@@ -1106,7 +1100,6 @@ private final class TrainingRun {
                 guard let thrown = dart(Dart(20, 3)) else { return pause() }
                 push(thrown)
                 sum += thrown.score
-                hits += 1
             }
             mine += sum
             closeVisit(sum, dartsUsed: 3)
