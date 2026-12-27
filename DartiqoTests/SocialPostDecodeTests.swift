@@ -33,9 +33,36 @@ import UIKit
             let data = try JSONEncoder().encode([kind])
             #expect(try JSONDecoder().decode([SocialPostKind].self, from: data) == [kind])
         }
-        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post,achievement,this_or_that,quiz,challenge,find_opponent,duel,tournament")
+        #expect(SocialPostKind.supported.map(\.rawValue).joined(separator: ",") == "text,photo,moment,match,poll,post,achievement,this_or_that,quiz,challenge,find_opponent,duel,tournament,fantasy")
         #expect(SocialPostKind(rawValue: "quiz") == .quiz)
         #expect(SocialPostKind(rawValue: "this_or_that") == .thisOrThat)
+    }
+
+    /// Karta se dekóduje shovívavě, takže neshodu klíčů se serverem by jinak prozradila jen prázdná karta ve feedu.
+    @Test func fantasyCards() throws {
+        let club = ##"{"id":7,"name":"Klub","emblem":"bullseye","primaryColor":"#C6FF00","secondaryColor":"#0B0B0F","managerLevel":2,"logo":null}"##
+        let gameweek = #"{"id":3,"sequence":1,"name":"1. kolo","status":"FINISHED"}"#
+        func card(_ content: String) throws -> FantasyShareCard {
+            let json = Self.post(id: "f", kind: "fantasy", extra: #","fantasy":{"v":1,"club":\#(club),\#(content)}"#)
+            let post = try JSONDecoder().decode(SocialPost.self, from: Data(json.utf8))
+            #expect(post.kind == .fantasy)
+            return try #require(post.fantasy)
+        }
+
+        let lineup = try card(#""kind":"LINEUP","gameweek":null,"locked":false,"players":[{"name":"Hráč","country":null,"category":"ELITE","role":null,"captain":true,"viceCaptain":false,"points":null}],"totalPoints":null,"final":false"#)
+        #expect(lineup.headline == "Moje sestava")
+        #expect(lineup.players?.first?.captain == true)
+
+        let result = try card(#""kind":"GAMEWEEK_RESULT","gameweek":\#(gameweek),"points":42.5,"final":true,"rank":2,"participants":9,"reward":{"amount":500,"display":"500"},"bestPlayer":{"name":"Hráč","category":"ELITE","points":20,"captain":true},"players":[]"#)
+        #expect(result.headline == "Výsledek · 1. kolo")
+        #expect(result.bestPlayer?.points == 20)
+
+        let league = try card(##""kind":"LEAGUE","league":{"id":5,"name":"Hospoda","logo":"bullseye","visibility":"PUBLIC","type":"CLASSIC","members":4,"startGameweekSequence":1},"myRank":1,"top":[{"rank":1,"points":42.5,"club":{"id":7,"name":"Klub","emblem":"bullseye","primaryColor":"#C6FF00"}}],"inviteCode":null"##)
+        #expect(league.headline == "Liga · Hospoda")
+        #expect(league.top?.first?.club.id == 7)
+
+        let trophy = try card(#""kind":"TROPHY","trophy":{"id":1,"code":"X","title":"Vítěz kola","awardedAt":"2026-12-20 10:00:00"}"#)
+        #expect(trophy.headline == "Vítěz kola")
     }
 
     @Test func legacyPhoto() throws {
