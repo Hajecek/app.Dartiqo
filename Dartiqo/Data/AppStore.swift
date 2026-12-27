@@ -1491,7 +1491,7 @@ enum InactivityLock {
     }
 
     private func trainingXP(for session: TrainingSession, priorCompletionsToday: Int) -> TrainingXPBreakdown {
-        guard let definition = TrainingCatalog.find(session.definitionID), let result = session.result else {
+        guard let definition = session.definition, let result = session.result else {
             return TrainingXPBreakdown()
         }
         // Bez této session — jinak by po uložení „nový rekord“ zmizel.

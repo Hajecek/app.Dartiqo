@@ -28,7 +28,11 @@ enum SavedCheckouts {
     /// Hra z uložených checkoutů; bez uložených žádná.
     static var definition: TrainingDefinition? {
         let leaves = scores
-        guard !leaves.isEmpty else { return nil }
+        return leaves.isEmpty ? nil : definition(for: leaves)
+    }
+
+    /// Hra z daných skóre, i když už uložená nejsou (odehraná nebo rozehraná hra).
+    static func definition(for leaves: [Int]) -> TrainingDefinition {
         let list = leaves.map(String.init).joined(separator: ", ")
         return TrainingDefinition(
             id: definitionID, number: 900, title: "Moje checkouty",
@@ -37,5 +41,15 @@ enum SavedCheckouts {
             category: .checkout, minutes: max(3, leaves.count), listed: .advanced,
             options: TrainingOptions(checkouts: true),
             kind: .checkoutFixed(leaves: leaves, visits: 1, need: max(1, (leaves.count + 1) / 2), doubleIn: false))
+    }
+}
+
+extension TrainingSession {
+    /// Hra, která se hrála. Na rozdíl od `TrainingCatalog.find` nezávisí na tom, co je zrovna v nabídce.
+    var definition: TrainingDefinition? {
+        if definitionID == SavedCheckouts.definitionID, case .checkoutFixed(let leaves, _, _, _) = kind {
+            return SavedCheckouts.definition(for: leaves)
+        }
+        return TrainingCatalog.find(definitionID)
     }
 }

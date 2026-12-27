@@ -1198,11 +1198,11 @@ private func trainingOutcome(_ session: TrainingSession) -> GameOutcome {
 }
 
 private func trainingTitle(_ session: TrainingSession) -> String {
-    TrainingCatalog.find(session.definitionID)?.title ?? session.definitionID
+    session.definition?.title ?? session.definitionID
 }
 
 private func trainingCategory(_ session: TrainingSession) -> TrainingCategory? {
-    TrainingCatalog.find(session.definitionID)?.category
+    session.definition?.category
 }
 
 private func trainingDuration(_ session: TrainingSession) -> TimeInterval {
@@ -1357,8 +1357,6 @@ private struct TrainingSessionDetailView: View {
     let session: TrainingSession
     @State private var confirmDelete = false
 
-    private var definition: TrainingDefinition? { TrainingCatalog.find(session.definitionID) }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
@@ -1500,7 +1498,7 @@ private struct TrainingSessionDetailView: View {
             rows.append(("Konec", finished.formatted(date: .abbreviated, time: .shortened)))
             rows.append(("Délka", PlayTime.format(trainingDuration(session))))
         }
-        if let category = definition?.category { rows.append(("Kategorie", category.title)) }
+        if let category = trainingCategory(session) { rows.append(("Kategorie", category.title)) }
         if session.config.isDaily {
             rows.append(("Typ", "Denní výzva"))
         } else if session.config.isWeekly {

@@ -511,7 +511,7 @@ struct PlayerStatsView: View {
             guard let end = session.finishedAt else { return nil }
             let seconds = max(0, end.timeIntervalSince(session.startedAt))
             guard seconds > 0 else { return nil }
-            let title = TrainingCatalog.find(session.definitionID)?.title ?? session.definitionID
+            let title = session.definition?.title ?? session.definitionID
             return PlayTime.SoloSegment(id: session.id, endedAt: end, seconds: seconds, title: "Trénink · \(title)")
         }
     }
