@@ -24,16 +24,16 @@ final class SocialCardTapUITests: XCTestCase {
         // Jedno klepnutí čeká na druhé: chvíli navíc, ať se ukáže i akce, která přijít neměla.
         Thread.sleep(forTimeInterval: 0.6)
         XCTAssertEqual(log.label, expected, line: line)
-        log.tap()
+        // Střed zápisu je pod Dynamic Islandem, který si při hrajícím videu bere klepnutí sám.
+        log.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.85)).tap()
         XCTAssertTrue(log.wait(for: \.label, toEqual: "nic", timeout: 3), line: line)
     }
 
     /// Klepnutí během úvodní animace propadne.
-    @MainActor private func openCards() {
-        launch("cards")
+    @MainActor private func openCards(_ screen: String = "cards") {
+        launch(screen)
         XCTAssertTrue(log.waitForExistence(timeout: 20))
-        let name = app.buttons["Anna Nováková"].firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Možnosti příspěvku"].firstMatch.waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 3)
     }
 
@@ -56,10 +56,6 @@ final class SocialCardTapUITests: XCTestCase {
         let question = app.staticTexts["Kdo vyhraje čtvrteční ligu?"].firstMatch
         expect("open petr_d") { question.tap() }
         expect("like petr_d") { question.doubleTap() }
-        let photo = app.images["Fotka"].firstMatch
-        for _ in 0..<4 where !photo.isHittable { app.swipeUp() }
-        expect("open jan") { photo.tap() }
-        expect("like jan") { photo.doubleTap() }
     }
 
     @MainActor func testPollAnswersNeverLike() {
@@ -84,6 +80,99 @@ final class SocialCardTapUITests: XCTestCase {
         chip.tap()
         XCTAssertTrue(app.staticTexts["Příspěvek neprošel kontrolou"].waitForExistence(timeout: 5), log.label)
         XCTAssertEqual(log.label, "nic")
+    }
+
+    // MARK: Fotky, Momenty a videa
+
+    /// Klepnutí ukáže médium přes celou obrazovku a karta u toho neudělá nic.
+    @MainActor private func expectFullScreen(line: UInt = #line, _ tap: () -> Void) {
+        tap()
+        let close = app.buttons["Zavřít"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5), app.debugDescription, line: line)
+        Thread.sleep(forTimeInterval: 1)
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), line: line)
+        XCTAssertEqual(log.label, "nic", line: line)
+    }
+
+    /// Posune seznam, až jde na prvek klepnout doprostřed.
+    @MainActor private func reveal(_ element: XCUIElement) -> XCUIElement {
+        for _ in 0..<6 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+        Thread.sleep(forTimeInterval: 1)
+        return element
+    }
+
+    @MainActor private var photo: XCUIElement { app.images.matching(identifier: "Fotka").firstMatch }
+    @MainActor private var moment: XCUIElement { app.buttons["Přehrát Moment 180"].firstMatch }
+
+    @MainActor func testPhotoTapZooms() {
+        openCards("media")
+        expectFullScreen { photo.tap() }
+        expect("like jan") { photo.doubleTap() }
+        // Listování mezi fotkami kartu neotevře a druhá fotka se chová stejně.
+        photo.swipeLeft()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(log.label, "nic")
+        let second = app.images.matching(identifier: "Fotka").allElementsBoundByIndex.last(where: \.isHittable)
+        expectFullScreen { second?.tap() }
+        // Zbytek karty pořád otevírá detail.
+        expect("open jan") { app.staticTexts["Nové šipky"].firstMatch.tap() }
+    }
+
+    @MainActor func testMomentTapPlays() {
+        openCards("media")
+        let moment = reveal(moment)
+        expectFullScreen { moment.tap() }
+        expect("like eva") { moment.doubleTap() }
+    }
+
+    /// Médium, které klepnutím nic neukáže, patří kartě: otevře detail.
+    @MainActor func testMediaWithNothingToShowOpensThePost() {
+        openCards("media")
+        let gone = reveal(app.descendants(matching: .any)["Přehrát Moment Vyhraný leg"].firstMatch)
+        expect("open petr_d") { gone.tap() }
+        expect("like petr_d") { gone.doubleTap() }
+        app.swipeUp()
+        app.swipeUp()
+        let missing = app.descendants(matching: .any).matching(identifier: "Fotka").allElementsBoundByIndex.last(where: \.isHittable)
+        expect("open anna180") { missing?.tap() }
+        expect("like anna180") { missing?.doubleTap() }
+    }
+
+    @MainActor func testMediaWorksInDetail() {
+        openCards("detail")
+        expectFullScreen { photo.tap() }
+        expect("like jan") { photo.doubleTap() }
+        let moment = reveal(moment)
+        expectFullScreen { moment.tap() }
+    }
+
+    @MainActor func testVideoButtonPlays() {
+        openCards("broken")
+        let play = app.buttons["Video nejde přehrát, zkusit znovu"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 5), app.debugDescription)
+        play.tap()
+        XCTAssertTrue(play.waitForNonExistence(timeout: 5), log.label)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(log.label, "nic")
+    }
+
+    /// Hrající video ukáže po klepnutí ovládání přehrávače, dvojklik je pořád lajk.
+    @MainActor func testPlayingVideoTap() {
+        openCards("video")
+        let video = app.otherElements["Video"].firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 5), app.debugDescription)
+        // Uprostřed je tlačítko pauzy, proto klepnutí vedle něj.
+        let spot = video.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.2))
+        let pause = app.buttons["Pozastavit"].firstMatch
+        XCTAssertFalse(pause.exists)
+        spot.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 5), app.debugDescription)
+        pause.tap()
+        XCTAssertTrue(app.buttons["Přehrát"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(log.label, "nic")
+        expect("like jan") { spot.doubleTap() }
     }
 
     // MARK: Skutečné obrazovky

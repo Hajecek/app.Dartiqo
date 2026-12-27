@@ -6,6 +6,8 @@ extension EnvironmentValues {
     /// Náhled v composeru: lokální obrázky médií podle pozice (fotka, nebo plakát videa).
     /// Na serveru médium ještě není, karusel tak kreslí data z draftu.
     @Entry var socialLocalMedia: [Int: Data] = [:]
+    /// Ukázka `-socialDemo`: videa v karuselu ze souboru místo ze serveru.
+    @Entry var socialLocalVideo: URL? = nil
 }
 
 /// Média příspěvku `post`: stránky s tečkami. Výška podle první položky (4:5 až 1,91:1),
@@ -155,7 +157,8 @@ private struct SocialMediaPhoto: View {
         SocialMediaImage(path: path, local: local, data: $data)
             .contentShape(Rectangle())
             .onTapGesture(count: 2, coordinateSpace: .socialPostCard) { onDoubleTap?($0) }
-            .onTapGesture { if data != nil { zoomed = true } }
+            // Nenačtená fotka nemá co zvětšit, klepnutí na ni nechá kartě (detail).
+            .gesture(TapGesture().onEnded { zoomed = true }, isEnabled: data != nil)
             .steadyCover(isPresented: $zoomed) {
                 SocialPhotoViewer(data: data)
             }
@@ -194,6 +197,7 @@ private struct SocialMediaVideo: View {
     /// Karta je vidět a stránka je vybraná (mimo ScrollView zůstává false).
     var active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.socialLocalVideo) private var localVideo
     @State private var posterData: Data?
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
@@ -262,8 +266,7 @@ private struct SocialMediaVideo: View {
             return
         }
         if player == nil {
-            guard let path = item.url, let api = SocialAPI(), let url = api.mediaURL(path) else { return }
-            let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": api.mediaHeaders])
+            guard let asset else { return }
             let template = AVPlayerItem(asset: asset)
             let queue = AVQueuePlayer()
             queue.isMuted = !started
@@ -277,6 +280,12 @@ private struct SocialMediaVideo: View {
             player?.isMuted = false
         }
         player?.play()
+    }
+
+    private var asset: AVURLAsset? {
+        if let localVideo { return AVURLAsset(url: localVideo) }
+        guard let path = item.url, let api = SocialAPI(), let url = api.mediaURL(path) else { return nil }
+        return AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": api.mediaHeaders])
     }
 
     /// Hlídá looper: když se video nenačte (status `.failed`), přehrávač pryč a plakát s tlačítkem.

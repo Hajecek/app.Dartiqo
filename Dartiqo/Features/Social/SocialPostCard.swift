@@ -135,8 +135,7 @@ struct SocialPostCard: View {
             // U ankety jen hlavička a otázka: rychlá klepnutí na odpovědi nesmí dát lajk.
             .contentShape(Rectangle())
             .gesture(likeTap, isEnabled: hasControls)
-            // Klepnutí na fotku nebo Moment patří kartě.
-            content.gesture(cardTap, isEnabled: !hasControls)
+            content
             }
             // Dvojklik kamkoli na obsah dá klasický lajk.
             .contentShape(Rectangle())
@@ -610,24 +609,14 @@ struct SocialPostCard: View {
             .accessibilityHidden(true)
     }
 
-    /// Hlavička a text: dvojklik dá lajk, jedno klepnutí otevře detail. Schválně dvě samostatná gesta,
-    /// složené `cardTap` by sebralo klepnutí tlačítkům pod sebou (autor, štítek kontroly).
+    /// Dvojklik dá lajk, jedno klepnutí otevře detail. Schválně dvě samostatná gesta: složené
+    /// (`ExclusiveGesture`) by sebralo klepnutí všemu pod sebou (autor, štítek kontroly, fotky, videa, Momenty).
     private var likeTap: some Gesture {
         SpatialTapGesture(count: 2, coordinateSpace: .socialPostCard).onEnded { doubleTapLike(at: $0.location) }
     }
 
     private var openTap: some Gesture {
         TapGesture().onEnded { open() }
-    }
-
-    /// Obsah: totéž jako jedno složené gesto, má přednost i před gesty a tlačítky uvnitř obsahu.
-    private var cardTap: some Gesture {
-        ExclusiveGesture(SpatialTapGesture(count: 2, coordinateSpace: .socialPostCard), TapGesture(count: 1)).onEnded { value in
-            switch value {
-            case .first(let tap): doubleTapLike(at: tap.location)
-            case .second: open()
-            }
-        }
     }
 
     private func open() {
@@ -988,7 +977,8 @@ struct SocialPhotoView: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture(count: 2, coordinateSpace: .socialPostCard) { onDoubleTap?($0) }
-            .onTapGesture { if data != nil { zoomed = true } }
+            // Nenačtená fotka nemá co zvětšit, klepnutí na ni nechá kartě (detail).
+            .gesture(TapGesture().onEnded { zoomed = true }, isEnabled: data != nil)
             .task(id: postID) {
                 data = SocialMediaCache.shared.cachedImage(postID, "photo")
                 if data == nil {
@@ -1055,7 +1045,8 @@ struct SocialMomentView: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture(count: 2, coordinateSpace: .socialPostCard) { onDoubleTap?($0) }
-            .onTapGesture { if canPlay { playing = true } }
+            // Bez videa není co přehrát, klepnutí zůstane kartě (detail).
+            .gesture(TapGesture().onEnded { playing = true }, isEnabled: canPlay)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Přehrát Moment \(moment.kind.title)")
