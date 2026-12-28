@@ -10,10 +10,11 @@ final class MainAsideTests: XCTestCase {
     private struct Board: View {
         var wide: Bool
         var aside = true
+        var asideFirst = false
         var frames: Frames
 
         var body: some View {
-            MainAside(wide: wide) {
+            MainAside(wide: wide, asideFirst: asideFirst) {
                 block("rozpočet", 100).aside(aside)
                 block("sestava", 400)
                 block("rozbor", 50)
@@ -28,10 +29,10 @@ final class MainAsideTests: XCTestCase {
         }
     }
 
-    private func layout(width: CGFloat, wide: Bool, aside: Bool = true) -> [String: CGRect] {
+    private func layout(width: CGFloat, wide: Bool, aside: Bool = true, asideFirst: Bool = false) -> [String: CGRect] {
         let frames = Frames()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 900))
-        let host = UIHostingController(rootView: ScrollView { Board(wide: wide, aside: aside, frames: frames) }.ignoresSafeArea())
+        let host = UIHostingController(rootView: ScrollView { Board(wide: wide, aside: aside, asideFirst: asideFirst, frames: frames) }.ignoresSafeArea())
         window.rootViewController = host
         window.isHidden = false
         window.layoutIfNeeded()
@@ -58,6 +59,18 @@ final class MainAsideTests: XCTestCase {
         XCTAssertGreaterThan(budget.minX, main.maxX)
         XCTAssertEqual(round.minY, budget.maxY + 16, accuracy: 0.5, "karty vpravo jdou hned pod sebe")
         XCTAssertEqual(f["rozbor"]?.minY ?? 0, main.maxY + 16, accuracy: 0.5)
+    }
+
+    /// Trénink a Online mají karty vlevo.
+    func testAsideCanStandFirst() throws {
+        let f = layout(width: 1210, wide: true, asideFirst: true)
+        let main = try XCTUnwrap(f["sestava"]), budget = try XCTUnwrap(f["rozpočet"]), round = try XCTUnwrap(f["kolo"])
+        XCTAssertEqual(budget.minX, 0, accuracy: 0.5)
+        XCTAssertEqual(round.minX, 0, accuracy: 0.5)
+        XCTAssertEqual(main.minX, budget.maxX + 16, accuracy: 0.5)
+        XCTAssertEqual(main.maxX, 1210, accuracy: 1)
+        XCTAssertEqual(main.minY, 0, accuracy: 0.5)
+        XCTAssertEqual(layout(width: 402, wide: false, asideFirst: true), layout(width: 402, wide: false))
     }
 
     func testNarrowKeepsTheOrderOfTheCode() throws {

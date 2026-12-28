@@ -6,7 +6,7 @@ nonisolated enum PageShape: Equatable, Sendable {
     case phone
     /// iPad na výšku: větší karty, ale pořád pod sebou.
     case tall
-    /// Velká část vlevo, sloupec karet vpravo.
+    /// Velká část a vedle ní sloupec karet.
     case wide
 }
 
@@ -22,6 +22,8 @@ struct MainAside: Layout {
     var spacing: CGFloat = 16
     /// Nejširší karty, když stojí pod sebou.
     var narrow: CGFloat = WideLayout.readable
+    /// Sloupec karet stojí vlevo a velká část vpravo.
+    var asideFirst = false
 
     nonisolated static func columns(width: CGFloat, gap: CGFloat) -> (main: CGFloat, aside: CGFloat) {
         let content = min(width, widest)
@@ -59,9 +61,11 @@ struct MainAside: Layout {
         for view in subviews {
             let column = split && view[AsideKey.self] ? 1 : 0
             let place = split ? (column == 1 ? columns.aside : columns.main) : single
+            // Kolik místa před sebou má druhý sloupec
+            let shift = !split || (column == 1) == asideFirst ? 0 : (asideFirst ? columns.aside : columns.main) + gap
             let height = view.sizeThatFits(ProposedViewSize(width: place, height: nil)).height
             let y = bottoms[column] > 0 && height > 0 ? bottoms[column] + spacing : bottoms[column]
-            slots.append(Slot(origin: CGPoint(x: left + (column == 1 ? columns.main + gap : 0), y: y), width: place))
+            slots.append(Slot(origin: CGPoint(x: left + shift, y: y), width: place))
             bottoms[column] = y + height
         }
         return (slots, bottoms.max() ?? 0)
@@ -73,7 +77,7 @@ private nonisolated struct AsideKey: LayoutValueKey {
 }
 
 extension View {
-    /// Karta patří v širokém okně do pravého sloupce.
+    /// Karta patří v širokém okně do vedlejšího sloupce.
     func aside(_ on: Bool = true) -> some View { layoutValue(key: AsideKey.self, value: on) }
 
     /// Sleduje velikost stránky a hlásí její podobu.

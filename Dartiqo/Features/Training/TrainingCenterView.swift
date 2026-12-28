@@ -15,25 +15,38 @@ struct TrainingCenterView: View {
     @State private var launch: TrainingLaunch?
     @State private var infoGame: TrainingDefinition?
     @State private var suggestions: [TrainingSuggestion] = []
+    @State private var page = PageShape.last
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    private var wide: Bool { page == .wide }
+    /// Vedle sebe stojí okraj stránky kolem sloupců, pod sebou ho drží každá karta zvlášť.
+    private var edge: CGFloat { wide ? 0 : 20 }
+    private var columns: [GridItem] {
+        wide ? [GridItem(.adaptive(minimum: 221), spacing: 14)]
+            : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                progressCard
-                    .padding(.horizontal, 20)
-                    .padding(.top, 22)
-                suggestionsSection
-                ForEach(TrainingCatalog.shelves) { shelf in
-                    shelfSection(shelf)
+                MainAside(wide: wide, gap: 28, spacing: 0, asideFirst: true) {
+                    progressCard
+                        .padding(.horizontal, edge)
+                        .padding(.top, 22)
+                        .aside()
+                    suggestionsSection
+                        .aside()
+                    ForEach(TrainingCatalog.shelves) { shelf in
+                        shelfSection(shelf)
+                    }
                 }
             }
             .padding(.bottom, 40)
-            .frame(maxWidth: 700)
+            .frame(maxWidth: wide ? MainAside.widest : 700)
+            .padding(.horizontal, wide ? 24 : 0)
             .frame(maxWidth: .infinity)
         }
+        .tracksPage($page)
         .scrollIndicators(.hidden)
         .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -76,7 +89,7 @@ struct TrainingCenterView: View {
                 .kerning(1.2)
                 .foregroundStyle(.white.opacity(0.42))
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, wide ? 4 : 22)
         .padding(.top, 8)
     }
 
@@ -104,7 +117,7 @@ struct TrainingCenterView: View {
                 }
                 .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .padding(.horizontal, 20)
+                .padding(.horizontal, edge)
             }
         }
     }
@@ -248,10 +261,10 @@ struct TrainingCenterView: View {
             if games.isEmpty {
                 placeholder(symbol: "hourglass", text: "Hry se připravují. Přidáváme je postupně.")
             } else {
-                LazyVGrid(columns: columns, spacing: 12) {
+                LazyVGrid(columns: columns, spacing: wide ? 14 : 12) {
                     ForEach(games) { game in
                         Button { launch = TrainingLaunch(gameID: game.id) } label: {
-                            TrainingGameTile(game: game)
+                            TrainingGameTile(game: game, large: wide)
                         }
                         .buttonStyle(TrainingTilePressStyle())
                         .contextMenu {
@@ -259,7 +272,7 @@ struct TrainingCenterView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, edge)
             }
         }
     }
@@ -282,8 +295,8 @@ struct TrainingCenterView: View {
         .font(.system(size: 13, weight: .semibold))
         .kerning(1.2)
         .foregroundStyle(.white.opacity(0.42))
-        .padding(.horizontal, 25)
-        .padding(.top, 34)
+        .padding(.horizontal, edge + 5)
+        .padding(.top, wide ? 28 : 34)
         .padding(.bottom, 12)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -308,7 +321,7 @@ struct TrainingCenterView: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
         )
-        .padding(.horizontal, 20)
+        .padding(.horizontal, edge)
         .accessibilityElement(children: .combine)
     }
 }
@@ -333,6 +346,8 @@ private struct TrainingTilePressStyle: ButtonStyle {
 /// jemné záři a velké průsvitné ikoně v rohu.
 private struct TrainingGameTile: View {
     var game: TrainingDefinition
+    /// Větší dlaždice vedle přehledu na iPadu.
+    var large = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -350,13 +365,13 @@ private struct TrainingGameTile: View {
                 .accessibilityHidden(true)
             Spacer(minLength: 16)
             Text(game.title)
-                .font(.system(size: 17, weight: .heavy).width(.expanded))
+                .font(.system(size: large ? 20 : 17, weight: .heavy).width(.expanded))
                 .kerning(-0.3)
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .minimumScaleFactor(0.75)
             Text(game.summary)
-                .font(.system(size: 13))
+                .font(.system(size: large ? 14 : 13))
                 .foregroundStyle(.white.opacity(0.5))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -370,7 +385,7 @@ private struct TrainingGameTile: View {
             .padding(.top, 6)
         }
         .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 176, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: large ? 204 : 176, alignment: .topLeading)
         .background {
             ZStack(alignment: .bottomTrailing) {
                 Color(white: 0.085)

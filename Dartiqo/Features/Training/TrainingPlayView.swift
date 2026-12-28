@@ -81,55 +81,8 @@ struct TrainingPlayView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                if finished {
-                    resultScreen
-                } else {
-                Text((projection.task.isEmpty ? definition.title : projection.task).uppercased())
-                    .font(.system(size: 12, weight: .semibold))
-                    .kerning(1.1)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, minHeight: 30)
-                    .background(TrainingColors.card, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
-                scoreboard
-                if projection.phase == .memorize {
-                    promptCard {
-                        Text(projection.memory.joined(separator: "  ·  "))
-                            .font(.system(size: 28, weight: .heavy).width(.expanded))
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                        Button("Zapamatováno") { act(.ready) }
-                            .buttonStyle(.glassProminent)
-                            .tint(Theme.brand)
-                            .foregroundStyle(.black)
-                    }
-                } else {
-                    if !projection.boardNumbers.isEmpty {
-                        CricketMarksCard(
-                            names: session?.names.isEmpty == false ? (session?.names ?? ["Hráč"]) : ["Hráč"],
-                            marksByPlayer: [projection.boardMarks],
-                            numbers: projection.boardNumbers,
-                            active: 0
-                        )
-                    }
-                    throwStrip
-                    input
-                }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, surface == .grid ? 6 : 10)
-            .frame(maxWidth: 780)
-        }
-        .scrollIndicators(.hidden)
-        .scrollDisabled((surface == .grid || surface == .total || (isHoldingVisit && (holdSurface == .grid || holdSurface == .total))) && !finished)
-        .background(TrainingColors.background)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if oneEightyFlash == nil { bottomBar }
+        GeometryReader { proxy in
+            layout(metrics(proxy.size), height: proxy.size.height)
         }
         .overlay {
             if oneEightyFlash != nil {
@@ -202,24 +155,124 @@ struct TrainingPlayView: View {
         .sensoryFeedback(.impact, trigger: pulse)
     }
 
+    /// Velikosti jako v zápase. Řádky navíc uberou místo cíli.
+    private func metrics(_ size: CGSize) -> MatchLayoutMetrics {
+        let projection = projection
+        var extra: CGFloat = 0
+        if !projection.boardNumbers.isEmpty { extra += 94 }
+        if hasDetails(projection) { extra += 54 }
+        return MatchLayoutMetrics(size: size, players: 1, extra: extra)
+    }
+
+    /// Na šířku iPadu cíl a šipky vlevo, zápis vpravo, jinak pod sebou. Oba sloupce zůstávají při změně okna
+    /// stejnými pohledy, takže se nepřeruší rozjeté kolo ani kamera. Výsledek stojí vždycky v jednom sloupci.
+    private func layout(_ metrics: MatchLayoutMetrics, height: CGFloat) -> some View {
+        let splits = metrics.splits && !finished
+        let columns = splits
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
+            : AnyLayout(VStackLayout(spacing: 14))
+        return ScrollView {
+            columns {
+                if finished {
+                    resultScreen
+                } else {
+                    targetColumn(metrics)
+                        .frame(maxWidth: splits ? metrics.scoreWidth : nil)
+                    inputColumn(metrics)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, surface == .grid ? 6 : 10)
+            .frame(maxWidth: splits ? .infinity : 780, minHeight: splits ? height : nil)
+            .frame(maxWidth: .infinity)
+        }
+        .environment(\.scorePadRow, metrics.padRow)
+        .environment(\.scoreBoardSide, metrics.boardSide)
+        .scrollIndicators(.hidden)
+        .scrollDisabled((surface == .grid || surface == .total || (isHoldingVisit && (holdSurface == .grid || holdSurface == .total))) && !finished)
+        .background(TrainingColors.background)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if oneEightyFlash == nil, !splits { bottomBar }
+        }
+    }
+
+    private func targetColumn(_ metrics: MatchLayoutMetrics) -> some View {
+        VStack(spacing: 14) {
+            Text((projection.task.isEmpty ? definition.title : projection.task).uppercased())
+                .font(.system(size: 12 * metrics.textScale, weight: .semibold))
+                .kerning(1.1)
+                .foregroundStyle(.white.opacity(0.6))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: 30 * metrics.textScale)
+                .background(TrainingColors.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+            scoreboard(metrics)
+            if projection.phase != .memorize {
+                if !projection.boardNumbers.isEmpty {
+                    CricketMarksCard(
+                        names: session?.names.isEmpty == false ? (session?.names ?? ["Hráč"]) : ["Hráč"],
+                        marksByPlayer: [projection.boardMarks],
+                        numbers: projection.boardNumbers,
+                        active: 0
+                    )
+                }
+                throwStrip(metrics.textScale)
+                    .environment(\.throwTextScale, metrics.textScale)
+                if metrics.splits { details }
+            }
+        }
+    }
+
+    private func inputColumn(_ metrics: MatchLayoutMetrics) -> some View {
+        VStack(spacing: 14) {
+            if projection.phase == .memorize {
+                promptCard {
+                    Text(projection.memory.joined(separator: "  ·  "))
+                        .font(.system(size: 28, weight: .heavy).width(.expanded))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                    Button("Zapamatováno") { act(.ready) }
+                        .buttonStyle(.glassProminent)
+                        .tint(Theme.brand)
+                        .foregroundStyle(.black)
+                }
+            } else {
+                input(metrics)
+                if !metrics.splits { details }
+            }
+            if metrics.splits {
+                // Spodní lišta patří k zápisu, cíl vlevo jde až dolů.
+                Spacer(minLength: 0)
+                if oneEightyFlash == nil {
+                    bottomBar.padding(.horizontal, -16)
+                }
+            }
+        }
+    }
+
     @ViewBuilder
-    private var scoreboard: some View {
+    private func scoreboard(_ metrics: MatchLayoutMetrics) -> some View {
         if let stats = seriesStats {
             Button {
                 store.tapHaptic(.light)
                 showSeriesStats = true
             } label: {
-                seriesScoreboard(stats)
+                seriesScoreboard(stats, metrics: metrics)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Zobrazí úspěšnost série")
         } else {
-            classicScoreboard
+            classicScoreboard(metrics)
         }
     }
 
-    private func seriesScoreboard(_ stats: TargetSeriesStats) -> some View {
+    private func seriesScoreboard(_ stats: TargetSeriesStats, metrics: MatchLayoutMetrics) -> some View {
         let percent = "\(Int((stats.rate * 100).rounded())) %"
+        // Vedle zápisu je karta vysoká a úzká: úspěšnost jde pod cíl, ať může být cíl co největší.
+        let numbers = metrics.splits
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Image(systemName: "scope")
@@ -237,25 +290,27 @@ struct TrainingPlayView: View {
                     .foregroundStyle(.white.opacity(0.4))
                     .accessibilityHidden(true)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            numbers {
                 Text(stats.target.label)
-                    .font(.system(size: 64, weight: .black).width(.expanded))
+                    .font(.system(size: targetFont(metrics), weight: .black).width(.expanded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                Spacer(minLength: 8)
+                    .minimumScaleFactor(metrics.splits ? 0.3 : 0.5)
+                if !metrics.splits { Spacer(minLength: 8) }
                 Text(percent)
-                    .font(.system(size: 34, weight: .black).width(.expanded))
+                    .font(.system(size: metrics.splits ? 64 : min(84, targetFont(metrics) * 34 / 64), weight: .black).width(.expanded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(Theme.brand)
                     .monospacedDigit()
                     .contentTransition(.numericText(value: stats.rate))
                     .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: stats.hits)
             }
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: metrics.splits ? 72 : metrics.scoreHeight * 0.9, maxHeight: metrics.splits ? .infinity : nil, alignment: .leading)
             HStack(spacing: 8) {
-                capsule("zásahy \(stats.hits)/\(stats.thrown)")
-                capsule("zbývá \(stats.left)")
-                capsule("cíl \(Int((stats.goal * 100).rounded())) %")
+                capsule("zásahy \(stats.hits)/\(stats.thrown)", metrics.textScale)
+                capsule("zbývá \(stats.left)", metrics.textScale)
+                capsule("cíl \(Int((stats.goal * 100).rounded())) %", metrics.textScale)
             }
         }
         .padding(.horizontal, 18)
@@ -274,7 +329,12 @@ struct TrainingPlayView: View {
         return DoubleTraining.insights(matches: store.matches, sessions: past, profileID: store.profile?.id)[number]
     }
 
-    private var classicScoreboard: some View {
+    /// Písmo cíle. Vedle zápisu co největší, delší cíl si ho zmenší podle šířky karty.
+    private func targetFont(_ metrics: MatchLayoutMetrics) -> CGFloat {
+        metrics.splits ? min(210, metrics.scoreFont) : (metrics.scoreFont * 64 / 72).rounded()
+    }
+
+    private func classicScoreboard(_ metrics: MatchLayoutMetrics) -> some View {
         let busted = isHoldingVisit && projection.feedback == .bust
         let headline = busted ? "BUST" : (projection.target.isEmpty ? projection.scoreText : projection.target)
         return VStack(alignment: .leading, spacing: 2) {
@@ -290,20 +350,20 @@ struct TrainingPlayView: View {
                     .lineLimit(1)
             }
             Text(headline)
-                .font(.system(size: 64, weight: .black).width(.expanded))
+                .font(.system(size: targetFont(metrics), weight: .black).width(.expanded))
                 .monospacedDigit()
-                .minimumScaleFactor(0.4)
+                .minimumScaleFactor(metrics.splits ? 0.2 : 0.4)
                 .lineLimit(1)
                 .foregroundStyle(.white)
                 .contentTransition(busted ? .opacity : .numericText(value: Double(projection.score)))
                 .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: headline)
-                .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: metrics.splits ? 72 : metrics.scoreHeight * 0.9, maxHeight: metrics.splits ? .infinity : nil, alignment: .leading)
                 .accessibilityLabel(busted ? "Přehoz" : headline)
             HStack(spacing: 8) {
-                capsule(projection.scoreText)
-                capsule(busted ? "přehoz" : (isHoldingVisit ? "kolo hotovo" : "šipky \(projection.dartsLeft)"))
-                capsule("kolo \(projection.visit)")
-                if let lives = projection.lives { capsule("životy \(lives)") }
+                capsule(projection.scoreText, metrics.textScale)
+                capsule(busted ? "přehoz" : (isHoldingVisit ? "kolo hotovo" : "šipky \(projection.dartsLeft)"), metrics.textScale)
+                capsule("kolo \(projection.visit)", metrics.textScale)
+                if let lives = projection.lives { capsule("životy \(lives)", metrics.textScale) }
             }
         }
         .padding(.horizontal, 18)
@@ -324,9 +384,9 @@ struct TrainingPlayView: View {
         .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
     }
 
-    private func capsule(_ text: String) -> some View {
+    private func capsule(_ text: String, _ scale: CGFloat) -> some View {
         Text(text.uppercased())
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: 11 * scale, weight: .semibold))
             .kerning(0.8)
             .foregroundStyle(.white.opacity(0.75))
             .padding(.horizontal, 10)
@@ -335,7 +395,7 @@ struct TrainingPlayView: View {
             .contentTransition(.opacity)
     }
 
-    private var throwStrip: some View {
+    private func throwStrip(_ scale: CGFloat) -> some View {
         Group {
             if isHoldingVisit && projection.feedback == .bust {
                 VisitHoldSummaryCard(
@@ -382,7 +442,7 @@ struct TrainingPlayView: View {
                         )
                     }
                 }
-                .frame(height: 72)
+                .frame(height: 72 * scale)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -414,17 +474,22 @@ struct TrainingPlayView: View {
     }
 
     @ViewBuilder
-    private var input: some View {
+    private func input(_ metrics: MatchLayoutMetrics) -> some View {
         if let target = seriesStats?.target {
-            HitMissPad(target: target.label) { hit in
+            HitMissPad(target: target.label, fills: metrics.splits) { hit in
                 store.selectionHaptic()
                 _ = throwDart(hit ? target.example : .miss)
             }
             .allowsHitTesting(!isHoldingVisit)
+            .layoutPriority(1)
         } else if isHoldingVisit && holdSurface != .grid {
             // Součet: bez náhledu. Čísla nechávají mřížku na místě, ať se po třetí šipce nesloží.
             if holdSurface != .total {
                 ScoringDartboard(marks: holdDarts, interactive: false)
+            } else if metrics.splits {
+                // Vedle cíle by po číselníku zbyla prázdná půlka okna.
+                TotalScorePad(sumText: .constant(""), showBust: false, onQuick: { _ in }, onTap: {})
+                    .allowsHitTesting(false)
             }
         } else {
             switch surface {
@@ -443,7 +508,7 @@ struct TrainingPlayView: View {
                         },
                         zoomState: $cameraZoom
                     )
-                    .frame(minHeight: 420)
+                    .frame(maxWidth: metrics.boardSide.map { $0 - 44 } ?? .infinity, minHeight: 420)
                 }
             case .total:
                 TotalScorePad(
@@ -466,7 +531,16 @@ struct TrainingPlayView: View {
                 .allowsHitTesting(!isHoldingVisit)
             }
         }
-        if !projection.detail.isEmpty || projection.ghost != nil || !projection.bogeys.isEmpty || projection.playerLine != nil {
+    }
+
+    private func hasDetails(_ projection: TrainingProjection) -> Bool {
+        !projection.detail.isEmpty || projection.ghost != nil || !projection.bogeys.isEmpty || projection.playerLine != nil
+    }
+
+    @ViewBuilder
+    private var details: some View {
+        let projection = projection
+        if hasDetails(projection) {
             VStack(alignment: .leading, spacing: 4) {
                 if !projection.detail.isEmpty { Text(projection.detail) }
                 if let line = projection.playerLine { Text(line).fontWeight(.bold) }

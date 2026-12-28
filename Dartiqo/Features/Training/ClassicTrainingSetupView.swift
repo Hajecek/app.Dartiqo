@@ -375,6 +375,7 @@ struct TrainingStartBar: View {
         .glassEffect(.regular.tint(Theme.brand).interactive(), in: Capsule())
         .padding(.horizontal, 20)
         .padding(.bottom, 6)
+        .readableWidth(760)
     }
 }
 

@@ -3,15 +3,20 @@ import SwiftUI
 /// Zápis série na jeden cíl: jen trefa nebo vedle, bez klávesnice.
 struct HitMissPad: View {
     var target: String
+    /// Vedle cíle se tlačítka natáhnou až ke spodní liště.
+    var fills = false
     var onThrow: (Bool) -> Void
     @State private var pace = ScoringPace()
+    /// Výška řady ve velkém okně. `nil` = telefon.
+    @Environment(\.scorePadRow) private var row
 
     var body: some View {
+        let height = row.map { max(190, $0 * 4) } ?? 190
         HStack(spacing: 10) {
             button(hit: false)
             button(hit: true)
         }
-        .frame(height: 190)
+        .frame(minHeight: height, maxHeight: fills ? .infinity : height)
         .transaction { transaction in
             transaction.animation = nil
             transaction.disablesAnimations = true
@@ -25,11 +30,11 @@ struct HitMissPad: View {
         } label: {
             VStack(spacing: 8) {
                 Image(systemName: hit ? "checkmark" : "xmark")
-                    .font(.system(size: 30, weight: .heavy))
+                    .font(.system(size: row == nil ? 30 : 56, weight: .heavy))
                 Text(hit ? "Trefa" : "Vedle")
-                    .font(AppFont.title(22, weight: .bold))
+                    .font(AppFont.title(row == nil ? 22 : 34, weight: .bold))
                 Text(hit ? target : "mimo \(target)")
-                    .font(AppFont.caption(13, weight: .bold))
+                    .font(AppFont.caption(row == nil ? 13 : 20, weight: .bold))
                     .opacity(0.7)
             }
             .foregroundStyle(hit ? ScoringChrome.ink : .white)

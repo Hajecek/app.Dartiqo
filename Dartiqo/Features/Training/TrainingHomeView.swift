@@ -365,6 +365,7 @@ struct TrainingHomeView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 6)
+        .readableWidth(760)
     }
 
     private var canAdvance: Bool {
