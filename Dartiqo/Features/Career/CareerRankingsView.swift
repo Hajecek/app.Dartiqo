@@ -58,6 +58,7 @@ struct CareerRankingsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .readableList()
         .navigationTitle(CareerText.system(system))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

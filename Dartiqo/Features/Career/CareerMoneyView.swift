@@ -27,13 +27,15 @@ struct CareerMoneyView: View {
             }
             // Plná šířka i během načítání: jinak se ScrollView i barevné pozadí stáhnou na šířku ProgressView
             .frame(maxWidth: .infinity)
+            .readableWidth()
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
             .animation(.easeOut(duration: 0.25), value: finance != nil)
         }
         .background(alignment: .top) { MoneyBackdrop() }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color.black)
         .navigationTitle("Peníze")
+        .smallTitleOnPad()
         .toolbarBackground(.hidden, for: .navigationBar)
         .refreshable {
             await store.reload()
@@ -648,6 +650,7 @@ struct CareerTransactionsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .readableList()
         .navigationTitle("Pohyby na účtu")
         .task { await more() }
     }

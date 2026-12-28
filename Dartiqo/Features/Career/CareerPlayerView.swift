@@ -22,6 +22,7 @@ struct CareerPlayerView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .readableList()
         .navigationTitle(detail?.player.name ?? "Hráč")
         .navigationBarTitleDisplayMode(.inline)
         .overlay { if detail == nil && error == nil { ProgressView() } }

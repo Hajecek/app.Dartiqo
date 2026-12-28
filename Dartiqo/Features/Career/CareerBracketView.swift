@@ -145,7 +145,7 @@ private struct CareerBracketCanvas: View {
                 scroll.scrollTo(y: max(0, CGFloat(mine) * BracketMetrics.unit - BracketMetrics.unit * 0.6))
             }
         }
-        .sheet(item: $selected) { match in
+        .steadySheet(item: $selected) { match in
             CareerBracketMatchSheet(match: match, round: round(of: match)) { id in
                 selected = nil
                 openPlayer = id

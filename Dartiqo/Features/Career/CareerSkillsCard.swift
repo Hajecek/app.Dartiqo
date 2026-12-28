@@ -357,7 +357,7 @@ struct CareerSkillsCard: View {
             }
         }
         .sensoryFeedback(.selection, trigger: opened)
-        .sheet(item: $opened) { skill in
+        .steadySheet(item: $opened) { skill in
             CareerSkillDetailSheet(skills: skills, stats: stats, loaded: samples != nil, selected: skill.kind)
         }
         .onAppear {

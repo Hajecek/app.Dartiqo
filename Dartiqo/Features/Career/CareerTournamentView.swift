@@ -25,6 +25,7 @@ struct CareerTournamentView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .readableWidth()
             .padding(.horizontal, 16)
             .padding(.bottom, 28)
         }
@@ -49,7 +50,7 @@ struct CareerTournamentView: View {
                 }
             }
         }
-        .sheet(item: $sheet) { which in
+        .steadySheet(item: $sheet) { which in
             if let d = detail {
                 NavigationStack { CareerTournamentInfoSheet(detail: d, kind: which) }
                     .presentationDetents([.medium, .large])

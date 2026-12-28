@@ -5,21 +5,25 @@ struct CareerNextMatchCard: View {
     let decision: CareerState.Decision
     let match: CareerState.PendingMatch
     let state: CareerState
+    /// Velké okno: větší hráči a tlačítka běžné šířky.
+    var large = false
     @EnvironmentObject private var store: CareerStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: large ? 24 : 18) {
             header
             versus
             if let op = match.opponent, let me = state.player?.attributes {
-                VStack(spacing: 12) {
+                VStack(spacing: large ? 16 : 12) {
                     VersusStat(title: "Průměr", mine: me.threeDartAverage, theirs: op.average, format: "%.1f")
                     VersusStat(title: "Checkout", mine: me.checkoutPct, theirs: op.checkoutPct, format: "%.0f %%")
                 }
             }
             buttons
+                .frame(maxWidth: large ? 440 : .infinity)
+                .frame(maxWidth: .infinity)
         }
-        .padding(18)
+        .padding(large ? 24 : 18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay {
@@ -70,31 +74,31 @@ struct CareerNextMatchCard: View {
         HStack(alignment: .top, spacing: 8) {
             if let p = state.player {
                 side(name: p.lastName, first: p.firstName, country: p.country) {
-                    CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 68)
+                    CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: avatar)
                         .overlay { Circle().strokeBorder(Theme.brand, lineWidth: 2.5) }
                 }
             }
             VStack(spacing: 6) {
                 Text("VS")
-                    .font(.system(size: 26, weight: .black).width(.expanded))
+                    .font(.system(size: large ? 40 : 26, weight: .black).width(.expanded))
                     .foregroundStyle(.white.opacity(0.9))
                 Text(match.round)
-                    .font(.caption.weight(.semibold))
+                    .font(large ? .subheadline.weight(.semibold) : .caption.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                 Text(format)
-                    .font(.caption2.weight(.bold))
+                    .font(large ? .footnote.weight(.bold) : .caption2.weight(.bold))
                     .foregroundStyle(.white.opacity(0.8))
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(.white.opacity(0.08), in: Capsule())
             }
-            .frame(width: 96)
+            .frame(width: large ? 150 : 96)
             .padding(.top, 10)
             if let op = match.opponent {
                 NavigationLink(value: CareerRoute.player(op.id)) {
                     side(name: lastName(op.name), first: firstName(op.name), country: op.country, rank: op.oom) {
-                        CareerAvatar(name: op.name, photo: op.photo, size: 68)
+                        CareerAvatar(name: op.name, photo: op.photo, size: avatar)
                     }
                 }
                 .buttonStyle(.plain)
@@ -103,23 +107,25 @@ struct CareerNextMatchCard: View {
                     Image(systemName: "questionmark")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(.white.opacity(0.5))
-                        .frame(width: 68, height: 68)
+                        .frame(width: avatar, height: avatar)
                         .background(.white.opacity(0.08), in: Circle())
                 }
             }
         }
     }
 
+    private var avatar: CGFloat { large ? 108 : 68 }
+
     private func side<A: View>(name: String, first: String, country: String?, rank: Int? = nil, @ViewBuilder avatar: () -> A) -> some View {
         VStack(spacing: 8) {
             avatar()
             VStack(spacing: 1) {
                 Text(first)
-                    .font(.caption)
+                    .font(large ? .subheadline : .caption)
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
                 Text(name)
-                    .font(.headline.weight(.bold))
+                    .font(large ? .title2.weight(.bold) : .headline.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -137,27 +143,17 @@ struct CareerNextMatchCard: View {
         let withdraw = decision.options.first { $0.choice == "withdraw" }
         let canPlay = decision.options.contains { $0.choice == "play" && $0.available }
         return VStack(spacing: 8) {
-            ForEach(Array(main.enumerated()), id: \.element.choice) { index, option in
-                Button {
-                    // Simulace z přehledu běží jako živý přenos, ve kterém občas zavíráš sám
-                    if option.choice == "simulate", canPlay {
-                        Task { await store.simulateLive(decision) }
-                    } else {
-                        Task { await store.decide(decision, option.choice) }
+            if large, main.count > 2 {
+                // Hlavní volba nahoře, ostatní vedle sebe: celá karta se vejde nad lištu s časem
+                choice(main[0], first: true, canPlay: canPlay)
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(main.dropFirst(), id: \.choice) { option in
+                        VStack(spacing: 8) { choice(option, first: false, canPlay: canPlay) }
                     }
-                } label: {
-                    Label(option.label, systemImage: option.choice == "play" ? "play.fill" : option.choice == "simulate" ? "forward.fill" : "arrow.right")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .foregroundStyle(index == 0 ? Theme.onAccent : .white)
-                        .background(index == 0 ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.1)), in: Capsule())
-                        .opacity(option.available && !store.busy ? 1 : 0.4)
                 }
-                .buttonStyle(.plain)
-                .disabled(!option.available || store.busy)
-                if let note = option.note, !option.available {
-                    Text(note).font(.caption).foregroundStyle(.white.opacity(0.5))
+            } else {
+                ForEach(Array(main.enumerated()), id: \.element.choice) { index, option in
+                    choice(option, first: index == 0, canPlay: canPlay)
                 }
             }
             if let withdraw {
@@ -169,6 +165,33 @@ struct CareerNextMatchCard: View {
                 .padding(.top, 4)
                 .disabled(!withdraw.available || store.busy)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func choice(_ option: CareerState.Option, first: Bool, canPlay: Bool) -> some View {
+        Button {
+            // Simulace z přehledu běží jako živý přenos, ve kterém občas zavíráš sám
+            if option.choice == "simulate", canPlay {
+                Task { await store.simulateLive(decision) }
+            } else {
+                Task { await store.decide(decision, option.choice) }
+            }
+        } label: {
+            Label(option.label, systemImage: option.choice == "play" ? "play.fill" : option.choice == "simulate" ? "forward.fill" : "arrow.right")
+                .font(.headline)
+                .lineLimit(large ? 1 : nil)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .foregroundStyle(first ? Theme.onAccent : .white)
+                .background(first ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.1)), in: Capsule())
+                .opacity(option.available && !store.busy ? 1 : 0.4)
+        }
+        .buttonStyle(.plain)
+        .disabled(!option.available || store.busy)
+        if let note = option.note, !option.available {
+            Text(note).font(.caption).foregroundStyle(.white.opacity(0.5))
         }
     }
 

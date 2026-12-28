@@ -8,6 +8,8 @@ struct CareerHomeView: View {
     @State private var loading = false
     @State private var error: String?
     @State private var creating = false
+    /// Nově založená kariéra: otevře se, až se zavře zakládání.
+    @State private var created: String?
     @State private var openCareer: String?
 
     @State private var pendingDelete: CareerSummary?
@@ -44,14 +46,18 @@ struct CareerHomeView: View {
                 .environmentObject(appStore)
                 .onDisappear { Task { await load() } }
         }
-        .sheet(isPresented: $creating) {
+        .steadySheet(isPresented: $creating, onDismiss: {
+            guard let id = created else { return }
+            created = nil
+            Task {
+                await load()
+                openCareer = id
+            }
+        }) {
             NavigationStack {
-                CareerCreateView { created in
+                CareerCreateView { id in
+                    created = id
                     creating = false
-                    Task {
-                        await load()
-                        openCareer = created
-                    }
                 }
             }
         }

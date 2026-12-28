@@ -21,6 +21,7 @@ struct CareerProfileView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .readableWidth()
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
             // Barva značky jede se scrollem jako na domovské obrazovce.
@@ -32,7 +33,7 @@ struct CareerProfileView: View {
         .scrollIndicators(.hidden)
         // Obnova jako na domovské obrazovce: kapka z ostrůvku.
         .islandRefresh { await store.reload(); await load() }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color.black)
         .toolbarBackground(.hidden, for: .navigationBar)
         .task(id: store.revision) { await load() }
     }

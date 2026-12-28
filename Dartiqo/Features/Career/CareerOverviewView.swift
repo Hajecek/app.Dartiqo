@@ -5,43 +5,22 @@ struct CareerOverviewView: View {
     var openTab: (CareerShellView.Tab) -> Void
     @EnvironmentObject private var store: CareerStore
     @State private var detail: OverviewDetail?
+    /// Podoba podle velikosti okna: na iPadu nízká hlavička, v širokém okně zápas vlevo a žebříčky vpravo.
+    @State private var page = PageShape.last
 
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
                 if let s = store.state {
-                    hero(s)
-                    if let error = store.error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                            .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    if page == .phone { hero(s) } else { strip(s) }
+                    MainAside(wide: page == .wide, gap: 18, spacing: 18, narrow: WideLayout.usesColumns ? WideLayout.readable : .infinity) {
+                        now(s)
+                        rankings(s).aside()
+                        defence(s).aside()
+                        playerCard(s).aside()
+                        upcoming(s)
                     }
-                    if s.career.gameStatus == "in_match", let match = s.activeMatchId {
-                        resume(match)
-                    } else if let d = s.pendingDecision {
-                        if d.type == "round", let m = d.match {
-                            CareerNextMatchCard(decision: d, match: m, state: s)
-                        } else {
-                            CareerDecisionCard(decision: d)
-                        }
-                    } else if let next = upNext(s) {
-                        next
-                    }
-                    if s.career.calibration == "pending" {
-                        Label("Tvoje úroveň je zatím odhad. Po prvních 3 zápasech, které dohraješ šipku po šipce, se síla soupeřů nastaví podle tvého skutečného průměru.", systemImage: "dial.medium")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    rankings(s)
-                    defence(s)
-                    playerCard(s)
-                    upcoming(s)
+                    .environment(\.overviewTitleInCard, page != .phone)
                 } else if let error = store.error {
                     ContentUnavailableView("Kariéru se nepodařilo načíst", systemImage: "exclamationmark.triangle", description: Text(error))
                         .padding(.top, 80)
@@ -61,9 +40,10 @@ struct CareerOverviewView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .tracksPage($page)
         // Obnova jako na domovské obrazovce: kapka z ostrůvku.
         .islandRefresh { await store.reload(); await store.loadNews() }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color.black)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             if let s = store.state {
@@ -79,7 +59,7 @@ struct CareerOverviewView: View {
                 }
             }
         }
-        .sheet(item: $detail) { which in
+        .steadySheet(item: $detail) { which in
             NavigationStack {
                 switch which {
                 case .date: CareerDateSheet(openCalendar: { detail = nil; openTab(.calendar) })
@@ -91,12 +71,98 @@ struct CareerOverviewView: View {
         }
     }
 
+    /// Co je teď na řadě: rozehraný nebo další zápas, rozhodnutí, nejbližší turnaj.
+    @ViewBuilder
+    private func now(_ s: CareerState) -> some View {
+        if let error = store.error {
+            Label(error, systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline)
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        if s.career.gameStatus == "in_match", let match = s.activeMatchId {
+            resume(match)
+        } else if let d = s.pendingDecision {
+            if d.type == "round", let m = d.match {
+                CareerNextMatchCard(decision: d, match: m, state: s, large: page != .phone)
+            } else {
+                CareerDecisionCard(decision: d)
+            }
+        } else if let next = upNext(s) {
+            next
+        }
+        if s.career.calibration == "pending" {
+            Label("Tvoje úroveň je zatím odhad. Po prvních 3 zápasech, které dohraješ šipku po šipce, se síla soupeřů nastaví podle tvého skutečného průměru.", systemImage: "dial.medium")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
     // MARK: Hlavička
+
+    /// Nízká hlavička velkého okna: hráč s datem vlevo, peníze a žebříček vpravo, ať je další zápas hned vidět.
+    private func strip(_ s: CareerState) -> some View {
+        HStack(spacing: 18) {
+            if let p = s.player {
+                Button { openTab(.player) } label: {
+                    CareerAvatar(name: "\(p.firstName) \(p.lastName)", isUser: true, size: 84)
+                        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Profil hráče")
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Button { detail = .date } label: {
+                    HStack(spacing: 6) {
+                        Text(verbatim: "SEZÓNA \(s.career.currentSeason) · \(CareerText.date(s.career.currentGameDate, year: false))")
+                            .kerning(0.6)
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .heavy)).opacity(0.6)
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Herní datum " + CareerText.date(s.career.currentGameDate))
+                Text(verbatim: (s.player.map { "\($0.firstName) \($0.lastName)" } ?? s.career.name).uppercased())
+                    .font(.system(size: 34, weight: .black).width(.expanded))
+                    .kerning(-1.2)
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                    .accessibilityAddTraits(.isHeader)
+                if let p = s.player {
+                    Text(verbatim: [[CareerText.flag(p.country), CareerText.countryName(p.country)].compactMap { $0 }.joined(separator: " "),
+                                    p.age.map { "\($0) let" }].compactMap { $0 }.joined(separator: "  ·  "))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            panel(s).frame(width: page == .wide ? 420 : 330)
+        }
+        .padding(.top, 10)
+        .padding(.bottom, 4)
+        .frame(maxWidth: page == .wide ? MainAside.widest : WideLayout.readable)
+    }
+
+    private func panel(_ s: CareerState) -> some View {
+        CareerHeroPanel(
+            prize: s.finance?.careerEarnings ?? s.rankings?["pdc_order_of_merit"]?.amount ?? 0,
+            ranks: (s.rankings ?? [:]).sorted { order($0.key) < order($1.key) }.map { ($0.key, $0.value) },
+            openMoney: { openTab(.money) }
+        )
+    }
 
     /// Hlavička jako na domovské obrazovce: datum na stupnici, jméno velkým písmem a skleněný panel s penězi a žebříčkem.
     private func hero(_ s: CareerState) -> some View {
-        let world = s.rankings?["pdc_order_of_merit"]
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             Button { detail = .date } label: {
                 ZStack {
                     HomeTicks()
@@ -150,12 +216,7 @@ struct CareerOverviewView: View {
                 .padding(.vertical, 10)
             }
 
-            CareerHeroPanel(
-                prize: s.finance?.careerEarnings ?? world?.amount ?? 0,
-                ranks: (s.rankings ?? [:]).sorted { order($0.key) < order($1.key) }.map { ($0.key, $0.value) },
-                openMoney: { openTab(.money) }
-            )
-            .padding(.top, 4)
+            panel(s).padding(.top, 4)
         }
         .padding(.bottom, 10)
     }
@@ -223,6 +284,7 @@ struct CareerOverviewView: View {
                 .controlSize(.large)
                 .tint(Theme.accentFill)
                 .foregroundStyle(Theme.onAccent)
+                .readableWidth(440)
             }
         }
     }
@@ -745,6 +807,7 @@ struct CareerDecisionCard: View {
                         }
                     }
                 }
+                .readableWidth(440)
             }
         }
     }
@@ -1037,15 +1100,22 @@ private struct DefenceTotalTile: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Nadpis sekce uvnitř karty, ať karty vedle sebe začínají ve stejné výšce.
+    @Entry var overviewTitleInCard = false
+}
+
 /// Nadpis sekce velkými písmeny se žlutou ikonou a pod ním tmavá karta, stejně jako v Tréninku a na Domů.
 struct OverviewSection<Content: View>: View {
     let title: String
     let symbol: String
     var action: (String, () -> Void)? = nil
     @ViewBuilder var content: Content
+    @Environment(\.overviewTitleInCard) private var inCard
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        VStack(alignment: .leading, spacing: inCard ? 0 : 12) {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
                     .font(.system(size: 13, weight: .semibold))
@@ -1072,14 +1142,16 @@ struct OverviewSection<Content: View>: View {
             .font(.system(size: 13, weight: .semibold))
             .kerning(1.2)
             .foregroundStyle(.white.opacity(0.42))
-            .padding(.horizontal, 9)
+            .padding(.horizontal, inCard ? 18 : 9)
+            .padding(.top, inCard ? 4 : 0)
             .frame(minHeight: 44)
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .background(inCard ? .clear : Color(white: 0.085), in: shape)
+                .clipShape(shape)
         }
-        .padding(.top, 8)
+        .background(inCard ? Color(white: 0.085) : .clear, in: shape)
+        .padding(.top, inCard ? 0 : 8)
     }
 }
 

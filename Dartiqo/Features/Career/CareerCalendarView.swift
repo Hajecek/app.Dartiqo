@@ -43,7 +43,9 @@ struct CareerCalendarView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .readableList()
         .navigationTitle("Kalendář")
+        .smallTitleOnPad()
         .searchable(text: $search, prompt: "Hledat turnaj")
         .overlay { if !loaded { ProgressView() } }
         .refreshable {
