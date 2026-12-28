@@ -14,6 +14,8 @@ struct FantasyGameweekTab: View {
     @State private var share: FantasyShareRef?
     @State private var scrolled = false
     @State private var matchesOf: FantasyGameweek?
+    /// Okraj, od kterého začíná výběr kola: na iPadu stejný jako u obsahu uprostřed, posouvá se ale přes celé okno.
+    @State private var margin: CGFloat = 16
 
     private var current: FantasyGameweek? { store.gameweeks.first { $0.id == selectedID } ?? store.latestRound }
     private var results: FantasyResults? { current.flatMap { store.rounds[$0.id] } }
@@ -24,32 +26,21 @@ struct FantasyGameweekTab: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 16) {
                 if let gw = current ?? (store.gameweeksLoaded ? nil : Self.pending) {
-                    let r = results
-                    picker
-                    score(r?.gameweek ?? gw, r)
-                    if r == nil && failed {
-                        retry
-                    } else {
-                        lineup(r?.gameweek ?? gw, r)
-                    }
-                    if ["IN_PROGRESS", "VERIFYING", "COMPLETED"].contains(gw.status), gw.id > 0 { matchesLink(gw) }
-                    if let r {
-                        Group {
-                            FantasyMissionsSection(gameweekID: r.gameweek.id)
-                            top(r)
-                        }
-                        .transition(.opacity)
-                    }
+                    picker.frame(maxWidth: WideLayout.usesColumns ? .infinity : WideLayout.readable)
+                    VStack(alignment: .leading, spacing: 16) { round(gw) }
+                        .frame(maxWidth: WideLayout.readable)
                 } else {
-                    FantasyPlaceholder(symbol: "calendar", title: "Zatím žádná kola", text: "Kola vznikají z ověřeného kalendáře PDC.").padding(.top, 30)
+                    FantasyPlaceholder(symbol: "calendar", title: "Zatím žádná kola", text: "Kola vznikají z ověřeného kalendáře PDC.")
+                        .padding(.top, 30)
+                        .frame(maxWidth: WideLayout.readable)
                 }
             }
             .padding(.bottom, 40)
-            .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
         }
+        .onGeometryChange(for: CGFloat.self) { WideLayout.usesColumns ? max(0, ($0.size.width - WideLayout.readable) / 2) + 16 : 16 } action: { margin = $0 }
         .scrollIndicators(.hidden)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 130 } action: { _, now in
             withAnimation(.easeInOut(duration: 0.2)) { scrolled = now }
@@ -79,13 +70,32 @@ struct FantasyGameweekTab: View {
             await history
         }
         .navigationDestination(item: $matchesOf) { FantasyMatchesScreen(gameweek: $0).tint(Theme.brand) }
-        .sheet(item: $share) { ref in
+        .steadySheet(item: $share) { ref in
             FantasyShareSheet(ref: ref)
                 .presentationDetents([.large])
         }
-        .sheet(item: $detail) { p in
+        .steadySheet(item: $detail) { p in
             pointsSheet(p)
                 .presentationDetents([.medium, .large])
+        }
+    }
+
+    /// Výsledek kola, sestava a co se v kole dělo.
+    @ViewBuilder private func round(_ gw: FantasyGameweek) -> some View {
+        let r = results
+        score(r?.gameweek ?? gw, r)
+        if r == nil && failed {
+            retry
+        } else {
+            lineup(r?.gameweek ?? gw, r)
+        }
+        if ["IN_PROGRESS", "VERIFYING", "COMPLETED"].contains(gw.status), gw.id > 0 { matchesLink(gw) }
+        if let r {
+            Group {
+                FantasyMissionsSection(gameweekID: r.gameweek.id)
+                top(r)
+            }
+            .transition(.opacity)
         }
     }
 
@@ -159,7 +169,7 @@ struct FantasyGameweekTab: View {
                     }
                     ForEach(store.gameweeks) { gw in round(gw, best: best).id(gw.id) }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, margin)
             }
             .scrollIndicators(.hidden)
             .onChange(of: current?.id, initial: true) { old, id in

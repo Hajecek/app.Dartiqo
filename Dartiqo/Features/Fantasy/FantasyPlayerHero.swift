@@ -21,7 +21,7 @@ struct FantasyPlayerHero: View {
         ZStack(alignment: .bottomLeading) {
             Group {
                 if photo != nil {
-                    FantasyPhotoFill(photo: photo) { jersey }
+                    portrait
                 } else {
                     jersey
                 }
@@ -77,6 +77,27 @@ struct FantasyPlayerHero: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Na telefonu je výřez skoro čtvercový. V širokém okně iPadu by z fotky zbylo jen čelo, proto drží stejný
+    /// poměr uprostřed a po stranách se ztrácí do barvy pozice.
+    @ViewBuilder private var portrait: some View {
+        if WideLayout.usesColumns {
+            GeometryReader { geo in
+                let wide = geo.size.width > Self.height * 1.15
+                FantasyPhotoFill(photo: photo) { jersey }
+                    .frame(width: wide ? Self.height * 1.05 : geo.size.width)
+                    .mask {
+                        let edge = Color.black.opacity(wide ? 0 : 1)
+                        LinearGradient(stops: [.init(color: edge, location: 0), .init(color: .black, location: 0.16),
+                                               .init(color: .black, location: 0.84), .init(color: edge, location: 1)],
+                                       startPoint: .leading, endPoint: .trailing)
+                    }
+                    .frame(maxWidth: .infinity)
+            }
+        } else {
+            FantasyPhotoFill(photo: photo) { jersey }
+        }
     }
 
     private var jersey: some View {

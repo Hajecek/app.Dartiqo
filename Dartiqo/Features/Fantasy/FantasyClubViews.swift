@@ -8,6 +8,7 @@ import SwiftUI
 struct FantasyClubTab: View {
     @EnvironmentObject private var store: FantasyStore
     @EnvironmentObject private var appStore: AppStore
+    @Environment(\.horizontalSizeClass) private var widthClass
     @State private var history: [FantasyHistoryRow] = []
     @State private var wallet: FantasyWallet?
     @State private var progress: FantasyProgress?
@@ -42,24 +43,13 @@ struct FantasyClubTab: View {
 
         ScrollView {
             VStack(spacing: 0) {
-                if let club = store.club {
-                    banner(club)
-                    trophies
-                    if !history.isEmpty { FantasySeasonChart(history: history).id(history.count) }
-                    if store.isTactical {
-                        row("Taktika sezóny", "Síla pozic, nejlepší tahy a speciální žebříčky", symbol: "person.3.sequence.fill") { sheet = .tactics }
-                            .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                            .padding(.horizontal, 16)
-                            .padding(.top, 12)
-                    }
-                    if let f = wallet?.finance ?? club.season?.finance { finance(f) }
+                if let club = store.club { banner(club) }
+                VStack(spacing: 0) {
+                    details
                 }
-                FantasyPrivacyCard()
-                Text("Virtuální rozpočet Fantasy nejde vyplatit ani koupit za skutečné peníze.")
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(24)
+                .frame(maxWidth: 700)
             }
             .padding(.bottom, 30)
-            .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
             .frame(minHeight: viewport + travel + 100, alignment: .top)
         }
@@ -96,14 +86,17 @@ struct FantasyClubTab: View {
         .onChange(of: lightChrome, initial: true) { _, now in store.setLightChrome(now, for: .club) }
         .onDisappear { store.setLightChrome(false, for: .club) }
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(store.club?.name ?? "Klub")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    // Až za barevnou plochou, ať se nekryje s panelem úrovně
-                    .opacity(scrolled ? 1 : 0)
-                    .animation(.easeInOut(duration: 0.2), value: scrolled)
+            // Na iPadu jsou uprostřed lišty záložky, titulek by přidal prázdný řádek
+            if !WideLayout.tabsOnTop(widthClass) {
+                ToolbarItem(placement: .principal) {
+                    Text(store.club?.name ?? "Klub")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        // Až za barevnou plochou, ať se nekryje s panelem úrovně
+                        .opacity(scrolled ? 1 : 0)
+                        .animation(.easeInOut(duration: 0.2), value: scrolled)
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu { logoActions } label: { Label("Upravit logo", systemImage: "pencil") }
@@ -118,7 +111,7 @@ struct FantasyClubTab: View {
             logoItem = nil
             Task { await uploadLogo(item) }
         }
-        .sheet(item: $sheet, onDismiss: { Task { await load() } }) { s in
+        .steadySheet(item: $sheet, onDismiss: { Task { await load() } }) { s in
             Group {
                 switch s {
                 case .cabinet: FantasyCabinetSheet()
@@ -131,6 +124,24 @@ struct FantasyClubTab: View {
         }
         .task(id: store.revision) { await load() }
         .islandRefresh(fill: false) { await store.load(); await load() }
+    }
+
+    /// Co je pod pruhem klubu.
+    @ViewBuilder private var details: some View {
+        if let club = store.club {
+            trophies
+            if !history.isEmpty { FantasySeasonChart(history: history).id(history.count) }
+            if store.isTactical {
+                row("Taktika sezóny", "Síla pozic, nejlepší tahy a speciální žebříčky", symbol: "person.3.sequence.fill") { sheet = .tactics }
+                    .background(FantasyStyle.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+            }
+            if let f = wallet?.finance ?? club.season?.finance { finance(f) }
+        }
+        FantasyPrivacyCard()
+        Text("Virtuální rozpočet Fantasy nejde vyplatit ani koupit za skutečné peníze.")
+            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(24)
     }
 
     // MARK: Hlavička
@@ -179,9 +190,11 @@ struct FantasyClubTab: View {
             }
             manager(club)
                 .modifier(SocialChatFadeUnderBar())
+                .frame(maxWidth: WideLayout.readable - 40)
         }
         .foregroundStyle(ink)
-        .frame(maxWidth: .infinity)
+        // Na iPadu jde pruh přes celé okno
+        .frame(maxWidth: WideLayout.usesColumns ? .infinity : WideLayout.readable - 40)
         .padding(.horizontal, 20)
         .padding(.top, 10)
         .padding(.bottom, 14)
@@ -205,6 +218,7 @@ struct FantasyClubTab: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
         .background(alignment: .top) { color.frame(height: 1200).offset(y: -1199) }
+        .frame(maxWidth: .infinity)
     }
 
     private func subtitle(_ club: FantasyClub) -> String {

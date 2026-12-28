@@ -8,10 +8,20 @@ struct FantasyHomeView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var store = FantasyStore()
     @State private var tab: FantasyTab = .team
+    @Environment(\.horizontalSizeClass) private var widthClass
+    /// Na iPadu dostane lišta barvy dřív, než se záložky poprvé ukážou. Jinak by tlačítka při otevření chvíli
+    /// stála o řádek níž a obsah by pak poskočil (`barsInOneRow`).
+    @State private var chromeReady = !WideLayout.usesColumns
+
+    /// Na iPadu leží záložky nahoře na ploše v barvě klubu: na světlé jsou tmavé, jinak by nešly přečíst.
+    /// V úzkém okně jsou dole na černé jako na iPhonu.
+    private var darkTabs: Bool {
+        WideLayout.tabsOnTop(widthClass) && store.barTint(tab) == .black
+    }
 
     var body: some View {
         Group {
-            if store.phase == .ready {
+            if store.phase == .ready, chromeReady {
                 shell
             } else {
                 NavigationStack {
@@ -31,6 +41,12 @@ struct FantasyHomeView: View {
         .environmentObject(store)
         .environment(\.fantasyClose, FantasyCloseAction { dismiss() })
         .task { await store.load() }
+        .task(id: store.phase) {
+            guard store.phase == .ready, !chromeReady else { return }
+            store.prepareTeamChrome()
+            try? await Task.sleep(for: .milliseconds(60))
+            chromeReady = true
+        }
         .onChange(of: store.toast) { _, text in
             guard let text else { return }
             store.toast = nil
@@ -45,7 +61,7 @@ struct FantasyHomeView: View {
 
     @ViewBuilder private var phaseContent: some View {
         switch store.phase {
-        case .loading:
+        case .loading, .ready:
             VStack(spacing: 14) {
                 FantasySkeleton(height: 190)
                 FantasySkeleton(height: 110)
@@ -68,8 +84,6 @@ struct FantasyHomeView: View {
             .padding(.top, 60)
         case .onboarding:
             FantasyOnboardingView(store: store)
-        case .ready:
-            EmptyView()
         }
     }
 
@@ -93,8 +107,13 @@ struct FantasyHomeView: View {
         }
         // Tým se většinou vejde bez posouvání: sbalená lišta by se po návratu ze žebříčku sama nerozbalila
         .tabBarMinimizeBehavior(tab == .team ? .never : .onScrollDown)
-        .toolbarColorScheme(.dark, for: .tabBar)
-        .tabViewBottomAccessory(isEnabled: store.needsDecision) { FantasyDraftAccessory() }
+        .toolbarColorScheme(darkTabs ? .light : .dark, for: .tabBar)
+        .tint(darkTabs ? .black : Theme.brand)
+        // Pět záložek se vejde nahoru; s tlačítkem postranního panelu by se lišta rozpadla do dvou řádků
+        .tabViewStyle(.tabBarOnly)
+        .tabViewBottomAccessory(isEnabled: store.needsDecision) { FantasyDraftAccessory().environment(\.colorScheme, .dark) }
+        // Jen pro záložky, jejich obsah zůstává tmavý (`FantasyTabRoot`)
+        .environment(\.colorScheme, darkTabs ? .light : .dark)
         .onChange(of: tab) { appStore.tapHaptic(.light) }
     }
 }
@@ -191,6 +210,7 @@ struct FantasyTabRoot<Content: View>: View {
                 .background {
                     if tab == .leagues { FantasyBackdrop(color: store.clubColor) } else { Color.black.ignoresSafeArea() }
                 }
+                .barsInOneRow()
                 // Tým, Kolo a Klub mají vlastní hlavičku; titulek do lišty si nastavuje sám až po odscrollování
                 .modifier(FantasyRootTitle(title: tab == .team || tab == .gameweek || tab == .club ? nil : tab.title, large: tab != .market))
                 .toolbar {
@@ -206,7 +226,7 @@ struct FantasyTabRoot<Content: View>: View {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
                 .onChange(of: showNotifications) { _, now in store.chromeCovered = now }
-                .sheet(isPresented: $showNotifications) {
+                .steadySheet(isPresented: $showNotifications) {
                     FantasyNotificationsSheet()
                         .tint(Theme.brand)
                         .presentationDetents([.large])
@@ -214,17 +234,18 @@ struct FantasyTabRoot<Content: View>: View {
         }
         // Tlačítko Zpět
         .tint(FantasyStyle.bar)
+        .environment(\.colorScheme, .dark)
     }
 }
 
-/// Velký titulek záložky (Přestupy malý, nahoře mají hledání a rozpočet); bez titulku (Tým) jen malá lišta, titulek si obrazovka řídí sama.
+/// Velký titulek záložky (Přestupy malý, nahoře mají hledání a rozpočet; na iPadu všechny malé, obsah stojí uprostřed); bez titulku (Tým) jen malá lišta, titulek si obrazovka řídí sama.
 private struct FantasyRootTitle: ViewModifier {
     var title: String?
     var large = true
 
     func body(content: Content) -> some View {
         if let title {
-            content.navigationTitle(title).navigationBarTitleDisplayMode(large ? .large : .inline)
+            content.navigationTitle(title).navigationBarTitleDisplayMode(large && !WideLayout.usesColumns ? .large : .inline)
         } else {
             content.navigationBarTitleDisplayMode(.inline)
         }
@@ -346,6 +367,7 @@ struct FantasyOnboardingView: View {
 
             footer
         }
+        .readableWidth(560)
         .task {
             if store.isDemo && name.isEmpty { name = "Double Top FC" }
             emblems = store.dashboard?.emblems ?? []

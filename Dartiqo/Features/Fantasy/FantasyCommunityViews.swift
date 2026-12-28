@@ -15,6 +15,8 @@ struct FantasyLeaguesTab: View {
     @State private var boardFailed = false
     @State private var loading = false
     @State private var opened: FantasyLeagueOpen?
+    /// Založená liga nebo liga, do které se hráč připojil: otevře se, až se zavře okno, ze kterého přišla.
+    @State private var entered: FantasyLeagueOpen?
     @State private var creating = false
     @State private var joining = false
 
@@ -66,18 +68,24 @@ struct FantasyLeaguesTab: View {
             } }
             .tint(Theme.brand)
         }
-        .sheet(item: $opened, onDismiss: { Task { await load() } }) { o in
+        .steadySheet(item: $opened, onDismiss: { Task { await load() } }) { o in
             FantasyLeagueDetailSheet(leagueID: o.id)
                 .presentationDetents([.large])
         }
-        .sheet(isPresented: $creating, onDismiss: { Task { await load() } }) {
-            FantasyCreateLeagueSheet { id in opened = .init(id: id) }
+        .steadySheet(isPresented: $creating, onDismiss: openEntered) {
+            FantasyCreateLeagueSheet { id in entered = .init(id: id) }
                 .presentationDetents([.large])
         }
-        .sheet(isPresented: $joining, onDismiss: { Task { await load() } }) {
-            FantasyJoinLeagueSheet { id in opened = .init(id: id) }
+        .steadySheet(isPresented: $joining, onDismiss: openEntered) {
+            FantasyJoinLeagueSheet { id in entered = .init(id: id) }
                 .presentationDetents([.large])
         }
+    }
+
+    private func openEntered() {
+        opened = entered
+        entered = nil
+        Task { await load() }
     }
 
     /// Ligy v jednom seznamu, pod nimi založení a připojení.

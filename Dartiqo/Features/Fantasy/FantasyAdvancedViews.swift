@@ -852,10 +852,10 @@ struct FantasyCompetitionsView: View {
         .scrollIndicators(.hidden)
         .task(id: store.revision) { await load() }
         .islandRefresh(fill: false) { await load() }
-        .sheet(isPresented: $showPremier, onDismiss: { Task { await load() } }) {
+        .steadySheet(isPresented: $showPremier, onDismiss: { Task { await load() } }) {
             FantasyPremierLeagueSheet().presentationDetents([.large])
         }
-        .sheet(isPresented: $showHall) { FantasyHallOfFameSheet().presentationDetents([.large]) }
+        .steadySheet(isPresented: $showHall) { FantasyHallOfFameSheet().presentationDetents([.large]) }
     }
 
     private func load() async {

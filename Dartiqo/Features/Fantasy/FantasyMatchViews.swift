@@ -122,7 +122,7 @@ struct FantasyMatchesScreen: View {
         .autocorrectionDisabled()
         .task { if data == nil { await load() } }
         .onChange(of: tournamentID) { if tournament?.rounds.contains(where: { $0.code == round }) == false { round = tournament?.rounds.first?.code ?? "" } }
-        .sheet(item: $detail) { o in
+        .steadySheet(item: $detail) { o in
             FantasyMatchSheet(match: o.match, players: players, subtitle: "\(o.tournament), \(FantasyRound.name(o.round))")
                 .presentationDetents([.medium, .large])
         }

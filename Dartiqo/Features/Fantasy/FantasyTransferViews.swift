@@ -75,17 +75,17 @@ struct FantasyMarketTab: View {
         // Plocha v barvě klubu by jinak prosvítala pod titulek a tlačítka lišty
         .toolbarBackground(Color.black, for: .navigationBar)
         .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: store.isTactical ? "Hledat hráče" : "Hledat v kategorii \(FantasySlot.name(slot))")
+        .searchable(text: $query, isPresented: $searching, placement: WideLayout.usesColumns ? .toolbar : .navigationBarDrawer(displayMode: .always), prompt: store.isTactical ? "Hledat hráče" : "Hledat v kategorii \(FantasySlot.name(slot))")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { scouting = true } label: { Label("Scout", systemImage: "binoculars") }
                     .tint(FantasyStyle.bar)
             }
         }
-        .sheet(isPresented: $scouting) {
+        .steadySheet(isPresented: $scouting) {
             FantasyScoutSheet().presentationDetents([.large])
         }
-        .sheet(item: $detail) { p in
+        .steadySheet(item: $detail) { p in
             FantasyMarketPlayerSheet(player: p, slot: slot) {
                 detail = nil
                 pick(p)
@@ -96,7 +96,7 @@ struct FantasyMarketTab: View {
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             await load(1)
         }
-        .sheet(isPresented: $filtering) {
+        .steadySheet(isPresented: $filtering) {
             FantasyMarketFilterSheet(slot: slot, filter: $filter).presentationDetents([.medium, .large])
         }
         .onChange(of: gameweekID != nil || browsing, initial: true) {

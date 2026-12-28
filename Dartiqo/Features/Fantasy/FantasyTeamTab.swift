@@ -26,32 +26,19 @@ struct FantasyTeamTab: View {
     @State private var refreshing = false
     @ObservedObject private var island = IslandToast.shared
     @State private var bannerHeight: CGFloat = 240
+    /// Podoba podle velikosti okna: na iPadu velká sestava, v širokém okně vedle ní karty.
+    @State private var page = PageShape.last
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 16) {
                 banner
-                if let t = store.team {
-                    if t.isTactical {
-                        tacticalHeader(t)
-                        FantasyTacticalBoard(editable: t.editable) { s in
-                            // Hráč otevře svůj detail (výměna je v něm), volné místo rovnou výběr
-                            if s.playerId != nil { selected = s } else if t.editable { picking = FantasySlotRef(id: s.slot) }
-                        }
-                        insights(t)
-                    } else {
-                        lineupHeader(t)
-                        slots(t)
-                    }
-                } else {
-                    closed
-                }
+                MainAside(wide: page == .wide, gap: 0) { lineup }
             }
             .padding(.bottom, 30)
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+        .tracksPage($page)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > bannerHeight - 8 } action: { _, now in
             withAnimation(.easeInOut(duration: 0.2)) { scrolled = now }
         }
@@ -60,52 +47,56 @@ struct FantasyTeamTab: View {
         .islandRefresh(active: $refreshing, fill: false) { await store.load(); await loadHistory() }
         .task(id: store.revision) { await loadHistory() }
         .task(id: changes) { await reload(at: changes) }
-        .onChange(of: scrolled ? nil : FantasyStyle.ink(on: store.clubColor), initial: true) { _, ink in store.setBannerInk(ink, for: .team) }
+        // Na iPadu jsou záložky v liště i nad otevřeným žebříčkem, ten má tmavé pozadí
+        .onChange(of: scrolled || (showBoard && WideLayout.usesColumns) ? nil : FantasyStyle.ink(on: store.clubColor), initial: true) { _, ink in store.setBannerInk(ink, for: .team) }
         .onChange(of: lightChrome, initial: true) { _, now in store.setLightChrome(now, for: .team) }
         .onDisappear { store.setLightChrome(false, for: .team) }
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                FantasyRoundCountdown(gameweeks: store.gameweeks, ink: scrolled ? .white : FantasyStyle.ink(on: store.clubColor)) { tab = .gameweek }
-                    .opacity(refreshing || island.visible ? 0 : 1)
-                    .scaleEffect(refreshing || island.visible ? 0.8 : 1)
-                    // Zmizí hned, vrátí se až po vtažení kapky zpět do ostrůvku
-                    .animation(refreshing ? .easeOut(duration: 0.12) : .snappy(duration: 0.3).delay(0.4), value: refreshing)
-                    .animation(island.visible ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: island.visible)
-                    .allowsHitTesting(!refreshing)
-                    .accessibilityHidden(refreshing)
+            // Na iPadu je uprostřed lišty místo pro záložky, odpočet stojí v pruhu
+            if page == .phone {
+                ToolbarItem(placement: .principal) {
+                    FantasyRoundCountdown(gameweeks: store.gameweeks, ink: scrolled ? .white : FantasyStyle.ink(on: store.clubColor)) { tab = .gameweek }
+                        .opacity(refreshing || island.visible ? 0 : 1)
+                        .scaleEffect(refreshing || island.visible ? 0.8 : 1)
+                        // Zmizí hned, vrátí se až po vtažení kapky zpět do ostrůvku
+                        .animation(refreshing ? .easeOut(duration: 0.12) : .snappy(duration: 0.3).delay(0.4), value: refreshing)
+                        .animation(island.visible ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: island.visible)
+                        .allowsHitTesting(!refreshing)
+                        .accessibilityHidden(refreshing)
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
-            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) { menu.tint(store.barTint(.team)).badge(issues.count) }
         }
         .animation(.snappy, value: store.needsDecision)
         .navigationDestination(isPresented: $showBoard) { FantasyLeaderboardScreen().tint(Theme.brand) }
-        .sheet(item: $selected, onDismiss: {
+        .steadySheet(item: $selected, onDismiss: {
             if let p = pendingPick { pendingPick = nil; picking = p }
         }) { slot in
             FantasyPlayerSheet(slot: slot, openMarket: { pendingPick = FantasySlotRef(id: slot.slot) })
                 .presentationDetents([.large])
         }
-        .sheet(item: $picking) { ref in
+        .steadySheet(item: $picking) { ref in
             FantasyPickSheet(slot: ref.id)
                 .presentationDetents([.large])
         }
-        .sheet(isPresented: $showAnalysis) {
+        .steadySheet(isPresented: $showAnalysis) {
             FantasyAnalysisSheet()
                 .presentationDetents([.large])
         }
-        .sheet(isPresented: $showRules) {
+        .steadySheet(isPresented: $showRules) {
             FantasyScoringSheet(gameweekID: store.team?.gameweek?.id)
                 .presentationDetents([.large])
         }
-        .sheet(isPresented: $showChips) {
+        .steadySheet(isPresented: $showChips) {
             FantasyChipsSheet()
                 .presentationDetents([.large])
         }
-        .sheet(item: $share) { ref in
+        .steadySheet(item: $share) { ref in
             FantasyShareSheet(ref: ref)
                 .presentationDetents([.large])
         }
-        .sheet(item: $suggestion) { s in
+        .steadySheet(item: $suggestion) { s in
             FantasyAutopickSheet(suggestion: s)
                 .presentationDetents([.medium, .large])
         }
@@ -117,25 +108,55 @@ struct FantasyTeamTab: View {
             && selected == nil && picking == nil && !showAnalysis && !showRules && !showChips && share == nil && suggestion == nil && !showBoard
     }
 
+    /// Sestava s rozpočtem. Pořadí platí pro karty pod sebou, `aside()` jdou v širokém okně do pravého sloupce.
+    @ViewBuilder private var lineup: some View {
+        if let t = store.team {
+            if t.isTactical {
+                tacticalHeader(t).fantasyPanel("ROZPOČET", on: page != .phone).aside()
+                FantasyTacticalBoard(editable: t.editable, scale: page == .wide ? 1.5 : page == .tall ? 1.3 : 1) { s in
+                    // Hráč otevře svůj detail (výměna je v něm), volné místo rovnou výběr
+                    if s.playerId != nil { selected = s } else if t.editable { picking = FantasySlotRef(id: s.slot) }
+                }
+                insights(t)
+            } else {
+                lineupHeader(t)
+                slots(t)
+            }
+        } else {
+            closed
+        }
+        if page != .phone {
+            FantasyRoundCard(history: history) { tab = .gameweek }.aside()
+            if store.team != nil { FantasyChipsCard { showChips = true }.aside() }
+        }
+    }
+
     // MARK: Banner
 
     /// Plocha v barvě klubu od horního okraje displeje: klub, body sezóny a pořadí velkým písmem,
-    /// dole poslední kolo (klepnutím na body kola).
+    /// dole poslední kolo (klepnutím na body kola). Na iPadu jde přes celé okno, obsah drží hrany karet
+    /// a poslední kolo má vlastní kartu.
     private var banner: some View {
         let club = store.club
         let season = club?.season
         let color = store.clubColor
         let ink = FantasyStyle.ink(on: color)
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 38, bottomTrailingRadius: 38, style: .continuous)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                FantasyEmblemBadge(code: club?.emblem.code ?? "", primary: ink, secondary: color, size: 46, logo: club?.logo)
+        let roomy = page != .phone
+        let rows = roomy ? AnyLayout(HStackLayout(alignment: .center, spacing: 24)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+        return rows {
+            HStack(spacing: roomy ? 16 : 12) {
+                FantasyEmblemBadge(code: club?.emblem.code ?? "", primary: ink, secondary: color, size: roomy ? 64 : 46, logo: club?.logo)
                 Text(club?.name ?? "Můj tým")
-                    .font(FantasyStyle.display(21))
+                    .font(FantasyStyle.display(roomy ? 28 : 21))
                     .kerning(-0.6)
-                    .lineLimit(1)
+                    .lineLimit(roomy ? 2 : 1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: 0)
+            }
+            if roomy {
+                FantasyRoundCountdown(gameweeks: store.gameweeks, ink: ink) { tab = .gameweek }
+                    .environment(\.colorScheme, ink == .black ? .light : .dark)
             }
             HStack(alignment: .lastTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: -2) {
@@ -148,7 +169,7 @@ struct FantasyTeamTab: View {
                         .contentTransition(.numericText())
                 }
                 .accessibilityElement(children: .combine)
-                Spacer(minLength: 8)
+                if roomy { Color.clear.frame(width: 20, height: 1) } else { Spacer(minLength: 8) }
                 Button { showBoard = true } label: {
                     VStack(alignment: .trailing, spacing: -2) {
                         HStack(spacing: 4) {
@@ -168,12 +189,15 @@ struct FantasyTeamTab: View {
                 .buttonStyle(FantasyPressStyle())
                 .accessibilityHint("Otevře globální žebříček")
             }
-            lastRound(ink: ink)
+            .fixedSize(horizontal: roomy, vertical: false)
+            if !roomy { lastRound(ink: ink) }
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 20)
         .padding(.top, 6)
-        .padding(.bottom, 14)
+        .padding(.bottom, roomy ? 20 : 14)
+        .frame(maxWidth: page == .wide ? MainAside.widest : WideLayout.readable)
+        .frame(maxWidth: WideLayout.usesColumns ? .infinity : WideLayout.readable)
         .background {
             ZStack(alignment: .top) {
                 shape.fill(color)
@@ -195,6 +219,7 @@ struct FantasyTeamTab: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
         // Barva pokračuje nahoru pod lištu a stavový řádek i při přetažení dolů
         .background(alignment: .top) { color.frame(height: 1200).offset(y: -1199) }
+        .frame(maxWidth: .infinity)
     }
 
     private func bannerLabel(_ text: String) -> some View {
@@ -324,7 +349,7 @@ struct FantasyTeamTab: View {
             FantasyBudgetBar(height: 12)
             if t.editable, t.positionsStatus == "PROPOSED", !store.hasDraft { proposal }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, page == .phone ? 20 : 0)
     }
 
     /// Sestava převedená z kategorií: pozice navrhl server a čekají na potvrzení.
@@ -348,12 +373,13 @@ struct FantasyTeamTab: View {
                 Button { showAnalysis = true } label: {
                     Label("Rozbor sestavy", systemImage: "chart.bar.xaxis")
                         .font(.headline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .frame(maxWidth: page == .phone ? .infinity : 420, minHeight: 50)
                         .background(FantasyStyle.raised, in: Capsule())
                 }
                 .buttonStyle(FantasyPressStyle())
                 Text("Podrž kartu a přetáhni ji na jinou, pozice se vymění. Nestojí to přestup.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
         }
     }

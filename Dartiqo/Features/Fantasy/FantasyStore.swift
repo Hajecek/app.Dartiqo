@@ -116,6 +116,13 @@ final class FantasyStore: ObservableObject {
 
     func barTint(_ tab: FantasyTab) -> Color { bannerInk[tab] ?? FantasyStyle.bar }
 
+    /// Barvy lišty nad pruhem klubu v Týmu, než se záložka poprvé ukáže.
+    func prepareTeamChrome() {
+        let ink = FantasyStyle.ink(on: clubColor)
+        setBannerInk(ink, for: .team)
+        setLightChrome(ink == .black, for: .team)
+    }
+
     func setLightChrome(_ on: Bool, for tab: FantasyTab) {
         guard lightChrome.contains(tab) != on else { return }
         if on { lightChrome.insert(tab) } else { lightChrome.remove(tab) }

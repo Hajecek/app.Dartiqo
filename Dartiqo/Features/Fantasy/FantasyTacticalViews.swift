@@ -56,6 +56,8 @@ struct FantasyPositionIcon: View {
 /// Pozice stojí na místě, hráči mezi nimi po výměně přeletí obloukem a dopadnou s kruhem v barvě pozice.
 struct FantasyTacticalBoard: View {
     var editable: Bool
+    /// Zvětšení hráčů ve velkém okně, 1 = telefon.
+    var scale: CGFloat = 1
     var open: (FantasyStore.SlotView) -> Void
     @EnvironmentObject private var store: FantasyStore
     @EnvironmentObject private var appStore: AppStore
@@ -79,14 +81,14 @@ struct FantasyTacticalBoard: View {
 
     var body: some View {
         let seats = Dictionary(store.lineup.map { ($0.slot, $0) }, uniquingKeysWith: { a, _ in a })
-        VStack(spacing: 8) {
+        VStack(spacing: scale > 1 ? 24 : 8) {
             HStack(alignment: .top, spacing: 0) { card(.captain, seats); card(.power, seats) }
-                .padding(.horizontal, 34)
+                .padding(.horizontal, scale > 1 ? 34 * scale * 2 : 34)
                 .zIndex(dragged == "CAPTAIN" || dragged == "POWER" ? 1 : 0)
             HStack(alignment: .top, spacing: 0) {
                 card(.finisher, seats)
                 // Prostřední stojí níž, řada tak kopíruje oblouk terče
-                card(.sniper, seats).padding(.top, 10)
+                card(.sniper, seats).padding(.top, 10 * scale)
                 card(.warrior, seats)
             }
             .zIndex(["FINISHER", "SNIPER", "WARRIOR"].contains(dragged) ? 1 : 0)
@@ -107,8 +109,8 @@ struct FantasyTacticalBoard: View {
             }
         }
         .padding(.horizontal, 6)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(.top, scale > 1 ? 28 : 12)
+        .padding(.bottom, scale > 1 ? 24 : 10)
         .background { FantasyBoardFloor(color: store.clubColor) }
         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
         .padding(.horizontal, 12)
@@ -118,7 +120,7 @@ struct FantasyTacticalBoard: View {
         if let s = seats[p.rawValue] {
             let face = FantasyPositionCard(slot: s, position: p, editable: editable, live: live(s.playerId), targeted: target == p.rawValue,
                                            carried: dragged == p.rawValue ? offset : nil, flight: flights[p.rawValue].map { ($0.from, $0.arc) }, progress: progress,
-                                           landings: landed.contains(p.rawValue) ? landings : 0)
+                                           landings: landed.contains(p.rawValue) ? landings : 0, scale: scale)
             let button = Button {
                 appStore.tapHaptic(.light)
                 open(s)
@@ -278,6 +280,7 @@ struct FantasyPositionCard: View {
     var progress: CGFloat = 1
     /// Zvýší se, když hráč po výměně dopadne.
     var landings = 0
+    var scale: CGFloat = 1
 
     private var color: Color { FantasyStyle.categoryColor(position.rawValue) }
     private var tactical: FantasyTactical? { slot.tactical }
@@ -286,15 +289,15 @@ struct FantasyPositionCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         VStack(spacing: 4) {
-            FantasyFace(name: slot.name, photo: slot.photo, color: color, size: 72)
+            FantasyFace(name: slot.name, photo: slot.photo, color: color, size: 72 * scale)
                 .background { if slot.photo != nil { Circle().fill(.black) } }
                 .compositingGroup()
                 .shadow(color: .black.opacity(0.6), radius: carried == nil ? 8 : 16, y: carried == nil ? 5 : 14)
                 .overlay(alignment: .topTrailing) {
                     if FantasyTeamTab.needsAttention(slot) {
                         Image(systemName: "exclamationmark")
-                            .font(.system(size: 10, weight: .black)).foregroundStyle(.black)
-                            .frame(width: 20, height: 20)
+                            .font(.system(size: 10 * scale, weight: .black)).foregroundStyle(.black)
+                            .frame(width: 20 * scale, height: 20 * scale)
                             .background(Color.orange, in: Circle())
                             .offset(x: 6, y: -2)
                     }
@@ -309,13 +312,14 @@ struct FantasyPositionCard: View {
                     FantasyCategoryTag(code: position.rawValue)
                         .padding(2)
                         .background(Color(white: 0.06), in: Capsule())
+                        .scaleEffect(min(scale, 1.25))
                 }
             VStack(spacing: 0) {
                 Text(slot.name.map { FantasyJersey.surname($0) } ?? (editable ? "Vybrat hráče" : "Neobsazeno"))
-                    .font(.system(size: 15, weight: .heavy))
+                    .font(.system(size: 15 * min(scale, 1.35), weight: .heavy))
                     .foregroundStyle(slot.name == nil ? color : .white)
                 Text(live.map { "\(FantasyText.points($0)) b." } ?? slot.price?.display ?? " ")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14 * min(scale, 1.25), weight: .semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .foregroundStyle(.white)
