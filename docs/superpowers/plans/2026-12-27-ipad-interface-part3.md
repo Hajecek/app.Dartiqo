@@ -30,22 +30,22 @@
 - `MainAside(wide: Bool, gap:, spacing:)`, `MainAside.columns(width:) -> (main, aside)`, `View.aside()`
 - `View.tracksAside(_ wide: Binding<Bool>)`, `WideLayout.lastAside`
 - `View.readableList()` pro `List` (okraje obsahu, posouvat jde celou plochou)
-- [ ] Testy: 402, 700, 834 a 956×390 pod sebou; 1032, 1133, 1210 a 1376 vedle sebe; pravý sloupec 320 až 420 a hlavní část vždy širší. Bez karet vpravo je hlavní část uprostřed.
-- [ ] Implementace, testy projdou, commit.
+- [x] Testy: 402, 700, 834 a 956×390 pod sebou; 1032, 1133, 1210 a 1376 vedle sebe; pravý sloupec 320 až 420 a hlavní část vždy širší. Bez karet vpravo je hlavní část uprostřed.
+- [x] Implementace, testy projdou, commit.
 
 ### Task 2: Fantasy
 **Files:** Modify `FantasyTeamTab.swift`, `FantasyTacticalViews.swift`, `FantasyClubViews.swift`, `FantasyMarketViews.swift`, `FantasyTransferViews.swift`, `FantasyHomeView.swift`, Create `FantasyTeamAside.swift`
-- [ ] Pruh přes celé okno v Týmu a Klubu, velká sestava s většími hráči, karty Rozpočet, Kolo a Karty.
-- [ ] Kolo, Přestupy a zakládání klubu podle návrhu. Ověřit v simulátoru, commit.
+- [x] Pruh přes celé okno v Týmu a Klubu, velká sestava s většími hráči, karty Rozpočet, Kolo a Karty.
+- [x] Kolo, Přestupy a zakládání klubu podle návrhu. Ověřit v simulátoru, commit.
 
 ### Task 3: Kariéra
 **Files:** Modify `CareerOverviewView.swift`, `CareerNextMatchCard.swift`, `CareerCalendarView.swift`, `CareerRankingsView.swift`, `CareerMoneyView.swift`, `CareerProfileView.swift`, `CareerTournamentView.swift`, `CareerPlayerView.swift`
-- [ ] Nízký pruh, velký zápas, pravý sloupec. Ostatní obrazovky v čitelné šířce. Ověřit v simulátoru, commit.
+- [x] Nízký pruh, velký zápas, pravý sloupec. Ostatní obrazovky v čitelné šířce. Ověřit v simulátoru, commit.
 
 ### Task 4: Turnaje
 **Files:** Modify `TournamentHubView.swift`, `TournamentCards.swift`, `TournamentDetailView.swift`, Test `DartiqoTests/TournamentHubTests.swift`
-- [ ] `TournamentGroupCard(columns:)`, karty po dvou s vlastním datem, přepínač uprostřed, detail v čitelné šířce. Ověřit, commit.
+- [x] `TournamentGroupCard(columns:)`, karty po dvou s vlastním datem, přepínač uprostřed, detail v čitelné šířce. Ověřit, commit.
 
 ### Task 5: Závěrečné ověření
-- [ ] iPad na šířku, na výšku, změna velikosti okna s otevřenými obrazovkami; iPhone na výšku i na šířku beze změny; zásobník.
-- [ ] Celá sada testů, `graphify update .`, sloučení do `main`.
+- [x] iPad na šířku, na výšku, změna velikosti okna s otevřenými obrazovkami; iPhone na výšku i na šířku beze změny; zásobník.
+- [x] Celá sada testů, `graphify update .`, sloučení do `main`.

@@ -48,6 +48,9 @@ Varianty: Fantasy A velká sestava a vedle přehled (vybraná), B tři stejné s
 - Kariéra, Přehled: nahoře nízký pruh (hráč, datum, peníze a pořadí), pod ním vlevo velký zápas a program, vpravo žebříčky, obhajoba a hráč. Tlačítko Hrát je vidět hned po otevření, lišta s časem ho nezakrývá.
 - Kariéra, ostatní obrazovky: seznamy a karty nejvýš 700 bodů uprostřed, barevné pozadí přes celé okno. Pavouk zůstává přes celé okno.
 - Turnaje: karty po dvou v řádku podle času, každá se svým datem, karty v řádku jsou stejně vysoké. Přepínač Turnaje, Mapa, Moje má nejvýš 420 bodů a stojí uprostřed. Mapa zůstává samostatná přes celé okno. Detail turnaje i spodní tlačítka nejvýš 700 bodů.
+- Okna otevřená ze záložek (nová liga, nová kariéra, přidání turnaje, výběr hráče) přežijí změnu velikosti i s rozepsaným textem (`steadySheet`). Co na ně navazuje, se otevře až po jejich zavření.
+- Fantasy: tlačítka lišty stojí ve stejném řádku jako záložky, i když se s novou záložkou mění barvy lišty (`barsInOneRow`).
+- Fotka v detailu hráče drží na iPadu poměr jako na telefonu, po stranách se ztrácí do barvy pozice.
 - iPhone beze změny.
 
 **Pořadí**
