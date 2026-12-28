@@ -53,10 +53,25 @@ Varianty: Fantasy A velká sestava a vedle přehled (vybraná), B tři stejné s
 - Fotka v detailu hráče drží na iPadu poměr jako na telefonu, po stranách se ztrácí do barvy pozice.
 - iPhone beze změny.
 
+**Trénink, Ranked, Online, Profil a Nastavení:** uživatel 28. 12. vybral z nákresů.
+
+Varianty: Trénink A pruh se sérií nahoře, B přehled vlevo a hry vpravo (vybraná). Ranked A velká liga a vedle žebříček se zápasy (vybraná), B všechno pod sebou. Online A založení a kód vlevo, lobby vpravo (vybraná), B lobby přes celou šířku. Profil A hráč vlevo, B avatar nahoře a karty po dvou (vybraná). Nastavení A seznam vlevo a otevřená položka vpravo (vybraná), B skupiny po dvou.
+
+- Trénink: nadpis přes celou šířku, vlevo Série a Doporučeno, vpravo hry s většími dlaždicemi, na iPadu 11" na šířku po třech.
+- Nastavení tréninku: tlačítko Hrát drží šířku karet nad ním.
+- Trénink u terče: stejné rozvržení jako zápas. Na šířku velký cíl, šipky a stav vlevo, zápis a spodní lišta vpravo. Na výšku jeden sloupec s většími číslicemi a tlačítky. Výsledek zůstává v jednom sloupci.
+- Ranked: vlevo velká karta ligy a v ní tlačítko Hledat soupeře, vpravo Žebříček a pod ním Poslední zápasy. V užším okně zůstává tlačítko v dolní liště.
+- Online: vlevo Vytvořit zápas, Mám kód, moje lobby a pozvánky, vpravo otevřená lobby. Spodní lišta se v širokém okně neukazuje, její tlačítka jsou v kartách.
+- Profil: od 700 bodů šířky karty po dvou, v řadě stejně vysoké: Statistiky a Kamarádi, Vzájemné zápasy a vedle Moments, Milníky a Nastavení.
+- Nastavení: od 700 bodů šířky vlevo skupiny, vpravo vybraná skupina. Položka (kalibrace, komentátor, pravidla) se otevře taky vpravo. Po zúžení okna zůstane otevřená a zabere celé okno.
+- Přihlašovací okno ukáže na šířku celý obsah i s řádkem „Už máš účet?“. Kamarádi, vzájemné zápasy, milníky a další seznamy nejvýš 700 bodů uprostřed.
+- iPhone beze změny.
+
 **Pořadí**
 1. Navigace, Domů, příprava hry, zápas a zamrznutí po otočení.
 2. Moje hry (seznam a detail vedle sebe), Zprávy a Social (viz níž).
 3. Fantasy, Kariéra a Turnaje (viz výš).
+4. Trénink, Ranked, Online, Profil, Nastavení a zbylé seznamy (viz výš).
 
 **Mimo první část:** detail zápasu, Social, vnitřek modulů, zkratky na klávesnici.
 
