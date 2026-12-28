@@ -29,6 +29,7 @@ struct ProfileView: View {
     @State private var avatarFrame: CGRect = .zero
     /// Čísla do řádků, spočítaná jednou při otevření.
     @State private var summary: ProfileSummary?
+    @State private var page = PageShape.last
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -48,12 +49,13 @@ struct ProfileView: View {
                         onAvatarFrame: { avatarFrame = $0 }
                     )
                         .padding(.bottom, 34)
-                    ProfileRows(summary: summary ?? zoom.summary ?? .empty)
+                    ProfileRows(summary: summary ?? zoom.summary ?? .empty, pairs: page != .phone)
                 }
                 .padding(.bottom, 40)
-                .frame(maxWidth: 700)
+                .frame(maxWidth: page == .phone ? 700 : 1080)
                 .frame(maxWidth: .infinity)
             }
+            .tracksPage($page)
             .scrollIndicators(.hidden)
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top <= 1
@@ -299,6 +301,8 @@ struct ProfileSummary: Equatable {
 private struct ProfileRows: View {
     @EnvironmentObject private var store: AppStore
     var summary: ProfileSummary
+    /// Karty po dvou vedle sebe, v řadě stejně vysoké.
+    var pairs = false
     @ObservedObject private var moments = MomentStore.shared
 
     private var momentCount: String? { moments.moments.isEmpty ? nil : "\(moments.moments.count)" }
@@ -306,30 +310,43 @@ private struct ProfileRows: View {
     var body: some View {
         let milestones = summary.milestones
         VStack(spacing: 0) {
-            ProfileStatsCard(summary: summary)
-                .padding(.bottom, 14)
-            ProfileFriendsCard()
-                .padding(.bottom, 14)
-            ProfileHeadToHeadCard(summary: summary)
-                .padding(.bottom, 14)
-            ProfileGroup {
-                ProfileLink(symbol: "film.stack", title: "Moments", value: momentCount, isLast: false) {
-                    MomentsView()
-                }
-                ProfileLink(symbol: "rosette", title: "Milníky", value: "\(milestones.filter(\.done).count)/\(milestones.count)", isLast: true) {
-                    MilestonesView(items: milestones)
+            EvenGrid(columns: pairs ? 2 : 1, gap: 16) {
+                ProfileStatsCard(summary: summary)
+                    .padding(.bottom, pairs ? 0 : 14)
+                ProfileFriendsCard()
+                    .padding(.bottom, pairs ? 0 : 14)
+                ProfileHeadToHeadCard(summary: summary)
+                    .padding(.bottom, pairs ? 0 : 14)
+                VStack(spacing: 0) {
+                    ProfileGroup {
+                        ProfileLink(symbol: "film.stack", title: "Moments", value: momentCount, isLast: false) {
+                            MomentsView()
+                        }
+                        ProfileLink(symbol: "rosette", title: "Milníky", value: "\(milestones.filter(\.done).count)/\(milestones.count)", isLast: true) {
+                            MilestonesView(items: milestones)
+                        }
+                    }
+                    if pairs { Spacer(minLength: 16) }
+                    // Nastavení úplně dole, odděleně od obsahu profilu.
+                    ProfileGroup {
+                        ProfileLink(symbol: "gearshape.fill", title: "Nastavení", value: nil, isLast: true) {
+                            SettingsView()
+                        }
+                    }
+                    .padding(.top, pairs ? 0 : 32)
                 }
             }
-            // Nastavení úplně dole, odděleně od obsahu profilu.
-            ProfileGroup {
-                ProfileLink(symbol: "gearshape.fill", title: "Nastavení", value: nil, isLast: true) {
-                    SettingsView()
-                }
-            }
-            .padding(.top, 32)
+            .environment(\.profileCardEdge, pairs ? 0 : 20)
+            .padding(.horizontal, pairs ? 24 : 0)
             ProfileFooter()
+                .frame(maxWidth: 700)
         }
     }
+}
+
+private extension EnvironmentValues {
+    /// Okraj karet profilu po stranách. Vedle sebe ho drží mřížka.
+    @Entry var profileCardEdge: CGFloat = 20
 }
 
 // MARK: - Karta Head-to-Head
@@ -347,6 +364,7 @@ struct RivalSummary: Equatable, Identifiable {
 /// Vzájemné zápasy: celková bilance velkým písmem a poslední soupeři s pruhem výher a proher.
 private struct ProfileHeadToHeadCard: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.profileCardEdge) private var edge
     var summary: ProfileSummary
 
     private static let loss = Color(red: 1, green: 0.36, blue: 0.33)
@@ -389,10 +407,10 @@ private struct ProfileHeadToHeadCard: View {
                 }
             }
             .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, 20)
+            .padding(.horizontal, edge)
         }
         .buttonStyle(ProfileCardButtonStyle())
         .accessibilityElement(children: .ignore)
@@ -495,6 +513,7 @@ private struct ProfileHeadToHeadCard: View {
 
 /// Statistiky hned na očích: hlavní čísla a graf formy. Klepnutí otevře všechny statistiky.
 private struct ProfileStatsCard: View {
+    @Environment(\.profileCardEdge) private var edge
     var summary: ProfileSummary
 
     var body: some View {
@@ -529,9 +548,10 @@ private struct ProfileStatsCard: View {
                 }
             }
             .padding(18)
+            .frame(maxHeight: .infinity, alignment: .top)
             .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, 20)
+            .padding(.horizontal, edge)
         }
         .buttonStyle(ProfileCardButtonStyle())
         .accessibilityElement(children: .ignore)
@@ -593,6 +613,7 @@ private struct ProfileStatsCard: View {
 /// Kamarádi jako karta: jejich avatary vedle sebe, počet a čekající žádosti.
 private struct ProfileFriendsCard: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.profileCardEdge) private var edge
 
     private static let shown = 5
     private static let face: CGFloat = 46
@@ -648,10 +669,10 @@ private struct ProfileFriendsCard: View {
                 }
             }
             .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, 20)
+            .padding(.horizontal, edge)
         }
         .buttonStyle(ProfileCardButtonStyle())
         .accessibilityElement(children: .ignore)
@@ -1225,6 +1246,7 @@ enum ProfileChrome {
 // MARK: - Seznam
 
 private struct ProfileGroup<Content: View>: View {
+    @Environment(\.profileCardEdge) private var edge
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -1233,7 +1255,7 @@ private struct ProfileGroup<Content: View>: View {
         }
         .background(Color(white: 0.085), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .padding(.horizontal, 20)
+        .padding(.horizontal, edge)
     }
 }
 
@@ -1374,6 +1396,7 @@ struct MilestonesView: View {
                 }
             }
             .padding(16)
+            .readableWidth()
         }
         .screen()
         .navigationTitle("Milníky")

@@ -98,7 +98,7 @@ struct TournamentGroupCard<Content: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: TournamentStyle.radius, style: .continuous)
         let apart = columns > 1
-        TournamentGrid(columns: columns) {
+        EvenGrid(columns: columns) {
             Group(subviews: content) { subviews in
                 ForEach(Array(subviews.enumerated()), id: \.offset) { index, view in
                     VStack(spacing: 0) {
@@ -117,50 +117,6 @@ struct TournamentGroupCard<Content: View>: View {
         }
         .background(apart ? .clear : TournamentStyle.cell, in: shape)
         .clipShape(apart ? AnyShape(Rectangle()) : AnyShape(shape))
-    }
-}
-
-/// Řádky po sloupcích zleva doprava. Karty v jednom řádku jsou stejně vysoké, lichá poslední zůstane na své půlce.
-struct TournamentGrid: Layout {
-    var columns: Int
-    static let gap: CGFloat = 12
-
-    private struct Row {
-        var y: CGFloat
-        var height: CGFloat
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 402
-        let last = rows(width: width, subviews: subviews).last
-        return CGSize(width: width, height: last.map { $0.y + $0.height } ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let rows = rows(width: bounds.width, subviews: subviews)
-        let cell = cell(bounds.width)
-        for (index, view) in subviews.enumerated() {
-            let row = rows[index / columns]
-            view.place(
-                at: CGPoint(x: bounds.minX + CGFloat(index % columns) * (cell + Self.gap), y: bounds.minY + row.y),
-                proposal: ProposedViewSize(width: cell, height: columns > 1 ? row.height : nil)
-            )
-        }
-    }
-
-    private func cell(_ width: CGFloat) -> CGFloat {
-        max(0, (width - CGFloat(columns - 1) * Self.gap) / CGFloat(columns))
-    }
-
-    private func rows(width: CGFloat, subviews: Subviews) -> [Row] {
-        let offer = ProposedViewSize(width: cell(width), height: nil)
-        var out: [Row] = []
-        for start in stride(from: 0, to: subviews.count, by: columns) {
-            let height = subviews[start ..< min(start + columns, subviews.count)].map { $0.sizeThatFits(offer).height }.max() ?? 0
-            let y = out.last.map { $0.y + $0.height + (columns > 1 ? Self.gap : 0) } ?? 0
-            out.append(Row(y: y, height: height))
-        }
-        return out
     }
 }
 

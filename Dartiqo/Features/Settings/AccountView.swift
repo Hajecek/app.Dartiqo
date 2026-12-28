@@ -37,6 +37,7 @@ struct AccountView: View {
                 }
             }
         }
+        .readableList()
         .navigationTitle("Dartiqo účet")
         .navigationBarTitleDisplayMode(.inline)
         .logoutConfirmation(isPresented: $confirmLogout)

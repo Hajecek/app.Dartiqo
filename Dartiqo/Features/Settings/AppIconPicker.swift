@@ -33,6 +33,8 @@ struct DartiqoIcon: Identifiable, Equatable {
 /// Výběr ikony: telefon s velkou ikonou, listování do stran, tečky, název a popis.
 struct AppIconPicker: View {
     @EnvironmentObject private var store: AppStore
+    /// Vedle seznamu nastavení má stránka vlastní tlačítka, systémová lišta by šla pod celé okno.
+    @Environment(\.settingsPlace) private var place
     @State private var selection = DartiqoIcon.current.id
     @State private var current = DartiqoIcon.current.id
     /// Směr posledního přepnutí: 1 = na další ikonu, -1 = na předchozí. Text podle něj odjíždí na správnou stranu.
@@ -138,30 +140,16 @@ struct AppIconPicker: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         // Nativní spodní lišta z Liquid Glass: systém kreslí sklo i tvar tlačítek sám.
         .toolbar {
-            ToolbarItem(placement: .bottomBar) {
-                Button {
-                    resetToClassic()
-                } label: {
-                    Label("Klasik", systemImage: "arrow.counterclockwise")
-                }
-                .disabled(selection == DartiqoIcon.all[0].id)
-                .accessibilityLabel("Zpět na klasickou ikonu")
-            }
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) {
-                Button {
-                    apply(selected)
-                } label: {
-                    Text(selection == current ? "Používáš" : (applying ? "Měním…" : "Použít ikonu"))
-                        .font(.system(size: 17, weight: .semibold))
-                        .padding(.horizontal, 6)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(Theme.brand)
-                .disabled(selection == current || applying)
+            if place == nil {
+                ToolbarItem(placement: .bottomBar) { resetButton }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) { applyButton }
             }
         }
-        .toolbarVisibility(.visible, for: .bottomBar)
+        .toolbarVisibility(place == nil ? .visible : .automatic, for: .bottomBar)
+        .overlay(alignment: .bottom) {
+            if place != nil { paneBar }
+        }
         .environment(\.colorScheme, .dark)
         .sensoryFeedback(.selection, trigger: selection)
         .onAppear {
@@ -173,6 +161,44 @@ struct AppIconPicker: View {
         } message: {
             Text(error ?? "")
         }
+    }
+
+    private var resetButton: some View {
+        Button {
+            resetToClassic()
+        } label: {
+            Label("Klasik", systemImage: "arrow.counterclockwise")
+        }
+        .disabled(selection == DartiqoIcon.all[0].id)
+        .accessibilityLabel("Zpět na klasickou ikonu")
+    }
+
+    private var applyButton: some View {
+        Button {
+            apply(selected)
+        } label: {
+            Text(selection == current ? "Používáš" : (applying ? "Měním…" : "Použít ikonu"))
+                .font(.system(size: 17, weight: .semibold))
+                .padding(.horizontal, 6)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(Theme.brand)
+        .disabled(selection == current || applying)
+    }
+
+    private var paneBar: some View {
+        HStack {
+            resetButton
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+            Spacer()
+            applyButton
+        }
+        .controlSize(.large)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+        .readableWidth()
     }
 
     private var dots: some View {

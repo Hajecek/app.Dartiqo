@@ -88,7 +88,7 @@ private struct SafetyFailureNotice: View {
 private extension View {
     func safetyScreen(_ title: String) -> some View {
         self
-            .background { SocialBackground().ignoresSafeArea() }
+            .background { SettingsPageGlow() }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)

@@ -303,8 +303,9 @@ struct SocialPrivacySettingsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 40)
+            .readableWidth()
         }
-        .background { SocialBackground().ignoresSafeArea() }
+        .background { SettingsPageGlow() }
         .overlay(alignment: .bottom) {
             if showSaved {
                 Label("Uloženo", systemImage: "checkmark.circle.fill")

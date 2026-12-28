@@ -19,6 +19,11 @@ struct SettingsView: View {
     @State private var showAvatar = false
     @State private var avatarFrame: CGRect = .zero
     @FocusState private var nameFocused: Bool
+    @State private var page = PageShape.last
+    /// Vybraná skupina a otevřená položka ve velkém okně.
+    @State private var place = SettingsPlace()
+
+    private var splits: Bool { page != .phone }
 
     private var lockGraceSelection: Int {
         let value = store.data.lockGraceSeconds ?? Int(InactivityLock.defaultGrace)
@@ -38,129 +43,21 @@ struct SettingsView: View {
         return SafetyCenter.shared.activePublishBlock != nil || standing.activeStrikes > 0 ? Theme.warning : Theme.positive
     }
 
+    private var sections: [SettingsSection] { SettingsSection.list(signedIn: account.user != nil) }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Nastavení")
-                    .font(.system(size: 46, weight: .black).width(.expanded))
-                    .kerning(-1.4)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(.horizontal, 22)
-                    .padding(.top, 8)
-                    .padding(.bottom, 26)
-                    .accessibilityAddTraits(.isHeader)
-
-                profile
-
-                SettingsHeader("Obecné")
-                SettingsGroup {
-                    SettingsLink(symbol: "person.badge.key.fill", title: "Dartiqo účet", value: accountValue, valueTint: account.user != nil ? Theme.positive : nil) {
-                        AccountView()
-                    }
-                    SettingsMenuRow(symbol: "circle.lefthalf.filled", title: "Vzhled", value: appearanceTitle) {
-                        Picker("Vzhled", selection: $store.data.appearance) {
-                            Text("Tmavý").tag("dark")
-                            Text("Světlý").tag("light")
-                            Text("Podle systému").tag("system")
-                        }
-                    }
-                    SettingsLink(symbol: "app.badge.fill", title: "Ikona aplikace", value: DartiqoIcon.current.title) {
-                        AppIconPicker()
-                    }
-                    SettingsLink(symbol: "camera.viewfinder", title: "Kalibrace terče", value: calibrationValue, isLast: true) {
-                        CalibrationPage()
-                    }
-                }
-
-                SettingsHeader("Přizpůsobení")
-                SettingsGroup {
-                    SettingsToggleRow(symbol: "iphone.radiowaves.left.and.right", title: "Haptická odezva", isOn: $store.data.haptics)
-                    SettingsToggleRow(symbol: "speaker.wave.2.fill", title: "Hlasové hlášení skóre", isOn: $store.data.voice)
-                    SettingsLink(symbol: "waveform.and.mic", title: "Komentátor", value: store.commentator.title) {
-                        CommentatorPage()
-                    }
-                    SettingsToggleRow(symbol: "cpu", title: "Adaptivní bot", isOn: Binding(
-                        get: { store.data.adaptiveAI != false },
-                        set: { store.data.adaptiveAI = $0; store.save() }
-                    ), isLast: true)
-                }
-                SettingsFootnote("Adaptivní bot mezi zápasy srovná obtížnost s tvými posledními legy.")
-
-                SettingsHeader("Zprávy")
-                SettingsGroup {
-                    SettingsToggleRow(symbol: "sparkles", title: "Animace efektů", isOn: $chatEffectAnimations)
-                    SettingsToggleRow(symbol: "speaker.wave.2", title: "Zvuk efektů", isOn: $chatEffectSound, isLast: true)
-                }
-                SettingsFootnote("Efekty 180, Bullseye, Game Shot a 9 Darter ve zprávách. Při zapnutém Omezení pohybu se místo animace ukáže jen krátký nápis.")
-
-                SettingsHeader("Soukromí")
-                SettingsGroup {
-                    SettingsToggleRow(symbol: "faceid", title: "Zámek aplikace", isOn: Binding(
-                        get: { store.data.biometricLock },
-                        set: { value in
-                            if value { Task { await store.authenticate(enabling: true) } } else { store.disableBiometricLock() }
-                        }
-                    ), isLast: !store.data.biometricLock)
-                    if store.data.biometricLock {
-                        SettingsMenuRow(symbol: "timer", title: "Zamknout po", value: graceTitle, isLast: true) {
-                            Picker("Po době na pozadí", selection: Binding(get: { lockGraceSelection }, set: { store.setLockGrace($0) })) {
-                                Text("Hned").tag(0)
-                                Text("30 sekund").tag(30)
-                                Text("1 minuta").tag(60)
-                                Text("5 minut").tag(300)
-                            }
-                        }
-                    }
-                }
-                SettingsFootnote(store.authError ?? "Po zvolené době na pozadí se objeví zámek. Odemkne ho Face ID, Touch ID nebo kód zařízení.")
-                if account.user != nil {
-                    SettingsGroup {
-                        SettingsLink(symbol: "lock.shield.fill", title: "Soukromí na Social", value: nil, isLast: true) { SocialPrivacySettingsView() }
-                    }
-                    SettingsFootnote("Kdo uvidí tvé příspěvky, kdo je smí komentovat a sdílet, soukromý profil.")
-                    // Dartiqo Safety Shield.
-                    SettingsGroup {
-                        SettingsLink(symbol: "checkmark.shield.fill", title: SafetyText.settingsStanding, value: standingValue, valueTint: standingTint) { SafetyStandingView() }
-                        SettingsLink(symbol: "hand.raised.fill", title: SafetyText.settingsBlocked, value: nil) { SafetyBlockedView() }
-                        SettingsLink(symbol: "flag.fill", title: SafetyText.settingsReports, value: nil, isLast: true) { SafetyReportsView() }
-                    }
-                    SettingsFootnote(SafetyText.settingsFootnote)
-                }
-
-                SettingsHeader("Data a nápověda")
-                SettingsGroup {
-                    SettingsButtonRow(symbol: "square.and.arrow.up", title: "Exportovat data (JSON)") {
-                        do { document = try store.export(); exporting = true } catch { exportError = error.localizedDescription }
-                    }
-                    SettingsLink(symbol: "book.fill", title: "Pravidla a ovládání", value: nil) { RulesView() }
-                    SettingsLink(symbol: "star.circle.fill", title: "Za co dostávám XP", value: nil) { XPInfoView() }
-                    SettingsInfoRow(symbol: "antenna.radiowaves.left.and.right", title: "Provoz", value: account.user != nil ? "Online" : "Offline", isLast: true)
-                }
-
-                SettingsHeader("Účet")
-                SettingsGroup {
-                    if account.isGuest {
-                        SettingsButtonRow(symbol: "person.crop.circle.badge.plus", title: "Přihlásit se k účtu") {
-                            store.signOut(); account.leaveGuest()
-                        }
-                    } else {
-                        SettingsButtonRow(symbol: "rectangle.portrait.and.arrow.right", title: "Odhlásit se", destructive: true) {
-                            confirmLogout = true
-                        }
-                    }
-                    SettingsButtonRow(symbol: "trash.fill", title: "Smazat hry v telefonu", destructive: true, isLast: true) {
-                        deletion = true
-                    }
-                }
+        Group {
+            if splits || place.page != nil {
+                SettingsColumns(place: $place, splits: splits, sections: sections, content: section)
+            } else {
+                everything
             }
-            .padding(.bottom, 48)
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
         }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.interactively)
+        .tracksPage($page)
+        // V užším okně patří zpět k otevřené položce, ne k celému nastavení.
+        .navigationBarBackButtonHidden(!splits && place.page != nil)
+        // Nadpis otevřené položky stojí nad ní, ne uprostřed celého okna.
+        .toolbar(removing: place.page != nil ? .title : nil)
         .background(Color.black.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -176,6 +73,7 @@ struct SettingsView: View {
         .onAppear {
             name = store.profile?.name ?? ""
         }
+        .onChange(of: sections) { _, sections in place.keep(in: sections) }
             .logoutConfirmation(isPresented: $confirmLogout)
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
@@ -194,6 +92,166 @@ struct SettingsView: View {
             }
             .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "Dartiqo-export") { result in if case .failure(let error) = result { exportError = error.localizedDescription } }
             .alert("Export dat", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("OK") {} } message: { Text(exportError ?? "") }
+    }
+
+    /// Všechny skupiny pod sebou: iPhone a úzké okno.
+    private var everything: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Nastavení")
+                    .font(.system(size: 46, weight: .black).width(.expanded))
+                    .kerning(-1.4)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                    .padding(.bottom, 26)
+                    .accessibilityAddTraits(.isHeader)
+
+                profile
+
+                SettingsHeader("Obecné")
+                general
+                SettingsHeader("Přizpůsobení")
+                personal
+                SettingsHeader("Zprávy")
+                messages
+                SettingsHeader("Soukromí")
+                privacy
+                if account.user != nil { safety }
+                SettingsHeader("Data a nápověda")
+                dataAndHelp
+                SettingsHeader("Účet")
+                accountActions
+            }
+            .padding(.bottom, 48)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    @ViewBuilder
+    private func section(_ section: SettingsSection) -> some View {
+        switch section {
+        case .profile: profile
+        case .general: general
+        case .personal: personal
+        case .messages: messages
+        case .privacy: privacy
+        case .safety: safety
+        case .data: dataAndHelp
+        case .account: accountActions
+        }
+    }
+
+    private var general: some View {
+        SettingsGroup {
+            SettingsLink(symbol: "person.badge.key.fill", title: "Dartiqo účet", value: accountValue, valueTint: account.user != nil ? Theme.positive : nil, page: .account)
+            SettingsMenuRow(symbol: "circle.lefthalf.filled", title: "Vzhled", value: appearanceTitle) {
+                Picker("Vzhled", selection: $store.data.appearance) {
+                    Text("Tmavý").tag("dark")
+                    Text("Světlý").tag("light")
+                    Text("Podle systému").tag("system")
+                }
+            }
+            SettingsLink(symbol: "app.badge.fill", title: "Ikona aplikace", value: DartiqoIcon.current.title, page: .icon)
+            SettingsLink(symbol: "camera.viewfinder", title: "Kalibrace terče", value: calibrationValue, isLast: true, page: .calibration)
+        }
+    }
+
+    @ViewBuilder
+    private var personal: some View {
+        SettingsGroup {
+            SettingsToggleRow(symbol: "iphone.radiowaves.left.and.right", title: "Haptická odezva", isOn: $store.data.haptics)
+            SettingsToggleRow(symbol: "speaker.wave.2.fill", title: "Hlasové hlášení skóre", isOn: $store.data.voice)
+            SettingsLink(symbol: "waveform.and.mic", title: "Komentátor", value: store.commentator.title, page: .commentator)
+            SettingsToggleRow(symbol: "cpu", title: "Adaptivní bot", isOn: Binding(
+                get: { store.data.adaptiveAI != false },
+                set: { store.data.adaptiveAI = $0; store.save() }
+            ), isLast: true)
+        }
+        SettingsFootnote("Adaptivní bot mezi zápasy srovná obtížnost s tvými posledními legy.")
+    }
+
+    @ViewBuilder
+    private var messages: some View {
+        SettingsGroup {
+            SettingsToggleRow(symbol: "sparkles", title: "Animace efektů", isOn: $chatEffectAnimations)
+            SettingsToggleRow(symbol: "speaker.wave.2", title: "Zvuk efektů", isOn: $chatEffectSound, isLast: true)
+        }
+        SettingsFootnote("Efekty 180, Bullseye, Game Shot a 9 Darter ve zprávách. Při zapnutém Omezení pohybu se místo animace ukáže jen krátký nápis.")
+    }
+
+    @ViewBuilder
+    private var privacy: some View {
+        SettingsGroup {
+            SettingsToggleRow(symbol: "faceid", title: "Zámek aplikace", isOn: Binding(
+                get: { store.data.biometricLock },
+                set: { value in
+                    if value { Task { await store.authenticate(enabling: true) } } else { store.disableBiometricLock() }
+                }
+            ), isLast: !store.data.biometricLock)
+            if store.data.biometricLock {
+                SettingsMenuRow(symbol: "timer", title: "Zamknout po", value: graceTitle, isLast: true) {
+                    Picker("Po době na pozadí", selection: Binding(get: { lockGraceSelection }, set: { store.setLockGrace($0) })) {
+                        Text("Hned").tag(0)
+                        Text("30 sekund").tag(30)
+                        Text("1 minuta").tag(60)
+                        Text("5 minut").tag(300)
+                    }
+                }
+            }
+        }
+        SettingsFootnote(store.authError ?? "Po zvolené době na pozadí se objeví zámek. Odemkne ho Face ID, Touch ID nebo kód zařízení.")
+        if account.user != nil {
+            SettingsGroup {
+                SettingsLink(symbol: "lock.shield.fill", title: "Soukromí na Social", value: nil, isLast: true, page: .socialPrivacy)
+            }
+            .padding(.top, splits ? 18 : 0)
+            SettingsFootnote("Kdo uvidí tvé příspěvky, kdo je smí komentovat a sdílet, soukromý profil.")
+        }
+    }
+
+    /// Dartiqo Safety Shield.
+    @ViewBuilder
+    private var safety: some View {
+        SettingsGroup {
+            SettingsLink(symbol: "checkmark.shield.fill", title: SafetyText.settingsStanding, value: standingValue, valueTint: standingTint, page: .standing)
+            SettingsLink(symbol: "hand.raised.fill", title: SafetyText.settingsBlocked, value: nil, page: .blocked)
+            SettingsLink(symbol: "flag.fill", title: SafetyText.settingsReports, value: nil, isLast: true, page: .reports)
+        }
+        SettingsFootnote(SafetyText.settingsFootnote)
+    }
+
+    private var dataAndHelp: some View {
+        SettingsGroup {
+            SettingsButtonRow(symbol: "square.and.arrow.up", title: "Exportovat data (JSON)") {
+                do { document = try store.export(); exporting = true } catch { exportError = error.localizedDescription }
+            }
+            SettingsLink(symbol: "book.fill", title: "Pravidla a ovládání", value: nil, page: .rules)
+            SettingsLink(symbol: "star.circle.fill", title: "Za co dostávám XP", value: nil, page: .xp)
+            SettingsInfoRow(symbol: "antenna.radiowaves.left.and.right", title: "Provoz", value: account.user != nil ? "Online" : "Offline", isLast: true)
+        }
+    }
+
+    private var accountActions: some View {
+        SettingsGroup {
+            if account.isGuest {
+                SettingsButtonRow(symbol: "person.crop.circle.badge.plus", title: "Přihlásit se k účtu") {
+                    store.signOut(); account.leaveGuest()
+                }
+            } else {
+                SettingsButtonRow(symbol: "rectangle.portrait.and.arrow.right", title: "Odhlásit se", destructive: true) {
+                    confirmLogout = true
+                }
+            }
+            SettingsButtonRow(symbol: "trash.fill", title: "Smazat hry v telefonu", destructive: true, isLast: true) {
+                deletion = true
+            }
+        }
     }
 
     /// Fotka a přezdívka na začátku nastavení.
@@ -395,9 +453,15 @@ private struct CalibrationPage: View {
                     .padding(.top, 22)
 
                 SettingsGroup {
-                    SettingsLink(symbol: "camera.viewfinder", title: mapped ? "Kalibrovat znovu" : "Nastavit terč", value: nil, isLast: true) {
+                    // Kamera potřebuje celé okno, neotvírá se vedle seznamu.
+                    NavigationLink {
                         BoardCalibrationView(initial: store.boardCalibration)
+                    } label: {
+                        SettingsRowLayout(symbol: "camera.viewfinder", title: mapped ? "Kalibrovat znovu" : "Nastavit terč", isLast: true) {
+                            SettingsValue(value: nil, tint: nil)
+                        }
                     }
+                    .buttonStyle(SettingsPressStyle())
                 }
                 .padding(.top, 14)
 
@@ -830,23 +894,48 @@ private struct SettingsValue: View {
     }
 }
 
-private struct SettingsLink<Destination: View>: View {
+private struct SettingsLink: View {
+    @Environment(\.settingsPlace) private var place
     var symbol: String
     var title: String
     var value: String?
     var valueTint: Color?
     var isLast = false
-    @ViewBuilder var destination: Destination
+    var page: SettingsPage
 
     var body: some View {
-        NavigationLink {
-            destination
-        } label: {
-            SettingsRowLayout(symbol: symbol, title: title, isLast: isLast) {
-                SettingsValue(value: value, tint: valueTint)
+        Group {
+            if let place {
+                Button { place.wrappedValue.open(page) } label: { row }
+            } else {
+                NavigationLink { page.view } label: { row }
             }
         }
         .buttonStyle(SettingsPressStyle())
+    }
+
+    private var row: some View {
+        SettingsRowLayout(symbol: symbol, title: title, isLast: isLast) {
+            SettingsValue(value: value, tint: valueTint)
+        }
+    }
+}
+
+extension SettingsPage {
+    @MainActor @ViewBuilder
+    var view: some View {
+        switch self {
+        case .account: AccountView()
+        case .icon: AppIconPicker()
+        case .calibration: CalibrationPage()
+        case .commentator: CommentatorPage()
+        case .socialPrivacy: SocialPrivacySettingsView()
+        case .standing: SafetyStandingView()
+        case .blocked: SafetyBlockedView()
+        case .reports: SafetyReportsView()
+        case .rules: RulesView()
+        case .xp: XPInfoView()
+        }
     }
 }
 
@@ -960,7 +1049,9 @@ struct RulesView: View {
                 Text("Body dávají uložené tréninky a dokončené zápasy proti botovi nebo ověřenému online soupeři. Lokální zápas na jednom zařízení XP nepřiděluje.")
                 NavigationLink("Za co dostávám XP") { XPInfoView() }
             }
-        }.navigationTitle("Jak hrát").navigationBarTitleDisplayMode(.inline)
+        }
+        .readableList()
+        .navigationTitle("Jak hrát").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -1026,6 +1117,7 @@ struct XPInfoView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .readableList()
         .navigationTitle("Za co dostávám XP")
         .navigationBarTitleDisplayMode(.inline)
     }
