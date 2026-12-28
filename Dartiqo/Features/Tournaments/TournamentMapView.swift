@@ -5,6 +5,7 @@ import MapKit
 /// okruh kolem mě (10–250 km nebo bez omezení). Mapa jde přes celou obrazovku pod navigaci a lištu
 /// s filtry (stejné filtry jako seznam). Turnaje se načítají podle výřezu mapy.
 struct TournamentMapTab: View {
+    var page = PageShape.phone
     private let model = TournamentHubModel.shared
     private var type: TournamentDartType? { model.filter.type }
     private var radius: Int? { model.filter.radius }
@@ -41,7 +42,7 @@ struct TournamentMapTab: View {
                         .glassEffect(.regular, in: Capsule())
                 }
             }
-            .padding(.horizontal, 12)
+            .tournamentPage(page, phone: 12)
             .padding(.top, 4)
         }
         .overlay(alignment: .bottomTrailing) {

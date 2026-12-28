@@ -9,6 +9,7 @@ struct TournamentHubView: View {
     @State private var sheet: Sheet?
     @State private var searching = false
     @State private var barHeight: CGFloat = 0
+    @State private var page = PageShape.last
 
     enum Sheet: String, Identifiable {
         case finder, radar, scan, link, manual
@@ -20,11 +21,12 @@ struct TournamentHubView: View {
         Group {
             switch model.tab {
             case .list: TournamentFeed(searching: $searching, open: { sheet = $0 })
-            case .map: TournamentMapTab().safeAreaPadding(.top, barHeight)
+            case .map: TournamentMapTab(page: page).safeAreaPadding(.top, barHeight)
             case .mine: TournamentMineTab()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .tracksPage($page)
         // Seznam a Moje: lišta s rozmazaným okrajem, obsah pod ní scrolluje. Mapa: jen plovoucí ovládání, mapa celá ostrá.
         .safeAreaBar(edge: .top) { if model.tab != .map { bar } }
         .overlay(alignment: .top) { if model.tab == .map { bar } }
@@ -58,7 +60,7 @@ struct TournamentHubView: View {
                 }
             }
         }
-        .sheet(item: $sheet, onDismiss: { Task { await model.loadHome() } }) { item in
+        .steadySheet(item: $sheet, onDismiss: { Task { await model.loadHome() } }) { item in
             switch item {
             case .finder: TournamentFinderView()
             case .radar: TournamentRadarView()
@@ -76,7 +78,7 @@ struct TournamentHubView: View {
     }
 
     private var bar: some View {
-        TournamentHubBar(searching: $searching)
+        TournamentHubBar(searching: $searching, page: page)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
     }
 }
@@ -93,6 +95,7 @@ struct TournamentFeed: View {
     @State private var loading = false
     @State private var loaded = false
     @State private var error: String?
+    @State private var page = PageShape.last
 
     /// Filtr s polohou: vzdálenost se ukáže vždy, okruh platí jen se známou polohou.
     private var effective: TournamentFilter {
@@ -117,11 +120,12 @@ struct TournamentFeed: View {
                         .padding(.horizontal, 4)
                 }
             }
-            .padding(.horizontal, 16)
+            .tournamentPage(page)
             .padding(.top, 6)
             .padding(.bottom, 24)
             .animation(.snappy, value: searching)
         }
+        .tracksPage($page)
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await load(reset: true) }
         .task(id: effective) {
@@ -174,10 +178,11 @@ struct TournamentFeed: View {
         ForEach(TournamentTimeline.groups(items, now: .now)) { group in
             VStack(alignment: .leading, spacing: 8) {
                 TournamentSectionHeader(title: group.title, trailing: count(group.items.count))
-                TournamentGroupCard {
+                TournamentGroupCard(columns: page.tournamentColumns) {
                     ForEach(Array(group.items.enumerated()), id: \.element.id) { index, t in
                         NavigationLink { TournamentDetailView(id: t.id, preview: t) } label: {
-                            TournamentRow(tournament: model.current(t), showsDate: group.items.showsDate(at: index))
+                            // Karta vedle karty má vždy svoje datum
+                            TournamentRow(tournament: model.current(t), showsDate: page.tournamentColumns > 1 || group.items.showsDate(at: index))
                         }
                         .buttonStyle(TournamentRowPressStyle())
                         .onAppear {
@@ -242,11 +247,31 @@ struct TournamentFeed: View {
     }
 }
 
+extension PageShape {
+    /// Kolik turnajů stojí vedle sebe.
+    var tournamentColumns: Int { self == .wide ? 2 : 1 }
+}
+
+extension View {
+    /// Šířka seznamu turnajů: dvě karty vedle sebe, na výšku jedna v čitelné šířce, telefon beze změny.
+    @ViewBuilder
+    func tournamentPage(_ page: PageShape, phone: CGFloat = 16) -> some View {
+        if WideLayout.usesColumns {
+            frame(maxWidth: page == .wide ? 1100 : WideLayout.readable)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity)
+        } else {
+            padding(.horizontal, phone)
+        }
+    }
+}
+
 // MARK: - Plovoucí lišta: části, hledání a filtry
 
 /// Skleněná lišta pod navigací: Turnaje · Mapa · Moje, hledání a filtry. Obsah (seznam i mapa) teče pod ní.
 struct TournamentHubBar: View {
     @Binding var searching: Bool
+    var page = PageShape.phone
     private let model = TournamentHubModel.shared
     @FocusState private var searchFocused: Bool
     @State private var showFilters = false
@@ -263,16 +288,18 @@ struct TournamentHubBar: View {
         @Bindable var model = model
         VStack(spacing: 10) {
             TournamentSegments(tab: $model.tab)
-            if model.tab == .list, searching { searchField }
+                .readableWidth(420)
+            if model.tab == .list, searching { searchField.readableWidth(560) }
             if model.tab != .mine { chips }
         }
-        .padding(.horizontal, 16)
+        // Filtry začínají na hraně karet pod nimi
+        .tournamentPage(page)
         .padding(.bottom, 8)
         .animation(.snappy, value: searching)
         .animation(.snappy, value: model.tab)
         .onChange(of: searching) { _, on in searchFocused = on }
         .onChange(of: model.tab) { _, tab in if tab != .list { searching = false } }
-        .sheet(isPresented: $showFilters) { TournamentFilterSheet(filter: $model.filter) }
+        .steadySheet(isPresented: $showFilters) { TournamentFilterSheet(filter: $model.filter) }
     }
 
     private var searchField: some View {
@@ -484,6 +511,7 @@ struct TournamentFilterSheet: View {
 struct TournamentMineTab: View {
     private let model = TournamentHubModel.shared
     @State private var loaded = false
+    @State private var page = PageShape.last
 
     var body: some View {
         ScrollView {
@@ -505,16 +533,17 @@ struct TournamentMineTab: View {
                     if let submitted = mine?.submitted, !submitted.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             TournamentSectionHeader(title: "Přidal jsem")
-                            TournamentGroupCard {
+                            TournamentGroupCard(columns: page.tournamentColumns) {
                                 ForEach(submitted) { s in submittedRow(s) }
                             }
                         }
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .tournamentPage(page)
             .padding(.bottom, 24)
         }
+        .tracksPage($page)
         .refreshable { await load() }
         .task { await load() }
     }
@@ -535,7 +564,7 @@ struct TournamentMineTab: View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 TournamentSectionHeader(title: title)
-                TournamentGroupCard {
+                TournamentGroupCard(columns: page.tournamentColumns) {
                     ForEach(items) { t in
                         NavigationLink { TournamentDetailView(id: t.id, preview: t) } label: {
                             TournamentRow(tournament: model.current(t))

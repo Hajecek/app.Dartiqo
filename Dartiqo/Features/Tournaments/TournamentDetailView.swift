@@ -57,12 +57,12 @@ struct TournamentDetailView: View {
         }
         .refreshable { await load() }
         .task { await load() }
-        .sheet(item: $sheet) { item in
+        .steadySheet(item: $sheet) { item in
             if let t = shown {
                 sheetView(item, t)
             }
         }
-        .sheet(item: $calendarDraft) { box in
+        .steadySheet(item: $calendarDraft) { box in
             TournamentEventEditor(store: box.store, event: box.event) { calendarDraft = nil }
                 .ignoresSafeArea()
         }
@@ -88,6 +88,7 @@ struct TournamentDetailView: View {
             links(t)
             footer
         }
+        .readableWidth()
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
     }
@@ -475,6 +476,7 @@ struct TournamentDetailView: View {
             .accessibilityAddTraits(interested ? .isSelected : [])
         }
         .disabled(busy)
+        .readableWidth()
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 4)
