@@ -237,6 +237,7 @@ struct MakersNoteView: View {
                 .padding(.top, -40)
                 .padding(.bottom, 40)
             }
+            .readableWidth()
         }
         .scrollIndicators(.hidden)
         .ignoresSafeArea(edges: .top)

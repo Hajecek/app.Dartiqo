@@ -1109,6 +1109,7 @@ struct FriendRecordView: View {
                 }
             }
         }
+        .readableList()
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }

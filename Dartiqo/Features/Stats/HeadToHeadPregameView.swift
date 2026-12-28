@@ -58,7 +58,7 @@ struct HeadToHeadPregameView: View {
         }
         .foregroundStyle(.white)
         .background(Color.black.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar.readableWidth(560) }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)

@@ -25,9 +25,12 @@ struct AuthenticationSheet: View {
 
     private enum Field { case identity, password }
 
+    /// Poloviční výška by na iPadu na šířku uřízla spodní řádek s přihlášením.
+    private static let half: PresentationDetent = WideLayout.usesColumns ? .height(510) : .medium
+
     init(mode: Mode) {
         _mode = State(initialValue: mode)
-        _detent = State(initialValue: mode == .signIn ? .large : .medium)
+        _detent = State(initialValue: mode == .signIn ? .large : Self.half)
     }
 
     private var canLogin: Bool {
@@ -72,7 +75,7 @@ struct AuthenticationSheet: View {
             }
             .tint(.white)
         }
-        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDetents([Self.half, .large], selection: $detent)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(36)
         .presentationBackground { sheetBackground }
@@ -98,7 +101,7 @@ struct AuthenticationSheet: View {
         error = nil
         withAnimation(.spring(duration: 0.45, bounce: 0.15)) {
             mode = newMode
-            detent = newMode == .signIn ? .large : .medium
+            detent = newMode == .signIn ? .large : Self.half
         }
     }
 
