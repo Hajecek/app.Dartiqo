@@ -600,8 +600,8 @@
     "semantic_hash": ""
   },
   "Dartiqo/Data/Online/DartiqoAccount.swift": {
-    "mtime": 1798417139.0277317,
-    "seen": 1798417201.2918222,
+    "mtime": 1798454732.0120566,
+    "seen": 1798455016.705437,
     "ast_hash": "f09ee94968e9a1047fb9945c08abc26d",
     "semantic_hash": ""
   },
@@ -810,9 +810,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Online/OnlineHomeView.swift": {
-    "mtime": 1798365421.7554815,
-    "seen": 1798409752.396123,
-    "ast_hash": "42a215f5c60052386aaa56e830aa45f5",
+    "mtime": 1798453854.3793538,
+    "seen": 1798455016.705497,
+    "ast_hash": "211cb57a98c50f88cda4c5675f4e8390",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Online/OnlineMatchLink.swift": {
@@ -822,9 +822,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Online/OnlineRoomView.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396124,
-    "ast_hash": "9dc28c48dffcaddde7107405eb0d524c",
+    "mtime": 1798453854.3803704,
+    "seen": 1798455016.7054982,
+    "ast_hash": "0c7e29a2f320f280ea66ab56ef35a33f",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Play/BotPickerSheet.swift": {
@@ -864,15 +864,15 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Profile/FriendsView.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396127,
-    "ast_hash": "473b6bafbd47b9f256daa5d51486d639",
+    "mtime": 1798453281.508423,
+    "seen": 1798455016.7055008,
+    "ast_hash": "2725f3264084448450e248541ac542d6",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Profile/MakersNoteView.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396128,
-    "ast_hash": "a1c12843ff0e2fc881cb3c4fc4421325",
+    "mtime": 1798453281.5183816,
+    "seen": 1798455016.7055008,
+    "ast_hash": "496306e208b8696dbbd35d5e0730db4f",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Profile/PlayerStatsView.swift": {
@@ -882,9 +882,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Profile/ProfileView.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.3961291,
-    "ast_hash": "c571d280582bf88912f122a7c637ea53",
+    "mtime": 1798453262.067826,
+    "seen": 1798455016.705502,
+    "ast_hash": "e5dce6350dbc11d2d9f0672a433594f2",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Profile/ProfileZoom.swift": {
@@ -894,15 +894,15 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Settings/AccountView.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396136,
-    "ast_hash": "0b2e615f86ce4772560b9b45bfa66a5f",
+    "mtime": 1798453262.0762608,
+    "seen": 1798455016.70551,
+    "ast_hash": "626f456c1a7856e3602ff1aa135635cc",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Settings/AppIconPicker.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396137,
-    "ast_hash": "fc295dbf581d68f4d1d336a69927dee1",
+    "mtime": 1798453956.9212687,
+    "seen": 1798455016.70551,
+    "ast_hash": "a6f1766abf348ca57311ff6d5ec5eead",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Settings/CommentaryStudioView.swift": {
@@ -912,9 +912,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Settings/SettingsView.swift": {
-    "mtime": 1798377419.5787852,
-    "seen": 1798409752.396138,
-    "ast_hash": "2291d70a0a9d6497c8d0a99b706e10be",
+    "mtime": 1798454224.6031532,
+    "seen": 1798455016.705512,
+    "ast_hash": "3dc6b273d571f490e5bf1fe38c6e3358",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Stats/CheckoutStatsView.swift": {
@@ -942,9 +942,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/ClassicTrainingSetupView.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396191,
-    "ast_hash": "3cb41b5d134feb7819dc721a712e71ae",
+    "mtime": 1798453031.1911879,
+    "seen": 1798455016.705569,
+    "ast_hash": "6a76924957f594b8a7abe9a309c6b4f3",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/DoubleTrainingSetupView.swift": {
@@ -954,21 +954,21 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/TargetSeriesViews.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396192,
-    "ast_hash": "b96cb92bf1f73637e5489c9dfd175ec8",
+    "mtime": 1798454685.600841,
+    "seen": 1798455016.705569,
+    "ast_hash": "3622c8333906834e60b2c3538fdceccd",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/TrainingCenterView.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396193,
-    "ast_hash": "3fb0cf1e80831b6ababdc44941df3a9e",
+    "mtime": 1798453031.190861,
+    "seen": 1798455016.70557,
+    "ast_hash": "adb92f08170598f29a2aa712b1f5846f",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/TrainingHomeView.swift": {
-    "mtime": 1798377419.5798674,
-    "seen": 1798409752.396193,
-    "ast_hash": "860e306487c2b1968b17a03077dabab3",
+    "mtime": 1798453031.1915548,
+    "seen": 1798455016.70557,
+    "ast_hash": "7b58ba4e31414bf764bcd75d2c156b24",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/TrainingPlanView.swift": {
@@ -978,9 +978,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/TrainingPlayView.swift": {
-    "mtime": 1798377419.5805311,
-    "seen": 1798409752.396194,
-    "ast_hash": "81d1ebe8a70920806db380a004b30d5d",
+    "mtime": 1798454685.6048193,
+    "seen": 1798455016.7055712,
+    "ast_hash": "c87b7cb08c9ea290138364708a4bd47f",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/TrainingSetupView.swift": {
@@ -1746,9 +1746,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Ranked/RankedHomeView.swift": {
-    "mtime": 1798365421.7589078,
-    "seen": 1798409752.39613,
-    "ast_hash": "6619787869bc6484811286ea70e2192d",
+    "mtime": 1798453796.4002078,
+    "seen": 1798455016.705504,
+    "ast_hash": "9c264ec5c7e76e8fe7eb81daf4e41c96",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Ranked/RankedResultView.swift": {
@@ -1938,9 +1938,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/SocialPrivacyViews.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396173,
-    "ast_hash": "6b8c810b5f956d685db8a56a36a69870",
+    "mtime": 1798454224.6021307,
+    "seen": 1798455016.705548,
+    "ast_hash": "e71e91c0156077b9bf683b39929bfc3f",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Social/SocialProfileViews.swift": {
@@ -2568,9 +2568,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Safety/SafetySettingsViews.swift": {
-    "mtime": 1798378308.2701645,
-    "seen": 1798409752.3961349,
-    "ast_hash": "d90c389a78c40a1e9dcafe6c6e1b5327",
+    "mtime": 1798454224.597817,
+    "seen": 1798455016.7055092,
+    "ast_hash": "e6245d2cba1ca26ce711282472804a69",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Safety/SafetyViews.swift": {
@@ -2706,9 +2706,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Stats/HeadToHeadPregameView.swift": {
-    "mtime": 1798365421.7603636,
-    "seen": 1798409752.396186,
-    "ast_hash": "c749d8c31c2379a61f940b1268a84b61",
+    "mtime": 1798453888.3272707,
+    "seen": 1798455016.7055628,
+    "ast_hash": "367c36508780b7d9ea8d3f0b984ad14d",
     "semantic_hash": ""
   },
   "DartiqoTests/H2HPregameStatsTests.swift": {
@@ -2904,9 +2904,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Tournaments/TournamentCards.swift": {
-    "mtime": 1798411165.145792,
-    "seen": 1798417201.291996,
-    "ast_hash": "e3c5413469632fe7a241b99d321aef2b",
+    "mtime": 1798453262.0578525,
+    "seen": 1798455016.705565,
+    "ast_hash": "4c62c43a4ea7de21549d7a579177d9ec",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Tournaments/TournamentCommunityViews.swift": {
@@ -2976,9 +2976,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/AuthenticationSheet.swift": {
-    "mtime": 1798365420.508554,
-    "seen": 1798409752.396089,
-    "ast_hash": "9ea9e4268d861692d3bccdf543234775",
+    "mtime": 1798453281.2649612,
+    "seen": 1798455016.70546,
+    "ast_hash": "9a05d926fc4c4cbee1a7743d584ec810",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Auth/Welcome/DartiqoWelcomeView.swift": {
@@ -3246,9 +3246,9 @@
     "semantic_hash": ""
   },
   "docs/superpowers/specs/2026-12-26-ipad-interface-design.md": {
-    "mtime": 1798417222.4234917,
-    "seen": 1798417316.0066838,
-    "ast_hash": "a8cc98405899821d753a73fd3b3a9175",
+    "mtime": 1798454823.7912803,
+    "seen": 1798455016.705633,
+    "ast_hash": "9cf8245b1f16b4cefbcf00ce2bc16d2f",
     "semantic_hash": ""
   },
   "DartiqoTests/SavedCheckoutsTests.swift": {
@@ -3330,9 +3330,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Design/MainAside.swift": {
-    "mtime": 1798411164.5342,
-    "seen": 1798417201.291848,
-    "ast_hash": "9c6ea4b22df54ffaf716474932866c80",
+    "mtime": 1798453031.1901119,
+    "seen": 1798455016.705456,
+    "ast_hash": "ab611a093026232ba70844230c0e19ca",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Fantasy/FantasyTeamAside.swift": {
@@ -3348,15 +3348,39 @@
     "semantic_hash": ""
   },
   "DartiqoTests/MainAsideTests.swift": {
-    "mtime": 1798411024.3468566,
-    "seen": 1798417201.292029,
-    "ast_hash": "5b79bf0c7af3d14c8a711d5531c1b7b3",
+    "mtime": 1798453031.19035,
+    "seen": 1798455016.705589,
+    "ast_hash": "11c962452511b0d701277733f7789010",
     "semantic_hash": ""
   },
   "docs/superpowers/plans/2026-12-27-ipad-interface-part3.md": {
     "mtime": 1798417222.424102,
     "seen": 1798417316.006678,
     "ast_hash": "0ea5707f6bc44ca94c86dfbac796f6f7",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Design/EvenGrid.swift": {
+    "mtime": 1798453262.0595124,
+    "seen": 1798455016.7054532,
+    "ast_hash": "1944ab5321fea658fd9f7bf39c6aa3e3",
+    "semantic_hash": ""
+  },
+  "Dartiqo/Features/Settings/SettingsColumns.swift": {
+    "mtime": 1798454224.6009483,
+    "seen": 1798455016.7055109,
+    "ast_hash": "22d4639e885beab5f2ac67b5ccaca48e",
+    "semantic_hash": ""
+  },
+  "DartiqoTests/SettingsColumnsTests.swift": {
+    "mtime": 1798453227.9517946,
+    "seen": 1798455016.7055948,
+    "ast_hash": "9ce04e0aa128ffa45c365a7c4e703af2",
+    "semantic_hash": ""
+  },
+  "docs/superpowers/plans/2026-12-28-ipad-interface-part4.md": {
+    "mtime": 1798455425.5964003,
+    "seen": 1798455446.0077598,
+    "ast_hash": "2ccecdfec48bb03e17d1919ed26872be",
     "semantic_hash": ""
   }
 }
