@@ -22,6 +22,18 @@ final class WideLayoutTests: XCTestCase {
         XCTAssertFalse(WideLayout.isRoomy(CGSize(width: 956, height: 390)))
     }
 
+    /// Po součtu kola nesmí ve velkém okně zbýt prázdná půlka. Telefon a úzké okno zůstávají beze změny.
+    func testTotalPadStaysBetweenVisitsOnlyInARoomyWindow() {
+        for players in 1...4 {
+            for size in landscapePads + portraitPads {
+                XCTAssertTrue(MatchLayoutMetrics(size: size, players: players).keepsTotalPad, "\(size) \(players)")
+            }
+            for size in phones + [CGSize(width: 400, height: 1110)] {
+                XCTAssertFalse(MatchLayoutMetrics(size: size, players: players).keepsTotalPad, "\(size) \(players)")
+            }
+        }
+    }
+
     /// Fantasy, Kariéra a Turnaje: vedle sebe jen v širokém okně, telefon nikdy.
     func testCardsStandSideBySideOnlyInAWideWindow() {
         for size in phones { XCTAssertEqual(WideLayout.page(width: size.width, tall: size.height >= WideLayout.tallEnough), .phone, "\(size)") }

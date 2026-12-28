@@ -108,6 +108,8 @@ struct MatchLayoutMetrics: Equatable {
     private(set) var padRow: CGFloat?
     /// Největší strana terče. `nil` nechá velikost pro telefon.
     private(set) var boardSide: CGFloat?
+    /// Číselník součtu zůstane v zápase stát i v krátké pauze po kole. Ve velkém okně by po něm zbyla prázdná půlka, na telefonu ustoupí.
+    var keepsTotalPad: Bool { boardSide != nil }
     private(set) var scoreWidth: CGFloat
     private(set) var inputWidth: CGFloat
 

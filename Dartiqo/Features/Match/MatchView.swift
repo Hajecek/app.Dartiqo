@@ -737,14 +737,15 @@ struct MatchView: View {
             Group {
             if surface == .voice {
                 voiceInput(game)
+            } else if showsTotalPad(game, metrics: metrics) {
+                totalInput(game)
+                    .allowsHitTesting(!isHoldingVisit)
             } else if isHoldingVisit && !keepsNumberPad {
                 // Součet i terč: čísla nechávají mřížku na místě, ať se layout při třetí šipce nesloží.
                 // Kolo z kamery zůstává v obraze kamery i se značkami.
                 if holdSurface != .total && !(holdSurface == .camera && surface == .camera) {
                     frozenHumanSurface(game)
                 }
-            } else if !isHoldingVisit && surface == .total && canUseTotal(game) {
-                totalInput(game)
             } else if !isHoldingVisit && surface == .board {
                 boardInput(game)
             } else if !isHoldingVisit && surface == .camera {
@@ -2950,6 +2951,11 @@ struct MatchView: View {
         if isHoldingVisit { return holdSurface == .grid }
         return surface == .grid
     }
+    /// Zápis i pauza po součtu sdílí jeden číselník, ať se mezi koly neskládá znovu.
+    private func showsTotalPad(_ game: Match, metrics: MatchLayoutMetrics) -> Bool {
+        guard surface == .total, canUseTotal(game) else { return false }
+        return !isHoldingVisit || (metrics.keepsTotalPad && holdSurface == .total)
+    }
     /// Online server potřebuje každou šipku zvlášť, součet kola tam nejde.
     private func canUseTotal(_ game: Match) -> Bool { !link.isOnline && game.config.mode == .x01 && !game.config.anyDoubleIn(players: game.players.count) }
 
@@ -4123,14 +4129,16 @@ struct MatchView: View {
     }
     private func totalInput(_ game: Match) -> some View {
         TotalScorePad(
-            sumText: $sumText,
+            // V pauze po kole nesmí nic dopsat do součtu dalšího hráče.
+            sumText: isHoldingVisit ? .constant("") : $sumText,
             showBust: true,
             onQuick: { score in
+                guard !isHoldingVisit else { return }
                 store.tapHaptic(.medium)
                 sumText = "\(score)"
                 resolveTotal(game)
             },
-            onBust: { bustPrompt = true },
+            onBust: { if !isHoldingVisit { bustPrompt = true } },
             onTap: { store.tapHaptic(.light) }
         )
     }
