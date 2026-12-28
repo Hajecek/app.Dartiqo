@@ -786,9 +786,9 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/MatchView.swift": {
-    "mtime": 1798365421.7529793,
-    "seen": 1798409752.396119,
-    "ast_hash": "0c02dfe790a4ae0845b76aeb9b65604b",
+    "mtime": 1798457083.1819022,
+    "seen": 1798458250.260565,
+    "ast_hash": "a59cdd834f9dc5cdc2f5cfccfa598a5a",
     "semantic_hash": ""
   },
   "Dartiqo/Features/Match/ScoringChrome.swift": {
@@ -978,8 +978,8 @@
     "semantic_hash": ""
   },
   "Dartiqo/Features/Training/TrainingPlayView.swift": {
-    "mtime": 1798454685.6048193,
-    "seen": 1798455016.7055712,
+    "mtime": 1798458055.9752676,
+    "seen": 1798458250.26065,
     "ast_hash": "c87b7cb08c9ea290138364708a4bd47f",
     "semantic_hash": ""
   },
@@ -3228,15 +3228,15 @@
     "semantic_hash": ""
   },
   "Dartiqo/Design/WideLayout.swift": {
-    "mtime": 1798412888.0957048,
-    "seen": 1798417201.291853,
-    "ast_hash": "73c8e3aeac50f5b429bdb461a56dca0e",
+    "mtime": 1798458056.0576026,
+    "seen": 1798458250.260528,
+    "ast_hash": "afa5c73d36ee8667adee3251354e04df",
     "semantic_hash": ""
   },
   "DartiqoTests/WideLayoutTests.swift": {
-    "mtime": 1798411024.3422015,
-    "seen": 1798417201.29206,
-    "ast_hash": "413af869e0d8b41149382779446c928b",
+    "mtime": 1798457083.1850169,
+    "seen": 1798458250.260691,
+    "ast_hash": "617c62bc0a7510f30157f6e91a06dff6",
     "semantic_hash": ""
   },
   "docs/superpowers/plans/2026-12-26-ipad-interface-part1.md": {
@@ -3246,9 +3246,9 @@
     "semantic_hash": ""
   },
   "docs/superpowers/specs/2026-12-26-ipad-interface-design.md": {
-    "mtime": 1798454823.7912803,
-    "seen": 1798455016.705633,
-    "ast_hash": "9cf8245b1f16b4cefbcf00ce2bc16d2f",
+    "mtime": 1798458066.834508,
+    "seen": 1798458250.260712,
+    "ast_hash": "677bd12ed1e0c38ffae41aaa278b7f5a",
     "semantic_hash": ""
   },
   "DartiqoTests/SavedCheckoutsTests.swift": {
