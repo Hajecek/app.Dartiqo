@@ -59,11 +59,11 @@ Varianty: Trénink A pruh se sérií nahoře, B přehled vlevo a hry vpravo (vyb
 
 - Trénink: nadpis přes celou šířku, vlevo Série a Doporučeno, vpravo hry s většími dlaždicemi, na iPadu 11" na šířku po třech.
 - Nastavení tréninku: tlačítko Hrát drží šířku karet nad ním.
-- Trénink u terče: stejné rozvržení jako zápas. Na šířku velký cíl, šipky a stav vlevo, zápis a spodní lišta vpravo. Na výšku jeden sloupec s většími číslicemi a tlačítky. Výsledek zůstává v jednom sloupci.
+- Trénink u terče: stejné rozvržení jako zápas. Na šířku velký cíl, šipky a stav vlevo, zápis a spodní lišta vpravo. Na výšku jeden sloupec s většími číslicemi a tlačítky. Vedle a Trefa sahají až ke spodní liště, číselník po zapsání součtu zůstává na místě. Výsledek zůstává v jednom sloupci.
 - Ranked: vlevo velká karta ligy a v ní tlačítko Hledat soupeře, vpravo Žebříček a pod ním Poslední zápasy. V užším okně zůstává tlačítko v dolní liště.
 - Online: vlevo Vytvořit zápas, Mám kód, moje lobby a pozvánky, vpravo otevřená lobby. Spodní lišta se v širokém okně neukazuje, její tlačítka jsou v kartách.
 - Profil: od 700 bodů šířky karty po dvou, v řadě stejně vysoké: Statistiky a Kamarádi, Vzájemné zápasy a vedle Moments, Milníky a Nastavení.
-- Nastavení: od 700 bodů šířky vlevo skupiny, vpravo vybraná skupina. Položka (kalibrace, komentátor, pravidla) se otevře taky vpravo. Po zúžení okna zůstane otevřená a zabere celé okno.
+- Nastavení: od 700 bodů šířky vlevo skupiny, vpravo vybraná skupina. Položka (kalibrace, komentátor, pravidla) se otevře taky vpravo. Po zúžení okna zůstane otevřená a zabere celé okno, Zpět vede na seznam. Kamera pro kalibraci jde vždycky přes celé okno. Záře Social se vedle seznamu nekreslí, na jeho hraně by se uřízla.
 - Přihlašovací okno ukáže na šířku celý obsah i s řádkem „Už máš účet?“. Kamarádi, vzájemné zápasy, milníky a další seznamy nejvýš 700 bodů uprostřed.
 - iPhone beze změny.
 

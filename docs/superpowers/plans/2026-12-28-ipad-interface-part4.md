@@ -26,27 +26,27 @@
 **Files:** Modify `Dartiqo/Design/MainAside.swift`, `TrainingCenterView.swift`, `ClassicTrainingSetupView.swift`, Test `DartiqoTests/MainAsideTests.swift`
 
 **Produces:** `MainAside(asideFirst: Bool)`
-- [ ] Test: s `asideFirst` stojí sloupec vlevo a velká část za ním, mimo `wide` se nic nemění.
-- [ ] Přehled vlevo, hry vpravo, tlačítko Hrát v šířce karet. Ověřit, commit.
+- [x] Test: s `asideFirst` stojí sloupec vlevo a velká část za ním, mimo `wide` se nic nemění.
+- [x] Přehled vlevo, hry vpravo, tlačítko Hrát v šířce karet. Ověřit, commit.
 
 ### Task 2: Trénink u terče
 **Files:** Modify `TrainingPlayView.swift`, `TargetSeriesViews.swift`
-- [ ] Rozvržení podle `MatchLayoutMetrics`, spodní lišta na šířku pod zápisem. Ověřit všechny způsoby zápisu, výsledek a změnu okna uprostřed kola, commit.
+- [x] Rozvržení podle `MatchLayoutMetrics`, spodní lišta na šířku pod zápisem. Ověřit všechny způsoby zápisu, výsledek a změnu okna uprostřed kola, commit.
 
 ### Task 3: Ranked a Online
 **Files:** Modify `RankedHomeView.swift`, `OnlineHomeView.swift`
-- [ ] Podle návrhu, tlačítka spodní lišty v kartách. Ověřit s místním zkušebním serverem, commit.
+- [x] Podle návrhu, tlačítka spodní lišty v kartách. Ověřit s místním zkušebním serverem, commit.
 
 ### Task 4: Profil a Nastavení
 **Files:** Modify `ProfileView.swift`, `SettingsView.swift`, Create `SettingsColumns.swift`, Test `DartiqoTests/SettingsColumnsTests.swift`
 
 **Produces:** `SettingsSection`, `SettingsPage`
-- [ ] Karty po dvou, skupiny vlevo a položka vpravo. Ověřit změnu okna s otevřenou položkou, commit.
+- [x] Karty po dvou, skupiny vlevo a položka vpravo. Ověřit změnu okna s otevřenou položkou, commit.
 
 ### Task 5: Přihlášení a seznamy
 **Files:** Modify `AuthenticationSheet.swift`, `FriendsView.swift`, `HeadToHeadView.swift` a další seznamy z profilu a nastavení
-- [ ] Celé přihlašovací okno na šířku, seznamy v čitelné šířce. Ověřit, commit.
+- [x] Celé přihlašovací okno na šířku, seznamy v čitelné šířce. Ověřit, commit.
 
 ### Task 6: Závěrečné ověření
-- [ ] iPad na šířku, na výšku, změna okna s otevřenými obrazovkami; iPhone beze změny; zásobník.
-- [ ] Celá sada testů, `graphify update .`, sloučení do `main`.
+- [x] iPad na šířku, na výšku, změna okna s otevřenými obrazovkami; iPhone beze změny; zásobník.
+- [x] Celá sada testů, `graphify update .`, sloučení do `main`.
