@@ -28,7 +28,9 @@ struct RankedHomeView: View {
     @State private var opponentQuit = false
     @State private var showRules = false
     @State private var showStats = false
+    @State private var page = PageShape.last
 
+    private var wide: Bool { page == .wide }
     private var api: DartiqoAPI? { account.api }
     private var standing: RankedStanding { overview?.standing ?? .empty }
 
@@ -49,6 +51,7 @@ struct RankedHomeView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+            .tracksPage($page)
             .background(Color.black.ignoresSafeArea())
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -71,7 +74,7 @@ struct RankedHomeView: View {
                     Button("Celkový žebříček", systemImage: "trophy") { path.append(.overall) }
                     Button("Pravidla", systemImage: "info.circle") { showRules = true }
                 }
-                if account.user != nil {
+                if account.user != nil, !wide {
                     ToolbarItem(placement: .bottomBar) {
                         searchButton
                     }
@@ -238,23 +241,38 @@ struct RankedHomeView: View {
                 if let notice, !notice.isEmpty {
                     OnlineNotice(text: notice)
                 }
-                hero
-                if let history = overview?.history, !history.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        OnlineSectionHeader(title: "Poslední zápasy")
-                        historyCard(history)
+                MainAside(wide: wide, gap: 20, spacing: 30, narrow: 720) {
+                    hero
+                    // Vedle ligy je žebříček první, pod sebou až za posledními zápasy.
+                    ForEach(wide ? [RankedAsideCard.board, .history] : [.history, .board], id: \.self) { card in
+                        asideCard(card)
                     }
+                    .aside()
                 }
-                leaderboard
             }
             .padding(.horizontal, 20)
             .padding(.top, 20)
             .padding(.bottom, 20)
-            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: wide ? MainAside.widest : 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .refreshable { await load() }
+    }
+
+    @ViewBuilder
+    private func asideCard(_ card: RankedAsideCard) -> some View {
+        switch card {
+        case .board:
+            leaderboard
+        case .history:
+            if let history = overview?.history, !history.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    OnlineSectionHeader(title: "Poslední zápasy")
+                    historyCard(history)
+                }
+            }
+        }
     }
 
     private var hero: some View {
@@ -262,12 +280,13 @@ struct RankedHomeView: View {
         return Button {
             path.append(.league(league.rawValue))
         } label: {
-            VStack(spacing: 18) {
-                RankedBadge(league: league, division: standing.division, size: 140)
-                    .padding(.top, 6)
-                VStack(spacing: 4) {
+            // Ve velkém okně musí být i na šířku vidět tlačítko hledání bez posunutí.
+            VStack(spacing: wide ? 16 : 18) {
+                RankedBadge(league: league, division: standing.division, size: wide ? 150 : 140)
+                    .padding(.top, wide ? 0 : 6)
+                VStack(spacing: wide ? 6 : 4) {
                     Text(standing.title)
-                        .font(.system(size: 34, weight: .black).width(.expanded))
+                        .font(.system(size: wide ? 48 : 34, weight: .black).width(.expanded))
                         .kerning(-1)
                         .foregroundStyle(league.style.gradient)
                     Text(positionLine)
@@ -307,12 +326,31 @@ struct RankedHomeView: View {
                     }
                 }
             }
-            .padding(20)
+            .padding(wide ? 28 : 20)
+            // Místo pro tlačítko hledání, které leží nad kartou.
+            .padding(.bottom, wide ? 84 : 0)
             .frame(maxWidth: .infinity)
             .modifier(LobbyPanel())
         }
         .buttonStyle(OnlinePressScale())
         .accessibilityHint("Otevře žebříček ligy")
+        .overlay(alignment: .bottom) {
+            if wide { searchInCard }
+        }
+    }
+
+    /// Hledání soupeře v kartě ligy. V užším okně ho nese dolní lišta.
+    private var searchInCard: some View {
+        Button(action: findMatch) {
+            Label("Hledat soupeře", systemImage: "bolt.fill")
+                .font(.system(size: 19, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .background(Theme.brand, in: Capsule())
+        }
+        .buttonStyle(OnlinePressScale())
+        .disabled(api == nil)
+        .padding(28)
     }
 
     private var positionLine: String {
@@ -632,6 +670,9 @@ struct RankedHomeView: View {
         count == 1 ? "zápas" : (2...4).contains(count) ? "zápasy" : "zápasů"
     }
 }
+
+/// Karty vedle ligy.
+private enum RankedAsideCard { case board, history }
 
 /// Výsledek k zobrazení jen jednou.
 struct RankedResult: Identifiable {

@@ -314,7 +314,11 @@ struct OnlineHomeView: View {
     /// Rozehraný zápas se otevře sám jen jednou, ať jde z něj odejít zpátky do seznamu.
     @State private var autoOpened: String?
     @State private var showCompletion = false
+    @State private var page = PageShape.last
     private let start: OnlineStart?
+
+    /// Přihlášený hráč ve velkém okně: založení a kód jsou v kartách vlevo, ne ve spodní liště.
+    private var wide: Bool { page == .wide && account.user != nil }
 
     init(start: OnlineStart? = nil) {
         self.start = start
@@ -347,6 +351,12 @@ struct OnlineHomeView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
+                // Bez spodní lišty není čím online zavřít.
+                if wide, closeModule == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Zavřít", systemImage: "xmark") { close() }
+                    }
+                }
                 if account.user != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showCompletion = true } label: {
@@ -360,8 +370,9 @@ struct OnlineHomeView: View {
                     .environmentObject(store)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                hallMenu
+                if !wide { hallMenu }
             }
+            .tracksPage($page)
             .navigationDestination(for: OnlineRoute.self) { route in
                 destination(route)
                     .toolbar(closeModule == nil ? .automatic : .hidden, for: .tabBar)
@@ -545,25 +556,88 @@ struct OnlineHomeView: View {
                 if let notice = session.notice, !notice.isEmpty {
                     OnlineNotice(text: notice)
                 }
-                if let mine {
-                    VStack(alignment: .leading, spacing: 12) {
-                        OnlineSectionHeader(title: mine.isLive ? "Rozehráno" : "Tvoje lobby")
-                        myLobbyCard(mine)
+                MainAside(wide: wide, gap: 28, spacing: 30, narrow: 720, asideFirst: true) {
+                    if wide {
+                        startCards
+                            .aside()
                     }
+                    if let mine {
+                        VStack(alignment: .leading, spacing: 12) {
+                            OnlineSectionHeader(title: mine.isLive ? "Rozehráno" : "Tvoje lobby")
+                            myLobbyCard(mine)
+                        }
+                        .aside()
+                    }
+                    if !session.invites.isEmpty {
+                        invitesSection
+                            .aside()
+                    }
+                    lobbyList
                 }
-                if !session.invites.isEmpty {
-                    invitesSection
-                }
-                lobbyList
             }
             .padding(.horizontal, 20)
             .padding(.top, 20)
             .padding(.bottom, 20)
-            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: wide ? MainAside.widest : 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .refreshable { await session.loadHall() }
+    }
+
+    /// Založení zápasu a vstup kódem jako velké karty vlevo. V užším okně je nese spodní lišta.
+    private var startCards: some View {
+        // Každý hráč může mít jen jedno lobby. Dokud nějaké má, nové nezaloží.
+        let blocked = mine != nil
+        return VStack(spacing: 14) {
+            NavigationLink(value: OnlineRoute.create) {
+                startCard(
+                    symbol: "plus",
+                    title: "Vytvořit zápas",
+                    detail: blocked ? "Nejdřív opusť lobby, ve kterém jsi." : "Nastav hru a počkej na soupeře.",
+                    accent: !blocked
+                )
+            }
+            .buttonStyle(OnlinePressScale())
+            .disabled(blocked)
+            .opacity(blocked ? 0.5 : 1)
+            NavigationLink(value: OnlineRoute.join) {
+                startCard(symbol: "number", title: "Mám kód", detail: "Vstup do lobby od kamaráda.", accent: false)
+            }
+            .buttonStyle(OnlinePressScale())
+        }
+    }
+
+    private func startCard(symbol: String, title: String, detail: String, accent: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        return HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(accent ? Theme.brand : .black)
+                .frame(width: 48, height: 48)
+                .background(accent ? Color.black : Theme.brand, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 20, weight: .heavy).width(.expanded))
+                    .kerning(-0.4)
+                    .foregroundStyle(accent ? .black : .white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(detail)
+                    .font(.system(size: 14))
+                    .foregroundStyle(accent ? .black.opacity(0.65) : .white.opacity(0.5))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: accent ? 104 : 88, alignment: .leading)
+        .background(accent ? Theme.brand : Color(white: 0.085), in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(accent ? 0 : 0.06), lineWidth: 1))
+        .contentShape(shape)
+        .accessibilityElement(children: .combine)
     }
 
     /// Spodní lišta jako v průvodci zápasem: Domů, vstup kódem a založení zápasu.
@@ -948,7 +1022,7 @@ private struct OnlineJoinView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .safeAreaInset(edge: .bottom, spacing: 0) { joinBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { joinBar.readableWidth(560) }
         .onAppear { focus = true }
         .onChange(of: code) { _, next in
             let cleaned = Self.clean(next)

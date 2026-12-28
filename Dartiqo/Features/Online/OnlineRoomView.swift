@@ -98,6 +98,7 @@ struct OnlineRoomView: View {
         .safeAreaInset(edge: .bottom) {
             if let match, match.status == "lobby" {
                 lobbyBar(match)
+                    .readableWidth(760)
             }
         }
         .task(id: matchID) {
@@ -853,6 +854,7 @@ struct OnlineRoomView: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 6)
+            .readableWidth(760)
         }
     }
 
