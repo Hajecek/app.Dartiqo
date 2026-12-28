@@ -22,6 +22,15 @@ final class WideLayoutTests: XCTestCase {
         XCTAssertFalse(WideLayout.isRoomy(CGSize(width: 956, height: 390)))
     }
 
+    /// Fantasy, Kariéra a Turnaje: vedle sebe jen v širokém okně, telefon nikdy.
+    func testCardsStandSideBySideOnlyInAWideWindow() {
+        for size in phones { XCTAssertEqual(WideLayout.page(width: size.width, tall: size.height >= WideLayout.tallEnough), .phone, "\(size)") }
+        XCTAssertEqual(WideLayout.page(width: 744, tall: true), .tall)
+        XCTAssertEqual(WideLayout.page(width: 834, tall: true), .tall)
+        for size in landscapePads { XCTAssertEqual(WideLayout.page(width: size.width, tall: true), .wide, "\(size)") }
+        XCTAssertEqual(WideLayout.page(width: 688, tall: true), .phone, "polovina okna ve Split View")
+    }
+
     func testSetupSplitsOnlyOnAWideWindow() {
         XCTAssertEqual(WideLayout.setupColumns(width: 834, tall: true), 1)
         XCTAssertEqual(WideLayout.setupColumns(width: 900, tall: true), 2)

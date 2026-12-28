@@ -16,6 +16,15 @@ enum WideLayout {
         return width >= 1080 ? .wide : .tall
     }
 
+    /// Fantasy, Kariéra a Turnaje: karty vedle sebe, až když na velkou část zbude aspoň 500 bodů.
+    nonisolated static func page(width: CGFloat, tall: Bool) -> PageShape {
+        guard tall, width >= 700 else { return .phone }
+        return width >= 860 ? .wide : .tall
+    }
+
+    /// Nejmenší výška stránky pod lištami, aby šlo o velké okno.
+    nonisolated static let pageHeight: CGFloat = 480
+
     /// Příprava hry: dva sloupce, až když má každý aspoň šířku telefonu.
     static func setupColumns(width: CGFloat, tall: Bool) -> Int {
         tall && width >= 900 ? 2 : 1
@@ -24,6 +33,9 @@ enum WideLayout {
     /// Kde se seznam a detail otevírají jako dva sloupce. O tom, jestli jsou zrovna vedle sebe, rozhoduje
     /// šířka okna. iPhone zůstává u jednoho sloupce i na šířku, kde by ho systém u velkých modelů rozdělil.
     @MainActor static let usesColumns = UIDevice.current.userInterfaceIdiom == .pad
+
+    /// Záložky jsou nahoře uprostřed lišty (iPad v širším okně), ne dole jako na iPhonu.
+    @MainActor static func tabsOnTop(_ width: UserInterfaceSizeClass?) -> Bool { usesColumns && width == .regular }
 
     /// Šířka seznamu vedle detailu: jako telefon, ať se nekrátí jména. Když by na detail zbylo
     /// méně než 450 bodů, seznam se zúží.
@@ -41,13 +53,21 @@ enum WideLayout {
 extension View {
     /// Obsah uprostřed v čitelné šířce. V úzkém okně nic nemění a na iPhonu se rámeček nepřidá.
     @ViewBuilder
-    func readableWidth() -> some View {
+    func readableWidth(_ limit: CGFloat = WideLayout.readable) -> some View {
         if WideLayout.usesColumns {
-            frame(maxWidth: WideLayout.readable)
+            frame(maxWidth: limit)
                 .frame(maxWidth: .infinity)
         } else {
             self
         }
+    }
+}
+
+extension View {
+    /// Na iPadu malý titulek v liště: obsah stojí uprostřed a velký nadpis by zůstal sám u levého kraje.
+    @ViewBuilder
+    func smallTitleOnPad() -> some View {
+        if WideLayout.usesColumns { navigationBarTitleDisplayMode(.inline) } else { self }
     }
 }
 
